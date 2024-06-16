@@ -11,7 +11,7 @@ import { concurrentMap } from 'vait'
 import { Driver, StorageObject, StorageQueue} from '../storage-queue'
 import { Tag, TagID } from '../../../core/Tag'
 
-const __MAX_CONCURRENCY = 100
+const __MAX_CONCURRENCY = 500
 
 const __POOL_SPLIT_INTERVAL__ = 4000
 
