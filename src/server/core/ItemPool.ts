@@ -4,7 +4,7 @@ import { TagID } from './Tag'
 import { maxId } from './ID'
 import { FileID } from './File'
 import Immutable from 'immutable'
-import { AttributeFieldName, AttributeValueType } from './Attributes'
+import { AttributeFieldName, AttributeValueType, Attributes } from './Attributes'
 import { bisectionCallback } from '../utils/bisection'
 
 export type ItemIndexedField = 'id' | 'release_date' | 'create_date' | 'update_date' // | 'title'
@@ -18,25 +18,16 @@ function getItemByIdCertain(map: ItemPool['map'], id: ItemID) {
   return map.get(id) as Item
 }
 
-function map2list(map: ItemPool['map']) {
-  return [...map.values()]
-}
-
 function createDateIndex(prop: keyof ItemDateFields<Date>, map: ItemPool['map'], id_list: ItemID[]) {
   return sort((a_id, b_id) => {
     const a = getItemByIdCertain(map, a_id)
     const b = getItemByIdCertain(map, b_id)
     const a_date = a[prop]
     const b_date = b[prop]
-    if (
-      (a_date === null) ||
-      (b_date === null)
-    ) {
-      if (a_date === null) {
-        return -1
-      } else {
-        return 1
-      }
+    if (a_date === null) {
+      return -1
+    } else if (b_date === null) {
+      return 1
     } else {
       return (a_date < b_date) ? -1 : 1
     }
@@ -392,6 +383,7 @@ export type FilterRule =
   DefineFilterRule<'title', string> |
   DefineFilterRule<'has_multi_original', null> |
   DefineFilterRule<'is_child_item', null> |
+  DefineFilterRule<'parent', null | ItemID> |
   DefineFilterRule<'has_tag', TagID> |
   DefineFilterRule<'empty_tag', null> |
   DefineFilterRule<'empty_release_date', null> |
@@ -409,39 +401,48 @@ export type FilterGroup = {
   rules: FilterRules
 }
 
+function compareAttribute(
+  attributes: Attributes,
+  name: string,
+  value: AttributeValueType
+) {
+  if (!Reflect.has(attributes, name)) {
+    return false
+  } else {
+    const attr_value = attributes[name]
+    if (Array.isArray(value)) {
+      if (!Array.isArray(attr_value)) {
+        return false
+      } else if (attr_value.length !== value.length) {
+        return false
+      } else {
+        return attr_value.every((_, idx) => {
+          return attr_value[idx] === value[idx]
+        })
+      }
+    } else {
+      return value === attr_value
+    }
+  }
+}
+
 function rulePredicate(rule: FilterRule, item: Item): boolean {
-  if (rule.name === 'has_tag') {
-    return item.tags.includes(rule.input)
-  } else if (rule.name === 'title') {
+  if (rule.name === 'title') {
     return item.title.includes(rule.input)
   } else if (rule.name === 'has_multi_original') {
     return Array.isArray(item.original)
   } else if (rule.name === 'is_child_item') {
     return Boolean(item.parent)
+  } else if (rule.name === 'parent') {
+    return rule.input === item.parent
+  } else if (rule.name === 'has_tag') {
+    return item.tags.includes(rule.input)
   } else if (rule.name === 'empty_tag') {
     return item.tags.length === 0
   } else if (rule.name === 'empty_release_date') {
     return item.release_date === null
   } else if (rule.name === 'attribute_equal') {
-    const { name, value: input_value } = rule.input
-    if (!Reflect.has(item.attributes, name)) {
-      return false
-    } else {
-      const attr_value = item.attributes[name]
-      if (Array.isArray(input_value)) {
-        if (!Array.isArray(attr_value)) {
-          return false
-        } else if (attr_value.length !== input_value.length) {
-          return false
-        } else {
-          return attr_value.every((_, idx) => {
-            return attr_value[idx] === input_value[idx]
-          })
-        }
-      } else {
-        return input_value === attr_value
-      }
-    }
+    return compareAttribute(item.attributes, rule.input.name, rule.input.value)
   } else if (rule.name === '__custom_predicate') {
     return rule.input(item)
   } else {
