@@ -2,7 +2,7 @@ import React, { ReactNode, RefObject, forwardRef, useEffect, useMemo, useRef, us
 import './index.scss'
 import { ItemIndexedField } from 'server/core/ItemPool'
 import useFilterOption, { ClientFilterRule, ClientFilterValueTable } from './useFilterOption'
-import { Signal } from 'new-vait'
+import { Signal } from 'vait'
 
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,

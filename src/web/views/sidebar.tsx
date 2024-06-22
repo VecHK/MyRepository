@@ -3,7 +3,7 @@ import { Item, ItemID } from '../../server/core/Item'
 import { KeyboardEventHandler, useCallback, useEffect, useState } from 'react'
 import { requestAction } from 'web/api/action'
 import Select from 'react-select'
-import { Serial } from 'new-vait'
+import { Sequence } from 'vait'
 
 export default function SideBarView(props: {
   selected_items: Item[]
@@ -37,7 +37,7 @@ export default function SideBarView(props: {
   )
 }
 
-const searching = Serial()
+const searching = Sequence()
 
 export type TagOption = Readonly< {
   value: TagID

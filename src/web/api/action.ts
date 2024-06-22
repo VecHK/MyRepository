@@ -5,6 +5,8 @@ import { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
 import { FileID } from 'server/core/File'
 import { ImageDimession } from 'server/utils/generate-image'
 
+Object.assign(window, { requestAction })
+
 export function requestAction<N extends ActionName>(
   action: N,
   payload?: ActionPayload<N>,

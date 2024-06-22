@@ -1,4 +1,4 @@
-import vait from 'old-vait'
+import { Timer, nextTick, timeout } from 'vait'
 import React, { useRef, useEffect, useState } from 'react'
 import useDisableScroll from 'web/hooks/useDisableScroll'
 
@@ -130,37 +130,32 @@ export default ({ detail, onCancel = () => undefined }: {
       setTouchStart(null)
       setOpacity(0)
 
-      const firstV = vait.timeout(382)
-      let secondV: any
+      let secondTimer: any
 
-      firstV
-        .then(() => {
-          setThumbUrl('')
-          setSourceUrl('')
-          setFromPos(null)
-          setToPos(null)
-          setImageFrameTransition(false)
+      const cancelTimer = Timer(382, () => {
+        setThumbUrl('')
+        setSourceUrl('')
+        setFromPos(null)
+        setToPos(null)
+        setImageFrameTransition(false)
 
-          secondV = vait.timeout(382)
-          return secondV
-        })
-        .then(() => {
+        secondTimer = Timer(382, () => {
           setIsShow(false)
         })
+      })
 
       return () => {
-        if (firstV) (firstV as any).clear()
-        if (secondV) secondV.clear()
+        cancelTimer()
+        if (secondTimer) secondTimer()
       }
     }
   }, [detail])
 
   useEffect(() => {
-    let fadeInV, nextTickV
+    let cancelTimer, cancelNextTickTimer
     if (isShow && fromPos && detail && imageFrameTransition) {
       window.requestAnimationFrame(() => {
-        nextTickV = vait.nextTick()
-        nextTickV.then(() => {
+        cancelNextTickTimer = Timer(0, () => {
           setOpacity(1)
           setToPos({
             ...calcImageFullScreenPos({
@@ -169,8 +164,7 @@ export default ({ detail, onCancel = () => undefined }: {
             }),
           })
 
-          fadeInV = vait.timeout(382)
-          fadeInV.then(() => {
+          cancelTimer = Timer(382, () => {
             setImageFrameTransition(false)
           })
         })
@@ -178,8 +172,8 @@ export default ({ detail, onCancel = () => undefined }: {
 
       return () => {
         setImageFrameTransition(false)
-        if (fadeInV) fadeInV.clear()
-        if (nextTickV) nextTickV.clear()
+        if (cancelNextTickTimer) cancelNextTickTimer()
+        if (cancelTimer) cancelTimer()
       }
     }
   }, [isShow, detail, fromPos, imageFrameTransition])
@@ -274,7 +268,7 @@ export default ({ detail, onCancel = () => undefined }: {
         setImageFrameTransition(true)
         setTouchStart(null)
         setTouchMove(null)
-        touchEndV = vait.timeout(382).then(() => {
+        touchEndV = timeout(382).then(() => {
           setImageFrameTransition(false)
         })
       }
@@ -291,7 +285,7 @@ export default ({ detail, onCancel = () => undefined }: {
         el.removeEventListener('touchmove', touchMoveHandler)
         el.removeEventListener('touchend', touchEndHandler)
 
-        if (touchEndV) touchEndV.clear()
+        if (touchEndV) touchEndV()
       }
     }
     // isShow 控制着 imageFrameEl.current

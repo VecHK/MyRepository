@@ -1,4 +1,4 @@
-import vait from 'old-vait'
+import { OutterPromise } from 'vait'
 
 export type Args = {
   url: string
@@ -19,7 +19,7 @@ function DEngine({
   onFailure = () => undefined,
   onEnd = () => undefined
 }: Args) {
-  const v = vait<Blob, Error>()
+  const [resolve, reject, promise] = OutterPromise<Blob>()
 
   const xhr = new XMLHttpRequest()
   xhr.onprogress = e => {
@@ -29,14 +29,14 @@ function DEngine({
   xhr.onload = e => {
     if (xhr.readyState === 4) {
       if (xhr.status === 200 || xhr.status === 304) {
-        v.pass(xhr.response)
+        resolve(xhr.response)
         onDone(xhr.response)
       }
     }
   }
   xhr.onerror = e => {
     const err = Object.assign(new Error('d-engine error'), { e, xhr })
-    v.fail(err)
+    reject(err)
     onFailure(err)
   }
   xhr.onloadend = e => {
@@ -50,5 +50,5 @@ function DEngine({
   xhr.responseType = 'blob'
   xhr.send()
 
-  return v
+  return promise
 }

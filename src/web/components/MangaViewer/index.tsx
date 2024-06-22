@@ -3,6 +3,7 @@ import { Item, ItemID, itemID } from 'server/core/Item'
 import './style.scss'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { concurrentMap } from 'vait'
 
 export type MangaViewerDetail = {
   direction: 'rtl' | 'ltr'
@@ -49,14 +50,12 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   const offset_table = useRef<Record<ItemID, number>>({})
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
-    const collected: ViewerImage[] = []
     const items = await requestAction('getItems', ids)
-    let has_update = false
-    for (const item of items) {
-      // const item = await requestAction('getItem', { item_id })
+    const collected = await concurrentMap<Item, ViewerImage>(10, items, async (item) => {
       if (Array.isArray(item.original)) {
         alert('项目中含有多项目的item')
         onCancel()
+        throw new Error('项目中含有多项目的item')
       } else {
         if (item.original !== null) {
           const { width, height } = item.attributes
@@ -65,13 +64,6 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
           if (!attribute_has_dim) {
             const dim = await requestAction('imageDimession', item.original)
             if (dim.width && dim.height) {
-              collected.push({
-                id: item.id,
-                failure: null,
-                src: fileId2Url(item.original),
-                width: dim.width,
-                height: dim.height,
-              })
               await requestAction('updateItem', {
                 id: item.id,
                 data: {
@@ -83,27 +75,30 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
                   }
                 }
               })
-              has_update = true
+              return {
+                id: item.id,
+                failure: null,
+                src: fileId2Url(item.original),
+                width: dim.width,
+                height: dim.height,
+              }
             } else {
-              collected.push(failureImage(item.id, `图像尺寸有误(width=${dim.width})(height=${dim.height})`))
+              return failureImage(item.id, `图像尺寸有误(width=${dim.width})(height=${dim.height})`)
             }
           } else {
-            collected.push({
+            return {
               id: item.id,
               failure: null,
               src: fileId2Url(item.original),
               width: Number(width),
               height: Number(height),
-            })
+            }
           }
         } else {
-          collected.push(failureImage(item.id, '这个item的文件好像被删除了'))
+          return failureImage(item.id, '这个item的文件好像被删除了')
         }
       }
-    }
-    if (has_update) {
-      // await requestAction('save')
-    }
+    })
     setImages(collected)
   }, [onCancel])
 

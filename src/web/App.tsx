@@ -1,5 +1,5 @@
 import React, { Component, createContext, useEffect, useState } from 'react'
-import { Signal } from 'new-vait'
+import { Signal } from 'vait'
 
 // import BgImageUrl from 'src/assets/bg.png'
 import { useFailureLayout } from './components/FailureLayout'

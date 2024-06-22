@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Wait, Memo, Signal, nextTick } from 'new-vait'
+import { Wait, Memo, Signal, nextTick } from 'vait'
 import { findListByProperty, removeListItemByIdx } from './common'
 
 import download from './download'

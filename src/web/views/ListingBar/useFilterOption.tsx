@@ -410,9 +410,9 @@ function TitleFilterInput({
 
 import Select from 'react-select'
 import { requestAction } from 'web/api/action'
-import { Serial } from 'new-vait'
+import { Sequence } from 'vait'
 
-const searching = Serial()
+const searching = Sequence()
 
 function TagFilterInput({ selected_options, onSelectedChange }: {
   selected_options: TagOption[];

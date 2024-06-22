@@ -1,6 +1,5 @@
 import { FunctionComponent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Memo, MemoGetter, MemoSetter, Signal, nextTick } from 'new-vait'
-
+import { Memo, MemoGetter, MemoSetter, Signal, nextTick } from 'vait'
 import './index.scss'
 
 import PhotoBox, { Props as PhotoBoxProps, CoverClickEvent, Dimension, DimensionUnknown, postDimesions } from 'web/components/PhotoBox'
@@ -693,10 +692,13 @@ function useDimensionMap(onDimChange: () => void) {
     const [ getDimMap ] = dim_map_ref.current
     return getDimMap()
   }, [])
-  const setDimMap = useCallback<MemoSetter<Record<string, () => Dimension>>>((...args) => {
-    const [ ,setDimMap ] = dim_map_ref.current
-    return setDimMap(...args)
-  }, [])
+  const setDimMap = useCallback(
+    (new_map: Record<string, () => Dimension>) => {
+      const [ ,setDimMap ] = dim_map_ref.current
+      setDimMap(new_map)
+    },
+    []
+  )
 
   const refFn = useCallback((getDim: null | (() => Dimension), id: string, photo: { width: number, height: number }) => {
     const dim_map = getDimMap()
