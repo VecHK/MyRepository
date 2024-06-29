@@ -392,6 +392,7 @@ export type FilterRule =
     value: AttributeValueType
   }> |
   DefineFilterRule<'__tagname_contains', string> |
+  DefineFilterRule<'__tagname_equal', string> |
   DefineFilterRule<'__custom_predicate', (item: Item) => boolean>
 
 type FilterRules = Array<FilterRule>
@@ -568,6 +569,7 @@ export function collectReferencedFileIdTable(
     if (item.cover !== null) {
       cover_fids.push(item.cover)
     }
+
     if (
       (item.original !== null) &&
       !Array.isArray(item.original)

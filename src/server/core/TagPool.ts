@@ -21,7 +21,7 @@ function toLowerTagname(n: string) {
   return toLower(n) as LowercaseTagName
 }
 
-function findNameTable(names: TagNameTable, find_name: string) {
+export function findNameTable(names: TagNameTable, find_name: string) {
   return names.get(toLowerTagname(find_name))
 }
 

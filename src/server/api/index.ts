@@ -15,7 +15,7 @@ import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, del
 import { ItemJSONForm, Item, ItemID, Item_raw } from '../core/Item'
 import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
-import { UpdateTagForm, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
+import { UpdateTagForm, findNameTable, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
 import { generateThumb, getImageDimession } from '../utils/generate-image'
 import pathExists, { initDirectorySync, prepareWriteDirectory } from '../utils/directory'
 import { deleteTagAndUpdateItemsOperate } from '../core/Pool'
@@ -340,6 +340,16 @@ function ItemActionRoute(
                     tagid => searched_tagids.includes(tagid)
                   )
                 })()
+              }
+            } else if (rule.name === '__tagname_equal') {
+              const find_tagname = rule.input
+              const tag_id = findNameTable(tagPool().name_table, find_tagname)
+              return {
+                ...rule,
+                name: '__custom_predicate',
+                input: (tag_id === undefined) ? (() => false) : (
+                  item => item.tags.includes(tag_id)
+                ),
               }
             } else {
               return rule
