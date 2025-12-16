@@ -108,7 +108,7 @@ async function collectUnReferencedFiles(
   pool: ItemPool,
   foundCallback: (file: string, found: boolean) => void
 ): Promise<string[]> {
-  const refs = collectReferencedFileIds(pool)
+  const refs = new Set( collectReferencedFileIds(pool) )
   const splits = await fs.promises.readdir(filepool_path)
 
   const unrefs_ = await concurrentMap(10, splits, async (split) => {
@@ -117,9 +117,9 @@ async function collectUnReferencedFiles(
       const file_path_list = await getDirectoryFileRecursive(split_path)
       return file_path_list.filter(p => {
         const file_id = path.basename(p) as FileID
-        const found = !refs.includes(file_id)
-        foundCallback(p, found)
-        return found
+        const not_ref = !refs.has(file_id)
+        foundCallback(p, not_ref)
+        return not_ref
       })
     } else {
       return []

@@ -1,4 +1,4 @@
-import { myConfirm } from '../utils/cli'
+import { myConfirm, processingStatus } from '../utils/cli'
 import { RepositoryInstance } from '../init/repository'
 import { deleteFiles } from '../repo/file-pool'
 import programStart from '../init/program-start'
@@ -16,17 +16,44 @@ async function cleanUnreferencedFilesCommand(
     tagpool_op: [ tagPool ]
   } = repo
   let searching_count = 0
-  const UnReferencedFiles = await repo.file_pool.collectUnReferencedFiles(
-    itemPool(),
-    (file, found) => {
-      searching_count += 1
-      process.stdout.write(`\r正在搜索文件(${searching_count})`)
-      if (found) {
-        process.stdout.write('\n')
-        console.log(`发现未引用文件: ${file}`)
+  // const UnReferencedFiles = await processingStatus(async ({ updateStatus, done }) => {
+  //   const r = await repo.file_pool.collectUnReferencedFiles(
+  //     itemPool(),
+  //     (file, found) => {
+  //       searching_count += 1
+  //       updateStatus(`正在搜索文件(${searching_count})`)
+  //       if (found) {
+  //         process.stdout.write(`\r发现未引用文件: ${file}`)
+  //       }
+  //     }
+  //   )
+  //   done('')
+  //   return r
+  // })
+  const UnReferencedFiles = await processingStatus(({ updateStatus }) => (
+    repo.file_pool.collectUnReferencedFiles(
+      itemPool(),
+      (file, not_ref) => {
+        searching_count += 1
+        updateStatus(`正在搜索文件(${searching_count})`)
+        if (not_ref) {
+          console.log(`\n发现未引用文件: ${file}`)
+        }
       }
-    }
-  )
+    )
+  ))
+
+  // const UnReferencedFiles = await repo.file_pool.collectUnReferencedFiles(
+  //   itemPool(),
+  //   (file, found) => {
+  //     searching_count += 1
+  //     process.stdout.write(`\r正在搜索文件(${searching_count})`)
+  //     if (found) {
+  //       process.stdout.write('\n')
+  //       console.log(`发现未引用文件: ${file}`)
+  //     }
+  //   }
+  // )
 
   process.stdout.write('\n')
 
