@@ -1,9 +1,10 @@
 import { Tag, TagID, tagID } from 'server/core/Tag'
 import { Item, ItemID } from '../../server/core/Item'
 import { KeyboardEventHandler, useCallback, useEffect, useState } from 'react'
-import { requestAction } from 'web/api/action'
+import { fileId2Url, requestAction } from 'web/api/action'
 import Select from 'react-select'
 import { Sequence } from 'vait'
+import useSWR from 'swr'
 
 export default function SideBarView(props: {
   selected_items: Item[]
@@ -280,7 +281,73 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
     <button onClick={() => {
       onClickAllSelect()
     }}>全选</button>
-    selected_ids: {selected_items.map(i => i.id).join(', ')}
+    <div>
+      selected_ids: {selected_items.map(i => i.id).join(', ')}
+    </div>
+    <div>
+      select_release_date: { selected_items.map(item => {
+        return item.release_date ? formatDate(item.release_date) : ''
+      }).join(',') }
+    </div>
+    <div>
+      select_create_date: { selected_items.map(item => {
+        return item.create_date ? formatDate(item.create_date) : ''
+      }).join(',') }
+    </div>
+    <div>
+      select_update_date: { selected_items.map(item => {
+        return item.update_date ? formatDate(item.update_date) : ''
+      }).join(',') }
+    </div>
+
+    {selected_items.length ? <h3>parent:</h3> : ''}
+    {[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
+      return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
+    })}
     </div>
   )
+}
+
+function ParentItemTag({ tag_id }: { tag_id: TagID }) {
+  const s = useSWR(`parent-item-tag-${tag_id}`, () => {
+    return requestAction('getTag', { tag_id })
+  })
+  const tag = s.data
+  if (!tag) {
+    return <></>
+  } else {
+    return <span
+      onClick={e => {
+
+      }}
+      style={{ marginRight: '8px', background: '#EEE', fontSize: '12px', padding: '2px 4px', marginBottom: '4px' }}
+    >{ tag.name }</span>
+  }
+
+  return <span ></span>
+}
+
+function ParentItem({ item_id }, { item_id: ItemID }) {
+  const s = useSWR(`parent-item-${item_id}`, () => {
+    console.log('view parent item', { item_id })
+    return requestAction('getItem', { item_id })
+  })
+  const item = s.data
+  if (item) {
+    return (
+      <div>
+        <h4>{item.title}</h4>
+        <img src={item.cover ? fileId2Url(item.cover) : undefined} style={{ width: '128px' }} />
+        {item.tags.map(tag_id => {
+          return <ParentItemTag key={tag_id} tag_id={tag_id} />
+        })}
+      </div>
+    )
+  } else {
+    return <>empty</>
+  }
+}
+
+function formatDate(d: Date) {
+  return d.toISOString().split('T')[0]
 }
