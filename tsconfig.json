@@ -2,13 +2,21 @@
   "ts-node": {
     "esm": true,
     "files": true,
-    "experimentalSpecifierResolution": "node"
+    "experimentalSpecifierResolution": "node",
+    "compilerOptions": {
+      "target": "es2022",
+      "module": "ESNext",
+      "lib": [
+        "es2022",
+        "DOM"
+      ]
+    }
   },
   "compilerOptions": {
     "esModuleInterop": true,
-    "target": "ESNext",
+    "target": "es2022",
     "module": "ESNext",
-    "moduleResolution": "Node",
+    "moduleResolution": "bundler",
     "noImplicitAny": false,
     "strict": true,
     "jsx": "react-jsx",
@@ -16,8 +24,8 @@
     "baseUrl": "src",
     "skipLibCheck": true,
     "lib": [
-      "DOM",
-      "ES2015"
+      "es2022",
+      "DOM"
     ],
     "typeRoots": [
       "node_modules/@types",
@@ -42,7 +50,7 @@
     "test/*.js",
     "test/**/*.js",
     "src/typings/**/*",
-    "src/typings/*",
+    "src/typings/*", "collect.ts",
   ],
   "exclude": [
     "node_modules"
