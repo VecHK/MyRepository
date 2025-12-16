@@ -42,8 +42,9 @@ function singleUploadRouter(
   const router = new Router()
 
   const upload_temp_dir = path.join(
-    repo_inst.storage.storage_path,
-    './temp'
+    repo_inst.file_pool.filepool_path,
+    '../',
+    './uploadtemp'
   )
 
   initDirectorySync(upload_temp_dir)
@@ -240,8 +241,18 @@ function TagActionRoute(
       })
     },
 
+    getTagByName(tagname: string) {
+      const tagid = getTagIdByName(tagPool(), tagname)
+      if (tagid === undefined) {
+        return null
+      } else {
+        return getTag(tagPool(), tagid)
+      }
+    },
+
     getTagIfNoexistsWillCreateIt(tagname: string): Tag {
-      if (tagnameHasDuplicate(tagPool(), tagname)) {
+      const exists = tagnameHasDuplicate(tagPool(), tagname)
+      if (exists) {
         const tagid = getTagIdByName(tagPool(), tagname) as TagID
         return getTag(tagPool(), tagid)
       } else {
