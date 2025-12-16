@@ -1,4 +1,4 @@
-import { forwardRef, useState, useEffect, useRef, CSSProperties, useCallback, FunctionComponent, useMemo } from 'react'
+import { forwardRef, useState, useEffect, useRef, CSSProperties, useCallback, FunctionComponent, useMemo, ReactNode } from 'react'
 import heartIMG from 'web/assets/heart.png'
 import heartHighlightIMG from 'web/assets/heart-highlight.png'
 import './index.scss'
@@ -51,6 +51,7 @@ export type Props = {
   handleClickVote: BackBottomProps['handleClickVote']
 
   name: string | null
+  appendNode: ReactNode
   photo: PhotoBoxImage
   avatar: PhotoBoxImage | null
   desc: string
@@ -179,6 +180,7 @@ const PhotoBox = forwardRef<() => Dimension, Props>((props, ref) => {
                     {desc}
                   </pre>
                 )}
+                {props.appendNode}
               </div>
             )
           }

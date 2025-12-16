@@ -1,7 +1,8 @@
 import { FunctionComponent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Memo, MemoGetter, MemoSetter, Signal, nextTick } from 'vait'
-import './index.scss'
+import ClipboardJS from 'clipboard'
 
+import './index.scss'
 import PhotoBox, { Props as PhotoBoxProps, CoverClickEvent, Dimension, DimensionUnknown, postDimesions } from 'web/components/PhotoBox'
 
 import useSafeState from 'web/hooks/useSafeState'
@@ -9,6 +10,43 @@ import { excludeByProperty, findListByProperty, removeListItemByIdx, reverseList
 import { AppCriticalError } from 'web/App'
 import { Item, ItemID } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
+import { useMounted } from 'web/utils'
+
+function useCopyIdButton(item: Item) {
+  const [, onlyInMount] = useMounted()
+  const [copied, setCopied] = useState(false)
+
+  const item_id = useMemo(() => `${item.id}`, [item.id])
+
+  useEffect(() => {
+    const clip = new ClipboardJS(`.cpy-${item_id}`, {
+      text: () => `${item_id}`,
+    });
+    clip.on('success', () => {
+      setCopied(true)
+      setTimeout(onlyInMount(() => setCopied(false)), 3000)
+    })
+    return () => clip.destroy()
+  }, [item_id, onlyInMount])
+
+  return (
+    <button className={`cpy-${item_id}`}>{
+      useMemo(() => {
+        return copied ? `${item_id} copied!` : 'copy item_id'
+      }, [copied, item_id])
+    }</button>
+  )
+}
+
+function AppendNode({
+  item
+}: { item: Item }) {
+  const node_copy_btn = useCopyIdButton(item)
+  return (<>
+    <a href={`https://hitomi.la/search.html?language%3Ajapanese%20${encodeURIComponent(item.title)}`} target="_blank" rel="noopener noreferrer">search in hitomi</a>
+    {node_copy_btn}
+  </>)
+}
 
 type Pos = {
   top: string
@@ -121,6 +159,7 @@ export default (props: Props) => {
                   type: box_type,
                   vertial_gutter,
                   box_width,
+                  appendNode: <AppendNode item={item} />,
                   // show_vote_button: show_vote_button,
                   hideMember: true, // !photo.member,
                   vote_button_status: (
