@@ -1,4 +1,5 @@
 import readline from 'readline'
+import { Memo } from 'vait'
 
 export function myConfirm(
   message: string,
@@ -33,6 +34,10 @@ export async function processingStatus<
   updateStatus(s: string): void
   done(s: string): void
 }) => Promise<R>): Promise<R> {
+  const [needRefresh, setNeedRefresh] = Memo(true)
+
+  const [getText, setText] = Memo('')
+
   function fillString(input: string): string {
     const { columns } = process.stdout
     const out: string[] = []
@@ -42,21 +47,31 @@ export async function processingStatus<
     return out.join('')
   }
 
-  function updateStatus(string: string) {
-    process.stdout.clearLine(-1)
-    process.stdout.cursorTo(0)
-    process.stdout.write(`${fillString(string)}`)
+  function render() {
+    if (needRefresh()) {
+      process.stdout.clearLine(-1)
+      process.stdout.cursorTo(0)
+      process.stdout.write(getText())
+      setNeedRefresh(false)
+    }
+  }
+
+  const interval_handler = setInterval(render, 500)
+
+  function updateStatus(new_text: string) {
+    setText(fillString(new_text))
+    setNeedRefresh(true)
   }
 
   function done(string: string) {
-    updateStatus(`\n${string}`)
+    process.stdout.write(`\n${string}`)
   }
 
   try {
-    const return_val = await task({ updateStatus, done })
-    return return_val
-  } catch (err) {
-    process.stdout.write('\n')
-    throw err
+    return (
+      await task({ updateStatus, done })
+    )
+  } finally {
+    clearInterval(interval_handler)
   }
 }
