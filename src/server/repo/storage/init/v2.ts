@@ -224,6 +224,7 @@ export function itemPoolStorage(storage_path: string) {
   return (
     InitStorage<ItemID, Item>('item', storage_path, raw => {
       const item_raw = JSON.parse(raw) as Item_raw
+      item_raw.title = item_raw.title.normalize('NFC')
       return parseRawItem(item_raw)
     })
   )
