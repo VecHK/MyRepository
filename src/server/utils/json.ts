@@ -12,11 +12,11 @@ export async function readJSON<D extends unknown>(json_path: string) {
     try {
       const js_object = JSON.parse(json_string) as JSONObject
       return js_object as D
-    } catch (err) {
-      throw new Error(`${json_path}解析失败`)
+    } catch (cause) {
+      throw new Error(`${json_path}解析失败`, { cause })
     }
-  } catch (err) {
-    throw new Error(`${json_path}读取失败`)
+  } catch (cause) {
+    throw new Error(`${json_path}读取失败`, { cause })
   }
 }
 
