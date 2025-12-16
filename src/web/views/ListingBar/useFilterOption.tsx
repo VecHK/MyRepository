@@ -312,7 +312,7 @@ export default function useFilterOption(init: {
       const { input, invert } = getValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`标签名含有：${input}`}
+          children={`标签名${invert ? '不' : ''}含有：${input}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
