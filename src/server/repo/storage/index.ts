@@ -33,7 +33,7 @@ export function ApplyItemStorage({
     has_failure = new Error(`item storage ${type} failure(id=${id})`, { cause })
   })
 
-  const [itemPool, tagOp, setItemPool] = PoolOperation<ItemPool, Item>(
+  const [itemPool, itemOp, setItemPool] = PoolOperation<ItemPool, Item>(
     item_pool,
     (opfn, prev) => {
       if (has_failure) {
@@ -75,7 +75,7 @@ export function ApplyItemStorage({
       }
     }
   )
-  return [itemPool, tagOp, setItemPool] as const
+  return [itemPool, itemOp, setItemPool] as const
 }
 
 export function ApplyTagStorage({
