@@ -45,46 +45,45 @@ test('写入是原子操作', async () => {
 })
 
 function virtualDriver(): Driver<ItemID, Item> {
-  function processing() {
-    return timeout( Math.floor(Math.random() * 10) )
+  function Delay<A, R>(fn: (...args: A[]) => R): (...args: A[]) => Promise<R> {
+    return (...args) => (
+      timeout( Math.floor(Math.random() * 10) )
+        .then(() => fn(...args))
+    )
   }
 
   const map = new Map<ItemID, Item>()
 
   return {
-    async readRaw(id) {
-      await processing()
+    readRaw: Delay((id) => {
       const item = map.get(id)
-      if (item !== undefined) {
-        return JSON.stringify(item)
-      } else {
+      if (item === undefined) {
         throw Error('item notfound')
+      } else {
+        return JSON.stringify(item)
       }
-    },
-    async create(item) {
-      await processing()
+    }),
+    create: Delay((item) => {
       if (map.has(item.id)) {
         throw Error('item exists')
       } else {
         map.set(item.id, item)
       }
-    },
-    async delete(id) {
-      await processing()
+    }),
+    delete: Delay((id) => {
       if (!map.has(id)) {
         throw Error('item notfound')
       } else {
         map.delete(id)
       }
-    },
-    async update(item) {
-      await processing()
+    }),
+    update: Delay((item) => {
       if (!map.has(item.id)) {
         throw Error('item notfound')
       } else {
         map.set(item.id, item)
       }
-    },
+    }),
   }
 }
 
@@ -109,7 +108,6 @@ test('随机写入', async () => {
   expect(itemPool().latest_id).toBe(500)
 
   for (const item of itemPool().map.values()) {
-    // const id = i + 1
     const raw = await itemStorageQueue.driver.readRaw(item.id)
     const raw_item = JSON.parse(raw) as Item_raw
     expect( raw_item.id ).toBe(item.id)
