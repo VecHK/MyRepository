@@ -4,7 +4,7 @@ import type { Item, ItemID } from '../../server/core/Item'
 import { KeyboardEventHandler, useCallback, useEffect, useState } from 'react'
 import { fileId2Url, requestAction } from 'web/api/action'
 import Select from 'react-select'
-import { Sequence } from 'vait'
+import { Sequence } from 'vait/legacy'
 import useSWR from 'swr'
 
 export default function SideBarView(props: {

@@ -1,5 +1,5 @@
 import readline from 'readline'
-import { Memo } from 'vait'
+import { Memo } from 'vait/legacy'
 
 export function myConfirm(
   message: string,

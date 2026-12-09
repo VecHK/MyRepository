@@ -1,6 +1,6 @@
 import React, { ReactNode, useEffect, useRef } from 'react'
 import { thunkify, curry, pipe } from 'ramda'
-import { Memo } from 'vait'
+import { Memo } from 'vait/legacy'
 
 import './index.scss'
 

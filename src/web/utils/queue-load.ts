@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Wait, Memo, Signal, nextTick } from 'vait'
+import { Wait, Signal, nextMicrotask } from 'vait'
+import { Memo } from 'vait/legacy'
 import { findListByProperty, removeListItemByIdx } from './common'
 
 import download from './download'
@@ -170,7 +171,7 @@ export function QueueLoad() {
       if (idx === -1) {
         const p = (priority === undefined) ? 1 : priority
         setQueue(addTask(queue, { src, priority: p }))
-        nextTick().then(startLoad)
+        nextMicrotask().then(startLoad)
       } else {
         const task = queue[idx]
         setQueue(

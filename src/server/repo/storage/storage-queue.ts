@@ -1,7 +1,7 @@
 // import { ItemID } from 'server/core/Item'
-// import { Memo, Queue, Wait } from 'vait'
+// import { Memo, Queue, Wait } from 'vait/legacy'
 
-import { QueuePool } from 'vait'
+import { QueuePool } from 'vait/legacy'
 
 // QueuePool<ItemID>()
 

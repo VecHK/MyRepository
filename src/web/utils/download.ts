@@ -1,4 +1,4 @@
-import { OutterPromise } from 'vait'
+import { OuterPromise } from 'vait'
 
 export type Args = {
   url: string
@@ -19,7 +19,7 @@ function DEngine({
   onFailure = () => undefined,
   onEnd = () => undefined
 }: Args) {
-  const [resolve, reject, promise] = OutterPromise<Blob>()
+  const [resolve, reject, promise] = OuterPromise<Blob>()
 
   const xhr = new XMLHttpRequest()
   xhr.onprogress = e => {

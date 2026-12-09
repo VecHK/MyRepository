@@ -1,4 +1,4 @@
-import { Memo } from 'vait'
+import { Memo } from 'vait/legacy'
 import Immutable from 'immutable'
 import { Tag, TagID } from './Tag'
 import { TagPool, deleteTag } from './TagPool'

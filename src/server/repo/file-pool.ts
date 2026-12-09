@@ -3,7 +3,7 @@ import path from 'path'
 import { FileID, name2number, parseFileID } from '../core/File'
 import { curry, partial, pipe } from 'ramda'
 import pathExists, { checkDirectory, initDirectory, initDirectorySync, prepareWriteDirectory } from '../utils/directory'
-import { Memo, Sequence, concurrentMap } from 'vait'
+import { Memo, Sequence, concurrentMap } from 'vait/legacy'
 import { ItemPool, collectReferencedFileIds } from '../core/ItemPool'
 
 export const __FILE_POOL_SPLIT_INTERVAL__ = 2_000

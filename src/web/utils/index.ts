@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react'
-import { Memo } from 'vait'
+import { Memo } from 'vait/legacy'
 
 export function useMounted() {
   const [isMounted, setMounted] = useMemo(() => Memo(false), [])

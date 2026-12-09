@@ -479,7 +479,7 @@ function TitleFilterInput({
 
 import Select from 'react-select'
 import { requestAction } from 'web/api/action'
-import { Sequence } from 'vait'
+import { Sequence } from 'vait/legacy'
 
 const searching = Sequence()
 

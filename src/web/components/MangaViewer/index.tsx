@@ -4,7 +4,7 @@ import type { Item, ItemID } from 'server/core/Item'
 import './style.scss'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { concurrentMap } from 'vait'
+import { concurrentMap } from 'vait/legacy'
 import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-read'
 
 export type MangaViewerDetail = {

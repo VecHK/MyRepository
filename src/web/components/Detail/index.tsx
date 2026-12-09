@@ -1,4 +1,4 @@
-import { Timer, nextTick, timeout } from 'vait'
+import { Timer, timeout } from 'vait'
 import React, { useRef, useEffect, useState } from 'react'
 import useDisableScroll from 'web/hooks/useDisableScroll'
 
@@ -130,32 +130,45 @@ export default ({ detail, onCancel = () => undefined }: {
       setTouchStart(null)
       setOpacity(0)
 
-      let secondTimer: any
+      let second_timer: ReturnType<typeof Timer> | undefined
 
-      const cancelTimer = Timer(382, () => {
+      const timer = Timer(Date.now, () => {
         setThumbUrl('')
         setSourceUrl('')
         setFromPos(null)
         setToPos(null)
         setImageFrameTransition(false)
 
-        secondTimer = Timer(382, () => {
+        second_timer = Timer(Date.now, () => {
           setIsShow(false)
         })
+        second_timer.reset(382)
       })
+      timer.reset(382)
 
       return () => {
-        cancelTimer()
-        if (secondTimer) secondTimer()
+        timer.cancel()
+        second_timer?.cancel()
       }
     }
   }, [detail])
 
   useEffect(() => {
-    let cancelTimer, cancelNextTickTimer
+    let next_tick_timer: ReturnType<typeof Timer> | undefined
+    let timer: ReturnType<typeof Timer> | undefined
+    let canceled = false
+
     if (isShow && fromPos && detail && imageFrameTransition) {
-      window.requestAnimationFrame(() => {
-        cancelNextTickTimer = Timer(0, () => {
+      const raf_id = window.requestAnimationFrame(() => {
+        if (canceled) {
+          return
+        }
+
+        next_tick_timer = Timer(Date.now, () => {
+          if (canceled) {
+            return
+          }
+
           setOpacity(1)
           setToPos({
             ...calcImageFullScreenPos({
@@ -164,16 +177,20 @@ export default ({ detail, onCancel = () => undefined }: {
             }),
           })
 
-          cancelTimer = Timer(382, () => {
+          timer = Timer(Date.now, () => {
             setImageFrameTransition(false)
           })
+          timer.reset(382)
         })
+        next_tick_timer.reset(0)
       })
 
       return () => {
+        canceled = true
+        window.cancelAnimationFrame(raf_id)
         setImageFrameTransition(false)
-        if (cancelNextTickTimer) cancelNextTickTimer()
-        if (cancelTimer) cancelTimer()
+        next_tick_timer?.cancel()
+        timer?.cancel()
       }
     }
   }, [isShow, detail, fromPos, imageFrameTransition])

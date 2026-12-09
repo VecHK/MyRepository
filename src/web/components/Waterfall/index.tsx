@@ -1,5 +1,6 @@
 import { FunctionComponent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Memo, MemoGetter, MemoSetter, Signal, nextTick } from 'vait'
+import { Signal } from 'vait'
+import { Memo, MemoGetter, MemoSetter } from 'vait/legacy'
 import ClipboardJS from 'clipboard'
 
 import './index.scss'

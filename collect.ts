@@ -43,7 +43,8 @@ import { pipeline, Stream } from 'node:stream'
 import { PassThrough } from 'stream'
 import NodeFormData from 'form-data'
 import { sizeNormalize } from './src/server/utils/generate-image'
-import { concurrentMap, timeout, Timer } from 'vait'
+import { concurrentMap } from 'vait/legacy'
+import { Timer, timeout } from 'vait'
 // import got from 'got'
 
 // localGenerateThumbAndUpload(`231144.webp` as FileID).then(result => {
@@ -208,21 +209,25 @@ async function requestAction<N extends ActionName>(
 
   try {
     const controller = new AbortController()
-    const cancelTimer = Timer(5 * 60_000, () => controller.abort())
+    const timer = Timer(Date.now, () => controller.abort())
+    timer.reset(5 * 60_000)
 
-    const res = await fetch(`${server_api_url}/action`, {
-      method: 'POST',
-      signal: controller.signal,
-      body: JSON.stringify({ action, payload }),
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json'
-      },
-    })
+    try {
+      const res = await fetch(`${server_api_url}/action`, {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({ action, payload }),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json'
+        },
+      })
 
-    const data: D = await res.json()
-    cancelTimer()
-    return data
+      const data: D = await res.json()
+      return data
+    } finally {
+      timer.cancel()
+    }
   } catch (cause) {
     throw new RequestActionError(action, { cause })
   }
