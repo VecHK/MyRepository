@@ -6,3 +6,9 @@
 /storage
 .eslintcache
 .DS_Store
+/src copy
+.env*.local
+/src/web/assets/Meyrin.ttf
+/src/web/assets/Meyrin.woff
+/src/web/assets/bg.png
+/src/web/assets/zpix.ttf
