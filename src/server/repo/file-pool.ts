@@ -117,9 +117,9 @@ async function collectUnReferencedFiles(
       const file_path_list = await getDirectoryFileRecursive(split_path)
       return file_path_list.filter(p => {
         const file_id = path.basename(p) as FileID
-        const not_ref = !refs.has(file_id)
-        foundCallback(p, not_ref)
-        return not_ref
+        const notfound = !refs.has(file_id)
+        foundCallback(p, notfound)
+        return notfound
       })
     } else {
       return []

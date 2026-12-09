@@ -33,10 +33,10 @@ async function cleanUnreferencedFilesCommand(
   const UnReferencedFiles = await processingStatus(({ updateStatus }) => (
     repo.file_pool.collectUnReferencedFiles(
       itemPool(),
-      (file, not_ref) => {
+      (file, notfound) => {
         searching_count += 1
         updateStatus(`正在搜索文件(${searching_count})`)
-        if (not_ref) {
+        if (notfound) {
           console.log(`\n发现未引用文件: ${file}`)
         }
       }
