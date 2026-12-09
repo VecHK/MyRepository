@@ -6,6 +6,10 @@ import { fileId2Url, requestAction } from 'web/api/action'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { concurrentMap } from 'vait/legacy'
 import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-read'
+import {
+  getTouchDistance,
+  shouldCloseFromPinch,
+} from './pinch'
 
 export type MangaViewerDetail = {
   direction: 'rtl' | 'ltr'
@@ -61,6 +65,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   const restore_frame_ref = useRef<number | null>(null)
   const restoring_ref = useRef(false)
   const restored_ref = useRef(false)
+  const closing_ref = useRef(false)
   const [initial_page, setInitialPage] = useState<ItemID | null>(null)
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
@@ -247,6 +252,20 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }
   }, [persistPage])
 
+  const requestClose = useCallback(() => {
+    if (closing_ref.current) {
+      return
+    }
+    closing_ref.current = true
+    flushSave()
+    onCancel()
+  }, [flushSave, onCancel])
+
+  const request_close_ref = useRef(requestClose)
+  useEffect(() => {
+    request_close_ref.current = requestClose
+  }, [requestClose])
+
   useEffect(() => {
     return () => {
       flushSave()
@@ -308,14 +327,78 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     function onKeyDown(ev: KeyboardEvent) {
       if (ev.key === 'Escape') {
         ev.preventDefault()
-        flushSave()
-        onCancel()
+        requestClose()
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [flushSave, onCancel])
+  }, [requestClose])
+
+  useEffect(() => {
+    const viewer = viewer_ref.current
+    if (viewer === null) {
+      return
+    }
+
+    let start_distance: number | null = null
+
+    function onTouchStart(ev: TouchEvent) {
+      if (ev.touches.length !== 2) {
+        start_distance = null
+        return
+      }
+      start_distance = getTouchDistance(
+        ev.touches[0],
+        ev.touches[1],
+      )
+    }
+
+    function onTouchMove(ev: TouchEvent) {
+      if (ev.touches.length !== 2) {
+        start_distance = null
+        return
+      }
+
+      // 阻止 Safari 把双指缩放当成浏览器页面缩放。
+      if (ev.cancelable) {
+        ev.preventDefault()
+      }
+
+      const current_distance = getTouchDistance(
+        ev.touches[0],
+        ev.touches[1],
+      )
+      // 第二根手指稍微晚一点加入时，以第一次双指移动作为起点。
+      if (start_distance === null) {
+        start_distance = current_distance
+        return
+      }
+
+      if (shouldCloseFromPinch(start_distance, current_distance)) {
+        start_distance = null
+        request_close_ref.current()
+      }
+    }
+
+    function onTouchEnd(ev: TouchEvent) {
+      if (ev.touches.length < 2) {
+        start_distance = null
+      }
+    }
+
+    viewer.addEventListener('touchstart', onTouchStart, { passive: true })
+    viewer.addEventListener('touchmove', onTouchMove, { passive: false })
+    viewer.addEventListener('touchend', onTouchEnd)
+    viewer.addEventListener('touchcancel', onTouchEnd)
+
+    return () => {
+      viewer.removeEventListener('touchstart', onTouchStart)
+      viewer.removeEventListener('touchmove', onTouchMove)
+      viewer.removeEventListener('touchend', onTouchEnd)
+      viewer.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [])
 
   useEffect(() => {
     if (!loaded) { return }

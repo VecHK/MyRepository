@@ -12,6 +12,7 @@
   direction: rtl;
   writing-mode: vertical-rl;
   overflow-y: hidden;
+  touch-action: pan-x;
 }
 
 .manga-page {
