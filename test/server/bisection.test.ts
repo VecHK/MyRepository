@@ -1,7 +1,7 @@
 import assert from 'node:assert'
 
 import { insert } from 'ramda'
-import { bisection, bisectionCallback } from '../src/server/utils/bisection'
+import { bisection, bisectionCallback } from '../../src/server/utils/bisection'
 
 function range(start: number, end: number) {
   const list: number[] = []

@@ -1,13 +1,13 @@
 import assert from 'node:assert'
 
-import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../src/server/core/ItemPool'
-import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../src/server/core/Item'
-import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../src/server/core/TagPool'
-import { TagID, tagID } from '../src/server/core/Tag'
+import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
+import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../../src/server/core/Item'
+import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../../src/server/core/TagPool'
+import { TagID, tagID } from '../../src/server/core/Tag'
 import { timeout } from 'vait'
 import { last, partial, range } from 'ramda'
 import { ItemOperation, TagOperation, createForm, generateRawItems } from './common'
-import { deleteTagAndUpdateItemsOperate } from '../src/server/core/Pool'
+import { deleteTagAndUpdateItemsOperate } from '../../src/server/core/Pool'
 
 beforeEach(() => {
   // fs.rmSync(config_object.storage_path, { recursive: true, force: true });

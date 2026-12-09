@@ -1,9 +1,9 @@
 /coverage
 /build
 /node_modules
-/test/init/storage
-/test/file-pool/storage
-/test/storage/test-path
+/test/server/init/storage
+/test/server/file-pool/storage
+/test/server/storage/test-path
 /storage
 .eslintcache
 .DS_Store
