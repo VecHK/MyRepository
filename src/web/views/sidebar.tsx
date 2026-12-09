@@ -1,5 +1,6 @@
-import { Tag, TagID, tagID } from 'server/core/Tag'
-import { Item, ItemID } from '../../server/core/Item'
+import { tagID } from 'server/core/Tag'
+import type { Tag, TagID } from 'server/core/Tag'
+import type { Item, ItemID } from '../../server/core/Item'
 import { KeyboardEventHandler, useCallback, useEffect, useState } from 'react'
 import { fileId2Url, requestAction } from 'web/api/action'
 import Select from 'react-select'

@@ -1,5 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const assert = require('power-assert')
+import assert from 'node:assert'
 
 import { insert } from 'ramda'
 import { bisection, bisectionCallback } from '../src/server/utils/bisection'

@@ -1,4 +1,4 @@
-import { FileID } from './File'
+import type { FileID } from './File'
 import { Tag, TagID } from './Tag'
 
 import ID, { Id } from './ID'

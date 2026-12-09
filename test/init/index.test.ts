@@ -1,7 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const assert = require('power-assert')
+import assert from 'node:assert'
 import request from 'supertest'
 import config_object from './config'
 import { initRepositoryInstance } from '../../src/server/init/repository'
@@ -36,7 +35,7 @@ test('init storage', async () => {
 
 test('init http api', async () => {
   const { config, storage } = await initRepositoryInstance(initConfig(config_object))
-  const app = createApi(config, await initRepositoryInstance(config))
+  const app = createApi(await initRepositoryInstance(config))
 
   await request(app.callback()).get('/')
 })

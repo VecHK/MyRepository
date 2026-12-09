@@ -1,5 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const assert = require('power-assert')
+import assert from 'node:assert'
 
 import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../src/server/core/ItemPool'
 import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../src/server/core/Item'

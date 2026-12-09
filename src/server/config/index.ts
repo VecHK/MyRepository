@@ -1,6 +1,5 @@
 export type Config = {
-  http_api_port: number
-  internal_fileserver_http_port: number
+  http_port: number
   storage_path: string
   filepool_path: string
 }
@@ -9,8 +8,7 @@ export function checkConfigObject(json_obj: any): Config {
   try {
     const read = ReadObjectProperty(json_obj)
     return {
-      http_api_port: read.number('http_api_port'),
-      internal_fileserver_http_port: read.number('internal_fileserver_http_port'),
+      http_port: read.number('http_port'),
       storage_path: read.nonEmptyString('storage_path'),
       filepool_path: read.nonEmptyString('filepool_path'),
     }

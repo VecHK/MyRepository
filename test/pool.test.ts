@@ -1,4 +1,4 @@
-const assert = require('power-assert')
+import assert from 'node:assert'
 import { last, remove, update } from 'ramda'
 import { Item, ItemID, Item_raw, itemID, parseRawItems } from '../src/server/core/Item'
 import { ItemPool, addItem, createItemPool, deleteItem, getItem, updateItem } from '../src/server/core/ItemPool'

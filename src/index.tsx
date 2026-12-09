@@ -2,7 +2,6 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import './index.css'
 import App from './web/App'
-import * as serviceWorker from './web/serviceWorker'
 
 // const VConsole = require('vconsole')
 //   window.vConsole = new VConsole()
@@ -15,11 +14,6 @@ if (mount_el === null) {
 }
 
 // ReactDOM.render(<App />, )
-
-// If you want your app to work offline and load faster, you can change
-// unregister() to register() below. Note this comes with some pitfalls.
-// Learn more about service workers: https://bit.ly/CRA-PWA
-serviceWorker.unregister()
 
 // import('./App').then(AppLoaded => {
 //   import('react-dom/client').then((ReactDOMLoaded) => {

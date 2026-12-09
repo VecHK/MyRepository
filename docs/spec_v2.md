@@ -426,7 +426,7 @@ CREATE INDEX idx_tags_name_lower ON tags(name_lower);
 | POST | `/file/:file_id` | 覆盖文件 |
 | DELETE | `/file/:file_id` | 删除文件 |
 | GET | `/readfile/:file_id` | 获取文件流 |
-| GET | `/files/:file_id` | 静态文件代理 |
+| GET | `/files/:file_id` | 同端口直接返回文件 |
 
 ### 8.2 Action 清单（22 个）
 
@@ -615,11 +615,10 @@ type RepositoryInstance = {
 
 ```typescript
 type Config = {
-  http_api_port:                  number
-  internal_fileserver_http_port:  number
-  database_url:                   string
-  handlers_path:                  string
-  filepool_path:                  string
+  http_port:      number
+  database_url:   string
+  handlers_path:  string
+  filepool_path:  string
 }
 ```
 

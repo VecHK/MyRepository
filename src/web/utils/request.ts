@@ -1,7 +1,9 @@
 import axios, { AxiosResponse } from 'axios'
 
+const rawBase = import.meta.env.VITE_API_PREFIX || import.meta.env.BASE_URL || '/'
+
 const config = {
-  baseURL: process.env.REACT_APP_API_PREFIX,
+  baseURL: rawBase,
   timeout: 100000
 }
 
@@ -83,22 +85,18 @@ function justUseTemplateString(strs: TemplateStringsArray, ...args: (number | st
 export function baseURL(url_strs: TemplateStringsArray, ...args: (number | string)[]) {
   const url = justUseTemplateString(url_strs, ...args)
 
-  const base_url = process.env.REACT_APP_API_PREFIX
-  if (base_url === undefined) {
-    throw new Error('REACT_APP_API_PREFIX missing')
-  } else {
-    if ('/' === base_url[base_url.length - 1]) {
-      if (url[0] === '/') {
-        return `${base_url.slice(0, base_url.length - 1)}${url}`
-      } else {
-        return `${base_url}${url}`
-      }
+  const base_url = rawBase
+  if ('/' === base_url[base_url.length - 1]) {
+    if (url[0] === '/') {
+      return `${base_url.slice(0, base_url.length - 1)}${url}`
     } else {
-      if (url[0] === '/') {
-        return `${base_url}${url}`
-      } else {
-        return `${base_url}/${url}`
-      }
+      return `${base_url}${url}`
+    }
+  } else {
+    if (url[0] === '/') {
+      return `${base_url}${url}`
+    } else {
+      return `${base_url}/${url}`
     }
   }
 }

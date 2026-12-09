@@ -1,16 +1,18 @@
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { Config } from './config'
+import dotenv from 'dotenv'
+import type { Config } from './config'
+import { parseConfig } from './config/env'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+dotenv.config({
+  path: [
+    path.join(project_root, '.env.local'),
+    path.join(project_root, '.env'),
+  ],
+})
 
 export function createConfig(): Config {
-  const storage_path = path.join(__dirname, '../../storage')
-  return {
-    http_api_port: 44998,
-    internal_fileserver_http_port: 44999,
-    storage_path,
-    filepool_path: path.join(storage_path, './files')
-  }
+  return parseConfig(process.env, project_root)
 }

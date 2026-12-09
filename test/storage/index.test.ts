@@ -1,5 +1,7 @@
 import fs from 'fs'
 import path from 'path'
+import { fileURLToPath } from 'url'
+import { vi } from 'vitest'
 import { itemPoolStorage } from '../../src/server/repo/storage/init/v2'
 import { ApplyItemStorage } from '../../src/server/repo/storage'
 import { addItem, createItemPool, getItem, updateItem } from '../../src/server/core/ItemPool'
@@ -8,6 +10,7 @@ import { Item, ItemID, Item_raw, itemID } from '../../src/server/core/Item'
 import { Signal, timeout } from 'vait'
 import { Driver, StorageQueue } from '../../src/server/repo/storage/storage-queue'
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const test_path = path.join(__dirname, './test-path')
 
 beforeEach(() => {
@@ -15,7 +18,7 @@ beforeEach(() => {
   fs.mkdirSync(test_path)
 })
 
-jest.setTimeout(30000)
+vi.setConfig({ testTimeout: 30000 })
 
 test('写入是原子操作', async () => {
   const item_pool = createItemPool([])

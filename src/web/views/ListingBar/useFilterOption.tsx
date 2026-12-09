@@ -1,5 +1,5 @@
-import { Tag, TagID } from '../../../server/core/Tag'
-import { FilterGroup, FilterRule, FilterRuleLogic } from '../../../server/core/ItemPool'
+import type { Tag, TagID } from '../../../server/core/Tag'
+import type { FilterGroup, FilterRule, FilterRuleLogic } from '../../../server/core/ItemPool'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { TagOption } from '../sidebar'
 import { ListingOptionModal, OptionNode, optionNode } from '.'

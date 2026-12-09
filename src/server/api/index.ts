@@ -4,11 +4,9 @@ import path from 'path'
 
 import Router from '@koa/router'
 import cors from '@koa/cors'
-import proxy from 'koa-proxies'
 import { koaBody } from 'koa-body'
 import { bodyParser } from '@koa/bodyparser'
 
-import { Config } from '../config'
 import { RepositoryInstance } from '../init/repository'
 
 import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, deleteItem, getItem, idList2Items, listingItemAdvanced, listingItemSimple, select, updateItem } from '../core/ItemPool'
@@ -34,6 +32,36 @@ function backData(
   status: number = 200
 ) {
   Object.assign(ctx, { status, body: JSON.stringify(body) })
+}
+
+function filePathFor(repo_inst: RepositoryInstance, file_id: string): string | null {
+  try {
+    const file_path = path.resolve(repo_inst.file_pool.getFilePath(file_id as FileID))
+    const root = path.resolve(repo_inst.file_pool.filepool_path)
+    if (file_path !== root && !file_path.startsWith(`${root}${path.sep}`)) {
+      return null
+    }
+    return file_path
+  } catch {
+    return null
+  }
+}
+
+async function sendFile(
+  ctx: Koa.ParameterizedContext<Koa.DefaultState, Koa.DefaultContext, any>,
+  file_path: string,
+  cache: boolean,
+) {
+  const stat = await fs.promises.stat(file_path).catch(() => null)
+  if (stat === null || !stat.isFile()) {
+    ctx.throw(404)
+  }
+  if (cache) {
+    ctx.set('Cache-Control', 'public, max-age=31536000, immutable')
+  }
+  ctx.set('Content-Length', String(stat.size))
+  ctx.type = path.extname(file_path)
+  ctx.body = fs.createReadStream(file_path)
 }
 
 function singleUploadRouter(
@@ -138,20 +166,36 @@ function singleUploadRouter(
     }
   })
 
+  router.get('files/:file_id', async ctx => {
+    const { file_id } = ctx.params
+    if (typeof file_id !== 'string' || file_id.length === 0) {
+      ctx.throw(400)
+    }
+    const file_path = filePathFor(repo_inst, file_id)
+    if (file_path === null) {
+      ctx.throw(404)
+      return
+    }
+    await sendFile(ctx, file_path, true)
+  })
+
   router.get('readfile/:file_id', async ctx => {
     const { file_id } = ctx.params
-    if ( typeof file_id === 'string' ) {
-      const file_path = repo_inst.file_pool.getFilePath(file_id as FileID)
-      const stream = fs.createReadStream(file_path)
-      ctx.body = stream
+    if (typeof file_id !== 'string' || file_id.length === 0) {
+      ctx.throw(400)
     }
+    const file_path = filePathFor(repo_inst, file_id)
+    if (file_path === null) {
+      ctx.throw(404)
+      return
+    }
+    await sendFile(ctx, file_path, false)
   })
 
   return router
 }
 
 export function createApi(
-  config: Config,
   repo_inst: RepositoryInstance
 ) {
   const app = new Koa()
@@ -160,16 +204,6 @@ export function createApi(
   app.use(cors({
     // allowMethods: `GET,HEAD,PUT,POST,DELETE,PATCH,OPTIONS`
   }))
-
-  // 要放在 bodyParser 前面
-  app.use(proxy('/files/:file_id', (params, ctx) => {
-    return {
-      target: `http://127.0.0.1:${config.internal_fileserver_http_port}`,
-      changeOrigin: true,
-      rewrite: () => repo_inst.file_pool.fileBasePath(params.file_id as any),
-      logs: true
-    }})
-  )
 
   const upload_router = singleUploadRouter(repo_inst)
   router.use('/', upload_router.routes(), upload_router.allowedMethods())

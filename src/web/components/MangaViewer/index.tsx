@@ -1,5 +1,6 @@
-import { FileID } from 'server/core/File'
-import { Item, ItemID, itemID } from 'server/core/Item'
+import type { FileID } from 'server/core/File'
+import { itemID } from 'server/core/Item'
+import type { Item, ItemID } from 'server/core/Item'
 import './style.scss'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

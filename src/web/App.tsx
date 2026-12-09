@@ -53,9 +53,9 @@ function AppInner() {
   return (
     <div className="app">
     {
-      process.env.REACT_APP_BUILD_DESCRIPTION && process.env.REACT_APP_BUILD_DESCRIPTION.length && (
+      import.meta.env.VITE_BUILD_DESCRIPTION && import.meta.env.VITE_BUILD_DESCRIPTION.length && (
         <pre className="build-description">
-          <code>{ process.env.REACT_APP_BUILD_DESCRIPTION }</code>
+          <code>{ import.meta.env.VITE_BUILD_DESCRIPTION }</code>
         </pre>
       )
     }

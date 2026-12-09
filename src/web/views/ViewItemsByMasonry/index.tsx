@@ -12,7 +12,7 @@ import {
   Props as PhotoBoxProps,
 } from 'web/components/PhotoBox'
 import useSafeState from 'web/hooks/useSafeState'
-import { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from 'server/core/Item'
 
 function getViewportWidth() {
   const { innerWidth } = window

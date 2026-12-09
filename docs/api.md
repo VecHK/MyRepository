@@ -4,15 +4,15 @@
 
 ### 1.1 Base URL
 
-由配置文件中的 `http_api_port` 决定：
+由环境变量 `HTTP_PORT` 决定；前端、API 与文件共用同一个端口：
 
 ```
 http://<host>:<port>/
 ```
 
 默认示例：
-- 开发环境：`http://10.0.0.6:44998/`
-- 生产环境（反代后）：`/torzo-gallery-server/`
+- 开发环境：`http://localhost:44998/`（`npm run dev-server`，Vite middleware 同端口）
+- 生产环境：`http://localhost:44998/`（`npm run start-server`，同端口提供 `build/`）
 
 ### 1.2 API 端点概览
 
@@ -23,7 +23,7 @@ http://<host>:<port>/
 | POST | `/file/:file_id` | 覆盖已有文件 |
 | DELETE | `/file/:file_id` | 删除文件 |
 | GET | `/readfile/:file_id` | 获取文件流 |
-| GET | `/files/:file_id` | 获取文件（静态服务代理，用于浏览器直接访问） |
+| GET | `/files/:file_id` | 获取文件（同端口直接从文件池返回） |
 
 ### 1.3 响应格式
 
@@ -491,13 +491,13 @@ GET /readfile/0.jpg
 
 ---
 
-### 6.5 GET /files/:file_id — 静态服务代理
+### 6.5 GET /files/:file_id — 直接读取文件
 
 ```
 GET /files/0.jpg
 ```
 
-通过 `koa-proxies` 代理到内部的 `serve-handler` 静态文件服务，支持目录列表浏览。
+由 Koa 直接从 `FILEPOOL_PATH` 读取并返回，带 `Content-Type`、`Content-Length` 和长缓存；不存在的文件返回 404。
 
 ---
 

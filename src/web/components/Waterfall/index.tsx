@@ -8,7 +8,7 @@ import PhotoBox, { Props as PhotoBoxProps, CoverClickEvent, Dimension, Dimension
 import useSafeState from 'web/hooks/useSafeState'
 import { excludeByProperty, findListByProperty, removeListItemByIdx, reverseList } from 'web/utils/common'
 import { AppCriticalError } from 'web/App'
-import { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
 import { useMounted } from 'web/utils'
 

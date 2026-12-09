@@ -24,7 +24,8 @@ MyRepository 是一个**自托管的媒体资源仓库系统**，用于管理图
 | 数据不可变 | immutable v4 | 所有集合结构不可变 |
 | 函数式工具 | ramda v0.30 | curry, partial, pipe, sort 等 |
 | 异步工具 | vait | Memo, Wait, Sequence, Queue, concurrentMap, QueuePool |
-| 前端 | React 18 + axios | Web 管理界面 |
+| 前端 | React 18 + Vite 6 + axios | Web 管理界面 |
+| 测试 | Vitest 3 | 单元测试 |
 | 持久化 | 本地 JSON 文件 + 文件系统 | 版本化目录存储 |
 
 ---
@@ -1052,15 +1053,15 @@ constructNewItem(id, create_form):
 | POST | `/file/:file_id` | koaBody multipart | 覆盖已有文件 |
 | DELETE | `/file/:file_id` | 直接处理 | 删除文件 |
 | GET | `/readfile/:file_id` | fs.createReadStream | 返回文件流 |
-| GET | `/files/:file_id` | koa-proxies 代理 | 静态文件服务（用于浏览器） |
+| GET | `/files/:file_id` | fs.createReadStream | 同一端口直接返回文件 |
 
 ### 14.2 中间件栈
 
 ```
-cors → proxy(/files/:file_id) → bodyParser → router
+cors → bodyParser → router（含 /action、/file、/files、/readfile）
 ```
 
-重要：`proxy(/files/:file_id)` 必须在 `bodyParser` 之前，否则 bodyParser 会消费文件代理请求的请求体。
+`/files/:file_id` 直接由 Koa 从文件池读取并返回，不再经过代理或第二个端口。
 
 ### 14.3 ActionRoute 分发
 
@@ -1084,13 +1085,14 @@ backData(ctx, body, status):    // 成功：status + JSON.stringify(body)
 backFail(ctx, status, message):  // 失败：status + JSON.stringify({ message })
 ```
 
-### 14.5 静态文件的跨端口架构
+### 14.5 单端口统一服务
 
-API 服务和静态文件服务运行在两个不同的 HTTP 端口上：
-- `http_api_port` → Koa API 服务（处理 /action、/file 等）
-- `internal_fileserver_http_port` → 内部的 `serve-handler` 静态文件服务（处理文件输出）
+API、文件与前端页面运行在同一个 HTTP 端口上（`HTTP_PORT`）：
+- `/action`、`/file`、`/files/:file_id`、`/readfile/:file_id` → Koa；
+- 开发模式：其余请求交给同进程的 Vite middleware（含 HMR）；
+- 生产模式：其余请求由 Koa 返回 `build/` 静态文件，未命中的前端路由回退到 `index.html`。
 
-文件代理路由 `GET /files/:file_id` 通过 `koa-proxies` 将请求转发到内部文件服务，实现了 API 和文件的统一端口入口（浏览器只需访问 API 端口即可同时获取 API 数据和文件）。
+`GET /files/:file_id` 直接从 `filepool_path` 读取文件，不再有内部文件服务器或代理端口。
 
 ### 14.6 文件上传流程
 
@@ -1157,11 +1159,12 @@ POST `/file` 的完整上传流程：
      └── 调用 callback → createServerApi()
 
 3. createServerApi(config, repo)
-     ├── createApi(config, repo) → Koa app
-     ├── http.createServer(serveHandler) → 内部文件服务器
-     ├── fileserver.listen(internal_fileserver_http_port)
-     ├── app.listen(http_api_port) → API 服务
-     └── 服务就绪，等待请求
+     ├── createApi(repo) → Koa app（API + /files + /readfile）
+     ├── NODE_ENV=development：同进程创建 Vite middleware（HMR）
+     ├── NODE_ENV=production：挂载 build/ 静态文件 + SPA fallback
+     ├── http.createServer() → 唯一的 HTTP 服务
+     ├── 按 /action、/file、/files、/readfile 前缀分发到 Koa
+     └── server.listen(HTTP_PORT) → 服务就绪
 ```
 
 ### 启动时的进度反馈
@@ -1181,18 +1184,25 @@ POST `/file` 的完整上传流程：
 
 ```typescript
 Config {
-  http_api_port:                  number  // Koa API 服务端口
-  internal_fileserver_http_port:  number  // 内部静态文件服务端口
-  storage_path:                   string  // 持久化存储根目录
-  filepool_path:                  string  // 文件池根目录
+  http_port:      number  // 唯一的 HTTP 服务端口（API + 文件 + 前端）
+  storage_path:   string  // 持久化存储根目录
+  filepool_path:  string  // 文件池根目录（独立配置，不依赖 storage_path）
 }
 ```
 
-配置通过 `checkConfigObject()` 进行运行时校验：
-- `http_api_port` 和 `internal_fileserver_http_port` 必须为 number
-- `storage_path` 和 `filepool_path` 必须为非空字符串
+配置由 `src/server/my-config.ts` 从环境变量读取（`dotenv` 加载仓库根目录的 `.env.local` → `.env`，真实环境变量优先）：
 
-配置文件由 `my-config.ts` 提供（内部实现从环境变量或配置文件读取）。
+| 环境变量 | 说明 |
+|---|---|
+| `HTTP_PORT` | 1–65535 的整数 |
+| `STORAGE_PATH` | 非空路径，相对路径以仓库根为基准 |
+| `FILEPOOL_PATH` | 非空路径，独立于 `STORAGE_PATH` |
+| `VITE_BASE_PATH` | 前端资源 base，默认 `/` |
+| `VITE_API_PREFIX` | 前端 API 前缀，默认 `/`（同源） |
+| `VITE_BUILD_DESCRIPTION` | 前端构建说明 |
+
+- `checkConfigObject()` 仍用于测试/JSON 配置校验（`http_port` 为 number，两个路径为非空字符串）；
+- `NODE_ENV` 由 npm scripts 设置：`development` 使用 Vite middleware，`production` 提供 `build/` 静态文件。
 
 ---
 
@@ -1200,8 +1210,10 @@ Config {
 
 | 命令 | 入口 | 说明 |
 |------|------|------|
-| `npm run start-server` | `src/server/main.ts` | 启动服务（一次性） |
-| `npm run dev-server` | `src/server/main.ts` | 启动服务（watch 模式） |
+| `npm run dev-server` | `src/server/main.ts` | 开发服务：单端口 + Vite middleware + HMR（watch `src/server`） |
+| `npm run build-front` | Vite | 构建前端到 `build/` |
+| `npm run start-server` | `src/server/main.ts` | 生产服务：单端口 + `build/` 静态文件（需先 build） |
+| `npm run start` | 组合命令 | `build-front` 后启动生产服务 |
 | `npm run clean` | `src/server/commands/clean.ts` | 清理文件池中孤立文件 |
 | `npm run update-storage` | `src/server/commands/update-storage.ts` | 升级存储版本格式 |
-| `npm run test` | jest | 运行测试 |
+| `npm test` | Vitest | 运行测试 |

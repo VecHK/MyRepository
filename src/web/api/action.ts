@@ -1,9 +1,9 @@
 import request, { baseURL } from 'web/utils/request'
-import { FilterRule } from 'server/core/ItemPool'
-import { Item } from 'server/core/Item'
-import { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
-import { FileID } from 'server/core/File'
-import { ImageDimession } from 'server/utils/generate-image'
+import type { FilterRule } from 'server/core/ItemPool'
+import type { Item } from 'server/core/Item'
+import type { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
+import type { FileID } from 'server/core/File'
+import type { ImageDimession } from 'server/utils/generate-image'
 
 Object.assign(window, { requestAction })
 
