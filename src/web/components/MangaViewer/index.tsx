@@ -9,7 +9,14 @@ import { concurrentMap } from 'vait/legacy'
 import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-read'
 import ScrollContentLayer from './ScrollContentLayer'
 import PageContentLayer from './PageContentLayer'
-import MangaUiLayout, { type ReaderMode } from './MangaUiLayout'
+import MangaUiLayout from './MangaUiLayout'
+import type { ReaderMode, ViewerImage } from './types'
+import {
+  DEFAULT_READER_SETTINGS,
+  loadReaderSettings,
+  saveReaderSettings,
+  type ReaderSettings,
+} from './settings'
 import {
   buildSpreads,
   findOffsetPageIndex,
@@ -22,7 +29,6 @@ import {
   getPointerZone,
   isPointInExpandedRect,
 } from './ui-controls'
-import type { ViewerImage } from './types'
 import './style.scss'
 
 export type MangaViewerDetail = {
@@ -60,15 +66,47 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   const [loaded, setLoaded] = useState(false)
   const [scroll_number, setScrollNumber] = useState(0)
   const [images, setImages] = useState<ViewerImage[]>([])
-  const [mode, setMode] = useState<ReaderMode>('scroll')
+  const [reader_settings, setReaderSettings] = useState<ReaderSettings>(() => {
+    try {
+      return loadReaderSettings(window.localStorage)
+    } catch {
+      return { ...DEFAULT_READER_SETTINGS }
+    }
+  })
+  const {
+    mode,
+    single_page_mode,
+  } = reader_settings
+  const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
   const [current_page_id, setCurrentPageId] = useState<ItemID | null>(null)
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
     height: window.innerHeight,
   })
-  const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
-  const [single_page_mode, setSinglePageMode] = useState(false)
   const [ui_visible, setUiVisible] = useState(false)
+
+  useEffect(() => {
+    try {
+      saveReaderSettings(window.localStorage, reader_settings)
+    } catch {
+      // localStorage 不可用时只在当前会话内保留设置
+    }
+  }, [reader_settings])
+
+  const setMode = useCallback((next_mode: ReaderMode) => {
+    setReaderSettings(prev => ({ ...prev, mode: next_mode }))
+  }, [])
+
+  const toggleSinglePageMode = useCallback(() => {
+    setReaderSettings(prev => ({
+      ...prev,
+      single_page_mode: !prev.single_page_mode,
+    }))
+  }, [])
+
+  const toggleOffsetPage = useCallback(() => {
+    setOffsetPageEnabled(enabled => !enabled)
+  }, [])
 
   const root_ref = useRef<HTMLDivElement>(null)
   const viewer_ref = useRef<HTMLDivElement>(null)
@@ -654,8 +692,8 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
         offset_page_available={offset_page_index !== null}
         single_page_mode={single_page_mode}
         on_mode_change={setMode}
-        on_toggle_single_page={() => setSinglePageMode(enabled => !enabled)}
-        on_toggle_offset_page={() => setOffsetPageEnabled(enabled => !enabled)}
+        on_toggle_single_page={toggleSinglePageMode}
+        on_toggle_offset_page={toggleOffsetPage}
         on_exit={requestClose}
       />
     </div>

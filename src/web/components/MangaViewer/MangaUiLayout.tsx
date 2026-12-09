@@ -1,6 +1,5 @@
 import type { RefObject } from 'react'
-
-export type ReaderMode = 'scroll' | 'page'
+import type { ReaderMode } from './types'
 
 type Props = {
   visible: boolean
