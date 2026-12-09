@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Item, ItemID, Item_raw, itemID, parseRawItems } from '../server/core/Item'
 import { FilterRule, FilterRuleLogic, ItemIndexedField } from '../server/core/ItemPool'
+import { tagID } from '../server/core/Tag'
 import { fileId2Url, requestAction } from './api/action'
 import moment from 'moment'
 import SideBarView from './views/sidebar'
@@ -63,6 +64,73 @@ function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
       </table>
     </>
   )
+}
+
+async function rankItems() {
+  const ranked_items = await requestAction('listingItemAdvanced', {
+    filter_groups: [{
+      invert: false,
+      logic: 'and',
+      rules: [{
+        input: tagID(60795),
+        logic: 'and',
+        invert: false,
+        name: 'has_tag'
+      }, {
+        input: { name: 'rank', value: '💘💘💘' },
+        logic: 'and',
+        invert: false,
+        name: 'attribute_equal'
+      }]
+    }],
+    sort_by: 'release_date',
+    desc: false,
+    limit: 50,
+  })
+
+  return requestAction('listingItemAdvanced', {
+    filter_groups: [{
+      invert: false,
+      logic: 'and',
+      rules: [{
+        input: 'Viewed',
+        logic: 'and',
+        invert: true,
+        name: '__tagname_contains'
+      }, {
+        input: 'type/manga',
+        logic: 'and',
+        invert: false,
+        name: '__tagname_contains'
+      }]
+    }, {
+      invert: false,
+      logic: 'and',
+      rules: [{
+        input: 'must read',
+        logic: 'or',
+        invert: false,
+        name: '__tagname_contains'
+      }, {
+        input: 'need read',
+        logic: 'or',
+        invert: false,
+        name: '__tagname_contains'
+      }]
+    }, {
+      invert: false,
+      logic: 'and',
+      rules: ranked_items.map<FilterRule>(t => ({
+        input: `author/${t.title}`,
+        logic: 'or',
+        invert: false,
+        name: '__tagname_contains'
+      }))
+    }],
+    sort_by: 'release_date',
+    desc: false,
+    limit: 200,
+  })
 }
 
 type ItemsViewProps = {
@@ -173,6 +241,8 @@ export default function Frame() {
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
 
+  const rankmode_ref = useRef(false)
+
   const [limit] = useState(50)
 
   const [ { sort_by, desc, filter_groups }, listing_bar ] = useListing()
@@ -194,19 +264,29 @@ export default function Frame() {
 
     loading_ref.current = true
     setLoading(true)
-    return requestAction('listingItemAdvanced', {
-      after_id: undefined,
-      filter_groups,
-      sort_by,
-      desc,
-      limit,
-    }).then((new_raw_items) => {
-      setItems(() => {
-        setLoading(false)
-        loading_ref.current = false
-        return parseRawItems(new_raw_items as any as Item_raw[])
+    if (rankmode_ref.current) {
+      return rankItems().then((new_raw_items) => {
+        setItems(() => {
+          setLoading(false)
+          loading_ref.current = false
+          return parseRawItems(new_raw_items as any as Item_raw[])
+        })
       })
-    })
+    } else {
+      return requestAction('listingItemAdvanced', {
+        after_id: undefined,
+        filter_groups,
+        sort_by,
+        desc,
+        limit,
+      }).then((new_raw_items) => {
+        setItems(() => {
+          setLoading(false)
+          loading_ref.current = false
+          return parseRawItems(new_raw_items as any as Item_raw[])
+        })
+      })
+    }
   }, [desc, filter_groups, limit, sort_by])
 
   const [is_appending, setAppending] = useState(false)
@@ -216,6 +296,9 @@ export default function Frame() {
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
       if (loading_ref.current) {
+        return
+      }
+      if (rankmode_ref.current) {
         return
       }
 
@@ -264,6 +347,10 @@ export default function Frame() {
   return (
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
+        onClickAuthorFav={() => {
+          rankmode_ref.current = true
+          refreshItems()
+        }}
         selected_items={selected_items}
         onItemsUpdate={(new_items) => {
           const will_update_ids = new_items.map(i => i.id)

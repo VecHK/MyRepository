@@ -16,6 +16,7 @@ export default function SideBarView(props: {
   onSubmitTags(): void
   onDeleteTags(): void
   onUpdateTag(): void
+  onClickAuthorFav(): void
 }) {
   return (
     <aside className="sidebar-view" style={{ display: 'flex', width: '300px', height: '100vh' }}>
@@ -32,6 +33,7 @@ export default function SideBarView(props: {
             onClickAllSelect={props.onClickAllSelect}
             onDelete={props.onClickDelete}
             onItemsUpdate={props.onItemsUpdate}
+            onClickAuthorFav={props.onClickAuthorFav}
           />
       </div>
     </aside>
@@ -55,8 +57,12 @@ function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   })
 }
 
-function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onDelete, onClickAllSelect }: {
-  selected_items: Item[], onItemsUpdate(items: Item[]): void, onDelete: () => void, onClickAllSelect(): void
+function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onDelete, onClickAllSelect,onClickAuthorFav }: {
+  selected_items: Item[],
+  onItemsUpdate(items: Item[]): void,
+  onDelete: () => void,
+  onClickAllSelect(): void,
+  onClickAuthorFav(): void
 }) {
   const [selected_options, setSelectedOptions] = useState<TagOption[]>([])
   const [options, setOptions] = useState<TagOption[]>([])
@@ -301,9 +307,11 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
     </div>
 
     {selected_items.length ? <h3>parent:</h3> : ''}
-    {[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
+    <div style={{ display: 'flex', width: '100%', flexWrap: 'wrap' }}>{[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
       return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
-    })}
+    })}</div>
+
+    <button onClick={onClickAuthorFav}>💘💘💘</button>
     </div>
   )
 }
@@ -320,7 +328,7 @@ function ParentItemTag({ tag_id }: { tag_id: TagID }) {
       onClick={e => {
 
       }}
-      style={{ marginRight: '8px', background: '#EEE', fontSize: '12px', padding: '2px 4px', marginBottom: '4px' }}
+      style={{ marginRight: '8px', background: '#EEE', fontSize: '12px', padding: '2px 4px', marginBottom: '4px', display: 'inline-block' }}
     >{ tag.name }</span>
   }
 
