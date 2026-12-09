@@ -365,10 +365,12 @@ export default function Frame() {
               })
             }
 
-            const filtered_items = await requestAction('filterList', {
-              ids: will_update_ids,
-              filter_groups,
-            })
+            const filtered_items = parseRawItems(
+              await requestAction('filterList', {
+                ids: will_update_ids,
+                filter_groups,
+              }) as any as Item_raw[]
+            )
             const filtered_item_ids = filtered_items.map(i => i.id)
 
             setItems(items => {

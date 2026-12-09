@@ -357,6 +357,7 @@ function ParentItem({ item_id }, { item_id: ItemID }) {
   }
 }
 
-function formatDate(d: Date) {
-  return d.toISOString().split('T')[0]
+function formatDate(d: Date | string) {
+  const date = typeof d === 'string' ? new Date(d) : d
+  return date.toISOString().split('T')[0]
 }
