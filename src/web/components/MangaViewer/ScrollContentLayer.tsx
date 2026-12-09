@@ -1,0 +1,67 @@
+import type {
+  MutableRefObject,
+  RefObject,
+  UIEventHandler,
+} from 'react'
+
+import type { ItemID } from 'server/core/Item'
+import type { ViewerImage } from './types'
+
+type Props = {
+  viewer_ref: RefObject<HTMLDivElement>
+  page_refs: MutableRefObject<Map<ItemID, HTMLImageElement>>
+  offset_table: MutableRefObject<Record<ItemID, number>>
+  images: ViewerImage[]
+  src_table: Record<ItemID, string>
+  on_scroll: UIEventHandler<HTMLDivElement>
+}
+
+export default function ScrollContentLayer({
+  viewer_ref,
+  page_refs,
+  offset_table,
+  images,
+  src_table,
+  on_scroll,
+}: Props) {
+  return (
+    <div
+      className="manga-scroll-layer"
+      ref={viewer_ref}
+      onScroll={on_scroll}
+    >
+      {images.map(image => {
+        return (
+          <img
+            key={image.id}
+            ref={el => {
+              if (el) {
+                page_refs.current.set(image.id, el)
+                offset_table.current[image.id] =
+                  el.getBoundingClientRect().x
+              } else {
+                page_refs.current.delete(image.id)
+                delete offset_table.current[image.id]
+              }
+            }}
+            className="manga-page"
+            data-item-id={image.id}
+            src={src_table[image.id] || ''}
+            style={{
+              display: 'block',
+              width: `${scaleHeight(window.innerHeight, image.width, image.height)}px`,
+              height: '100vh',
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function scaleHeight(scale_height: number, width: number, height: number) {
+  if (height <= 0) {
+    return 0
+  }
+  return scale_height * (width / height)
+}

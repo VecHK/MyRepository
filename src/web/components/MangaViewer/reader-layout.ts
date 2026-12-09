@@ -1,0 +1,168 @@
+export type ReaderDirection = 'rtl' | 'ltr'
+export type ReaderEdge = 'left' | 'right' | 'center'
+
+export type ReaderPage = {
+  width: number
+  height: number
+  failure?: boolean
+}
+
+export type ReaderViewport = {
+  width: number
+  height: number
+}
+
+export type SpreadPage = {
+  index: number
+  width: number
+  height: number
+}
+
+export type ReaderSpread = {
+  start: number
+  end: number
+  pages: SpreadPage[]
+}
+
+function isUsable(page: ReaderPage): boolean {
+  return !page.failure && page.width > 0 && page.height > 0
+}
+
+function isPortrait(page: ReaderPage): boolean {
+  return page.height >= page.width
+}
+
+function fitHeightWidth(page: ReaderPage, viewport: ReaderViewport): number {
+  return viewport.height * (page.width / page.height)
+}
+
+function singlePage(
+  page: ReaderPage,
+  index: number,
+  viewport: ReaderViewport,
+): SpreadPage {
+  if (!isUsable(page) || viewport.width <= 0 || viewport.height <= 0) {
+    return { index, width: 0, height: 0 }
+  }
+
+  const width = fitHeightWidth(page, viewport)
+  if (width > viewport.width) {
+    return {
+      index,
+      width: viewport.width,
+      height: viewport.width * (page.height / page.width),
+    }
+  }
+  return { index, width, height: viewport.height }
+}
+
+function twoPageSpread(
+  pages: ReaderPage[],
+  start: number,
+  viewport: ReaderViewport,
+): ReaderSpread {
+  return {
+    start,
+    end: start + 1,
+    pages: [
+      {
+        index: start,
+        width: fitHeightWidth(pages[start], viewport),
+        height: viewport.height,
+      },
+      {
+        index: start + 1,
+        width: fitHeightWidth(pages[start + 1], viewport),
+        height: viewport.height,
+      },
+    ],
+  }
+}
+
+export function buildSpreads(
+  pages: ReaderPage[],
+  viewport: ReaderViewport,
+  offset_single_index?: number | null,
+): ReaderSpread[] {
+  const spreads: ReaderSpread[] = []
+  const offset = (
+    offset_single_index !== undefined &&
+    offset_single_index !== null &&
+    Number.isSafeInteger(offset_single_index) &&
+    offset_single_index > 0 &&
+    offset_single_index < pages.length - 1
+  ) ? offset_single_index : null
+
+  let index = 0
+  while (index < pages.length) {
+    const is_first = index === 0
+    const is_last = index === pages.length - 1
+    const forced_single = is_first || is_last || index === offset
+    const next_is_forced_single = index + 1 === offset
+
+    if (
+      !forced_single &&
+      !next_is_forced_single &&
+      index + 1 < pages.length - 1 &&
+      isUsable(pages[index]) &&
+      isUsable(pages[index + 1]) &&
+      isPortrait(pages[index]) &&
+      isPortrait(pages[index + 1]) &&
+      fitHeightWidth(pages[index], viewport) + fitHeightWidth(pages[index + 1], viewport) <= viewport.width
+    ) {
+      spreads.push(twoPageSpread(pages, index, viewport))
+      index += 2
+    } else {
+      spreads.push({
+        start: index,
+        end: index,
+        pages: [singlePage(pages[index], index, viewport)],
+      })
+      index += 1
+    }
+  }
+
+  return spreads
+}
+
+export function getSpreadIndexForPage(
+  spreads: ReaderSpread[],
+  page_index: number,
+): number {
+  return spreads.findIndex(spread => (
+    page_index >= spread.start && page_index <= spread.end
+  ))
+}
+
+export function getPageTurnDelta(
+  direction: ReaderDirection,
+  edge: ReaderEdge,
+): -1 | 0 | 1 {
+  if (edge === 'center') {
+    return 0
+  }
+  if (direction === 'rtl') {
+    return edge === 'left' ? 1 : -1
+  }
+  return edge === 'left' ? -1 : 1
+}
+
+export function findOffsetPageIndex(pages: ReaderPage[]): number | null {
+  if (pages.length < 4) {
+    return null
+  }
+
+  let index = Math.max(1, Math.floor((pages.length - 1) / 6))
+  if (index >= pages.length - 1) {
+    return null
+  }
+
+  for (; index > 1; index--) {
+    const candidate = pages[index - 1]
+    if (candidate.width > candidate.height) {
+      break
+    }
+  }
+
+  return index
+}

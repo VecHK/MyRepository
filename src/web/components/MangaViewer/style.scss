@@ -1,13 +1,19 @@
-
 .manga-viewer {
   position: fixed;
-  top: 0;
-  left: 0;
-  height: 100vh;
-  width: 100vw;
+  inset: 0;
   z-index: 10000000;
-  background: wheat;
+  overflow: hidden;
+  background: #000;
+}
 
+.manga-content-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.manga-scroll-layer {
+  position: absolute;
+  inset: 0;
   overflow: scroll;
   direction: rtl;
   writing-mode: vertical-rl;
@@ -15,6 +21,119 @@
   touch-action: pan-x;
 }
 
+.manga-page-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.manga-page-spread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
 .manga-page {
   height: 100vh;
+}
+
+.manga-page-layer .manga-page {
+  height: auto;
+  max-width: none;
+  max-height: none;
+  -webkit-user-drag: none;
+}
+
+.manga-page-failure {
+  max-width: 60vw;
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  color: wheat;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.manga-ui-layout {
+  position: absolute;
+  left: 50%;
+  bottom: calc(30px + var(--safe-area-bottom));
+  transform: translateX(-50%);
+  z-index: 10;
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  border-radius: 10px;
+
+  background: rgba(28, 28, 30, 0.84);
+  color: white;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+
+  transition: opacity 180ms ease;
+}
+
+.manga-ui-layout.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.manga-progress {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  text-align: center;
+}
+
+.manga-mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.manga-ui-layout button {
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 9px;
+  background: transparent;
+  color: white;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.manga-ui-layout button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.manga-ui-layout button.active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #222;
+}
+
+.manga-ui-layout button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.manga-exit {
+  margin-left: 2px;
+  background: rgba(255, 80, 80, 0.22) !important;
 }

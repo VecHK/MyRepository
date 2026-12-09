@@ -1,72 +1,87 @@
-import type { FileID } from 'server/core/File'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+
 import { itemID } from 'server/core/Item'
 import type { Item, ItemID } from 'server/core/Item'
-import './style.scss'
 import { fileId2Url, requestAction } from 'web/api/action'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { concurrentMap } from 'vait/legacy'
+
 import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-read'
+import ScrollContentLayer from './ScrollContentLayer'
+import PageContentLayer from './PageContentLayer'
+import MangaUiLayout, { type ReaderMode } from './MangaUiLayout'
 import {
-  getTouchDistance,
-  shouldCloseFromPinch,
-} from './pinch'
+  buildSpreads,
+  findOffsetPageIndex,
+  getPageTurnDelta,
+  getSpreadIndexForPage,
+} from './reader-layout'
+import {
+  getKeyboardPageDelta,
+  getPointerZone,
+  isPointInExpandedRect,
+} from './ui-controls'
+import type { ViewerImage } from './types'
+import './style.scss'
 
 export type MangaViewerDetail = {
   direction: 'rtl' | 'ltr'
   item_id: ItemID
-  // items: ItemID[]
 }
 
 type Props = {
-  detail: MangaViewerDetail,
+  detail: MangaViewerDetail
   onCancel: () => void
 }
 
 export default function MangaViewer(p: {
-  detail: MangaViewerDetail | null,
+  detail: MangaViewerDetail | null
   onCancel: () => void
- }) {
+}) {
   if (p.detail === null) {
     return <></>
-  } else {
-    return <MangaViewerFrame {...{ ...p, detail: p.detail }} />
   }
+  return <MangaViewerFrame {...{ ...p, detail: p.detail }} />
 }
 
-type ViewerImage = {
-  id: ItemID
-  failure: string | null
-  src: string
-  width: number
-  height: number
-}
 const failureImage = (id: ItemID, failure: string | null): ViewerImage => ({
-  id, failure, src: '', width: 0, height: 0
+  id,
+  failure,
+  src: '',
+  width: 0,
+  height: 0,
 })
 
+const UI_HIDE_DELAY = 3000
+const UI_HOVER_PADDING = 25
+
 function MangaViewerFrame({ onCancel, detail }: Props) {
-  const [show_menu, showMenu] = useState(true)
-  const [items, setItems] = useState<Item[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [total_number, setTotalNumber] = useState(window.innerWidth)
   const [scroll_number, setScrollNumber] = useState(0)
   const [images, setImages] = useState<ViewerImage[]>([])
-  // const [offset_top_table, setOffsetTopTable] = useState<Record<ItemID, number>>({})
+  const [mode, setMode] = useState<ReaderMode>('scroll')
+  const [current_page_id, setCurrentPageId] = useState<ItemID | null>(null)
+  const [viewport, setViewport] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  })
+  const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
+  const [ui_visible, setUiVisible] = useState(false)
 
-  const offset_table = useRef<Record<ItemID, number>>({})
+  const root_ref = useRef<HTMLDivElement>(null)
   const viewer_ref = useRef<HTMLDivElement>(null)
+  const toolbar_ref = useRef<HTMLDivElement>(null)
   const page_refs = useRef<Map<ItemID, HTMLImageElement>>(new Map())
+  const offset_table = useRef<Record<ItemID, number>>({})
   const manga_item_ref = useRef<Item | null>(null)
   const current_page_ref = useRef<ItemID | null>(null)
   const saved_page_ref = useRef<ItemID | null>(null)
   const pending_page_ref = useRef<ItemID | null>(null)
   const save_timer_ref = useRef<number | null>(null)
   const scroll_frame_ref = useRef<number | null>(null)
-  const restore_frame_ref = useRef<number | null>(null)
-  const restoring_ref = useRef(false)
-  const restored_ref = useRef(false)
+  const hide_ui_timer_ref = useRef<number | null>(null)
+  const touch_start_ref = useRef<{ x: number, y: number } | null>(null)
   const closing_ref = useRef(false)
-  const [initial_page, setInitialPage] = useState<ItemID | null>(null)
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
     const items = await requestAction('getItems', ids)
@@ -75,47 +90,47 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
         alert('项目中含有多项目的item')
         onCancel()
         throw new Error('项目中含有多项目的item')
-      } else {
-        if (item.original !== null) {
-          const { width, height } = item.attributes
-          const attribute_has_dim = Boolean(width && height)
+      }
 
-          if (!attribute_has_dim) {
-            const dim = await requestAction('imageDimession', item.original)
-            if (dim.width && dim.height) {
-              await requestAction('updateItem', {
-                id: item.id,
-                data: {
-                  attributes: {
-                    ...item.attributes,
-                    orientation: (dim.orientation === undefined) ? -1 : dim.orientation,
-                    width: dim.width,
-                    height: dim.height,
-                  }
-                }
-              })
-              return {
-                id: item.id,
-                failure: null,
-                src: fileId2Url(item.original),
-                width: dim.width,
-                height: dim.height,
-              }
-            } else {
-              return failureImage(item.id, `图像尺寸有误(width=${dim.width})(height=${dim.height})`)
-            }
-          } else {
-            return {
-              id: item.id,
-              failure: null,
-              src: fileId2Url(item.original),
-              width: Number(width),
-              height: Number(height),
-            }
-          }
-        } else {
-          return failureImage(item.id, '这个item的文件好像被删除了')
+      if (item.original === null) {
+        return failureImage(item.id, '这个item的文件好像被删除了')
+      }
+
+      const { width, height } = item.attributes
+      const attribute_has_dim = Boolean(width && height)
+
+      if (attribute_has_dim) {
+        return {
+          id: item.id,
+          failure: null,
+          src: fileId2Url(item.original),
+          width: Number(width),
+          height: Number(height),
         }
+      }
+
+      const dim = await requestAction('imageDimession', item.original)
+      if (!dim.width || !dim.height) {
+        return failureImage(item.id, `图像尺寸有误(width=${dim.width})(height=${dim.height})`)
+      }
+
+      await requestAction('updateItem', {
+        id: item.id,
+        data: {
+          attributes: {
+            ...item.attributes,
+            orientation: dim.orientation === undefined ? -1 : dim.orientation,
+            width: dim.width,
+            height: dim.height,
+          }
+        }
+      })
+      return {
+        id: item.id,
+        failure: null,
+        src: fileId2Url(item.original),
+        width: dim.width,
+        height: dim.height,
       }
     })
     setImages(collected)
@@ -158,8 +173,15 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }, 5000)
   }, [persistPage])
 
+  const setCurrentPage = useCallback((page_id: ItemID, save: boolean) => {
+    current_page_ref.current = page_id
+    setCurrentPageId(page_id)
+    if (save) {
+      scheduleSave(page_id)
+    }
+  }, [scheduleSave])
+
   const findRightmostVisiblePage = useCallback((): HTMLImageElement | null => {
-    // 正常情况下视口右边缘一定落在最右边那张可见图片上，先做 O(1) 命中。
     const at_right_edge = document.elementsFromPoint(
       window.innerWidth - 1,
       window.innerHeight / 2,
@@ -171,7 +193,6 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return page_at_right_edge
     }
 
-    // 右边缘是空白/间隙时，回退为扫描所有可见页，取 left 最大的那张。
     let rightmost_page: HTMLImageElement | null = null
     let rightmost_left = -Infinity
     for (const page of page_refs.current.values()) {
@@ -200,17 +221,11 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }
 
     const page_id = itemID(numeric_item_id)
-    const changed = current_page_ref.current !== page_id
-    if (!changed && !force) {
+    if (current_page_ref.current === page_id && !force) {
       return
     }
-    current_page_ref.current = page_id
-
-    // 恢复滚动期间先只记录当前页，等定位完成后再强制保存右边缘页。
-    if (!restoring_ref.current) {
-      scheduleSave(page_id)
-    }
-  }, [findRightmostVisiblePage, scheduleSave])
+    setCurrentPage(page_id, true)
+  }, [findRightmostVisiblePage, setCurrentPage])
 
   const scheduleCurrentPageUpdate = useCallback(() => {
     if (scroll_frame_ref.current !== null) {
@@ -235,7 +250,6 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return
     }
 
-    // 目标页右对齐视口右边，保证打开后它仍然是“最右边那张可见页”。
     viewer.scrollLeft += (
       target_rect.right - (viewer_rect.left + viewer.clientWidth)
     )
@@ -261,21 +275,12 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     onCancel()
   }, [flushSave, onCancel])
 
-  const request_close_ref = useRef(requestClose)
-  useEffect(() => {
-    request_close_ref.current = requestClose
-  }, [requestClose])
-
   useEffect(() => {
     return () => {
       flushSave()
       if (scroll_frame_ref.current !== null) {
         window.cancelAnimationFrame(scroll_frame_ref.current)
         scroll_frame_ref.current = null
-      }
-      if (restore_frame_ref.current !== null) {
-        window.cancelAnimationFrame(restore_frame_ref.current)
-        restore_frame_ref.current = null
       }
     }
   }, [flushSave])
@@ -285,181 +290,93 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       if (!Array.isArray(item.original)) {
         alert('这似乎并不是一个多项目的item')
         onCancel()
-      } else {
-        const page_ids = item.original
-        const resume_page = normalizeLastReadPosition(
-          item.attributes[LAST_READ_POSITION_ATTRIBUTE],
-          page_ids,
-        )
-        const start_page = resume_page ?? page_ids[0] ?? null
-
-        manga_item_ref.current = item
-        saved_page_ref.current = start_page
-        setInitialPage(start_page)
-
-        fetchImages(page_ids).then(() => {
-          setLoaded(true)
-        })
+        return
       }
+
+      const page_ids = item.original
+      const resume_page = normalizeLastReadPosition(
+        item.attributes[LAST_READ_POSITION_ATTRIBUTE],
+        page_ids,
+      )
+      const start_page = resume_page ?? page_ids[0] ?? null
+
+      manga_item_ref.current = item
+      saved_page_ref.current = start_page
+      current_page_ref.current = start_page
+      setCurrentPageId(start_page)
+
+      fetchImages(page_ids).then(() => {
+        setLoaded(true)
+      })
     })
   }, [detail.item_id, fetchImages, onCancel])
 
   useEffect(() => {
-    if (!loaded || images.length === 0 || restored_ref.current) {
-      return
+    function onResize() {
+      setViewport({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      })
     }
-    restored_ref.current = true
-    restoring_ref.current = true
-
-    if (initial_page !== null) {
-      scrollToPage(initial_page)
-    }
-
-    restore_frame_ref.current = window.requestAnimationFrame(() => {
-      restore_frame_ref.current = null
-      restoring_ref.current = false
-      // 打开后也保存“视口最右边那张”，包括只露出一部分的下一页。
-      updateCurrentPage(true)
-    })
-  }, [loaded, images.length, initial_page, scrollToPage, updateCurrentPage])
-
-  useEffect(() => {
-    function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
-        ev.preventDefault()
-        requestClose()
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [requestClose])
-
-  useEffect(() => {
-    const viewer = viewer_ref.current
-    if (viewer === null) {
-      return
-    }
-
-    let start_distance: number | null = null
-
-    function onTouchStart(ev: TouchEvent) {
-      if (ev.touches.length !== 2) {
-        start_distance = null
-        return
-      }
-      start_distance = getTouchDistance(
-        ev.touches[0],
-        ev.touches[1],
-      )
-    }
-
-    function onTouchMove(ev: TouchEvent) {
-      if (ev.touches.length !== 2) {
-        start_distance = null
-        return
-      }
-
-      // 阻止 Safari 把双指缩放当成浏览器页面缩放。
-      if (ev.cancelable) {
-        ev.preventDefault()
-      }
-
-      const current_distance = getTouchDistance(
-        ev.touches[0],
-        ev.touches[1],
-      )
-      // 第二根手指稍微晚一点加入时，以第一次双指移动作为起点。
-      if (start_distance === null) {
-        start_distance = current_distance
-        return
-      }
-
-      if (shouldCloseFromPinch(start_distance, current_distance)) {
-        start_distance = null
-        request_close_ref.current()
-      }
-    }
-
-    function onTouchEnd(ev: TouchEvent) {
-      if (ev.touches.length < 2) {
-        start_distance = null
-      }
-    }
-
-    viewer.addEventListener('touchstart', onTouchStart, { passive: true })
-    viewer.addEventListener('touchmove', onTouchMove, { passive: false })
-    viewer.addEventListener('touchend', onTouchEnd)
-    viewer.addEventListener('touchcancel', onTouchEnd)
-
-    return () => {
-      viewer.removeEventListener('touchstart', onTouchStart)
-      viewer.removeEventListener('touchmove', onTouchMove)
-      viewer.removeEventListener('touchend', onTouchEnd)
-      viewer.removeEventListener('touchcancel', onTouchEnd)
-    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  useEffect(() => {
-    if (!loaded) { return }
-
-    const viewer_el = viewer_ref.current
-    if (viewer_el) {
-      // viewer_el.scrollLeft = scroll_number
-    }
-    // console.log('ref', ref)
-    // console.log('eff', total_number, scroll_number, offset_table.current)
-  }, [loaded, scroll_number, total_number])
-
   const refreshSrcTable = useCallback(() => {
-    if (!loaded) { return {} }
-    else {
-      const tab: Record<ItemID, string> = {}
-      const scroll_top = scroll_number
-      const scroll_bottom_point = scroll_top + window.innerWidth
+    if (!loaded) {
+      return {}
+    }
 
-      for (const image_id_str in offset_table.current) {
-        const image_last_offset = offset_table.current[image_id_str]
+    const tab: Record<ItemID, string> = {}
+    const over = window.innerWidth * 2
 
-        const idx = images.map(i => i.id).indexOf(itemID(Number(image_id_str)))
+    for (const image_id_str in offset_table.current) {
+      const image_last_offset = offset_table.current[image_id_str]
+      const idx = images.findIndex(i => i.id === itemID(Number(image_id_str)))
+      if (idx === -1) {
+        continue
+      }
 
-        const image_el_width = scaleHeight(innerHeight, images[idx].width, images[idx].height)
+      const image_el_width = scaleHeight(
+        window.innerHeight,
+        images[idx].width,
+        images[idx].height,
+      )
 
-        // 如果不设置余量，那么图片要刚能被看到的瞬间才加载，会有点卡顿感
-        // 所以设置了一些余量，通常是页面宽度的两三倍，这样在边看的时候
-        // 就会提前加载图片了（不要全部加载，会占用很多的内存）
-        const over = innerWidth * 2
-
-        if (image_el_width < innerWidth) {
-          if (
-            (image_last_offset < 0) &&
-            ((image_last_offset + image_el_width) >= (0 - over))
-          ) {
-            tab[image_id_str] = images[idx].src
-          } else if (
-            (image_last_offset >= 0) &&
-            (image_last_offset < (innerWidth + over))
-          ) {
-            tab[image_id_str] = images[idx].src
-          }
-        } else {
-          if (
-            (image_last_offset < 0) &&
-            ((image_last_offset + innerWidth) <= (image_el_width + over))
-          ) {
-            tab[image_id_str] = images[idx].src
-          }
-          else if (
-            (image_last_offset >= 0) &&
-            (image_last_offset < (innerWidth + over))
-          ) {
-            tab[image_id_str] = images[idx].src
-          }
+      if (image_el_width < window.innerWidth) {
+        if (
+          (image_last_offset < 0) &&
+          ((image_last_offset + image_el_width) >= (0 - over))
+        ) {
+          tab[image_id_str] = images[idx].src
+        } else if (
+          (image_last_offset >= 0) &&
+          (image_last_offset < (window.innerWidth + over))
+        ) {
+          tab[image_id_str] = images[idx].src
+        }
+      } else {
+        if (
+          (image_last_offset < 0) &&
+          ((image_last_offset + window.innerWidth) <= (image_el_width + over))
+        ) {
+          tab[image_id_str] = images[idx].src
+        } else if (
+          (image_last_offset >= 0) &&
+          (image_last_offset < (window.innerWidth + over))
+        ) {
+          tab[image_id_str] = images[idx].src
         }
       }
-      return tab
     }
+
+    return tab
   }, [images, loaded, scroll_number])
+
+  const refresh_src_ref = useRef(refreshSrcTable)
+  useEffect(() => {
+    refresh_src_ref.current = refreshSrcTable
+  }, [refreshSrcTable])
 
   const [src_table, setSrcTable] = useState<Record<ItemID, string>>({})
 
@@ -469,65 +386,247 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }
   }, [loaded, refreshSrcTable])
 
+  useEffect(() => {
+    if (!loaded || mode !== 'scroll') {
+      return
+    }
+
+    const raf_id = window.requestAnimationFrame(() => {
+      const page_id = current_page_ref.current
+      if (page_id !== null) {
+        scrollToPage(page_id)
+      }
+      setSrcTable(refresh_src_ref.current())
+      updateCurrentPage(true)
+    })
+
+    return () => window.cancelAnimationFrame(raf_id)
+  }, [loaded, mode, images.length, scrollToPage, updateCurrentPage])
+
+  const reader_pages = useMemo(() => (
+    images.map(image => ({
+      width: image.width,
+      height: image.height,
+      failure: image.failure !== null,
+    }))
+  ), [images])
+
+  const offset_page_index = useMemo(() => (
+    findOffsetPageIndex(reader_pages)
+  ), [reader_pages])
+
+  const spreads = useMemo(() => (
+    buildSpreads(
+      reader_pages,
+      viewport,
+      offset_page_enabled ? offset_page_index : null,
+    )
+  ), [reader_pages, viewport, offset_page_enabled, offset_page_index])
+
+  const current_page_index = useMemo(() => (
+    images.findIndex(image => image.id === current_page_id)
+  ), [images, current_page_id])
+
+  const active_spread_index = getSpreadIndexForPage(spreads, current_page_index)
+  const active_spread = spreads[active_spread_index >= 0 ? active_spread_index : 0]
+
+  const turnPage = useCallback((delta: -1 | 1) => {
+    if (images.length === 0) {
+      return
+    }
+
+    if (mode === 'page') {
+      if (active_spread_index < 0) {
+        return
+      }
+      const target = spreads[active_spread_index + delta]
+      if (target === undefined) {
+        return
+      }
+      const target_page = images[target.start]
+      if (target_page !== undefined) {
+        setCurrentPage(target_page.id, true)
+      }
+      return
+    }
+
+    if (current_page_index < 0) {
+      return
+    }
+    const target_page = images[current_page_index + delta]
+    if (target_page === undefined) {
+      return
+    }
+    setCurrentPage(target_page.id, true)
+    window.requestAnimationFrame(() => scrollToPage(target_page.id))
+  }, [
+    active_spread_index,
+    current_page_index,
+    images,
+    mode,
+    scrollToPage,
+    setCurrentPage,
+    spreads,
+  ])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target
+      if (
+        target instanceof HTMLElement && (
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable
+        )
+      ) {
+        return
+      }
+
+      const delta = getKeyboardPageDelta(detail.direction, event.key)
+      if (delta === 0) {
+        return
+      }
+      event.preventDefault()
+      turnPage(delta)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [detail.direction, turnPage])
+
+  useEffect(() => {
+    function onPointerMove(event: PointerEvent) {
+      if (event.pointerType !== 'mouse') {
+        return
+      }
+
+      setUiVisible(true)
+      if (hide_ui_timer_ref.current !== null) {
+        window.clearTimeout(hide_ui_timer_ref.current)
+        hide_ui_timer_ref.current = null
+      }
+
+      const toolbar = toolbar_ref.current
+      if (
+        toolbar !== null &&
+        isPointInExpandedRect(
+          { x: event.clientX, y: event.clientY },
+          toolbar.getBoundingClientRect(),
+          UI_HOVER_PADDING,
+        )
+      ) {
+        return
+      }
+
+      hide_ui_timer_ref.current = window.setTimeout(() => {
+        hide_ui_timer_ref.current = null
+        setUiVisible(false)
+      }, UI_HIDE_DELAY)
+    }
+
+    window.addEventListener('pointermove', onPointerMove)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      if (hide_ui_timer_ref.current !== null) {
+        window.clearTimeout(hide_ui_timer_ref.current)
+        hide_ui_timer_ref.current = null
+      }
+    }
+  }, [])
+
+  function onRootPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'touch') {
+      return
+    }
+    touch_start_ref.current = {
+      x: event.clientX,
+      y: event.clientY,
+    }
+  }
+
+  function onRootPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = touch_start_ref.current
+    touch_start_ref.current = null
+    if (start === null || event.pointerType !== 'touch') {
+      return
+    }
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+      return
+    }
+
+    const zone = getPointerZone(event.clientX, window.innerWidth)
+    if (zone === 'center') {
+      if (hide_ui_timer_ref.current !== null) {
+        window.clearTimeout(hide_ui_timer_ref.current)
+        hide_ui_timer_ref.current = null
+      }
+      setUiVisible(visible => !visible)
+      return
+    }
+
+    const delta = getPageTurnDelta(detail.direction, zone)
+    if (delta !== 0) {
+      turnPage(delta)
+    }
+  }
+
+  function onRootPointerCancel() {
+    touch_start_ref.current = null
+  }
+
   return (
     <div
       className="manga-viewer"
-      ref={viewer_ref}
-      onClick={() => {
-
-      }}
-      onScroll={ev => {
-        // console.log(ev.currentTarget.scrollWidth)
-        setTotalNumber(ev.currentTarget.scrollWidth)
-        setScrollNumber(ev.currentTarget.scrollLeft)
-        scheduleCurrentPageUpdate()
-      }}
+      ref={root_ref}
+      onPointerDown={onRootPointerDown}
+      onPointerUp={onRootPointerUp}
+      onPointerCancel={onRootPointerCancel}
     >
-      {images.map(image => {
-        return (
-          <img
-            key={image.id}
-            ref={el => {
-              if (el) {
-                page_refs.current.set(image.id, el)
-                // 从 offsetLeft 取值好像不太对劲，用
-                // getBoundingClientRect好了，里面的x还算符合语意
-                offset_table.current[image.id] =
-                  el.getBoundingClientRect().x
+      <div className="manga-content-layer">
+        {
+          mode === 'scroll' ? (
+            <ScrollContentLayer
+              viewer_ref={viewer_ref}
+              page_refs={page_refs}
+              offset_table={offset_table}
+              images={images}
+              src_table={src_table}
+              on_scroll={event => {
+                setScrollNumber(event.currentTarget.scrollLeft)
+                scheduleCurrentPageUpdate()
+              }}
+            />
+          ) : (
+            <PageContentLayer
+              spread={active_spread}
+              images={images}
+              direction={detail.direction}
+              on_turn_page={turnPage}
+            />
+          )
+        }
+      </div>
 
-                // el.setAttribute('x', `${el.getBoundingClientRect().x}`)
-                // el.setAttribute('xi', `${Math.abs(el.getBoundingClientRect().x) + innerWidth}`)
-              } else {
-                page_refs.current.delete(image.id)
-                delete offset_table.current[image.id]
-              }
-            }}
-            className="manga-page"
-            data-item-id={image.id}
-            src={src_table[image.id] || ''}
-            style={{
-              display: 'block',
-              width: `${scaleHeight(window.innerHeight, image.width, image.height)}px`,
-              // 其实要写成 ${window.innerHeight}px 才是正确的
-              // 写成 100vh 是要对付 iPad 在 PWA 的显示问题，呵呵
-              height: '100vh',
-            }}
-          />
-        )
-      })}
-      <Menu show={show_menu} />
+      <MangaUiLayout
+        visible={ui_visible}
+        toolbar_ref={toolbar_ref}
+        mode={mode}
+        current_page={current_page_index >= 0 ? current_page_index + 1 : 0}
+        total_pages={images.length}
+        offset_page_enabled={offset_page_enabled}
+        offset_page_available={offset_page_index !== null}
+        on_mode_change={setMode}
+        on_toggle_offset_page={() => setOffsetPageEnabled(enabled => !enabled)}
+        on_exit={requestClose}
+      />
     </div>
   )
 }
 
 function scaleHeight(scale_height: number, width: number, height: number) {
+  if (height <= 0) {
+    return 0
+  }
   return scale_height * (width / height)
-}
-
-function Menu({ show }: { show: boolean }) {
-  return (
-    <div className='manga-viewer-menu'>
-
-    </div>
-  )
 }
