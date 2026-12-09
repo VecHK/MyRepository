@@ -150,17 +150,40 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       if (pending !== null) {
         persistPage(pending)
       }
-    }, 10000)
+    }, 5000)
   }, [persistPage])
 
-  const updateCurrentPage = useCallback((save: boolean = true) => {
-    const elements = document.elementsFromPoint(
-      window.innerWidth / 2,
+  const findRightmostVisiblePage = useCallback((): HTMLImageElement | null => {
+    // 正常情况下视口右边缘一定落在最右边那张可见图片上，先做 O(1) 命中。
+    const at_right_edge = document.elementsFromPoint(
+      window.innerWidth - 1,
       window.innerHeight / 2,
     )
-    const page = elements.find(el => (
+    const page_at_right_edge = at_right_edge.find(el => (
       el instanceof HTMLElement && el.classList.contains('manga-page')
     )) as HTMLImageElement | undefined
+    if (page_at_right_edge !== undefined) {
+      return page_at_right_edge
+    }
+
+    // 右边缘是空白/间隙时，回退为扫描所有可见页，取 left 最大的那张。
+    let rightmost_page: HTMLImageElement | null = null
+    let rightmost_left = -Infinity
+    for (const page of page_refs.current.values()) {
+      const rect = page.getBoundingClientRect()
+      if (rect.width <= 0 || rect.right <= 0 || rect.left >= window.innerWidth) {
+        continue
+      }
+      if (rect.left > rightmost_left) {
+        rightmost_left = rect.left
+        rightmost_page = page
+      }
+    }
+    return rightmost_page
+  }, [])
+
+  const updateCurrentPage = useCallback((force: boolean = false) => {
+    const page = findRightmostVisiblePage()
     const raw_item_id = page?.dataset.itemId
     if (raw_item_id === undefined) {
       return
@@ -172,17 +195,17 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }
 
     const page_id = itemID(numeric_item_id)
-    if (current_page_ref.current === page_id) {
+    const changed = current_page_ref.current !== page_id
+    if (!changed && !force) {
       return
     }
     current_page_ref.current = page_id
 
-    if (save && !restoring_ref.current) {
+    // 恢复滚动期间先只记录当前页，等定位完成后再强制保存右边缘页。
+    if (!restoring_ref.current) {
       scheduleSave(page_id)
-    } else {
-      saved_page_ref.current = page_id
     }
-  }, [scheduleSave])
+  }, [findRightmostVisiblePage, scheduleSave])
 
   const scheduleCurrentPageUpdate = useCallback(() => {
     if (scroll_frame_ref.current !== null) {
@@ -207,9 +230,9 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return
     }
 
+    // 目标页右对齐视口右边，保证打开后它仍然是“最右边那张可见页”。
     viewer.scrollLeft += (
-      (target_rect.left + target_rect.width / 2) -
-      (viewer_rect.left + viewer.clientWidth / 2)
+      target_rect.right - (viewer_rect.left + viewer.clientWidth)
     )
   }, [])
 
@@ -275,8 +298,9 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
 
     restore_frame_ref.current = window.requestAnimationFrame(() => {
       restore_frame_ref.current = null
-      updateCurrentPage(false)
       restoring_ref.current = false
+      // 打开后也保存“视口最右边那张”，包括只露出一部分的下一页。
+      updateCurrentPage(true)
     })
   }, [loaded, images.length, initial_page, scrollToPage, updateCurrentPage])
 
