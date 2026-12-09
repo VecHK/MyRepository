@@ -137,18 +137,16 @@ export function buildSpreads(
 export function getPreloadPageIndices(
   current_page_index: number,
   total_pages: number,
-  following_pages: number = 4,
+  range: number = 4,
 ): number[] {
   if (current_page_index < 0 || total_pages <= 0) {
     return []
   }
 
-  const end = Math.min(
-    total_pages - 1,
-    current_page_index + following_pages,
-  )
+  const start = Math.max(0, current_page_index - range)
+  const end = Math.min(total_pages - 1, current_page_index + range)
   const indices: number[] = []
-  for (let index = current_page_index; index <= end; index++) {
+  for (let index = start; index <= end; index++) {
     indices.push(index)
   }
   return indices

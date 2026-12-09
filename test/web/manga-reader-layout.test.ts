@@ -89,10 +89,11 @@ test('single page mode renders every page as a single page', () => {
   expect(spreads[2].pages[0]).toMatchObject({ width: 1000, height: 500 })
 })
 
-test('preloads the current page and the next four pages', () => {
+test('preloads the current page plus four pages before and after', () => {
   expect(getPreloadPageIndices(0, 10)).toEqual([0, 1, 2, 3, 4])
-  expect(getPreloadPageIndices(8, 10)).toEqual([8, 9])
-  expect(getPreloadPageIndices(9, 10)).toEqual([9])
+  expect(getPreloadPageIndices(5, 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  expect(getPreloadPageIndices(8, 10)).toEqual([4, 5, 6, 7, 8, 9])
+  expect(getPreloadPageIndices(9, 10)).toEqual([5, 6, 7, 8, 9])
   expect(getPreloadPageIndices(-1, 10)).toEqual([])
   expect(getPreloadPageIndices(0, 0)).toEqual([])
 })
