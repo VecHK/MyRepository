@@ -2,6 +2,7 @@ import {
   buildSpreads,
   findOffsetPageIndex,
   getPageTurnDelta,
+  getPreloadPageIndices,
   getSpreadIndexForPage,
   type ReaderPage,
 } from '../../src/web/components/MangaViewer/reader-layout'
@@ -66,6 +67,34 @@ test('offset page marks the reader.js target page as single', () => {
   expect(offset.map(spread => spread.pages.map(page => page.index))).toEqual([
     [0], [1], [2, 3], [4, 5], [6],
   ])
+})
+
+test('single page mode renders every page as a single page', () => {
+  const pages = [
+    portrait(800),
+    portrait(500),
+    { width: 2000, height: 1000 },
+    portrait(500),
+  ]
+  const spreads = buildSpreads(
+    pages,
+    { width: 1000, height: 1000 },
+    1,
+    true,
+  )
+
+  expect(spreads.map(spread => spread.pages.map(page => page.index))).toEqual([
+    [0], [1], [2], [3],
+  ])
+  expect(spreads[2].pages[0]).toMatchObject({ width: 1000, height: 500 })
+})
+
+test('preloads the current page and the next four pages', () => {
+  expect(getPreloadPageIndices(0, 10)).toEqual([0, 1, 2, 3, 4])
+  expect(getPreloadPageIndices(8, 10)).toEqual([8, 9])
+  expect(getPreloadPageIndices(9, 10)).toEqual([9])
+  expect(getPreloadPageIndices(-1, 10)).toEqual([])
+  expect(getPreloadPageIndices(0, 0)).toEqual([])
 })
 
 test('finds the spread containing a page', () => {

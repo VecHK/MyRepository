@@ -10,7 +10,9 @@ type Props = {
   total_pages: number
   offset_page_enabled: boolean
   offset_page_available: boolean
+  single_page_mode: boolean
   on_mode_change: (mode: ReaderMode) => void
+  on_toggle_single_page: () => void
   on_toggle_offset_page: () => void
   on_exit: () => void
 }
@@ -23,7 +25,9 @@ export default function MangaUiLayout({
   total_pages,
   offset_page_enabled,
   offset_page_available,
+  single_page_mode,
   on_mode_change,
+  on_toggle_single_page,
   on_toggle_offset_page,
   on_exit,
 }: Props) {
@@ -57,6 +61,18 @@ export default function MangaUiLayout({
 
       {
         mode === 'page' && (
+          <button
+            type="button"
+            className={`manga-single-page ${single_page_mode ? 'active' : ''}`}
+            aria-pressed={single_page_mode}
+            title="单页显示"
+            onClick={on_toggle_single_page}
+          >单页</button>
+        )
+      }
+
+      {
+        mode === 'page' && !single_page_mode && (
           <button
             type="button"
             className={`manga-offset-page ${offset_page_enabled ? 'active' : ''}`}

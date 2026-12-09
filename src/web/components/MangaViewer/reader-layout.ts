@@ -83,7 +83,16 @@ export function buildSpreads(
   pages: ReaderPage[],
   viewport: ReaderViewport,
   offset_single_index?: number | null,
+  single_page_mode: boolean = false,
 ): ReaderSpread[] {
+  if (single_page_mode) {
+    return pages.map((page, index) => ({
+      start: index,
+      end: index,
+      pages: [singlePage(page, index, viewport)],
+    }))
+  }
+
   const spreads: ReaderSpread[] = []
   const offset = (
     offset_single_index !== undefined &&
@@ -123,6 +132,26 @@ export function buildSpreads(
   }
 
   return spreads
+}
+
+export function getPreloadPageIndices(
+  current_page_index: number,
+  total_pages: number,
+  following_pages: number = 4,
+): number[] {
+  if (current_page_index < 0 || total_pages <= 0) {
+    return []
+  }
+
+  const end = Math.min(
+    total_pages - 1,
+    current_page_index + following_pages,
+  )
+  const indices: number[] = []
+  for (let index = current_page_index; index <= end; index++) {
+    indices.push(index)
+  }
+  return indices
 }
 
 export function getSpreadIndexForPage(

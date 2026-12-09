@@ -14,6 +14,7 @@ import {
   buildSpreads,
   findOffsetPageIndex,
   getPageTurnDelta,
+  getPreloadPageIndices,
   getSpreadIndexForPage,
 } from './reader-layout'
 import {
@@ -66,6 +67,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     height: window.innerHeight,
   })
   const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
+  const [single_page_mode, setSinglePageMode] = useState(false)
   const [ui_visible, setUiVisible] = useState(false)
 
   const root_ref = useRef<HTMLDivElement>(null)
@@ -81,6 +83,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   const scroll_frame_ref = useRef<number | null>(null)
   const hide_ui_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number, y: number } | null>(null)
+  const preload_ref = useRef<Map<string, HTMLImageElement>>(new Map())
   const closing_ref = useRef(false)
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
@@ -420,8 +423,9 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       reader_pages,
       viewport,
       offset_page_enabled ? offset_page_index : null,
+      single_page_mode,
     )
-  ), [reader_pages, viewport, offset_page_enabled, offset_page_index])
+  ), [reader_pages, viewport, offset_page_enabled, offset_page_index, single_page_mode])
 
   const current_page_index = useMemo(() => (
     images.findIndex(image => image.id === current_page_id)
@@ -429,6 +433,38 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
 
   const active_spread_index = getSpreadIndexForPage(spreads, current_page_index)
   const active_spread = spreads[active_spread_index >= 0 ? active_spread_index : 0]
+
+  useEffect(() => {
+    if (mode !== 'page') {
+      preload_ref.current.clear()
+      return
+    }
+
+    const next_preload = new Map<string, HTMLImageElement>()
+    for (const index of getPreloadPageIndices(current_page_index, images.length)) {
+      const image = images[index]
+      if (image === undefined || image.failure !== null || image.src === '') {
+        continue
+      }
+
+      const cached = preload_ref.current.get(image.src)
+      if (cached !== undefined) {
+        next_preload.set(image.src, cached)
+      } else {
+        const preload = new Image()
+        preload.decoding = 'async'
+        preload.src = image.src
+        next_preload.set(image.src, preload)
+      }
+    }
+    preload_ref.current = next_preload
+  }, [current_page_index, images, mode])
+
+  useEffect(() => {
+    return () => {
+      preload_ref.current.clear()
+    }
+  }, [])
 
   const turnPage = useCallback((delta: -1 | 1) => {
     if (images.length === 0) {
@@ -616,7 +652,9 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
         total_pages={images.length}
         offset_page_enabled={offset_page_enabled}
         offset_page_available={offset_page_index !== null}
+        single_page_mode={single_page_mode}
         on_mode_change={setMode}
+        on_toggle_single_page={() => setSinglePageMode(enabled => !enabled)}
         on_toggle_offset_page={() => setOffsetPageEnabled(enabled => !enabled)}
         on_exit={requestClose}
       />
