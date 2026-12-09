@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "clean": "node --loader ts-node/esm ./src/server/commands/clean.ts",
+    "backup-items-tags": "node --loader ts-node/esm ./src/server/commands/backup-items-tags.ts",
+    "restore-items-tags": "node --loader ts-node/esm ./src/server/commands/restore-items-tags.ts",
     "update-storage": "node --loader ts-node/esm ./src/server/commands/update-storage.ts",
     "dev": "cross-env NODE_ENV=development node --watch-path=./src/server --loader ts-node/esm ./src/server/main.ts",
     "dev-server": "npm run dev",

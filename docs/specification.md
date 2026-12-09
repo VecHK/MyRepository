@@ -89,7 +89,7 @@ MyRepository 是一个**自托管的媒体资源仓库系统**，用于管理图
 | 存储引擎 | `src/server/repo/storage/` | 持久化：Driver、StorageQueue、版本管理 |
 | 运行时校验 | `src/server/utils/my-validator.ts` | 内置校验器组合框架 |
 | 二分查找 | `src/server/utils/bisection.ts` | 排序插入算法 |
-| CLI 指令 | `src/server/commands/` | 命令行工具（clean, update-storage） |
+| CLI 指令 | `src/server/commands/` | 命令行工具（clean, backup-items-tags, restore-items-tags, update-storage） |
 
 ---
 
@@ -1215,5 +1215,7 @@ Config {
 | `npm run start-server` | `src/server/main.ts` | 生产服务：单端口 + `build/` 静态文件（需先 build） |
 | `npm run start` | 组合命令 | `build-front` 后启动生产服务 |
 | `npm run clean` | `src/server/commands/clean.ts` | 清理文件池中孤立文件 |
+| `npm run backup-items-tags <save_path>` | `src/server/commands/backup-items-tags.ts` | 备份 items/tags/version 到 `repository_bak-YYYYMMDD-HHmmss`，不含 files |
+| `npm run restore-items-tags <backup_path> <restore_path>` | `src/server/commands/restore-items-tags.ts` | 把备份展开到显式指定的新 v2 存储路径，不使用环境变量 `STORAGE_PATH` |
 | `npm run update-storage` | `src/server/commands/update-storage.ts` | 升级存储版本格式 |
 | `npm test` | Vitest | 运行测试 |
