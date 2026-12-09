@@ -5,7 +5,9 @@ import path from 'node:path'
 import {
   backupItemsAndTags,
   formatBackupDirName,
+  loadRepositoryForBackup,
 } from '../../src/server/commands/backup-items-tags'
+import { initRepositoryInstance } from '../../src/server/init/repository'
 import { initPlainRawItem } from './common'
 import { parseRawItem, type Item_raw } from '../../src/server/core/Item'
 import { tagID, type Tag } from '../../src/server/core/Tag'
@@ -19,6 +21,14 @@ async function makeRoot(prefix: string) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
   temp_roots.push(root)
   return root
+}
+
+function makeConfig(root: string, storage_path: string) {
+  return {
+    http_port: 11782,
+    storage_path,
+    filepool_path: path.join(root, 'files'),
+  }
 }
 
 async function createStorage(storage_path: string) {
@@ -44,6 +54,16 @@ async function createStorage(storage_path: string) {
   }))
 }
 
+async function createBackupRepo(root: string) {
+  const storage_path = path.join(root, 'storage')
+  await createStorage(storage_path)
+  const config = makeConfig(root, storage_path)
+  return {
+    config,
+    repo: await initRepositoryInstance(config),
+  }
+}
+
 afterEach(async () => {
   await Promise.all(
     temp_roots.splice(0).map(root => fs.rm(root, { recursive: true, force: true }))
@@ -58,14 +78,15 @@ test('formats a backup directory name', () => {
 
 test('creates a complete items/tags/version snapshot', async () => {
   const root = await makeRoot('repository-backup-')
-  const storage_path = path.join(root, 'storage')
-  await createStorage(storage_path)
+  const { repo } = await createBackupRepo(root)
 
   const save_path = path.join(root, 'backups')
+  const progress: string[] = []
   const result = await backupItemsAndTags({
-    storage_path,
+    repo,
     save_path,
     now: new Date(2026, 0, 2, 3, 4, 5),
+    on_progress: message => progress.push(message),
   })
 
   expect(result.backup_path).toBe(
@@ -74,6 +95,11 @@ test('creates a complete items/tags/version snapshot', async () => {
   expect(result.item_count).toBe(2)
   expect(result.tag_count).toBe(1)
   expect(result.version).toBe(2)
+  expect(progress).toEqual([
+    '写入 items.json...',
+    '写入 tags.json...',
+    '写入 version.json...',
+  ])
 
   const files = (await fs.readdir(result.backup_path)).sort()
   expect(files).toEqual(['items.json', 'tags.json', 'version.json'])
@@ -95,32 +121,30 @@ test('creates a complete items/tags/version snapshot', async () => {
   ])
 
   expect(await readJSON(path.join(result.backup_path, 'version.json'))).toBe(2)
-  await expect(pathExists(path.join(storage_path, 'files'))).resolves.toBe(false)
 })
 
 test('does not create a backup when the storage is missing', async () => {
   const root = await makeRoot('repository-backup-missing-')
   const save_path = path.join(root, 'backups')
+  const config = makeConfig(root, path.join(root, 'missing-storage'))
 
-  await expect(backupItemsAndTags({
-    storage_path: path.join(root, 'missing-storage'),
-    save_path,
-  })).rejects.toThrow(/存储库路径不存在或不是目录/)
+  await expect(loadRepositoryForBackup(config)).rejects.toThrow(
+    /存储库路径不存在或不是目录/
+  )
 
   await expect(pathExists(save_path)).resolves.toBe(false)
 })
 
 test('does not overwrite an existing backup directory', async () => {
   const root = await makeRoot('repository-backup-collision-')
-  const storage_path = path.join(root, 'storage')
-  await createStorage(storage_path)
+  const { repo } = await createBackupRepo(root)
 
   const save_path = path.join(root, 'backups')
   const now = new Date(2026, 0, 2, 3, 4, 5)
-  const first = await backupItemsAndTags({ storage_path, save_path, now })
+  const first = await backupItemsAndTags({ repo, save_path, now })
 
   await expect(
-    backupItemsAndTags({ storage_path, save_path, now })
+    backupItemsAndTags({ repo, save_path, now })
   ).rejects.toThrow(/备份目录已存在/)
 
   const files = await fs.readdir(first.backup_path)

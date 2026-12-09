@@ -36,6 +36,12 @@ export async function processingStatus<
 }) => Promise<R>): Promise<R> {
   const [needRefresh, setNeedRefresh] = Memo(true)
 
+  const can_render = Boolean(
+    process.stdout.isTTY &&
+    typeof process.stdout.clearLine === 'function' &&
+    typeof process.stdout.cursorTo === 'function'
+  )
+
   const [getText, setText] = Memo('')
 
   function fillString(input: string): string {
@@ -48,7 +54,7 @@ export async function processingStatus<
   }
 
   function render() {
-    if (needRefresh()) {
+    if (can_render && needRefresh()) {
       process.stdout.clearLine(-1)
       process.stdout.cursorTo(0)
       process.stdout.write(getText())

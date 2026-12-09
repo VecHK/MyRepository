@@ -162,7 +162,7 @@ test('backup/restore preserves every item and tag field through RepositoryInstan
   await waitForStorageToMatch(original_repo, original_config.storage_path)
 
   const backup = await backupItemsAndTags({
-    storage_path: original_config.storage_path,
+    repo: original_repo,
     save_path: path.join(root, 'backups'),
     now: new Date(2026, 0, 2, 3, 4, 5),
   })

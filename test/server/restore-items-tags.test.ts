@@ -9,6 +9,7 @@ import { itemID, parseRawItem } from '../../src/server/core/Item'
 import { tagID } from '../../src/server/core/Tag'
 import { StorageInst } from '../../src/server/repo/storage/init'
 import { PoolStorage } from '../../src/server/repo/storage/init/v2'
+import { initRepositoryInstance } from '../../src/server/init/repository'
 
 const temp_roots: string[] = []
 
@@ -39,8 +40,13 @@ async function createStorage(storage_path: string) {
 async function createBackup(root: string) {
   const storage_path = path.join(root, 'storage')
   await createStorage(storage_path)
-  return backupItemsAndTags({
+  const repo = await initRepositoryInstance({
+    http_port: 11782,
     storage_path,
+    filepool_path: path.join(root, 'files'),
+  })
+  return backupItemsAndTags({
+    repo,
     save_path: path.join(root, 'backups'),
     now: new Date(2026, 0, 2, 3, 4, 5),
   })
@@ -57,11 +63,19 @@ test('expands a backup into a new v2 storage', async () => {
   const backup = await createBackup(root)
   const restore_path = path.join(root, 'restored')
 
+  const progress: string[] = []
   const result = await restoreItemsAndTags({
     backup_path: backup.backup_path,
     restore_path,
+    on_progress: message => progress.push(message),
   })
 
+  expect(progress).toEqual([
+    '📥 读取备份文件...',
+    '✍️ 开始写入恢复数据...',
+    '展开 tags (1/1)',
+    '展开 items (1/1)',
+  ])
   expect(result.restore_path).toBe(restore_path)
   expect(result.item_count).toBe(1)
   expect(result.tag_count).toBe(1)

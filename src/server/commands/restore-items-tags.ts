@@ -13,6 +13,7 @@ import { PoolStorage } from '../repo/storage/init/v2'
 import { parseRawItems, type Item, type Item_raw } from '../core/Item'
 import type { Tag } from '../core/Tag'
 import { readJSON } from '../utils/json'
+import { processingStatus } from '../utils/cli'
 
 export type RestoreResult = {
   restore_path: string
@@ -72,6 +73,7 @@ function assertValidItemDates(items: Item[]) {
 export async function restoreItemsAndTags(options: {
   backup_path: string
   restore_path: string
+  on_progress?: (message: string) => void
 }): Promise<RestoreResult> {
   if (options.restore_path.trim() === '') {
     throw new Error('restore_path 不能为空')
@@ -79,6 +81,9 @@ export async function restoreItemsAndTags(options: {
 
   const backup_path = path.resolve(options.backup_path)
   const restore_path = path.resolve(options.restore_path)
+  const on_progress = options.on_progress
+
+  on_progress?.('📥 读取备份文件...')
 
   const backup_status = await checkDirectory(backup_path)
   if (backup_status !== 'dir') {
@@ -129,11 +134,21 @@ export async function restoreItemsAndTags(options: {
     await StorageInst(staging_path)
     const pool_storage = PoolStorage(staging_path)
 
-    for (const tag of tags_json) {
+    on_progress?.('✍️ 开始写入恢复数据...')
+
+    for (const [index, tag] of tags_json.entries()) {
       await pool_storage.tag.driver.create(tag)
+      const count = index + 1
+      if (count === 1 || count % 100 === 0 || count === tags_json.length) {
+        on_progress?.(`展开 tags (${count}/${tags_json.length})`)
+      }
     }
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       await pool_storage.item.driver.create(item)
+      const count = index + 1
+      if (count === 1 || count % 100 === 0 || count === items.length) {
+        on_progress?.(`展开 items (${count}/${items.length})`)
+      }
     }
 
     const restored_version = await getStorageVersion(staging_path)
@@ -171,6 +186,8 @@ export async function restoreItemsAndTags(options: {
 }
 
 async function main() {
+  console.log('↩️ 从备份数据恢复storage')
+
   const args = process.argv.slice(2).filter(arg => arg !== '--')
   if (args.length !== 2) {
     console.error('用法: npm run restore-items-tags <backup_path> <restore_path>')
@@ -178,9 +195,14 @@ async function main() {
     return
   }
 
-  const result = await restoreItemsAndTags({
-    backup_path: args[0],
-    restore_path: args[1],
+  const result = await processingStatus(async ({ updateStatus, done }) => {
+    const result = await restoreItemsAndTags({
+      backup_path: args[0],
+      restore_path: args[1],
+      on_progress: updateStatus,
+    })
+    done('✅ 完成')
+    return result
   })
 
   console.log(`已恢复 ${result.item_count} 个 item、${result.tag_count} 个 tag（存储版本 v${result.version}）`)
