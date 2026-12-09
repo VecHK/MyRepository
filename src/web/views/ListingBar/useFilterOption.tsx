@@ -21,7 +21,11 @@ export type ClientFilterRule =
   DefineClientFilterRule<'title', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
-  DefineClientFilterRule<'tagname_contains', string>
+  DefineClientFilterRule<'tagname_contains', string> |
+  DefineClientFilterRule<'attribute_equal', {
+    name: string,
+    value: string,
+  }>
 
 type ClientFilterRuleType = ClientFilterRule['type']
 type ClientFilterValues = ClientFilterValue<keyof ClientFilterValueMap>
@@ -108,6 +112,20 @@ export default function useFilterOption(init: {
         invert: false,
       }
     }) },
+    {
+      text: '属性键值相等', init: () => ({
+        id: Date.now(),
+        type: 'attribute_equal',
+        init_value: {
+          input: {
+            name: '',
+            value: '',
+          },
+          logic: 'and',
+          invert: false
+        }
+      })
+    }
   ]
 
   const constructSimple = useCallback((rules: FilterRule[]) => {
@@ -162,6 +180,12 @@ export default function useFilterOption(init: {
         } else if (rule.type === 'tagname_contains') {
           const val = getValue(value_table, rule)
           return constructSimple([{ ...val, name: '__tagname_contains' }])
+        } else if (rule.type === 'attribute_equal') {
+          const val = getValue(value_table, rule)
+          return constructSimple([{
+            ...val,
+            name: 'attribute_equal',
+          }])
         } else {
           const r = rule as any
           throw new Error(`unknown rule.type: ${r.type}`)
@@ -328,6 +352,51 @@ export default function useFilterOption(init: {
                     updateValue(rule, { input })
                   }}
                 />
+              }
+            />
+          )}
+        />
+      ))
+    } else if (rule.type === 'attribute_equal') {
+      const { input, invert } = getValue(value_table, rule)
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={'🟰 属性键值相等'}
+          renderModal={(setModal) => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={() => {
+                removeClientRule(rule.id)
+                setModal({ open: false })
+              }}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <>
+                  <div>
+                    键名
+                    <TitleFilterInput
+                      input={input.name}
+                      onInputChange={(name) => {
+                        updateValue(rule, { input: {
+                          ...input,
+                          name
+                        } })
+                      }}
+                    />
+                  </div>
+                  <div>
+                    键值
+                    <TitleFilterInput
+                      input={String(input.value)}
+                      onInputChange={(value) => {
+                        updateValue(rule, { input: {
+                          ...input,
+                          value
+                        } })
+                      }}
+                    />
+                  </div>
+                </>
               }
             />
           )}
