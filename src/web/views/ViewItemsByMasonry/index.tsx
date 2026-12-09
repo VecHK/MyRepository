@@ -12,11 +12,11 @@ import {
   Props as PhotoBoxProps,
 } from 'web/components/PhotoBox'
 import useSafeState from 'web/hooks/useSafeState'
+import { getSafeAreaInset } from 'web/utils/safe-area'
 import type { Item, ItemID } from 'server/core/Item'
 
 function getViewportWidth() {
-  const { innerWidth } = window
-  return innerWidth
+  return window.innerWidth - getSafeAreaInset('right')
 }
 
 const normalLayout = ({
@@ -97,7 +97,7 @@ function computeGalleryWidthWithAutoColumnCount(
 const getLayoutConfigure = (): WaterfallLayoutConfigure => {
   const viewport_width = getViewportWidth()
   return compactLayout({
-    column_count: Math.floor(window.innerWidth / 200),
+    column_count: Math.floor(viewport_width / 200),
     column_gutter: 8,
     vote_event_vertial_gutter: 27,
     gallery_width: viewport_width - 300,

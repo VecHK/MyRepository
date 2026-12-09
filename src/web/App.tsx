@@ -70,14 +70,14 @@ function AppInner() {
       }
       .build-description {
         position: fixed;
-        top: 0;
-        right: 0;
+        top: var(--safe-area-top);
+        right: var(--safe-area-right);
         color: grey;
         font-size: 12px;
         padding: 0;
         margin: 0;
         line-height: 1em;
-        max-width: 100vw;
+        max-width: calc(100vw - var(--safe-area-left) - var(--safe-area-right));
         word-break: break-all;
         display: inline-block;
         white-space: break-spaces;
