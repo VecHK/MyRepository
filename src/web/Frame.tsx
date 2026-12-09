@@ -2,7 +2,6 @@ import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useStat
 import { itemID, parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
 import type { FilterRule, FilterRuleLogic, ItemIndexedField } from '../server/core/ItemPool'
-import { tagID } from '../server/core/Tag'
 import { fileId2Url, requestAction } from './api/action'
 import moment from 'moment'
 import SideBarView from './views/sidebar'
@@ -68,12 +67,14 @@ function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
 }
 
 async function rankItems() {
+  const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
+
   const ranked_items = await requestAction('listingItemAdvanced', {
     filter_groups: [{
       invert: false,
       logic: 'and',
       rules: [{
-        input: tagID(60795),
+        input: author_tag.id,
         logic: 'and',
         invert: false,
         name: 'has_tag'
