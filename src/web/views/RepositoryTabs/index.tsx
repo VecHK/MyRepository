@@ -18,11 +18,13 @@ const LONG_PRESS_DELAY = 600
 function RepositoryTabButton({
   tab,
   active,
+  deletable,
   on_select,
   on_delete,
 }: {
   tab: RepositoryTab
   active: boolean
+  deletable: boolean
   on_select: () => void
   on_delete: () => void
 }) {
@@ -38,7 +40,7 @@ function RepositoryTabButton({
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'touch') {
+    if (!deletable || event.pointerType !== 'touch') {
       return
     }
     touch_start_ref.current = {
@@ -105,18 +107,22 @@ function RepositoryTabButton({
         {tab.name}
       </span>
 
-      <button
-        type="button"
-        className="repository-tab-close"
-        aria-label={`删除标签页 ${tab.name}`}
-        onPointerDown={event => event.stopPropagation()}
-        onPointerUp={event => event.stopPropagation()}
-        onKeyDown={event => event.stopPropagation()}
-        onClick={event => {
-          event.stopPropagation()
-          on_delete()
-        }}
-      >×</button>
+      {
+        deletable && (
+          <button
+            type="button"
+            className="repository-tab-close"
+            aria-label={`删除标签页 ${tab.name}`}
+            onPointerDown={event => event.stopPropagation()}
+            onPointerUp={event => event.stopPropagation()}
+            onKeyDown={event => event.stopPropagation()}
+            onClick={event => {
+              event.stopPropagation()
+              on_delete()
+            }}
+          >×</button>
+        )
+      }
     </div>
   )
 }
@@ -129,6 +135,8 @@ export default function RepositoryTabs({
   on_add,
   on_delete,
 }: Props) {
+  const can_delete = tabs.length >= 2
+
   return (
     <div className="repository-tabs">
       {tabs.map(tab => (
@@ -136,6 +144,7 @@ export default function RepositoryTabs({
           key={tab.id}
           tab={tab}
           active={active_id === tab.id}
+          deletable={can_delete}
           on_select={() => on_select(tab.id)}
           on_delete={() => on_delete(tab)}
         />
