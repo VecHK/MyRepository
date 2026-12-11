@@ -63,6 +63,14 @@ export default function useFilterOption(init: {
   const [ value_table, setValueTable ] = useState(init.init_value_table)
   const [ client_filter_rules, setClientFilterRules ] = useState(init.init_client_filter_rules)
 
+  const applyFilterData = useCallback((
+    next_value_table: ClientFilterValueTable,
+    next_client_filter_rules: ClientFilterRule[],
+  ) => {
+    setValueTable(next_value_table)
+    setClientFilterRules(next_client_filter_rules)
+  }, [])
+
   const preset_filter_rules: Array<{
     text: string,
     init(): ClientFilterRule
@@ -433,6 +441,7 @@ export default function useFilterOption(init: {
     server_filter_groups,
     client_filter_rules,
     value_table,
+    apply_filter_data: applyFilterData,
   }
 }
 

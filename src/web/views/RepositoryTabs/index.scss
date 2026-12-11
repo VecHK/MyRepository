@@ -1,0 +1,114 @@
+.repository-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 45vh;
+  padding: 6px 6px 5px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-top: 1px solid #ddd;
+  background: #f7f7f7;
+  scrollbar-width: thin;
+}
+
+.repository-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #555;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.repository-tab:hover {
+  background: #eee;
+}
+
+.repository-tab.active {
+  color: #222;
+  background: white;
+  border-color: #ccc;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.repository-tab-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repository-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #777;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.repository-tab:hover .repository-tab-close,
+.repository-tab.active .repository-tab-close {
+  opacity: 1;
+}
+
+.repository-tab-close:hover {
+  color: #222;
+  background: #e4e4e4;
+}
+
+.repository-tab-add {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #555;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.repository-tab-add:hover {
+  background: #eee;
+}
+
+.repository-tab-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (hover: none) {
+  .repository-tab-close {
+    opacity: 0.8;
+  }
+}

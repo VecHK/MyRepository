@@ -1,7 +1,7 @@
 import { tagID } from 'server/core/Tag'
 import type { Tag, TagID } from 'server/core/Tag'
 import type { Item, ItemID } from '../../server/core/Item'
-import { KeyboardEventHandler, useCallback, useEffect, useState } from 'react'
+import { KeyboardEventHandler, ReactNode, useCallback, useEffect, useState } from 'react'
 import { fileId2Url, requestAction } from 'web/api/action'
 import Select from 'react-select'
 import { Sequence } from 'vait/legacy'
@@ -9,6 +9,7 @@ import useSWR from 'swr'
 
 export default function SideBarView(props: {
   selected_items: Item[]
+  tabs?: ReactNode
 
   // items: Item[]
   onItemsUpdate(items: Item[]): void
@@ -28,14 +29,19 @@ export default function SideBarView(props: {
           height: '100vh',
           width: '300px',
           background: 'white',
+          display: 'flex',
+          flexDirection: 'column',
         }}>
-          <MultiSelectSideBar
-            selected_items={props.selected_items}
-            onClickAllSelect={props.onClickAllSelect}
-            onDelete={props.onClickDelete}
-            onItemsUpdate={props.onItemsUpdate}
-            onClickAuthorFav={props.onClickAuthorFav}
-          />
+          <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+            <MultiSelectSideBar
+              selected_items={props.selected_items}
+              onClickAllSelect={props.onClickAllSelect}
+              onDelete={props.onClickDelete}
+              onItemsUpdate={props.onItemsUpdate}
+              onClickAuthorFav={props.onClickAuthorFav}
+            />
+          </div>
+          { props.tabs }
       </div>
     </aside>
   )

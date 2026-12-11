@@ -1,8 +1,14 @@
-import React, { ReactNode, RefObject, forwardRef, useEffect, useMemo, useRef, useState } from 'react'
+import React, { ReactNode, RefObject, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './index.scss'
 import type { ItemIndexedField } from 'server/core/ItemPool'
-import useFilterOption, { ClientFilterRule, ClientFilterValueTable } from './useFilterOption'
+import useFilterOption from './useFilterOption'
 import { Signal } from 'vait'
+import {
+  getListingPreference,
+  saveListingPreference,
+  type ListingData,
+} from './listing-data'
+import { REPOSITORY_TAB_TAG_NAME } from '../RepositoryTabs/tab-data'
 
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,
@@ -194,62 +200,15 @@ function useDesc(init_desc: boolean) {
   ] as const
 }
 
-type ListingData = {
-  desc: boolean,
-  sort_by: ItemIndexedField,
-  value_table: ClientFilterValueTable,
-  client_filter_rules: ClientFilterRule[],
-}
-
-const __CURRENT_LISTING_DATA_VERSION = 2
-const __LISTING_KEY = 'listing'
-const __DEFAULT_LISTING_PREFERENCE: ListingData = {
-  desc: true,
-  sort_by: 'id',
-  value_table: {},
-  client_filter_rules: []
-}
-
-type ListingDataInStorage = {
-  version: number,
-  data: ListingData
-}
-
-function getListingPreference(): ListingData {
-  const listing_raw = localStorage.getItem(__LISTING_KEY)
-  if (listing_raw === null) {
-    return __DEFAULT_LISTING_PREFERENCE
-  } else {
-    try {
-      const listing_data = JSON.parse(listing_raw) as ListingDataInStorage
-      if (listing_data.version !== __CURRENT_LISTING_DATA_VERSION) {
-        return __DEFAULT_LISTING_PREFERENCE
-      } else {
-        return listing_data.data
-      }
-    } catch {
-      return __DEFAULT_LISTING_PREFERENCE
-    }
-  }
-}
-
-function saveListingPreference(listing_data: ListingData) {
-  const storage_data: ListingDataInStorage = {
-    version: __CURRENT_LISTING_DATA_VERSION,
-    data: listing_data,
-  }
-  localStorage.setItem(__LISTING_KEY, JSON.stringify(storage_data))
-}
-
 function useListingPreference() {
-  return [
-    useMemo(getListingPreference, []),
-    saveListingPreference
-  ] as const
+  return useMemo(getListingPreference, [])
 }
 
-export function useListing() {
-  const [ init_listing_data, saveListingPreference ] = useListingPreference()
+export function useListing(options: {
+  persist_default?: boolean
+} = {}) {
+  const init_listing_data = useListingPreference()
+  const persist_default = options.persist_default ?? true
 
   const [desc, setDesc, desc_option_node] = useDesc(init_listing_data.desc)
   const [sort_by, setSortBy, sort_option_node] = useSotyBy(init_listing_data.sort_by)
@@ -260,22 +219,52 @@ export function useListing() {
     filter_option_nodes,
     value_table,
     client_filter_rules,
+    apply_filter_data,
   } = useFilterOption({
     init_value_table: init_listing_data.value_table,
     init_client_filter_rules: init_listing_data.client_filter_rules,
   })
 
+  const listing_data = useMemo<ListingData>(() => ({
+    desc,
+    sort_by,
+    value_table,
+    client_filter_rules,
+  }), [client_filter_rules, desc, sort_by, value_table])
+
   useEffect(() => {
+    if (!persist_default) {
+      return
+    }
     const cancel_handler = setTimeout(() => {
-      saveListingPreference({
-        desc,
-        sort_by,
-        value_table,
-        client_filter_rules
-      })
+      saveListingPreference(listing_data)
     }, 100)
     return () => clearTimeout(cancel_handler)
-  }, [client_filter_rules, desc, saveListingPreference, sort_by, value_table])
+  }, [listing_data, persist_default])
+
+  const apply_listing_data = useCallback((data: ListingData) => {
+    setDesc(data.desc)
+    setSortBy(data.sort_by)
+    apply_filter_data(data.value_table, data.client_filter_rules)
+  }, [apply_filter_data])
+
+  const save_default_listing = useCallback(() => {
+    saveListingPreference(listing_data)
+  }, [listing_data])
+
+  const filter_groups = useMemo(() => [
+    ...server_filter_groups,
+    {
+      invert: false,
+      logic: 'and' as const,
+      rules: [{
+        input: REPOSITORY_TAB_TAG_NAME,
+        logic: 'and' as const,
+        invert: true,
+        name: '__tagname_contains' as const,
+      }],
+    },
+  ], [server_filter_groups])
 
   const listing_bar = (
     <ListingBar
@@ -288,5 +277,12 @@ export function useListing() {
     />
   )
 
-  return [{ sort_by, desc, filter_groups: server_filter_groups } , listing_bar] as const
+  return [{
+    sort_by,
+    desc,
+    filter_groups,
+    listing_data,
+    apply_listing_data,
+    save_default_listing,
+  }, listing_bar] as const
 }

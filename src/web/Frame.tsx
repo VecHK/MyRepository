@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { itemID, parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
-import type { FilterRule, FilterRuleLogic, ItemIndexedField } from '../server/core/ItemPool'
+import type { FilterGroup, FilterRule, FilterRuleLogic, ItemIndexedField } from '../server/core/ItemPool'
 import { fileId2Url, requestAction } from './api/action'
 import moment from 'moment'
 import SideBarView from './views/sidebar'
@@ -14,6 +14,9 @@ import { CoverClickEvent } from './components/PhotoBox'
 import PhotoDetail, { Detail } from './components/Detail'
 import { findListByProperty } from './utils/common'
 import MangaViewer, { MangaViewerDetail } from './components/MangaViewer'
+import RepositoryTabs from './views/RepositoryTabs'
+import { useRepositoryTabs } from './views/RepositoryTabs/useRepositoryTabs'
+import { REPOSITORY_TAB_TAG_NAME, type RepositoryTab } from './views/RepositoryTabs/tab-data'
 
 function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
   return (
@@ -66,6 +69,17 @@ function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
   )
 }
 
+const repository_tab_exclusion: FilterGroup = {
+  invert: false,
+  logic: 'and',
+  rules: [{
+    input: REPOSITORY_TAB_TAG_NAME,
+    logic: 'and',
+    invert: true,
+    name: '__tagname_contains',
+  }],
+}
+
 async function rankItems() {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
 
@@ -84,7 +98,7 @@ async function rankItems() {
         invert: false,
         name: 'attribute_equal'
       }]
-    }],
+    }, repository_tab_exclusion],
     sort_by: 'release_date',
     desc: false,
     limit: 50,
@@ -128,7 +142,7 @@ async function rankItems() {
         invert: false,
         name: '__tagname_contains'
       }))
-    }],
+    }, repository_tab_exclusion],
     sort_by: 'release_date',
     desc: false,
     limit: 200,
@@ -247,7 +261,104 @@ export default function Frame() {
 
   const [limit] = useState(50)
 
-  const [ { sort_by, desc, filter_groups }, listing_bar ] = useListing()
+  const {
+    tabs,
+    loading: tabs_loading,
+    addTab,
+    updateTabListing,
+    deleteTab,
+  } = useRepositoryTabs()
+  const [active_tab_id, setActiveTabId] = useState<ItemID | null>(null)
+  const active_tab = useMemo(() => (
+    tabs.find(tab => tab.id === active_tab_id)
+  ), [tabs, active_tab_id])
+
+  const [
+    {
+      sort_by,
+      desc,
+      filter_groups,
+      listing_data,
+      apply_listing_data,
+    },
+    listing_bar,
+  ] = useListing({ persist_default: false })
+
+  const active_tab_ref = useRef(active_tab)
+  const listing_data_ref = useRef(listing_data)
+  const tab_save_timer_ref = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (tabs.length === 0) {
+      return
+    }
+    if (
+      active_tab_id !== null &&
+      tabs.some(tab => tab.id === active_tab_id)
+    ) {
+      return
+    }
+
+    const first_tab = tabs[0]
+    setActiveTabId(first_tab.id)
+    apply_listing_data(first_tab.listing)
+  }, [active_tab_id, apply_listing_data, tabs])
+
+  const flushTabSave = useCallback(() => {
+    if (tab_save_timer_ref.current !== null) {
+      window.clearTimeout(tab_save_timer_ref.current)
+      tab_save_timer_ref.current = null
+    }
+
+    const tab = active_tab_ref.current
+    if (tab === undefined) {
+      return
+    }
+
+    const data = listing_data_ref.current
+    if (JSON.stringify(tab.listing) === JSON.stringify(data)) {
+      return
+    }
+
+    updateTabListing(tab, data).catch(error => {
+      console.warn('保存标签页筛选配置失败', error)
+    })
+  }, [updateTabListing])
+
+  useEffect(() => {
+    active_tab_ref.current = active_tab
+    listing_data_ref.current = listing_data
+
+    if (active_tab === undefined) {
+      return
+    }
+    if (JSON.stringify(active_tab.listing) === JSON.stringify(listing_data)) {
+      return
+    }
+
+    if (tab_save_timer_ref.current !== null) {
+      window.clearTimeout(tab_save_timer_ref.current)
+    }
+    tab_save_timer_ref.current = window.setTimeout(() => {
+      tab_save_timer_ref.current = null
+      updateTabListing(active_tab, listing_data).catch(error => {
+        console.warn('保存标签页筛选配置失败', error)
+      })
+    }, 300)
+
+    return () => {
+      if (tab_save_timer_ref.current !== null) {
+        window.clearTimeout(tab_save_timer_ref.current)
+        tab_save_timer_ref.current = null
+      }
+    }
+  }, [active_tab, listing_data, updateTabListing])
+
+  useEffect(() => {
+    return () => {
+      flushTabSave()
+    }
+  }, [flushTabSave])
 
   useEffect(() => {
     setSelectedID([])
@@ -346,9 +457,78 @@ export default function Frame() {
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
 
+  function selectRepositoryTab(tab_id: ItemID) {
+    if (tab_id === active_tab_id) {
+      return
+    }
+
+    flushTabSave()
+
+    const tab = tabs.find(item => item.id === tab_id)
+    if (tab === undefined) {
+      return
+    }
+    setActiveTabId(tab_id)
+    apply_listing_data(tab.listing)
+  }
+
+  async function addRepositoryTab() {
+    const raw_name = window.prompt('请输入标签页名称')
+    if (raw_name === null) {
+      return
+    }
+    const name = raw_name.trim()
+    if (name === '') {
+      return
+    }
+
+    flushTabSave()
+
+    try {
+      const tab = await addTab(name, listing_data)
+      setActiveTabId(tab.id)
+      apply_listing_data(tab.listing)
+    } catch (error) {
+      console.error('新增标签页失败', error)
+      window.alert('新增标签页失败')
+    }
+  }
+
+  async function deleteRepositoryTab(tab: RepositoryTab) {
+    if (!window.confirm(`确定删除标签页「${tab.name}」吗？`)) {
+      return
+    }
+
+    try {
+      const remaining = await deleteTab(tab.id, listing_data)
+      if (active_tab_id !== tab.id) {
+        return
+      }
+
+      const next = remaining[0]
+      setActiveTabId(next.id)
+      apply_listing_data(next.listing)
+    } catch (error) {
+      console.error('删除标签页失败', error)
+      window.alert('删除标签页失败')
+    }
+  }
+
+  const tabs_node = (
+    <RepositoryTabs
+      tabs={tabs}
+      active_id={active_tab_id}
+      loading={tabs_loading}
+      on_select={selectRepositoryTab}
+      on_add={addRepositoryTab}
+      on_delete={deleteRepositoryTab}
+    />
+  )
+
   return (
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
+        tabs={tabs_node}
         onClickAuthorFav={() => {
           rankmode_ref.current = true
           refreshItems()
