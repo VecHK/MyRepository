@@ -8,17 +8,26 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { formatItemDate } from './display'
 import { computeMenuPosition } from './shared/menu-position'
+
+type ItemDates = {
+  release_date: Date | null
+  create_date: Date
+  update_date: Date
+}
 
 export default function ItemMenu({
   anchor_ref,
   download_label,
+  dates,
   on_download,
   on_rename,
   on_close,
 }: {
   anchor_ref: RefObject<HTMLElement>
   download_label: string | null
+  dates?: ItemDates
   on_download: () => void
   on_rename: () => void
   on_close: () => void
@@ -132,6 +141,33 @@ export default function ItemMenu({
           on_rename()
         }}
       >重新命名…</button>
+      {
+        dates !== undefined && (
+          <div className="library-item-menu-dates">
+            <div
+              className="library-item-menu-date"
+              title={dates.release_date?.toISOString()}
+            >
+              <span>发布时间</span>
+              <span>{formatItemDate(dates.release_date)}</span>
+            </div>
+            <div
+              className="library-item-menu-date"
+              title={dates.create_date.toISOString()}
+            >
+              <span>创建时间</span>
+              <span>{formatItemDate(dates.create_date)}</span>
+            </div>
+            <div
+              className="library-item-menu-date"
+              title={dates.update_date.toISOString()}
+            >
+              <span>更新时间</span>
+              <span>{formatItemDate(dates.update_date)}</span>
+            </div>
+          </div>
+        )
+      }
     </div>,
     portal_container,
   )

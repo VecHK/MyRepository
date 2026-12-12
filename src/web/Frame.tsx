@@ -22,6 +22,8 @@ import {
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
+import LibraryViewActions from './views/Library/LibraryViewActions'
+import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 
 async function rankItems(rank: RankValue) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
@@ -63,11 +65,26 @@ function MainView({
   topbar: ReactNode
   loading: boolean
 }) {
+  const {
+    view_id,
+    setViewId,
+    multi_select,
+    setMultiSelect,
+  } = useLibraryViewControls()
+
+  function toggle_multi_select() {
+    if (multi_select) {
+      onSelect([])
+    }
+    setMultiSelect(value => !value)
+  }
+
   function select_only(item_id: ItemID) {
     onSelect([item_id])
   }
 
   function toggle_select(item_id: ItemID) {
+    setMultiSelect(true)
     const index = selected.indexOf(item_id)
     if (index === -1) {
       onSelect([...selected, item_id])
@@ -81,8 +98,22 @@ function MainView({
 
   return (
     <main className="main-view">
-      <section className="main-top-bar" style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-        { topbar }
+      <section className="main-top-bar">
+        <div className="main-top-bar-content">
+          <div className="main-top-bar-left">
+            {
+              multi_select
+                ? <div className="main-top-bar-selection-hint">请选择项目</div>
+                : topbar
+            }
+          </div>
+          <LibraryViewActions
+            view_id={view_id}
+            multi_select={multi_select}
+            on_view_change={setViewId}
+            on_toggle_multi_select={toggle_multi_select}
+          />
+        </div>
       </section>
       {
         loading ? <Loading /> : (
@@ -94,15 +125,17 @@ function MainView({
                 return
               }
               onSelect([])
+              setMultiSelect(false)
             }}
           >
             <Library
               items={items}
               selected_id_list={selected}
+              view_id={view_id}
+              multi_select={multi_select}
               onClickCover={onClickCover}
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
-              onClearSelection={() => onSelect([])}
               onRenameItem={onRenameItem}
             />
           </div>

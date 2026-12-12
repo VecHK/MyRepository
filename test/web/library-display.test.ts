@@ -3,6 +3,7 @@ import { tagID } from '../../src/server/core/Tag'
 import {
   getBookDepth,
   getChildrenCount,
+  formatItemDate,
   getCoverRightInset,
   getReadingState,
   getUnreadTagLabel,
@@ -42,6 +43,11 @@ test('reading progress is based on the last read page position', () => {
 test('invalid last read positions are treated as new', () => {
   expect(getReadingState(item_with([itemID(10), itemID(11)], 99))).toEqual({ kind: 'new' })
   expect(getReadingState(item_with(null, 10))).toEqual({ kind: 'new' })
+})
+
+test('item dates use a stable YYYY-MM-DD format', () => {
+  expect(formatItemDate(new Date('2026-12-12T11:00:00+08:00'))).toBe('2026-12-12')
+  expect(formatItemDate(null)).toBe('未设置')
 })
 
 test('cover right inset tracks the visible image width', () => {

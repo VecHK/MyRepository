@@ -30,6 +30,10 @@ export function getCoverRightInset(
   return Math.max(0, (frame_width - image_width) / 2)
 }
 
+export function formatItemDate(date: Date | null): string {
+  return date === null ? '未设置' : date.toISOString().slice(0, 10)
+}
+
 export function hasMediaTypeTag(
   item: Item,
   media_type_tag_ids: ReadonlySet<TagID>,

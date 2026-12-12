@@ -131,6 +131,7 @@ function GridBook({
           <ItemMenu
             anchor_ref={more_button_ref}
             download_label={download_label}
+            dates={item}
             on_download={() => {
               if (download_label === '下载为tar') {
                 void download_item_as_tar(item)
