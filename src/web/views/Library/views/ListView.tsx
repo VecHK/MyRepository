@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useRef, type CSSProperties } from 'react'
 
 import type { Item } from 'server/core/Item'
 import { getBookDepth } from '../display'
@@ -29,6 +29,7 @@ function ListBook({
   actions: LibraryViewProps['actions']
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const more_button_ref = useRef<HTMLButtonElement>(null)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
   const interaction = useItemInteraction({
@@ -86,6 +87,7 @@ function ListBook({
       {
         menu_open && (
           <ItemMenu
+            anchor_ref={more_button_ref}
             download_label={download_label}
             on_download={() => {
               if (download_label === '下载为tar') {

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useRef, type CSSProperties } from 'react'
 
 import type { Item } from 'server/core/Item'
 import { getBookDepth } from '../display'
@@ -29,6 +29,7 @@ function GridBook({
   actions: LibraryViewProps['actions']
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const more_button_ref = useRef<HTMLButtonElement>(null)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
   const interaction = useItemInteraction({
@@ -73,6 +74,7 @@ function GridBook({
         <ReadingStatus item={item} />
         <div className="library-item-actions">
           <ItemMoreButton
+            ref={more_button_ref}
             open={menu_open}
             on_open={() => actions.onOpenMenu(item.id)}
             on_close={actions.onCloseMenu}
@@ -83,6 +85,7 @@ function GridBook({
       {
         menu_open && (
           <ItemMenu
+            anchor_ref={more_button_ref}
             download_label={download_label}
             on_download={() => {
               if (download_label === '下载为tar') {

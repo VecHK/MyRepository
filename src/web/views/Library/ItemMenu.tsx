@@ -1,17 +1,87 @@
-import { useEffect, useRef } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react'
+import { createPortal } from 'react-dom'
+
+import { computeMenuPosition } from './shared/menu-position'
 
 export default function ItemMenu({
+  anchor_ref,
   download_label,
   on_download,
   on_rename,
   on_close,
 }: {
+  anchor_ref: RefObject<HTMLButtonElement>
   download_label: string | null
   on_download: () => void
   on_rename: () => void
   on_close: () => void
 }) {
   const menu_ref = useRef<HTMLDivElement>(null)
+  const [menu_style, setMenuStyle] = useState<CSSProperties>({
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    visibility: 'hidden',
+  })
+  const portal_container = (
+    anchor_ref.current?.closest('.items-view') ??
+    document.body
+  ) as HTMLElement
+
+  useLayoutEffect(() => {
+    const anchor = anchor_ref.current
+    const menu = menu_ref.current
+    if (anchor === null || menu === null) {
+      return
+    }
+
+    const container = portal_container
+    if (container === null) {
+      return
+    }
+
+    function update_position() {
+      if (anchor === null || menu === null) {
+        return
+      }
+      const container_rect = container.getBoundingClientRect()
+      const position = computeMenuPosition({
+        trigger: anchor.getBoundingClientRect(),
+        menu: menu.getBoundingClientRect(),
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+      })
+      setMenuStyle({
+        position: 'absolute',
+        top: position.top - container_rect.top + container.scrollTop,
+        left: position.left - container_rect.left + container.scrollLeft,
+        visibility: 'visible',
+      })
+    }
+
+    update_position()
+    window.addEventListener('resize', update_position)
+
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_position)
+      observer.observe(menu)
+    }
+
+    return () => {
+      window.removeEventListener('resize', update_position)
+      observer?.disconnect()
+    }
+  }, [anchor_ref, portal_container])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
@@ -32,10 +102,11 @@ export default function ItemMenu({
     }
   }, [on_close])
 
-  return (
+  return createPortal(
     <div
       className="library-item-menu"
       ref={menu_ref}
+      style={menu_style}
       role="menu"
       onPointerDown={event => event.stopPropagation()}
       onClick={event => event.stopPropagation()}
@@ -61,6 +132,7 @@ export default function ItemMenu({
           on_rename()
         }}
       >重新命名…</button>
-    </div>
+    </div>,
+    portal_container,
   )
 }
