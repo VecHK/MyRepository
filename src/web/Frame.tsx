@@ -23,6 +23,7 @@ import {
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
+import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
@@ -53,6 +54,7 @@ type ItemsViewProps = {
   onSelect(ids: ItemID[]): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
   onRenameItem(item: Item): void
+  onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
 }
@@ -63,6 +65,7 @@ function MainView({
   onSelect,
   onClickCover,
   onRenameItem,
+  onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
   topbar,
@@ -163,6 +166,7 @@ function MainView({
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
               onRenameItem={onRenameItem}
+              onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
               onPrepareItemMenu={prepare_item_menu}
             />
@@ -486,6 +490,29 @@ export default function Frame() {
     }
   }, [items, selected_ids])
 
+  const rebuildItemThumb = useCallback(async (item: Item) => {
+    try {
+      const updates = await rebuildThumbnail(item)
+      const update_map = new Map<ItemID, ThumbnailItemUpdate>(
+        updates.map(update => [update.id, update]),
+      )
+      setItems(prev => prev.map(current => {
+        const update = update_map.get(current.id)
+        return update === undefined
+          ? current
+          : {
+              ...current,
+              cover: update.cover,
+              cover_width: update.cover_width,
+              cover_height: update.cover_height,
+            }
+      }))
+    } catch (error) {
+      console.error('重建缩略图失败', error)
+      window.alert('重建缩略图失败')
+    }
+  }, [])
+
   const deleteItem = useCallback(async (item: Item) => {
     try {
       const { deleted_ids } = await requestAction(
@@ -684,6 +711,7 @@ export default function Frame() {
           topbar={rank_query_bar ?? listing_bar}
           loading={is_loading}
           onRenameItem={renameItem}
+          onRebuildItemThumb={rebuildItemThumb}
           onDeleteItem={deleteItem}
           onDeleteSelected={deleteSelectedItems}
           onClickCover={(event, item_id) => {

@@ -427,7 +427,7 @@ async function startUpload({ total_picture_count, child_paths, gallery_list }: {
                 const thumb = await (use_local ?
                   localGenerateThumbAndUploadBuffer(picture_buf) :
                   // localGenerateThumbAndUpload(file_id) :
-                  requestAction('generateThumb', file_id)
+                  requestAction('generateThumb', { file_id })
                 )
                 __uploaded_files.push(thumb.id)
 

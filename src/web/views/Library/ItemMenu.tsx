@@ -30,6 +30,7 @@ export default function ItemMenu({
   dates,
   on_download,
   on_rename,
+  on_rebuild_thumb,
   on_delete,
   on_close,
 }: {
@@ -42,6 +43,7 @@ export default function ItemMenu({
   dates?: ItemDates
   on_download: () => void
   on_rename: () => void
+  on_rebuild_thumb: () => void
   on_delete: () => void
   on_close: () => void
 }) {
@@ -216,6 +218,14 @@ export default function ItemMenu({
             .catch(() => undefined)
         }}
       >复制itemID=({item_id})</button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          on_close()
+          on_rebuild_thumb()
+        }}
+      >重建缩略图</button>
       <button
         type="button"
         role="menuitem"

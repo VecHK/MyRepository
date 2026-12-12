@@ -451,7 +451,11 @@ function ActionRoute(
       return getImageDimession(image_path)
     },
 
-    async generateThumb(file_id: FileID) {
+    async generateThumb(payload: {
+      file_id: FileID
+      thumb_size?: number
+    }) {
+      const { file_id, thumb_size = 300 } = payload
       console.log(`generateThumb: ${file_id}`)
       const source_image_path = repo.file_pool.getFilePath(file_id)
       const thumb_file_id_P = repo.file_pool.requestFileNumber()
@@ -462,6 +466,7 @@ function ActionRoute(
         await generateThumb({
           source_image_path,
           thumb_image_path,
+          thumb_size,
         })
         return {
           id: thumb_fid,

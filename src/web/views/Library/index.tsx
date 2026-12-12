@@ -17,6 +17,7 @@ export default function Library({
   onSelectOnly,
   onToggleSelect,
   onRenameItem,
+  onRebuildItemThumb,
   onDeleteItem,
   onPrepareItemMenu,
 }: {
@@ -28,6 +29,7 @@ export default function Library({
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
   onRenameItem: (item: Item) => void
+  onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
@@ -57,6 +59,10 @@ export default function Library({
     onRename: (item: Item) => {
       setMenuState(null)
       onRenameItem(item)
+    },
+    onRebuildThumb: (item: Item) => {
+      setMenuState(null)
+      onRebuildItemThumb(item)
     },
     onDelete: (item: Item) => {
       setMenuState(null)
