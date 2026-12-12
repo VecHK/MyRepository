@@ -1,0 +1,68 @@
+import type { BookDirection } from './book-texture'
+
+export type FlyingBookRect = {
+  top: number
+  left: number
+  width: number
+  height: number
+}
+
+export type FlyingBookGeometry = {
+  targetHeight: number
+  targetThickness: number
+  targetDepth: number
+  scale: number
+  targetLeft: number
+  targetTop: number
+  startX: number
+  startY: number
+  angle: number
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+export function getFlyingBookGeometry({
+  from,
+  viewportWidth,
+  viewportHeight,
+  faceRatio,
+  direction,
+}: {
+  from: FlyingBookRect
+  viewportWidth: number
+  viewportHeight: number
+  faceRatio: number
+  direction: BookDirection
+}): FlyingBookGeometry {
+  const targetHeight = clamp(viewportHeight * 0.66, 360, 620)
+  const scale = Math.max(0.01, from.height / targetHeight)
+  const targetThickness = Math.max(1, from.width / scale)
+  const targetDepth = Math.max(80, targetHeight * faceRatio)
+  const angle = direction === 'rtl' ? 58 : -58
+  const angleRad = (Math.abs(angle) * Math.PI) / 180
+  const projectedDepth = targetDepth * Math.sin(angleRad)
+  const projectedThickness = targetThickness * Math.cos(angleRad)
+  const projectedWidth = projectedDepth + projectedThickness
+  const targetLeft = (
+    (viewportWidth - projectedWidth) / 2 +
+    (direction === 'rtl' ? projectedDepth / 2 : 0)
+  )
+  const targetTop = Math.max(
+    24,
+    ((viewportHeight - targetHeight) / 2) - 24,
+  )
+
+  return {
+    targetHeight,
+    targetThickness,
+    targetDepth,
+    scale,
+    targetLeft,
+    targetTop,
+    startX: from.left - targetLeft,
+    startY: from.top - targetTop,
+    angle,
+  }
+}

@@ -4,6 +4,13 @@ import type { Item } from 'server/core/Item'
 import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
 import { getBookTexture } from './book-texture'
+import {
+  FallbackBack,
+  FallbackFront,
+  MissingTextureFront,
+  MissingTextureSpine,
+  SyntheticSpine,
+} from './book-face-content'
 import { useBookFaces } from './useBookFaces'
 import './index.scss'
 
@@ -13,53 +20,14 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-function SyntheticSpine({ title }: { title: string }) {
-  return (
-    <div className="book-synthetic-spine">
-      <span>{title}</span>
-    </div>
-  )
-}
-
-function MissingTextureSpine({ title }: { title: string }) {
-  return (
-    <div className="book-missing-spine">
-      <span>（未设置贴图）{title}</span>
-    </div>
-  )
-}
-
-function MissingTextureFront({ title }: { title: string }) {
-  return (
-    <div className="book-missing-front">
-      <span>（未设置贴图）</span>
-      <strong>{title}</strong>
-    </div>
-  )
-}
-
-function FallbackFront({ item }: { item: Item }) {
-  return (
-    <div className="book-fallback-front">
-      <span>{item.title}</span>
-    </div>
-  )
-}
-
-function FallbackBack() {
-  return <div className="book-fallback-back" />
-}
-
 export default function Book3D({
   item,
-  expanded,
-  onExpand,
   onOpen,
+  is_flying_source = false,
 }: {
   item: Item
-  expanded: boolean
-  onExpand: () => void
   onOpen: (item: Item, event: CoverClickEvent) => void
+  is_flying_source?: boolean
 }) {
   const config = getBookTexture(item)
   const { faces, loading } = useBookFaces(item, config)
@@ -83,10 +51,6 @@ export default function Book3D({
   } as CSSProperties
 
   function activate() {
-    if (!expanded) {
-      onExpand()
-      return
-    }
     const event = get_click_event()
     if (event !== null) {
       onOpen(item, event)
@@ -95,7 +59,7 @@ export default function Book3D({
 
   return (
     <div
-      className={`book-3d-slot is-${direction} ${expanded ? 'is-expanded' : ''}`}
+      className={`book-3d-slot is-${direction} ${is_flying_source ? 'is-flying-source' : ''}`}
       style={style}
     >
       <div className="book-pull">
@@ -106,7 +70,6 @@ export default function Book3D({
           role="button"
           tabIndex={0}
           aria-label={item.title}
-          aria-expanded={expanded}
           onClick={activate}
           onKeyDown={event => {
             if (event.key === 'Enter' || event.key === ' ') {

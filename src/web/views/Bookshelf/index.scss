@@ -33,7 +33,7 @@
       #968f83 24px
     );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 1px 0 rgb(0 0 0 / 16%),
     inset 0 -1px 0 rgba(60, 55, 48, 0.25),
     0 3px 6px rgba(40, 36, 30, 0.1);
   pointer-events: none;
@@ -46,12 +46,23 @@
   align-items: flex-end;
   gap: 1px;
   width: max-content;
-  background:
-    linear-gradient(
-      to bottom,
-      transparent var(--book-top-radius),
-      #444 var(--book-top-radius)
-    );
+  box-shadow: 0 1px 1px -1px rgba(0, 0, 0, 0.982);
+}
+
+.book-3d-slot:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: var(--book-top-radius);
+  right: -1px;
+  bottom: 0;
+  z-index: 0;
+  width: 1px;
+  background: #444;
+  pointer-events: none;
+}
+
+.book-3d-slot.is-flying-source .book-pull {
+  visibility: hidden;
 }
 
 .book-3d-slot {
@@ -83,24 +94,6 @@
   cursor: pointer;
 }
 
-.book-3d-slot.is-expanded {
-  z-index: 30;
-}
-
-
-.book-3d-slot.is-expanded .book-pull {
-  transform: translateX(30px) translateY(-24px);
-}
-
-
-.book-3d-slot.is-expanded .book-3d {
-  transform: rotateY(-58deg);
-  transition-delay: 170ms;
-}
-
-.book-3d-slot.is-rtl.is-expanded .book-3d {
-  transform: rotateY(58deg);
-}
 
 .book-3d:focus-visible {
   outline: 2px solid #0b57d0;
@@ -135,7 +128,7 @@
     0 -5px 9px -7px rgba(0, 0, 0, 0.2),
     inset 2px 0 3px rgba(255, 255, 255, 0.42),
     inset -3px 0 5px rgba(0, 0, 0, 0.34);
-  border-radius: var(--book-top-radius) var(--book-top-radius) 6px 6px;
+  border-radius: var(--book-top-radius) var(--book-top-radius) 1px 1px;
 }
 
 .book-front-face {
@@ -270,7 +263,7 @@
     linear-gradient(to right, #876d5c, #c3a17c 40%, #715644);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   writing-mode: vertical-rl;
-  font-size: 12px;
+  font-size: var(--book-spine-font-size, 12px);
   font-weight: 600;
   overflow: hidden;
 }
@@ -633,7 +626,7 @@
       #c4c4c4
     );
   writing-mode: vertical-rl;
-  font-size: 12px;
+  font-size: var(--book-spine-font-size, 12px);
   font-weight: 600;
   text-align: center;
   overflow: hidden;

@@ -1,0 +1,219 @@
+import {
+  type CSSProperties,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+
+import type { Item } from 'server/core/Item'
+import useDisableScroll from 'web/hooks/useDisableScroll'
+import type { CoverClickEvent } from '../Library/types'
+import {
+  FallbackBack,
+  FallbackFront,
+  MissingTextureFront,
+  MissingTextureSpine,
+  SyntheticSpine,
+} from './book-face-content'
+import { getBookTexture, type BookTextureConfig } from './book-texture'
+import { getFlyingBookGeometry } from './flying-geometry'
+import { useBookFaces } from './useBookFaces'
+import './FlyingBook.scss'
+
+function configFaceRatio(config: BookTextureConfig | null): number {
+  if (config === null) {
+    return 0.68
+  }
+  if (config.mode === 'no-spine') {
+    return config.image_width / config.image_height
+  }
+  return (config.face_width * config.image_width) / config.image_height
+}
+
+export default function FlyingBook({
+  item,
+  event,
+  onClose,
+  onOpen,
+}: {
+  item: Item
+  event: CoverClickEvent
+  onClose: () => void
+  onOpen: (item: Item, event: CoverClickEvent) => void
+}) {
+  const config = getBookTexture(item)
+  const { faces } = useBookFaces(item, config)
+  const front_ref = useRef<HTMLDivElement>(null)
+  const [settled, setSettled] = useState(false)
+  const [spinning, setSpinning] = useState(false)
+  const [closing, setClosing] = useState(false)
+
+  const direction = config?.direction ?? 'rtl'
+  const geometry = getFlyingBookGeometry({
+    from: event.from,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    faceRatio: configFaceRatio(config),
+    direction,
+  })
+  const has_texture = config !== null
+  const front = has_texture ? (faces?.front ?? event.thumbBlobUrl) : null
+  const spine = faces?.spine
+  const back = faces?.back
+
+  const spine_font_size = event.from.height > 0
+    ? 12 * geometry.targetHeight / event.from.height
+    : 12
+  const style = {
+    left: `${geometry.targetLeft}px`,
+    top: `${geometry.targetTop}px`,
+    '--fly-thickness': `${geometry.targetThickness}px`,
+    '--fly-depth': `${geometry.targetDepth}px`,
+    '--fly-height': `${geometry.targetHeight}px`,
+    '--fly-angle': `${geometry.angle}deg`,
+    '--book-spine-font-size': `${spine_font_size}px`,
+    transform: settled
+      ? 'translate(0, 0) scale(1)'
+      : `translate(${geometry.startX}px, ${geometry.startY}px) scale(${geometry.scale})`,
+  } as CSSProperties
+
+  useDisableScroll(true)
+
+  useEffect(() => {
+    let inner_raf = 0
+    const outer_raf = window.requestAnimationFrame(() => {
+      inner_raf = window.requestAnimationFrame(() => {
+        setSettled(true)
+        setSpinning(true)
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(outer_raf)
+      window.cancelAnimationFrame(inner_raf)
+    }
+  }, [])
+
+  useEffect(() => {
+    function on_keydown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        close()
+      }
+    }
+    window.addEventListener('keydown', on_keydown)
+    return () => {
+      window.removeEventListener('keydown', on_keydown)
+    }
+  })
+
+  function close() {
+    if (closing) {
+      return
+    }
+    setClosing(true)
+    setSettled(false)
+    setSpinning(false)
+    window.setTimeout(() => {
+      onClose()
+    }, 560)
+  }
+
+  function open_book() {
+    if (closing) {
+      return
+    }
+    const front = front_ref.current
+    if (front === null) {
+      return
+    }
+    const rect = front.getBoundingClientRect()
+    onOpen(item, {
+      from: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      },
+      thumbBlobUrl: event.thumbBlobUrl,
+    })
+  }
+
+  return (
+    <div
+      className={`flying-book-overlay is-${direction} ${settled ? 'is-settled' : ''} ${spinning ? 'is-spinning' : ''} ${closing ? 'is-closing' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.title}
+      onClick={close}
+    >
+      <div className="flying-book-mask" />
+      <div className="flying-book-stage">
+        <div
+          className="flying-book-pos"
+          style={style}
+          onClick={click_event => {
+            click_event.stopPropagation()
+            open_book()
+          }}
+        >
+          <div className="flying-book-float">
+            <div className="flying-book-spin">
+              <div className="flying-book-rotor">
+              <div className="flying-face flying-spine-face">
+                {
+                  !has_texture
+                    ? <MissingTextureSpine title={item.title} />
+                    : spine === null
+                      ? <SyntheticSpine title={item.title} />
+                      : <div
+                          className="flying-face-texture"
+                          style={{ backgroundImage: `url("${spine}")` }}
+                        />
+                }
+              </div>
+
+              <div
+                ref={front_ref}
+                className="flying-face flying-front-face"
+              >
+                {
+                  !has_texture
+                    ? <MissingTextureFront title={item.title} />
+                    : front === null
+                      ? <FallbackFront item={item} />
+                      : <div
+                          className="flying-face-texture"
+                          style={{ backgroundImage: `url("${front}")` }}
+                        />
+                }
+              </div>
+
+              <div className="flying-face flying-back-face">
+                {
+                  back === null
+                    ? <FallbackBack />
+                    : <div
+                        className="flying-face-texture"
+                        style={{ backgroundImage: `url("${back}")` }}
+                      />
+                }
+              </div>
+
+                <div className="flying-pages flying-pages-top" />
+                <div className="flying-pages flying-pages-bottom" />
+                <div className="flying-pages flying-pages-fore-edge" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          className="flying-book-floor-shadow"
+          style={{
+            left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
+            top: `${geometry.targetTop + geometry.targetHeight - 4}px`,
+            width: `${geometry.targetDepth * 0.78}px`,
+          }}
+        />
+      </div>
+    </div>
+  )
+}

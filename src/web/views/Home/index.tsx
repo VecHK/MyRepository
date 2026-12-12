@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { Item } from 'server/core/Item'
 import type { QueryView } from '../QueryViews/query-view-data'
 import BookshelfRow from '../Bookshelf/BookshelfRow'
+import FlyingBook from '../Bookshelf/FlyingBook'
 import { LibraryTagContext } from '../Library/shared/LibraryTagContext'
 import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'
 import type { CoverClickEvent } from '../Library/types'
@@ -43,6 +45,10 @@ export default function HomeView({
   const [want_read_sort, setWantReadSort] = useState<HomeWantReadSort>(
     initial_preferences.want_read_sort,
   )
+  const [flying_book, setFlyingBook] = useState<{
+    item: Item
+    event: CoverClickEvent
+  } | null>(null)
   const tag_info = useLibraryTagInfo()
   const {
     want_read,
@@ -87,7 +93,13 @@ export default function HomeView({
           scroll_class="bookshelf-scroll"
           shelf_board
           render_items={items => (
-            <BookshelfRow items={items} onOpen={onOpenItem} />
+            <BookshelfRow
+              items={items}
+              flying_item_id={flying_book?.item.id ?? null}
+              onFlyOpen={(item, event) => {
+                setFlyingBook({ item, event })
+              }}
+            />
           )}
         />
 
@@ -132,6 +144,22 @@ export default function HomeView({
           />
         ))}
       </main>
+      {
+        flying_book !== null && createPortal(
+          <FlyingBook
+            item={flying_book.item}
+            event={flying_book.event}
+            onClose={() => {
+              setFlyingBook(null)
+            }}
+            onOpen={(item, event) => {
+              setFlyingBook(null)
+              onOpenItem(item, event)
+            }}
+          />,
+          document.body,
+        )
+      }
     </LibraryTagContext.Provider>
   )
 }
