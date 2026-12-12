@@ -2,11 +2,11 @@
   flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
-  padding: 24px calc(24px + var(--safe-area-right)) calc(90px + var(--safe-area-bottom)) 24px;
+  padding: 24px calc(24px + var(--safe-area-right)) calc(90px + var(--safe-area-bottom)) 0;
 }
 
 .home-view > h1 {
-  margin: 0 0 24px;
+  margin: 0 0 24px calc(var(--side-bar-width) + 24px);
   font-size: 28px;
   font-weight: 600;
 }
@@ -21,6 +21,7 @@
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 10px;
+  margin-left: calc(var(--side-bar-width) + 24px);
 }
 
 .home-shelf-header h2 {
@@ -45,6 +46,7 @@
 }
 
 .home-shelf-message {
+  margin-left: calc(var(--side-bar-width) + 24px);
   padding: 20px 0;
   color: #777;
   font-size: 14px;
@@ -63,7 +65,7 @@
   align-items: flex-start;
   gap: 18px;
   overflow-x: auto;
-  padding: 6px 4px 12px;
+  padding: 6px 4px 12px calc(var(--side-bar-width) + 24px);
   scrollbar-width: none;
 }
 
@@ -148,7 +150,7 @@
 }
 
 .home-shelf-arrow-left {
-  left: 2px;
+  left: calc(var(--side-bar-width) + 2px);
 }
 
 .home-shelf-arrow-right {
@@ -157,11 +159,22 @@
 
 @media (max-width: 700px) {
   .home-view {
-    padding: 20px 12px 80px;
+    padding: 20px 12px 80px 0;
   }
 
   .home-view > h1 {
+    margin-left: calc(var(--side-bar-width) + 12px);
     font-size: 24px;
+  }
+
+  .home-shelf-header,
+  .home-shelf-message {
+    margin-left: calc(var(--side-bar-width) + 12px);
+  }
+
+  .home-shelf-scroll {
+    padding-right: 12px;
+    padding-left: calc(var(--side-bar-width) + 12px);
   }
 
   .home-book-cover img {

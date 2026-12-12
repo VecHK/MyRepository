@@ -1,8 +1,8 @@
 .sidebar-view {
   display: flex;
   flex-shrink: 0;
-  width: 300px;
   height: 100vh;
+  z-index: 100;
 }
 
 .sidebar-float {
@@ -12,7 +12,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 300px;
+  width: var(--side-bar-width);
   height: 100vh;
   background: white;
   padding-top: var(--safe-area-top);
