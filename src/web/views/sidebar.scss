@@ -14,11 +14,16 @@
   flex-direction: column;
   width: var(--side-bar-width);
   height: 100vh;
-  background: white;
   padding-top: var(--safe-area-top);
   padding-bottom: var(--safe-area-bottom);
   padding-left: var(--safe-area-left);
-  background: linear-gradient(to bottom, #eaedf2, #d3d8df);
+  background: linear-gradient(
+    to bottom,
+    rgba(244, 246, 249, 0.72),
+    rgba(216, 222, 230, 0.68)
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
 }
 
 .sidebar-float::before {
@@ -28,7 +33,7 @@
   top: 0;
   height: 100vh;
   width: 1px;
-  background-color: #b8b8b8;
+  background-color: rgba(0, 0, 0, 0.12);
 }
 
 .sidebar-scroll-area {
@@ -80,4 +85,13 @@
 
 .sidebar-parent-cover {
   width: 128px;
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or
+  (-webkit-backdrop-filter: blur(1px))
+) {
+  .sidebar-float {
+    background: linear-gradient(to bottom, #eaedf2, #d3d8df);
+  }
 }

@@ -2,7 +2,8 @@
   flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
-  padding: 24px calc(24px + var(--safe-area-right)) calc(90px + var(--safe-area-bottom)) 0;
+  --home-view-padding-right: calc(24px + var(--safe-area-right));
+  padding: 24px 0 calc(90px + var(--safe-area-bottom)) 0;
 }
 
 .home-view > h1 {
@@ -12,7 +13,7 @@
 }
 
 .home-shelf {
-  margin-top: 32px;
+  padding-top: 32px;
 }
 
 .home-shelf-header {
@@ -22,6 +23,7 @@
   gap: 16px;
   margin-bottom: 10px;
   margin-left: calc(var(--side-bar-width) + 24px);
+  padding-right: var(--home-view-padding-right);
 }
 
 .home-shelf-header h2 {
@@ -65,7 +67,7 @@
   align-items: flex-start;
   gap: 18px;
   overflow-x: auto;
-  padding: 6px 4px 12px calc(var(--side-bar-width) + 24px);
+  padding: 6px calc(var(--home-view-padding-right)) 12px calc(var(--side-bar-width) + 24px);
   scrollbar-width: none;
 }
 
