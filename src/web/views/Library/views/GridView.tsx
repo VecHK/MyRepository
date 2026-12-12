@@ -1,0 +1,109 @@
+import type { CSSProperties } from 'react'
+
+import type { Item } from 'server/core/Item'
+import { getBookDepth } from '../display'
+import ItemMenu from '../ItemMenu'
+import ItemMoreButton from '../shared/ItemMoreButton'
+import ReadingStatus from '../shared/ReadingStatus'
+import { useBookCover } from '../shared/useBookCover'
+import { useItemInteraction } from '../shared/useItemInteraction'
+import type { LibraryViewProps } from '../types'
+import './GridView.scss'
+
+function GridBook({
+  item,
+  selected,
+  multi_select,
+  menu_open,
+  actions,
+}: {
+  item: Item
+  selected: boolean
+  multi_select: boolean
+  menu_open: boolean
+  actions: LibraryViewProps['actions']
+}) {
+  const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const interaction = useItemInteraction({
+    item_id: item.id,
+    multi_select,
+    open_item: () => {
+      const event = get_click_event()
+      if (event !== null) {
+        actions.onClickCover(event, item.id)
+      }
+    },
+    on_select_only: actions.onSelectOnly,
+    on_toggle_select: actions.onToggleSelect,
+  })
+
+  return (
+    <article
+      className={`library-grid-item ${selected ? 'is-selected' : ''}`}
+      style={{ '--book-depth': getBookDepth(item) } as CSSProperties}
+      {...interaction}
+    >
+      <div
+        className="library-grid-cover"
+        ref={cover_ref}
+        title={item.title}
+      >
+        {
+          item.cover === null
+            ? <div className="library-grid-cover-placeholder" />
+            : (
+              <img
+                className="library-grid-cover-image"
+                alt={item.title}
+                src={thumb}
+                style={{ opacity: thumb_loaded ? 1 : 0 }}
+              />
+            )
+        }
+      </div>
+
+      <div className="library-grid-body">
+        <ReadingStatus item={item} />
+        <div className="library-item-actions">
+          <ItemMoreButton
+            open={menu_open}
+            on_open={() => actions.onOpenMenu(item.id)}
+            on_close={actions.onCloseMenu}
+          />
+        </div>
+      </div>
+
+      {
+        menu_open && (
+          <ItemMenu
+            on_rename={() => actions.onRename(item)}
+            on_close={actions.onCloseMenu}
+          />
+        )
+      }
+    </article>
+  )
+}
+
+export default function GridView({
+  items,
+  selected_id_list,
+  multi_select,
+  menu_item_id,
+  actions,
+}: LibraryViewProps) {
+  return (
+    <div className="library-grid">
+      {items.map(item => (
+        <GridBook
+          key={item.id}
+          item={item}
+          selected={selected_id_list.includes(item.id)}
+          multi_select={multi_select}
+          menu_open={menu_item_id === item.id}
+          actions={actions}
+        />
+      ))}
+    </div>
+  )
+}

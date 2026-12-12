@@ -1,15 +1,12 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { itemID, parseRawItems } from '../server/core/Item'
+import { parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
 import { fileId2Url, requestAction } from './api/action'
-import moment from 'moment'
 import SideBarView from './views/sidebar'
-import Masonry from './views/ViewItemsByMasonry'
-import { remove } from 'ramda'
 import { useListing } from './views/ListingBar'
 import { AppContext } from './App'
 import Loading from './components/Loading'
-import { CoverClickEvent } from './components/PhotoBox'
+import type { CoverClickEvent } from './views/Library/types'
 import PhotoDetail, { Detail } from './components/Detail'
 import { findListByProperty } from './utils/common'
 import MangaViewer, { MangaViewerDetail } from './components/MangaViewer'
@@ -24,57 +21,7 @@ import {
   type RankValue,
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
-
-function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
-  return (
-    <>
-      <table className="items-view-table">
-        <thead>
-          <tr>
-            <th scope="col">预览</th>
-            <th scope="col">文件名</th>
-            <th scope="col">发布时间</th>
-            <th scope="col">创建时间</th>
-            <th scope="col">更新时间</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            items.map(item => {
-              const is_selected = selected.includes(item.id)
-              return (
-                <tr
-                  className="item"
-                  key={item.id}
-                  onClick={() => {
-                    const set = new Set([...selected, item.id])
-                    if (is_selected) {
-                      set.delete(item.id)
-                      onSelect([...set])
-                    } else {
-                      onSelect([...set])
-                    }
-                  }}
-                  style={{
-                    background: is_selected ? 'rgba(0, 0, 0, 0.15)' : ''
-                  }}
-                >
-                  <th>
-                    <img src={item.cover ? fileId2Url(item.cover) : undefined} style={{ width: '24px' }} />
-                  </th>
-                  <td>{ item.title }</td>
-                  <td>{ item.release_date ? moment(new Date(item.release_date)).format('YY/DD/MM hh:mm:ss') : 'N/A' }</td>
-                  <td>{ moment(new Date(item.create_date)).format('YYYY/MM/DD hh:mm:ss') }</td>
-                  <td>{ moment(new Date(item.update_date)).format('YYYY/MM/DD hh:mm:ss') }</td>
-                </tr>
-              )
-            })
-          }
-        </tbody>
-      </table>
-    </>
-  )
-}
+import Library from './views/Library'
 
 async function rankItems(rank: RankValue) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
@@ -100,67 +47,68 @@ type ItemsViewProps = {
   items: Item[]
   selected: ItemID[]
   onSelect(ids: ItemID[]): void
-  onDrag(): void
-  onDragIn(): void
-  onOpen(): void
-  onRightClick(): void
-  onViewChildrens(): void
-  onViewParent(): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
+  onRenameItem(item: Item): void
 }
 
-function MainView({ items, loading, error, ...remain_props }: ItemsViewProps & {
+function MainView({
+  items,
+  selected,
+  onSelect,
+  onClickCover,
+  onRenameItem,
+  topbar,
+  loading,
+}: ItemsViewProps & {
   topbar: ReactNode
   loading: boolean
-  error: any
 }) {
-  const [show_type, setShowType] = useState<'table' | 'masonry' | 'grid' | 'coverflow'>('masonry')
+  function select_only(item_id: ItemID) {
+    onSelect([item_id])
+  }
 
-  const items_view_node = useMemo(() => {
-    if (show_type === 'table') {
-      return <ViewItemsByTable items={items} {...remain_props} />
-    } else if (show_type === 'masonry') {
-      return <ViewItemsByMasonry items={items} {...remain_props} />
+  function toggle_select(item_id: ItemID) {
+    const index = selected.indexOf(item_id)
+    if (index === -1) {
+      onSelect([...selected, item_id])
     } else {
-      return <>unsupport showtype</>
+      onSelect([
+        ...selected.slice(0, index),
+        ...selected.slice(index + 1),
+      ])
     }
-  }, [items, remain_props, show_type])
+  }
 
   return (
     <main className="main-view">
       <section className="main-top-bar" style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-        { remain_props.topbar }
-        {/* <FilterManager
-          client_filter_rules={client_filter_rules}
-        /> */}
+        { topbar }
       </section>
       {
         loading ? <Loading /> : (
-          <div className="items-view">{items_view_node}</div>
+          <div
+            className="items-view"
+            onClick={event => {
+              const target = event.target as Element
+              if (target.closest('.library-grid-item, .library-list-item, .library-view-menu, .library-item-menu, button')) {
+                return
+              }
+              onSelect([])
+            }}
+          >
+            <Library
+              items={items}
+              selected_id_list={selected}
+              onClickCover={onClickCover}
+              onSelectOnly={select_only}
+              onToggleSelect={toggle_select}
+              onClearSelection={() => onSelect([])}
+              onRenameItem={onRenameItem}
+            />
+          </div>
         )
       }
     </main>
-  )
-}
-
-function ViewItemsByMasonry(props: ItemsViewProps) {
-  return (
-    <Masonry
-      cannot_select_vote={false}
-      show_vote_button={true}
-      list={props.items}
-      selected_id_list={props.selected}
-      onClickCover={props.onClickCover}
-      onClickVote={(item_id) => {
-        const idx = props.selected.indexOf(itemID(item_id))
-        if (idx !== -1) {
-          props.onSelect(remove(idx, 1, props.selected))
-        } else {
-          props.onSelect([ ...props.selected, itemID(item_id) ])
-        }
-        // console.log('onClickVote')
-      }}
-    />
   )
 }
 
@@ -313,7 +261,6 @@ export default function Frame() {
 
   const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
 
-  const error = false
   const [is_loading, setLoading] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const loading_ref = useRef(false)
@@ -403,6 +350,30 @@ export default function Frame() {
 
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
+
+  const renameItem = useCallback(async (item: Item) => {
+    const raw_title = window.prompt('重新命名', item.title)
+    if (raw_title === null) {
+      return
+    }
+    const title = raw_title.trim()
+    if (title === '' || title === item.title) {
+      return
+    }
+
+    try {
+      await requestAction('updateItem', {
+        id: item.id,
+        data: { title },
+      })
+      setItems(prev => prev.map(current => (
+        current.id === item.id ? { ...current, title } : current
+      )))
+    } catch (error) {
+      console.error('重新命名失败', error)
+      window.alert('重新命名失败')
+    }
+  }, [])
 
   function selectQueryView(view_id: ItemID) {
     if (
@@ -557,13 +528,7 @@ export default function Frame() {
         onSelect={setSelectedID}
         topbar={rank_query_bar ?? listing_bar}
         loading={is_loading}
-        error={error}
-        onDrag={() => {}}
-        onDragIn={() => {}}
-        onOpen={() => {}}
-        onRightClick={() => {}}
-        onViewChildrens={() => {}}
-        onViewParent={() => {}}
+        onRenameItem={renameItem}
         onClickCover={(
           { from, thumbBlobUrl },
           item_id,
