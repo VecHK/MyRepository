@@ -1,13 +1,15 @@
 .library-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 30px 22px;
   margin-top: 18px;
 }
 
 .library-grid-item {
   position: relative;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   min-width: 0;
   padding: 8px;
@@ -31,17 +33,15 @@
   justify-content: center;
   box-sizing: border-box;
   width: 100%;
-  aspect-ratio: 5 / 7;
+  margin-top: auto;
   overflow: visible;
   cursor: pointer;
 }
 
 .library-grid-cover-image {
   display: block;
-  width: auto;
+  width: 100%;
   height: auto;
-  max-width: 100%;
-  max-height: 100%;
   transition: opacity 240ms ease;
 }
 
@@ -61,7 +61,7 @@
 
 .library-grid-cover-placeholder {
   width: 100%;
-  height: 100%;
+  aspect-ratio: 5 / 7;
   background: linear-gradient(145deg, #fafafa, #eeeeee);
 }
 
@@ -75,11 +75,6 @@
   margin-top: 8px;
   padding: 1px 0 0;
 }
-
-.library-grid-item .library-item-actions {
-  margin-right: var(--cover-right-inset, 0px);
-}
-
 
 @media (max-width: 700px) {
   .library-grid {

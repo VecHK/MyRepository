@@ -4,7 +4,6 @@ import {
   getBookDepth,
   getChildrenCount,
   formatItemDate,
-  getCoverRightInset,
   getReadingState,
   getUnreadTagLabel,
   hasMediaTypeTag,
@@ -48,13 +47,6 @@ test('invalid last read positions are treated as new', () => {
 test('item dates use a stable YYYY-MM-DD format', () => {
   expect(formatItemDate(new Date('2026-12-12T11:00:00+08:00'))).toBe('2026-12-12')
   expect(formatItemDate(null)).toBe('未设置')
-})
-
-test('cover right inset tracks the visible image width', () => {
-  expect(getCoverRightInset(200, 160)).toBe(20)
-  expect(getCoverRightInset(200, 200)).toBe(0)
-  expect(getCoverRightInset(200, 220)).toBe(0)
-  expect(getCoverRightInset(200, 0)).toBe(100)
 })
 
 test('children count and capped book depth', () => {

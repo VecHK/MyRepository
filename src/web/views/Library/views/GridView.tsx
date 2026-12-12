@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useRef, type CSSProperties } from 'react'
 
 import type { Item } from 'server/core/Item'
-import { getBookDepth, getCoverRightInset } from '../display'
+import { getBookDepth } from '../display'
 import ItemMenu from '../ItemMenu'
 import {
   download_item_as_tar,
@@ -29,48 +29,9 @@ function GridBook({
   actions: LibraryViewProps['actions']
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
-  const cover_image_ref = useRef<HTMLImageElement>(null)
   const more_button_ref = useRef<HTMLDivElement>(null)
-  const [cover_right_inset, setCoverRightInset] = useState(0)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
-
-  useLayoutEffect(() => {
-    const frame = cover_ref.current
-    const image = cover_image_ref.current
-    if (frame === null || image === null) {
-      setCoverRightInset(0)
-      return
-    }
-
-    function update_inset() {
-      if (frame === null || image === null) {
-        return
-      }
-      const frame_rect = frame.getBoundingClientRect()
-      const image_rect = image.getBoundingClientRect()
-      setCoverRightInset(
-        image_rect.width <= 0
-          ? 0
-          : getCoverRightInset(frame_rect.width, image_rect.width),
-      )
-    }
-
-    update_inset()
-    window.addEventListener('resize', update_inset)
-
-    let observer: ResizeObserver | null = null
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(update_inset)
-      observer.observe(frame)
-      observer.observe(image)
-    }
-
-    return () => {
-      window.removeEventListener('resize', update_inset)
-      observer?.disconnect()
-    }
-  }, [cover_ref, thumb_loaded])
 
   const interaction = useItemInteraction({
     item_id: item.id,
@@ -88,10 +49,7 @@ function GridBook({
   return (
     <article
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
-      style={{
-        '--book-depth': getBookDepth(item),
-        '--cover-right-inset': `${cover_right_inset}px`,
-      } as CSSProperties}
+      style={{ '--book-depth': getBookDepth(item) } as CSSProperties}
       {...interaction}
     >
       <div
@@ -104,7 +62,6 @@ function GridBook({
             ? <div className="library-grid-cover-placeholder" />
             : (
               <img
-                ref={cover_image_ref}
                 className={`library-grid-cover-image ${has_children ? 'has-children' : 'single-item'}`}
                 alt={item.title}
                 src={thumb}
