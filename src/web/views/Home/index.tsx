@@ -73,7 +73,7 @@ export default function HomeView({
       <main className="home-view">
         <HomeShelf
           title="已读项"
-          subtitle="当前周期内标记为 status/readed 的漫画"
+          subtitle="当前周期内标记为 status/Viewed 的漫画"
           controls={
             <select
               value={period}

@@ -13,7 +13,7 @@ export default function HomeBook({
   item: Item
   onOpen: (item: Item, event: CoverClickEvent) => void
 }) {
-  const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const { cover_ref, thumb, thumb_loaded, has_display_cover, get_click_event } = useBookCover(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
 
   return (
@@ -33,7 +33,7 @@ export default function HomeBook({
         }}
       >
         {
-          item.cover === null
+          !has_display_cover
             ? <div className="home-book-cover-placeholder" />
             : (
               <img

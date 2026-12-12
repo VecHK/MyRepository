@@ -68,6 +68,12 @@ export function buildRankedMangaFilters(
       logic: 'and',
       invert: false,
       name: '__tagname_contains',
+    }, {
+      // Rank 漫画查询只关心完整的漫画父项，让查询走 has_multi_original 缓存
+      input: null,
+      logic: 'and',
+      invert: false,
+      name: 'has_multi_original',
     }],
   }, {
     invert: false,

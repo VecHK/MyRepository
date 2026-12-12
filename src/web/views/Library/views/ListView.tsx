@@ -30,7 +30,7 @@ function ListBook({
   menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
 }) {
-  const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const { cover_ref, thumb, thumb_loaded, has_display_cover, get_click_event } = useBookCover(item)
   const more_button_ref = useRef<HTMLDivElement>(null)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
@@ -60,7 +60,7 @@ function ListBook({
         title={item.title}
       >
         {
-          item.cover === null
+          !has_display_cover
             ? <div className="library-list-cover-placeholder" />
             : (
               <img

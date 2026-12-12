@@ -12,7 +12,7 @@ const range = {
   end_date: '2026-12-31T23:59:59.999Z',
 }
 
-test('readed shelf filters use update date and exact status/readed tag', () => {
+test('readed shelf filters use update date and exact status/Viewed tag', () => {
   const groups = buildReadedShelfFilters(range, tagID(34))
 
   expect(groups[0].rules[0]).toMatchObject({

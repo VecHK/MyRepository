@@ -9,10 +9,44 @@ import { bisectionCallback } from '../utils/bisection'
 
 export type ItemDateField = 'release_date' | 'create_date' | 'update_date'
 export type ItemIndexedField = 'id' | ItemDateField // | 'title'
+export type MultiOriginalCache = {
+  ids: Immutable.Set<ItemID>
+  sorted: Partial<Record<ItemIndexedField, ItemID[]>>
+}
+
 export type ItemPool = {
   latest_id: ItemID
   index: Record<ItemIndexedField, ItemID[]>
   map: Immutable.Map<ItemID, Item>
+  multi_original_cache: MultiOriginalCache
+}
+
+function createMultiOriginalCache(items: Item[]): MultiOriginalCache {
+  let ids = Immutable.Set<ItemID>()
+  for (const item of items) {
+    if (Array.isArray(item.original)) {
+      ids = ids.add(item.id)
+    }
+  }
+  return { ids, sorted: {} }
+}
+
+function updateMultiOriginalCache(
+  cache: MultiOriginalCache,
+  item: Item,
+): MultiOriginalCache {
+  const had = cache.ids.has(item.id)
+  const has = Array.isArray(item.original)
+
+  if (had === has) {
+    // 父项的日期会变化，旧排序缓存不能继续复用；但旧 pool 需要保持快照语义
+    return has ? { ids: cache.ids, sorted: {} } : cache
+  } else {
+    return {
+      ids: has ? cache.ids.add(item.id) : cache.ids.remove(item.id),
+      sorted: {},
+    }
+  }
 }
 
 function getItemByIdCertain(map: ItemPool['map'], id: ItemID) {
@@ -58,6 +92,7 @@ export function createItemPool(items: Item[]): ItemPool {
     latest_id: itemID(maxId(items)),
     index: constructItemIndex(map),
     map,
+    multi_original_cache: createMultiOriginalCache(items),
   }
 }
 
@@ -117,11 +152,20 @@ export function addItem(old_pool: ItemPool, create_form: ItemJSONForm): readonly
     old_pool = setItemsParent(old_pool, new_item.original, new_item.id)
   }
 
+  let multi_original_cache = old_pool.multi_original_cache
+  if (Array.isArray(new_item.original)) {
+    multi_original_cache = {
+      ids: multi_original_cache.ids.add(new_item.id),
+      sorted: {},
+    }
+  }
+
   return [
     new_item,
     {
       latest_id: new_id,
       map: old_pool.map.set(new_id, new_item),
+      multi_original_cache,
       index: {
         id: old_pool.index.id.concat(new_id),
         create_date: old_pool.index.create_date.concat(new_id),
@@ -172,10 +216,18 @@ export function deleteItem(oldpool: ItemPool, will_del_id: number): ItemPool {
   }
   else {
     // oldpool = updateItem(oldpool, found_item.id, { original: null }) // 通过指定original=null来删除子项目
+    let multi_original_cache = oldpool.multi_original_cache
+    if (multi_original_cache.ids.has(found_item.id)) {
+      multi_original_cache = {
+        ids: multi_original_cache.ids.remove(found_item.id),
+        sorted: {},
+      }
+    }
     return {
       latest_id: oldpool.latest_id,
       map: oldpool.map.delete(found_item.id),
       index: deleteIndexItem(oldpool.index, found_item.id),
+      multi_original_cache,
     }
   }
 }
@@ -226,12 +278,23 @@ export function deleteItemRecursive(
   oldpool: ItemPool,
   will_del_id: number,
 ): ItemPool {
+  const delete_ids = getItemWithChildrenIDs(oldpool, will_del_id)
+  let multi_original_cache = oldpool.multi_original_cache
+  if (delete_ids.some(item_id => multi_original_cache.ids.has(item_id))) {
+    let ids = multi_original_cache.ids
+    for (const item_id of delete_ids) {
+      ids = ids.remove(item_id)
+    }
+    multi_original_cache = { ids, sorted: {} }
+  }
+
   let pool = oldpool
-  for (const item_id of getItemWithChildrenIDs(oldpool, will_del_id)) {
+  for (const item_id of delete_ids) {
     pool = {
       latest_id: pool.latest_id,
       map: pool.map.delete(item_id),
       index: deleteIndexItem(pool.index, item_id),
+      multi_original_cache,
     }
   }
   return pool
@@ -315,12 +378,17 @@ function changeItem(pool: ItemPool, will_change_id: ItemID, new_item: Item) {
     const now_date = new Date
     const need_update_release_date = (found_item.release_date !== new_item.release_date)
 
+    const multi_original_cache = updateMultiOriginalCache(
+      pool.multi_original_cache,
+      new_item,
+    )
     return {
       ...pool,
       map: pool.map.set(will_change_id, {
         ...new_item,
         update_date: now_date,
       }),
+      multi_original_cache,
       index: {
         ...pool.index,
         update_date: moveToLast(pool.index.update_date, will_change_id),
@@ -585,6 +653,77 @@ export function ItemFilterCond(filter_groups: FilterGroup[]): (item: Item) => bo
   }
 }
 
+function hasRequiredMultiOriginal(filter_groups: FilterGroup[]): boolean {
+  for (const group of filter_groups) {
+    if (group.logic !== 'and') {
+      // 非 AND 组可能直接命中，后续的 required 条件不一定被检查
+      return false
+    }
+    if (group.invert) {
+      continue
+    }
+
+    let can_short_circuit = false
+    for (const rule of group.rules) {
+      // groupPredicate 把任何非 and 规则都当作 OR 处理
+      if (rule.logic !== 'and') {
+        can_short_circuit = true
+        continue
+      }
+      if (
+        !can_short_circuit &&
+        rule.name === 'has_multi_original' &&
+        rule.invert !== true
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function compareMultiOriginalItems(
+  a_id: ItemID,
+  b_id: ItemID,
+  sort_by: ItemIndexedField,
+  map: ItemPool['map'],
+): number {
+  if (sort_by === 'id') {
+    return a_id - b_id
+  }
+
+  const a_date = getMapItem(map, a_id)[sort_by]
+  const b_date = getMapItem(map, b_id)[sort_by]
+  if (a_date === null) {
+    return b_date === null ? a_id - b_id : -1
+  } else if (b_date === null) {
+    return 1
+  } else {
+    const a_value = a_date.valueOf()
+    const b_value = b_date.valueOf()
+    if (a_value === b_value) {
+      return a_id - b_id
+    } else {
+      return a_value < b_value ? -1 : 1
+    }
+  }
+}
+
+function getMultiOriginalSortedIds(
+  item_pool: ItemPool,
+  sort_by: ItemIndexedField,
+): ItemID[] {
+  const cache = item_pool.multi_original_cache
+  const cached = cache.sorted[sort_by]
+  if (cached !== undefined) {
+    return cached
+  }
+  const ids = Array.from(cache.ids)
+  ids.sort((a, b) => compareMultiOriginalItems(a, b, sort_by, item_pool.map))
+  cache.sorted[sort_by] = ids
+  return ids
+}
+
 export function listingItemSimple(
   item_pool: ItemPool,
   sort_by: keyof ItemPool['index'],
@@ -608,7 +747,9 @@ export function listingItemAdvanced(
   desc: boolean = false,
   filter_groups: FilterGroup[]
 ): ItemID[] {
-  const id_list = item_pool.index[sort_by]
+  const id_list = hasRequiredMultiOriginal(filter_groups)
+    ? getMultiOriginalSortedIds(item_pool, sort_by)
+    : item_pool.index[sort_by]
 
   const filterCond = (
     filter_groups.length === 0

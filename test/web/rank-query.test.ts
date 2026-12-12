@@ -36,6 +36,10 @@ test('rank author filters use the selected exact rank', () => {
 
 test('ranked manga filters include ranked author tags', () => {
   const groups = buildRankedMangaFilters(['作者甲', '作者乙'])
+  expect(groups[0].rules[2]).toMatchObject({
+    name: 'has_multi_original',
+    input: null,
+  })
   const author_rules = groups[2].rules
 
   expect(author_rules).toHaveLength(2)

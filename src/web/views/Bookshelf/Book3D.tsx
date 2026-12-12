@@ -31,7 +31,7 @@ export default function Book3D({
 }) {
   const config = getBookTexture(item)
   const { faces, loading } = useBookFaces(item, config)
-  const { cover_ref, thumb, get_click_event } = useBookCover(item)
+  const { cover_ref, thumb, get_click_event } = useBookCover(item, false)
 
   const direction = config?.direction ?? 'rtl'
   const face_ratio = faces?.face_ratio ?? 0.68

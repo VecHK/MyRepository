@@ -6,6 +6,7 @@ import { fileId2Url, requestAction } from 'web/api/action'
 import Select, { components, type MultiValueProps } from 'react-select'
 import { Sequence } from 'vait/legacy'
 import useSWR from 'swr'
+import { useBookCover } from './Library/shared/useBookCover'
 import './sidebar.scss'
 
 export default function SideBarView(props: {
@@ -302,6 +303,22 @@ function ParentItemTag({ tag_id }: { tag_id: TagID }) {
   return <span ></span>
 }
 
+
+function SidebarParentCover({ item }: { item: Item }) {
+  const { thumb, thumb_loaded, has_display_cover } = useBookCover(item)
+  if (!has_display_cover) {
+    return null
+  }
+  return (
+    <img
+      src={thumb}
+      className="sidebar-parent-cover"
+      alt={item.title}
+      style={{ opacity: thumb_loaded ? 1 : 0 }}
+    />
+  )
+}
+
 function ParentItem({ item_id }, { item_id: ItemID }) {
   const s = useSWR(`parent-item-${item_id}`, () => {
     console.log('view parent item', { item_id })
@@ -312,7 +329,7 @@ function ParentItem({ item_id }, { item_id: ItemID }) {
     return (
       <div>
         <h4>{item.title}</h4>
-        <img src={item.cover ? fileId2Url(item.cover) : undefined} className="sidebar-parent-cover" />
+        <SidebarParentCover item={item} />
         {item.tags.map(tag_id => {
           return <ParentItemTag key={tag_id} tag_id={tag_id} />
         })}

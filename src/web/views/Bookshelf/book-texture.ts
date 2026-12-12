@@ -2,7 +2,7 @@ import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
 
 export const BOOK_TEXTURE_ATTRIBUTE = 'book_texture'
-export const BOOKSHELF_TAG_NAME = 'status/readed'
+export const BOOKSHELF_TAG_NAME = 'status/Viewed'
 
 export type BookDirection = 'ltr' | 'rtl'
 

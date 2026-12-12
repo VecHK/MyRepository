@@ -128,7 +128,7 @@ async function create_case({
 
 async function main() {
   const manga_tag = await action('getTagIfNoexistsWillCreateIt', 'type/manga')
-  const readed_tag = await action('getTagIfNoexistsWillCreateIt', 'status/readed')
+  const readed_tag = await action('getTagIfNoexistsWillCreateIt', 'status/Viewed')
 
   const cases = []
   cases.push(await create_case({
