@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useLayoutEffect,
   useRef,
   useState,
@@ -16,12 +17,16 @@ export default function HomeShelf({
   controls,
   state,
   onOpen,
+  render_items,
+  scroll_class,
 }: {
   title: string
   subtitle?: string
   controls?: ReactNode
   state: HomeShelfState
   onOpen: (item: Item, event: CoverClickEvent) => void
+  render_items?: (items: Item[]) => ReactNode
+  scroll_class?: string
 }) {
   const scroll_ref = useRef<HTMLDivElement>(null)
   const [can_scroll_left, setCanScrollLeft] = useState(false)
@@ -93,13 +98,19 @@ export default function HomeShelf({
                     onClick={() => scroll(-1)}
                   >‹</button>
                   <div
-                    className="home-shelf-scroll"
+                    className={`home-shelf-scroll ${scroll_class ?? ''}`}
                     ref={scroll_ref}
                     onScroll={update_scroll_edges}
                   >
-                    {state.items.map(item => (
-                      <HomeBook key={item.id} item={item} onOpen={onOpen} />
-                    ))}
+                    {
+                      render_items === undefined
+                        ? state.items.map(item => (
+                          <Fragment key={item.id}>
+                            <HomeBook item={item} onOpen={onOpen} />
+                          </Fragment>
+                        ))
+                        : render_items(state.items)
+                    }
                   </div>
                   <button
                     type="button"

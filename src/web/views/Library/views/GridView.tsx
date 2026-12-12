@@ -104,6 +104,8 @@ function GridBook({
               }
             }}
             on_rename={() => actions.onRename(item)}
+            on_setup_book_texture={() => actions.onSetupBookTexture(item)}
+            on_mark_readed={() => actions.onMarkReaded(item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(item)}
             on_delete={() => actions.onDelete(item)}
             on_close={actions.onCloseMenu}

@@ -24,6 +24,8 @@ import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
+import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
+import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
@@ -54,6 +56,8 @@ type ItemsViewProps = {
   onSelect(ids: ItemID[]): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
   onRenameItem(item: Item): void
+  onSetupBookTexture(item: Item): void
+  onMarkReaded(item: Item): void
   onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
@@ -65,6 +69,8 @@ function MainView({
   onSelect,
   onClickCover,
   onRenameItem,
+  onSetupBookTexture,
+  onMarkReaded,
   onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
@@ -166,6 +172,8 @@ function MainView({
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
               onRenameItem={onRenameItem}
+              onSetupBookTexture={onSetupBookTexture}
+              onMarkReaded={onMarkReaded}
               onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
               onPrepareItemMenu={prepare_item_menu}
@@ -420,6 +428,35 @@ export default function Frame() {
 
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
+  const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
+
+  const markItemReaded = useCallback(async (item: Item) => {
+    if (getBookTexture(item) === null) {
+      window.alert('请先设定图书贴图')
+      return
+    }
+
+    try {
+      const tag = await requestAction(
+        'getTagIfNoexistsWillCreateIt',
+        BOOKSHELF_TAG_NAME,
+      )
+      if (item.tags.includes(tag.id)) {
+        return
+      }
+      const tags = [...new Set([...item.tags, tag.id])]
+      await requestAction('updateItem', {
+        id: item.id,
+        data: { tags },
+      })
+      setItems(prev => prev.map(current => (
+        current.id === item.id ? { ...current, tags } : current
+      )))
+    } catch (error) {
+      console.error('标记为已读失败', error)
+      window.alert('标记为已读失败')
+    }
+  }, [])
 
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
@@ -711,6 +748,8 @@ export default function Frame() {
           topbar={rank_query_bar ?? listing_bar}
           loading={is_loading}
           onRenameItem={renameItem}
+          onSetupBookTexture={setBookTextureItem}
+          onMarkReaded={markItemReaded}
           onRebuildItemThumb={rebuildItemThumb}
           onDeleteItem={deleteItem}
           onDeleteSelected={deleteSelectedItems}
@@ -736,6 +775,20 @@ export default function Frame() {
           setMangaViewer(null)
         }}
       />
+      {
+        book_texture_item !== null && (
+          <BookTextureDialog
+            item={book_texture_item}
+            onClose={() => setBookTextureItem(null)}
+            onSaved={updated => {
+              setItems(prev => prev.map(current => (
+                current.id === updated.id ? updated : current
+              )))
+              setBookTextureItem(null)
+            }}
+          />
+        )
+      }
     </div>
   )
 }

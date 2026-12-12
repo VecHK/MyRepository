@@ -22,6 +22,8 @@ export type LibraryItemActions = {
   onOpenMenu: (item_id: ItemID, point?: MenuPoint) => void
   onCloseMenu: () => void
   onRename: (item: Item) => void
+  onSetupBookTexture: (item: Item) => void
+  onMarkReaded: (item: Item) => void
   onRebuildThumb: (item: Item) => void
   onDelete: (item: Item) => void
 }

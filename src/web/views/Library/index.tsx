@@ -17,6 +17,8 @@ export default function Library({
   onSelectOnly,
   onToggleSelect,
   onRenameItem,
+  onSetupBookTexture,
+  onMarkReaded,
   onRebuildItemThumb,
   onDeleteItem,
   onPrepareItemMenu,
@@ -29,6 +31,8 @@ export default function Library({
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
   onRenameItem: (item: Item) => void
+  onSetupBookTexture: (item: Item) => void
+  onMarkReaded: (item: Item) => void
   onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
   onPrepareItemMenu: (item_id: ItemID) => void
@@ -59,6 +63,14 @@ export default function Library({
     onRename: (item: Item) => {
       setMenuState(null)
       onRenameItem(item)
+    },
+    onSetupBookTexture: (item: Item) => {
+      setMenuState(null)
+      onSetupBookTexture(item)
+    },
+    onMarkReaded: (item: Item) => {
+      setMenuState(null)
+      onMarkReaded(item)
     },
     onRebuildThumb: (item: Item) => {
       setMenuState(null)

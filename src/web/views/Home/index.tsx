@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { Item } from 'server/core/Item'
 import type { QueryView } from '../QueryViews/query-view-data'
+import BookshelfRow from '../Bookshelf/BookshelfRow'
 import { LibraryTagContext } from '../Library/shared/LibraryTagContext'
 import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'
 import type { CoverClickEvent } from '../Library/types'
@@ -47,6 +48,7 @@ export default function HomeView({
     recent,
     want_read,
     featured,
+    bookshelf,
     custom,
   } = useHomeShelves({
     views: query_views,
@@ -116,6 +118,17 @@ export default function HomeView({
           subtitle="依作者 Rank 精选，按发布时间从早到晚"
           state={featured}
           onOpen={onOpenItem}
+        />
+
+        <HomeShelf
+          title="书架"
+          subtitle="已设定贴图并标记为已读"
+          state={bookshelf}
+          onOpen={onOpenItem}
+          scroll_class="bookshelf-scroll"
+          render_items={items => (
+            <BookshelfRow items={items} onOpen={onOpenItem} />
+          )}
         />
 
         {custom.map(shelf => (
