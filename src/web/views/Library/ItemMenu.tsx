@@ -1,9 +1,13 @@
 import { useEffect, useRef } from 'react'
 
 export default function ItemMenu({
+  download_label,
+  on_download,
   on_rename,
   on_close,
 }: {
+  download_label: string | null
+  on_download: () => void
   on_rename: () => void
   on_close: () => void
 }) {
@@ -37,6 +41,18 @@ export default function ItemMenu({
       onClick={event => event.stopPropagation()}
       onDoubleClick={event => event.stopPropagation()}
     >
+      {
+        download_label !== null && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              on_close()
+              on_download()
+            }}
+          >{download_label}</button>
+        )
+      }
       <button
         type="button"
         role="menuitem"

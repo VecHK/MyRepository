@@ -3,6 +3,11 @@ import type { CSSProperties } from 'react'
 import type { Item } from 'server/core/Item'
 import { getBookDepth } from '../display'
 import ItemMenu from '../ItemMenu'
+import {
+  download_item_as_tar,
+  download_single_item,
+  get_download_label,
+} from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
 import ReadingStatus from '../shared/ReadingStatus'
 import { useBookCover } from '../shared/useBookCover'
@@ -24,6 +29,7 @@ function ListBook({
   actions: LibraryViewProps['actions']
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
+  const download_label = get_download_label(item)
   const interaction = useItemInteraction({
     item_id: item.id,
     multi_select,
@@ -79,6 +85,14 @@ function ListBook({
       {
         menu_open && (
           <ItemMenu
+            download_label={download_label}
+            on_download={() => {
+              if (download_label === '下载为tar') {
+                void download_item_as_tar(item)
+              } else {
+                download_single_item(item)
+              }
+            }}
             on_rename={() => actions.onRename(item)}
             on_close={actions.onCloseMenu}
           />
