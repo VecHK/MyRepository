@@ -16,7 +16,20 @@ export type BookFaces = {
   spine_ratio: number
 }
 
-const face_cache = new Map<string, Promise<BookFaces>>()
+type FaceCacheEntry = {
+  promise: Promise<BookFaces>
+  refs: number
+}
+
+const face_cache = new Map<string, FaceCacheEntry>()
+
+function revoke_faces(faces: BookFaces): void {
+  for (const url of [faces.front, faces.spine, faces.back]) {
+    if (url !== null && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url)
+    }
+  }
+}
 
 function load_image(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -33,16 +46,16 @@ function crop_image(
   rect: BookCropRect | null,
   scale_x: number,
   scale_y: number,
-): string | null {
+): Promise<string | null> {
   if (rect === null || rect.width <= 0 || rect.height <= 0) {
-    return null
+    return Promise.resolve(null)
   }
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(rect.width * scale_x))
   canvas.height = Math.max(1, Math.round(rect.height * scale_y))
   const context = canvas.getContext('2d')
   if (context === null) {
-    return null
+    return Promise.resolve(null)
   }
   context.drawImage(
     image,
@@ -55,7 +68,19 @@ function crop_image(
     canvas.width,
     canvas.height,
   )
-  return canvas.toDataURL('image/jpeg', 0.9)
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob(blob => {
+        if (blob === null) {
+          resolve(null)
+        } else {
+          resolve(URL.createObjectURL(blob))
+        }
+      }, 'image/jpeg', 0.9)
+    } catch (error) {
+      reject(error)
+    }
+  })
 }
 
 function fallback_ratio(item: Item): number {
@@ -85,10 +110,15 @@ async function load_book_faces(
   const rects = getTextureCropRects(config)
   const scale_x = image.naturalWidth / config.image_width
   const scale_y = image.naturalHeight / config.image_height
+  const [front, spine, back] = await Promise.all([
+    crop_image(image, rects.front, scale_x, scale_y),
+    crop_image(image, rects.spine, scale_x, scale_y),
+    crop_image(image, rects.back, scale_x, scale_y),
+  ])
   return {
-    front: crop_image(image, rects.front, scale_x, scale_y),
-    spine: crop_image(image, rects.spine, scale_x, scale_y),
-    back: crop_image(image, rects.back, scale_x, scale_y),
+    front,
+    spine,
+    back,
     face_ratio: (config.face_width * config.image_width) / config.image_height,
     spine_ratio: (config.spine_width * config.image_width) / config.image_height,
   }
@@ -105,7 +135,9 @@ export function useBookFaces(
   const [faces, setFaces] = useState<BookFaces | null>(null)
   const [loading, setLoading] = useState(config !== null)
   const [error, setError] = useState<unknown>(null)
-  const cache_key = config === null ? null : JSON.stringify(config)
+  const cache_key = config === null
+    ? null
+    : `${item.id}:${JSON.stringify(config)}`
 
   useEffect(() => {
     if (config === null || cache_key === null) {
@@ -115,19 +147,26 @@ export function useBookFaces(
     }
 
     let active = true
+    let entry = face_cache.get(cache_key)
+    if (entry === undefined) {
+      entry = {
+        promise: load_book_faces(item, config),
+        refs: 0,
+      }
+      face_cache.set(cache_key, entry)
+      entry.promise.catch(() => {
+        if (face_cache.get(cache_key) === entry) {
+          face_cache.delete(cache_key)
+        }
+      })
+    }
+    entry.refs += 1
+    const acquired_entry = entry
+
     setLoading(true)
     setError(null)
 
-    let promise = face_cache.get(cache_key)
-    if (promise === undefined) {
-      promise = load_book_faces(item, config)
-      face_cache.set(cache_key, promise)
-      promise.catch(() => {
-        face_cache.delete(cache_key)
-      })
-    }
-
-    promise.then(result => {
+    acquired_entry.promise.then(result => {
       if (active) {
         setFaces(result)
         setLoading(false)
@@ -142,8 +181,17 @@ export function useBookFaces(
 
     return () => {
       active = false
+      acquired_entry.refs -= 1
+      if (acquired_entry.refs <= 0) {
+        if (face_cache.get(cache_key) === acquired_entry) {
+          face_cache.delete(cache_key)
+        }
+        acquired_entry.promise.then(revoke_faces).catch(() => {
+          // 加载失败的 entry 没有需要释放的 blob URL
+        })
+      }
     }
-  }, [cache_key, config, item])
+  }, [cache_key])
 
   return { faces, loading, error }
 }

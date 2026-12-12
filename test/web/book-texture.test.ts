@@ -3,6 +3,7 @@ import type { Item } from '../../src/server/core/Item'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
   getBookTexture,
+  getMissingBackPlaceholderWidth,
   getTextureCropRects,
   parseBookTexture,
   serializeBookTexture,
@@ -82,4 +83,10 @@ test('no-spine uses the full source image for each face', () => {
   expect(rects.front).toEqual({ x: 0, y: 0, width: 800, height: 1200 })
   expect(rects.back).toEqual({ x: 0, y: 0, width: 800, height: 1200 })
   expect(rects.spine).toBe(null)
+})
+
+test('missing back placeholder width follows the front face ratio', () => {
+  expect(getMissingBackPlaceholderWidth(1000, 0.42, 0.08)).toBe(724)
+  expect(getMissingBackPlaceholderWidth(1000, 0.6, 0.08)).toBe(1500)
+  expect(getMissingBackPlaceholderWidth(1000, 0, 0)).toBe(1)
 })

@@ -6,6 +6,7 @@ import { fileId2Url, requestAction } from 'web/api/action'
 import { baseURL } from 'web/utils/request'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
+  getMissingBackPlaceholderWidth,
   serializeBookTexture,
   type BookDirection,
   type BookTextureConfig,
@@ -227,12 +228,52 @@ export default function BookTextureDialog({
         context.drawImage(image, x, 0, width, height)
         x += width
       }
-      const blob = await canvas_to_blob(canvas)
+
+      let output_canvas = canvas
+      if (mode === 'spine-no-back') {
+        const back_width = getMissingBackPlaceholderWidth(
+          canvas.width,
+          face_width,
+          spine_width,
+        )
+        const synthetic = document.createElement('canvas')
+        synthetic.width = canvas.width + back_width
+        synthetic.height = canvas.height
+        const synthetic_context = synthetic.getContext('2d')
+        if (synthetic_context === null) {
+          throw new Error('无法创建缺失背面合成画布')
+        }
+
+        const source_x = direction === 'rtl' ? 0 : back_width
+        const back_x = direction === 'rtl' ? canvas.width : 0
+        synthetic_context.fillStyle = '#d6d6d6'
+        synthetic_context.fillRect(back_x, 0, back_width, canvas.height)
+        synthetic_context.strokeStyle = 'rgba(0, 0, 0, 0.07)'
+        synthetic_context.lineWidth = 2
+        for (let line_x = -canvas.height; line_x < back_width; line_x += 18) {
+          synthetic_context.beginPath()
+          synthetic_context.moveTo(back_x + line_x, 0)
+          synthetic_context.lineTo(back_x + line_x + canvas.height, canvas.height)
+          synthetic_context.stroke()
+        }
+        synthetic_context.strokeStyle = 'rgba(0, 0, 0, 0.18)'
+        synthetic_context.lineWidth = 2
+        synthetic_context.strokeRect(
+          back_x + 1,
+          1,
+          Math.max(0, back_width - 2),
+          Math.max(0, canvas.height - 2),
+        )
+        synthetic_context.drawImage(canvas, source_x, 0)
+        output_canvas = synthetic
+      }
+
+      const blob = await canvas_to_blob(output_canvas)
       setComposite({
         blob,
         url: URL.createObjectURL(blob),
-        width: canvas.width,
-        height: canvas.height,
+        width: output_canvas.width,
+        height: output_canvas.height,
       })
       setStep('crop')
     } catch (reason) {
@@ -478,14 +519,14 @@ export default function BookTextureDialog({
                             ? '正面'
                             : mode === 'spine-no-back' ? '背面（缺失）' : '背面'
                         }</div>
-                        {
-                          mode === 'spine-no-back' && (
-                            <div className="book-texture-missing-back-note">
-                              背面缺失，将使用灰色 fallback
-                            </div>
-                          )
-                        }
                       </div>
+                      {
+                        mode === 'spine-no-back' && (
+                          <div className="book-texture-missing-back-note">
+                            背面缺失，将使用灰色 fallback
+                          </div>
+                        )
+                      }
 
                       <label>
                         中线位置 {Math.round(center_x * 100)}%

@@ -164,6 +164,19 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
+
+export function getMissingBackPlaceholderWidth(
+  source_width: number,
+  face_width: number,
+  _spine_width: number,
+): number {
+  const remaining_fraction = Math.max(0.01, 1 - face_width)
+  return Math.max(
+    1,
+    Math.round(source_width * face_width / remaining_fraction),
+  )
+}
+
 export function getTextureCropRects(config: BookTextureConfig): {
   front: BookCropRect | null
   spine: BookCropRect | null

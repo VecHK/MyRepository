@@ -72,9 +72,14 @@
   transform: translateX(30px) translateY(-24px);
 }
 
+
 .book-3d-slot.is-expanded .book-3d {
   transform: rotateY(-58deg);
   transition-delay: 170ms;
+}
+
+.book-3d-slot.is-rtl.is-expanded .book-3d {
+  transform: rotateY(58deg);
 }
 
 .book-3d:focus-visible {
@@ -135,6 +140,15 @@
     0 -1px 2px rgba(0, 0, 0, 0.14),
     inset 12px 0 20px -14px rgba(0, 0, 0, 0.5),
     inset -10px 0 18px -12px rgba(0, 0, 0, 0.4);
+}
+
+/* RTL: 正面在左，背面在右 */
+.book-3d-slot.is-rtl .book-front-face {
+  transform: rotateY(-90deg) translateZ(calc(var(--book-thickness) / 2));
+}
+
+.book-3d-slot.is-rtl .book-back-face {
+  transform: rotateY(90deg) translateZ(calc(var(--book-thickness) / 2));
 }
 
 .book-spine-face::after,
@@ -486,11 +500,11 @@
 
 .book-texture-crop-box {
   position: absolute;
-  top: 3%;
+  top: 0;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  height: 94%;
+  height: 100%;
   box-sizing: border-box;
   border: 2px solid;
   color: #fff;
@@ -511,15 +525,11 @@
 }
 
 .book-texture-crop-box.is-missing {
-  border-color: rgba(120, 120, 120, 0.85);
-  background:
-    repeating-linear-gradient(
-      45deg,
-      rgba(120, 120, 120, 0.18),
-      rgba(120, 120, 120, 0.18) 6px,
-      rgba(120, 120, 120, 0.3) 6px,
-      rgba(120, 120, 120, 0.3) 12px
-    );
+  border-color: rgba(90, 90, 90, 0.8);
+  border-style: dashed;
+  background: transparent;
+  color: #444;
+  text-shadow: none;
 }
 
 .book-texture-missing-back-note {
@@ -583,4 +593,65 @@
   .book-texture-no-spine-preview {
     grid-template-columns: 1fr;
   }
+}
+
+.book-missing-spine {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 8px 2px;
+  box-sizing: border-box;
+  color: #696969;
+  background:
+    linear-gradient(
+      to right,
+      #dedede,
+      #f0f0f0 35%,
+      #d2d2d2 78%,
+      #c4c4c4
+    );
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+}
+
+.book-missing-spine span {
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-missing-front {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 18px;
+  color: #696969;
+  background:
+    linear-gradient(145deg, #efefef, #cfcfcf);
+  text-align: center;
+}
+
+.book-missing-front span {
+  font-size: 13px;
+}
+
+.book-missing-front strong {
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.book-3d.is-missing-texture .book-fallback-back {
+  background:
+    linear-gradient(145deg, #e8e8e8, #c9c9c9);
 }

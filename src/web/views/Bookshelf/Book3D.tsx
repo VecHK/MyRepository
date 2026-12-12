@@ -21,6 +21,23 @@ function SyntheticSpine({ title }: { title: string }) {
   )
 }
 
+function MissingTextureSpine({ title }: { title: string }) {
+  return (
+    <div className="book-missing-spine">
+      <span>（未设置贴图）{title}</span>
+    </div>
+  )
+}
+
+function MissingTextureFront({ title }: { title: string }) {
+  return (
+    <div className="book-missing-front">
+      <span>（未设置贴图）</span>
+      <strong>{title}</strong>
+    </div>
+  )
+}
+
 function FallbackFront({ item }: { item: Item }) {
   return (
     <div className="book-fallback-front">
@@ -48,11 +65,14 @@ export default function Book3D({
   const { faces, loading } = useBookFaces(item, config)
   const { cover_ref, thumb, get_click_event } = useBookCover(item)
 
+  const direction = config?.direction ?? 'rtl'
   const face_ratio = faces?.face_ratio ?? 0.68
   const spine_ratio = faces?.spine_ratio ?? 0.07
-  const thickness = clamp(Math.round(spine_ratio * BOOK_HEIGHT), 12, 80)
+  const min_thickness = config?.mode === 'no-spine' ? 52 : 12
+  const thickness = clamp(Math.round(spine_ratio * BOOK_HEIGHT), min_thickness, 80)
   const depth = clamp(Math.round(face_ratio * BOOK_HEIGHT), 80, 500)
-  const front = faces?.front ?? thumb
+  const has_texture = config !== null
+  const front = has_texture ? (faces?.front ?? thumb) : null
   const back = faces?.back
   const spine = faces?.spine
 
@@ -75,13 +95,13 @@ export default function Book3D({
 
   return (
     <div
-      className={`book-3d-slot ${expanded ? 'is-expanded' : ''}`}
+      className={`book-3d-slot is-${direction} ${expanded ? 'is-expanded' : ''}`}
       style={style}
     >
       <div className="book-pull">
         <div
           ref={cover_ref}
-          className={`book-3d ${loading ? 'is-loading' : ''}`}
+          className={`book-3d ${loading ? 'is-loading' : ''} ${has_texture ? '' : 'is-missing-texture'}`}
           title={item.title}
           role="button"
           tabIndex={0}
@@ -97,24 +117,28 @@ export default function Book3D({
         >
           <div className="book-face book-spine-face">
             {
-              spine === null
-                ? <SyntheticSpine title={item.title} />
-                : <div
-                    className="book-face-texture"
-                    style={{ backgroundImage: `url("${spine}")` }}
-                  />
+              !has_texture
+                ? <MissingTextureSpine title={item.title} />
+                : spine === null
+                  ? <SyntheticSpine title={item.title} />
+                  : <div
+                      className="book-face-texture"
+                      style={{ backgroundImage: `url("${spine}")` }}
+                    />
             }
             <div className="book-spine-gloss" />
           </div>
 
           <div className="book-face book-front-face">
             {
-              front === null
-                ? <FallbackFront item={item} />
-                : <div
-                    className="book-face-texture"
-                    style={{ backgroundImage: `url("${front}")` }}
-                  />
+              !has_texture
+                ? <MissingTextureFront title={item.title} />
+                : front === null
+                  ? <FallbackFront item={item} />
+                  : <div
+                      className="book-face-texture"
+                      style={{ backgroundImage: `url("${front}")` }}
+                    />
             }
             <div className="book-cover-curve book-cover-curve-inner" />
           </div>
