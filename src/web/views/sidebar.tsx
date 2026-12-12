@@ -3,9 +3,10 @@ import type { Tag, TagID } from 'server/core/Tag'
 import type { Item, ItemID } from '../../server/core/Item'
 import { KeyboardEventHandler, ReactNode, useCallback, useEffect, useState } from 'react'
 import { fileId2Url, requestAction } from 'web/api/action'
-import Select from 'react-select'
+import Select, { components, type MultiValueProps } from 'react-select'
 import { Sequence } from 'vait/legacy'
 import useSWR from 'swr'
+import './sidebar.scss'
 
 export default function SideBarView(props: {
   selected_items: Item[]
@@ -20,18 +21,9 @@ export default function SideBarView(props: {
   onUpdateTag(): void
 }) {
   return (
-    <aside className="sidebar-view" style={{ display: 'flex', width: '300px', height: '100vh' }}>
-      <div className='sidebar-float' style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          height: '100vh',
-          width: '300px',
-          background: 'white',
-          display: 'flex',
-          flexDirection: 'column',
-        }}>
-          <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+    <aside className="sidebar-view">
+      <div className="sidebar-float">
+          <div className="sidebar-scroll-area">
             <MultiSelectSideBar
               selected_items={props.selected_items}
               onClickAllSelect={props.onClickAllSelect}
@@ -55,6 +47,23 @@ export type TagOption = Readonly< {
   isFixed?: boolean
   isDisabled?: boolean
 }>
+
+function SidebarMultiValue(props: MultiValueProps<TagOption, true>) {
+  const data = props.data
+  return (
+    <components.MultiValue
+      {...props}
+      innerProps={{
+        ...props.innerProps,
+        className: [
+          'select__multi-value',
+          props.innerProps?.className,
+          data.isCommon ? '' : 'sidebar-tag-multi-value--private',
+        ].filter(Boolean).join(' '),
+      }}
+    />
+  )
+}
 
 function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   return items.every(item => {
@@ -144,7 +153,7 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
   }
 
   return (
-    <div style={{}}>
+    <div className="sidebar-content">
           <Select
       // defaultValue={selected_options}
       maxMenuHeight={400}
@@ -174,46 +183,7 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
       }}
       // onInputChange={(newValue) => setInputValue(newValue)}
       onKeyDown={handleKeyDown}
-      styles={{
-        container: (base) => {
-          return { ...base }
-        },
-        dropdownIndicator: (base) => {
-          return { ...base, display: 'none' }
-        },
-        control: (base) => {
-          return { ...base, maxHeight: '500px', overflow: 'auto' }
-        },
-        multiValueRemove: base => {
-          return { ...base, paddingLeft: '0', paddingRight: '3px' }
-        },
-        valueContainer: (base) => {
-          return { ...base }
-        },
-        multiValueLabel: base => {
-          return { ...base, fontSize: '10px' }
-        },
-        indicatorsContainer: (base) => {
-          return { ...base, height: '100%' }
-        },
-        menuList: (base) => {
-          return { ...base, }
-        },
-        multiValue: (base, option) => {
-          const data = option.data
-          // const a = option.selectOption
-          // const val = option
-          if (data.isCommon) {
-            return base
-          } else {
-            return {
-              ...base,
-              border: `2px dotted ${data.color}`,
-            }
-          }
-        },
-
-      }}
+      components={{ MultiValue: SidebarMultiValue }}
       onInputChange={(new_val, action_meta) => {
         console.log(new_val, action_meta)
         if (action_meta.action === 'input-change') {
@@ -250,7 +220,7 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
       isClearable = {true}
       name="colors"
       options={[...options, ...sugest_options]}
-      className="basic-multi-select"
+      className="sidebar-tag-select"
       classNamePrefix="select"
     />
     <button onClick={() => {
@@ -311,7 +281,7 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
     </div>
 
     {selected_items.length ? <h3>parent:</h3> : ''}
-    <div style={{ display: 'flex', width: '100%', flexWrap: 'wrap' }}>{[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
+    <div className="sidebar-parent-tags">{[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
       return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
     })}</div>
 
@@ -331,7 +301,7 @@ function ParentItemTag({ tag_id }: { tag_id: TagID }) {
       onClick={e => {
 
       }}
-      style={{ marginRight: '8px', background: '#EEE', fontSize: '12px', padding: '2px 4px', marginBottom: '4px', display: 'inline-block' }}
+      className="sidebar-parent-tag"
     >{ tag.name }</span>
   }
 
@@ -348,7 +318,7 @@ function ParentItem({ item_id }, { item_id: ItemID }) {
     return (
       <div>
         <h4>{item.title}</h4>
-        <img src={item.cover ? fileId2Url(item.cover) : undefined} style={{ width: '128px' }} />
+        <img src={item.cover ? fileId2Url(item.cover) : undefined} className="sidebar-parent-cover" />
         {item.tags.map(tag_id => {
           return <ParentItemTag key={tag_id} tag_id={tag_id} />
         })}
