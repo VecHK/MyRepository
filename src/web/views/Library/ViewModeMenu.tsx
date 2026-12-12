@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { LibraryViewId } from './display'
+import LibraryDotsIcon from './shared/LibraryDotsIcon'
 
 export default function ViewModeMenu({
   views,
@@ -50,8 +51,7 @@ export default function ViewModeMenu({
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
       >
-        <span className="library-view-mode-dots">•••</span>
-        <span className="library-view-mode-chevron">⌄</span>
+        <LibraryDotsIcon className="library-view-mode-dots" />
       </button>
 
       {

@@ -1,11 +1,27 @@
 import type { Item } from 'server/core/Item'
-import { getReadingState } from '../display'
+import {
+  getReadingState,
+  getUnreadTagLabel,
+  hasMediaTypeTag,
+} from '../display'
+import { useLibraryTagInfo } from './LibraryTagContext'
 
 export default function ReadingStatus({ item }: { item: Item }) {
+  const tag_info = useLibraryTagInfo()
   const state = getReadingState(item)
 
   if (state.kind === 'new') {
-    return <span className="library-status library-status-new">新增</span>
+    if (tag_info === null) {
+      return <span className="library-status library-status-unread">新增</span>
+    }
+    if (hasMediaTypeTag(item, tag_info.allowed_type_ids)) {
+      return <span className="library-status library-status-unread">新增</span>
+    }
+
+    const label = getUnreadTagLabel(item, tag_info)
+    return label === null
+      ? null
+      : <span className="library-status">{label}</span>
   }
   if (state.kind === 'finished') {
     return <span className="library-status library-status-finished">已读完</span>

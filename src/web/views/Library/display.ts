@@ -1,4 +1,6 @@
 import type { Item } from 'server/core/Item'
+import type { TagID } from 'server/core/Tag'
+import type { LibraryTagInfo } from './shared/useLibraryTagInfo'
 import {
   LAST_READ_POSITION_ATTRIBUTE,
   normalizeLastReadPosition,
@@ -19,6 +21,34 @@ export function getChildrenCount(item: Item): number {
 
 export function getBookDepth(item: Item, max_depth: number = 300): number {
   return Math.min(getChildrenCount(item), max_depth)
+}
+
+export function hasMediaTypeTag(
+  item: Item,
+  media_type_tag_ids: ReadonlySet<TagID>,
+): boolean {
+  return item.tags.some(tag_id => media_type_tag_ids.has(tag_id))
+}
+
+export function getUnreadTagLabel(
+  item: Item,
+  tag_info: LibraryTagInfo,
+): string | null {
+  for (const tag_id of item.tags) {
+    const media_name = tag_info.media_names.get(tag_id)
+    if (media_name !== undefined) {
+      return media_name
+    }
+  }
+
+  for (const tag_id of item.tags) {
+    const type_name = tag_info.type_names.get(tag_id)
+    if (type_name !== undefined) {
+      return type_name
+    }
+  }
+
+  return null
 }
 
 export function getReadingState(item: Item): ReadingState {

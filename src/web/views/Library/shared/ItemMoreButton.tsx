@@ -1,3 +1,5 @@
+import LibraryDotsIcon from './LibraryDotsIcon'
+
 export default function ItemMoreButton({
   open,
   on_open,
@@ -23,6 +25,8 @@ export default function ItemMoreButton({
         }
       }}
       onDoubleClick={event => event.stopPropagation()}
-    >…</button>
+    >
+      <LibraryDotsIcon className="library-more-icon" />
+    </button>
   )
 }

@@ -30,6 +30,7 @@ function GridBook({
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
   const download_label = get_download_label(item)
+  const has_children = Array.isArray(item.original) && item.original.length > 0
   const interaction = useItemInteraction({
     item_id: item.id,
     multi_select,
@@ -59,7 +60,7 @@ function GridBook({
             ? <div className="library-grid-cover-placeholder" />
             : (
               <img
-                className="library-grid-cover-image"
+                className={`library-grid-cover-image ${has_children ? 'has-children' : 'single-item'}`}
                 alt={item.title}
                 src={thumb}
                 style={{ opacity: thumb_loaded ? 1 : 0 }}

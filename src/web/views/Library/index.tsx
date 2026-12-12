@@ -7,6 +7,8 @@ import {
   type LibraryViewId,
 } from './display'
 import ViewModeMenu from './ViewModeMenu'
+import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
+import { LibraryTagContext } from './shared/LibraryTagContext'
 import type { CoverClickEvent } from './types'
 import {
   DEFAULT_LIBRARY_VIEW_ID,
@@ -37,6 +39,7 @@ export default function Library({
   ))
   const [multi_select, setMultiSelect] = useState(false)
   const [menu_item_id, setMenuItemId] = useState<ItemID | null>(null)
+  const tag_info = useLibraryTagInfo()
 
   useEffect(() => {
     saveLibraryViewId(view_id)
@@ -89,13 +92,15 @@ export default function Library({
         items.length === 0
           ? <div className="library-empty">暂无项目</div>
           : (
-            <ActiveView
-              items={items}
-              selected_id_list={selected_id_list}
-              multi_select={multi_select}
-              menu_item_id={menu_item_id}
-              actions={actions}
-            />
+            <LibraryTagContext.Provider value={tag_info}>
+              <ActiveView
+                items={items}
+                selected_id_list={selected_id_list}
+                multi_select={multi_select}
+                menu_item_id={menu_item_id}
+                actions={actions}
+              />
+            </LibraryTagContext.Provider>
           )
       }
     </div>

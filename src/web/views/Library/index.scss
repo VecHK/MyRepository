@@ -64,12 +64,8 @@
 }
 
 .library-view-mode-dots {
-  letter-spacing: 1px;
-}
-
-.library-view-mode-chevron {
-  font-size: 13px;
-  line-height: 1;
+  width: 18px;
+  height: 18px;
 }
 
 .library-view-menu {
@@ -117,7 +113,7 @@
   line-height: 1.2;
 }
 
-.library-status-new {
+.library-status-unread {
   display: inline-block;
   padding: 2px 7px;
   border-radius: 4px;
@@ -147,13 +143,22 @@
   border-radius: 50%;
   color: #777;
   background: transparent;
-  font-size: 19px;
-  line-height: 1;
+  line-height: 0;
   cursor: pointer;
 }
 
 .library-more:hover {
   background: rgba(0, 0, 0, 0.07);
+}
+
+.library-dots-icon {
+  display: block;
+  fill: currentColor;
+}
+
+.library-more-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .library-item-menu {

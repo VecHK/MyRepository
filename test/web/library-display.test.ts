@@ -1,12 +1,16 @@
 import { itemID, parseRawItem } from '../../src/server/core/Item'
+import { tagID } from '../../src/server/core/Tag'
 import {
   getBookDepth,
   getChildrenCount,
   getReadingState,
+  getUnreadTagLabel,
+  hasMediaTypeTag,
   loadLibraryViewId,
   parseLibraryViewId,
   saveLibraryViewId,
 } from '../../src/web/views/Library/display'
+import type { LibraryTagInfo } from '../../src/web/views/Library/shared/useLibraryTagInfo'
 import { initPlainRawItem } from '../server/common'
 
 function item_with(original: null | number[], last_read_position?: number) {
@@ -44,6 +48,65 @@ test('children count and capped book depth', () => {
   expect(getChildrenCount(item_with([itemID(10), itemID(11)]))).toBe(2)
   expect(getBookDepth(item_with(Array.from({ length: 80 }, (_, index) => itemID(index + 1))))).toBe(80)
   expect(getBookDepth(item_with(Array.from({ length: 400 }, (_, index) => itemID(index + 1))))).toBe(300)
+})
+
+test('detects media type tags', () => {
+  const media_type_tag_ids = new Set([
+    tagID(1),
+    tagID(2),
+    tagID(3),
+    tagID(4),
+    tagID(5),
+  ])
+  const tagged = parseRawItem({
+    ...initPlainRawItem(1),
+    tags: [tagID(3)],
+  })
+  const untagged = parseRawItem({
+    ...initPlainRawItem(2),
+    tags: [tagID(9)],
+  })
+  const empty = parseRawItem({
+    ...initPlainRawItem(3),
+    tags: [],
+  })
+
+  expect(hasMediaTypeTag(tagged, media_type_tag_ids)).toBe(true)
+  expect(hasMediaTypeTag(untagged, media_type_tag_ids)).toBe(false)
+  expect(hasMediaTypeTag(empty, media_type_tag_ids)).toBe(false)
+})
+
+test('shows the media tag first, then falls back to the type tag', () => {
+  const tag_info: LibraryTagInfo = {
+    allowed_type_ids: new Set([tagID(101)]),
+    media_names: new Map([[tagID(9), 'media/picture']]),
+    type_names: new Map([
+      [tagID(8), 'type/author'],
+      [tagID(101), 'type/manga'],
+    ]),
+  }
+
+  const media_and_type = parseRawItem({
+    ...initPlainRawItem(1),
+    tags: [tagID(8), tagID(9)],
+  })
+  const type_only = parseRawItem({
+    ...initPlainRawItem(2),
+    tags: [tagID(8)],
+  })
+  const unknown_only = parseRawItem({
+    ...initPlainRawItem(3),
+    tags: [tagID(77)],
+  })
+  const empty = parseRawItem({
+    ...initPlainRawItem(4),
+    tags: [],
+  })
+
+  expect(getUnreadTagLabel(media_and_type, tag_info)).toBe('media/picture')
+  expect(getUnreadTagLabel(type_only, tag_info)).toBe('type/author')
+  expect(getUnreadTagLabel(unknown_only, tag_info)).toBe(null)
+  expect(getUnreadTagLabel(empty, tag_info)).toBe(null)
 })
 
 test('view id defaults to the fallback and ignores invalid values', () => {
