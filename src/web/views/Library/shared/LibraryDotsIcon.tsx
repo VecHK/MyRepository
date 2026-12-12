@@ -2,7 +2,7 @@ export default function LibraryDotsIcon({ className }: { className: string }) {
   return (
     <svg
       className={`library-dots-icon ${className}`}
-      viewBox="0 0 24 24"
+      viewBox="3.4 10.4 17.2 3.2"
       aria-hidden="true"
       focusable="false"
     >

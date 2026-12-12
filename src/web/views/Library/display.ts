@@ -23,6 +23,13 @@ export function getBookDepth(item: Item, max_depth: number = 300): number {
   return Math.min(getChildrenCount(item), max_depth)
 }
 
+export function getCoverRightInset(
+  frame_width: number,
+  image_width: number,
+): number {
+  return Math.max(0, (frame_width - image_width) / 2)
+}
+
 export function hasMediaTypeTag(
   item: Item,
   media_type_tag_ids: ReadonlySet<TagID>,

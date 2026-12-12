@@ -73,7 +73,11 @@
   justify-content: space-between;
   min-height: 25px;
   margin-top: 5px;
-  padding: 1px 1px 0;
+  padding: 1px 0 0;
+}
+
+.library-grid-item .library-item-actions {
+  margin-right: var(--cover-right-inset, 0px);
 }
 
 

@@ -3,6 +3,7 @@ import { tagID } from '../../src/server/core/Tag'
 import {
   getBookDepth,
   getChildrenCount,
+  getCoverRightInset,
   getReadingState,
   getUnreadTagLabel,
   hasMediaTypeTag,
@@ -41,6 +42,13 @@ test('reading progress is based on the last read page position', () => {
 test('invalid last read positions are treated as new', () => {
   expect(getReadingState(item_with([itemID(10), itemID(11)], 99))).toEqual({ kind: 'new' })
   expect(getReadingState(item_with(null, 10))).toEqual({ kind: 'new' })
+})
+
+test('cover right inset tracks the visible image width', () => {
+  expect(getCoverRightInset(200, 160)).toBe(20)
+  expect(getCoverRightInset(200, 200)).toBe(0)
+  expect(getCoverRightInset(200, 220)).toBe(0)
+  expect(getCoverRightInset(200, 0)).toBe(100)
 })
 
 test('children count and capped book depth', () => {

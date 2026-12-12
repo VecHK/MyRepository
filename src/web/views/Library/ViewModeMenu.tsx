@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { LibraryViewId } from './display'
-import LibraryDotsIcon from './shared/LibraryDotsIcon'
+import type { LibraryViewDefinition } from './view-registry'
 
 export default function ViewModeMenu({
   views,
   active_id,
   on_change,
 }: {
-  views: ReadonlyArray<{ id: LibraryViewId, label: string }>
+  views: ReadonlyArray<LibraryViewDefinition>
   active_id: LibraryViewId
   on_change: (view_id: LibraryViewId) => void
 }) {
@@ -37,6 +37,9 @@ export default function ViewModeMenu({
     }
   }, [open])
 
+  const active_view = views.find(view => view.id === active_id) ?? views[0]
+  const ActiveIcon = active_view.Icon
+
   function select_view(view_id: LibraryViewId) {
     on_change(view_id)
     setOpen(false)
@@ -49,28 +52,33 @@ export default function ViewModeMenu({
         className="library-view-mode-button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`当前视图：${active_view.label}，切换视图`}
         onClick={() => setOpen(value => !value)}
       >
-        <LibraryDotsIcon className="library-view-mode-dots" />
+        <ActiveIcon className="library-view-mode-icon" />
       </button>
 
       {
         open && (
           <div className="library-view-menu" role="menu">
-            {views.map(view => (
-              <button
-                key={view.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={active_id === view.id}
-                onClick={() => select_view(view.id)}
-              >
-                <span className="library-view-check">
-                  {active_id === view.id ? '✓' : ''}
-                </span>
-                {view.label}
-              </button>
-            ))}
+            {views.map(view => {
+              const Icon = view.Icon
+              return (
+                <button
+                  key={view.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active_id === view.id}
+                  onClick={() => select_view(view.id)}
+                >
+                  <span className="library-view-check">
+                    {active_id === view.id ? '✓' : ''}
+                  </span>
+                  <Icon className="library-view-menu-icon" />
+                  {view.label}
+                </button>
+              )
+            })}
           </div>
         )
       }
