@@ -8,32 +8,32 @@ import {
   type ListingData,
 } from '../ListingBar/listing-data'
 import {
-  REPOSITORY_TAB_TAG_NAME,
-  getNextRepositoryTabIndex,
-  parseRepositoryTab,
-  serializeTabListing,
-  sortRepositoryTabs,
-  type RepositoryTab,
-} from './tab-data'
+  QUERY_VIEW_TAG_NAME,
+  getNextQueryViewIndex,
+  parseQueryView,
+  serializeQueryViewListing,
+  sortQueryViews,
+  type QueryView,
+} from './query-view-data'
 
-export function useRepositoryTabs() {
-  const [tabs, setTabs] = useState<RepositoryTab[]>([])
+export function useQueryViews() {
+  const [views, setViews] = useState<QueryView[]>([])
   const [loading, setLoading] = useState(true)
 
-  const createTab = useCallback(async (
+  const createView = useCallback(async (
     name: string,
     listing: ListingData,
     index: number,
-  ): Promise<RepositoryTab> => {
+  ): Promise<QueryView> => {
     const tag = await requestAction(
       'getTagIfNoexistsWillCreateIt',
-      REPOSITORY_TAB_TAG_NAME,
+      QUERY_VIEW_TAG_NAME,
     )
     const raw_item = await requestAction('addItem', {
       title: name,
       tags: [tag.id],
       attributes: {
-        listing: serializeTabListing(listing),
+        listing: serializeQueryViewListing(listing),
         index,
       },
       cover: null,
@@ -43,22 +43,22 @@ export function useRepositoryTabs() {
       parent: null,
       release_date: null,
     })
-    return parseRepositoryTab(
+    return parseQueryView(
       parseRawItem(raw_item as any as Item_raw)
     )
   }, [])
 
-  const loadTabs = useCallback(async () => {
+  const loadViews = useCallback(async () => {
     setLoading(true)
     try {
-      const tag = await requestAction('getTagByName', REPOSITORY_TAB_TAG_NAME)
+      const tag = await requestAction('getTagByName', QUERY_VIEW_TAG_NAME)
       if (tag === null) {
-        const default_tab = await createTab(
+        const default_view = await createView(
           '默认',
           getListingPreference(),
           0,
         )
-        setTabs([default_tab])
+        setViews([default_view])
         return
       }
 
@@ -79,83 +79,83 @@ export function useRepositoryTabs() {
         limit: 1000,
       })
       const items = parseRawItems(raw_items as any as Item_raw[])
-      let loaded_tabs = sortRepositoryTabs(items.map(parseRepositoryTab))
+      let loaded_views = sortQueryViews(items.map(parseQueryView))
 
-      if (loaded_tabs.length === 0) {
-        const default_tab = await createTab(
+      if (loaded_views.length === 0) {
+        const default_view = await createView(
           '默认',
           getListingPreference(),
           0,
         )
-        loaded_tabs = [default_tab]
+        loaded_views = [default_view]
       }
 
-      setTabs(loaded_tabs)
+      setViews(loaded_views)
     } catch (error) {
-      console.warn('加载标签页失败', error)
-      setTabs([])
+      console.warn('加载查询视图失败', error)
+      setViews([])
     } finally {
       setLoading(false)
     }
-  }, [createTab])
+  }, [createView])
 
   useEffect(() => {
-    loadTabs()
-  }, [loadTabs])
+    loadViews()
+  }, [loadViews])
 
-  const addTab = useCallback(async (
+  const addView = useCallback(async (
     name: string,
     listing: ListingData,
-  ): Promise<RepositoryTab> => {
-    const tab = await createTab(
+  ): Promise<QueryView> => {
+    const view = await createView(
       name,
       listing,
-      getNextRepositoryTabIndex(tabs),
+      getNextQueryViewIndex(views),
     )
-    setTabs(prev => sortRepositoryTabs([...prev, tab]))
-    return tab
-  }, [createTab, tabs])
+    setViews(prev => sortQueryViews([...prev, view]))
+    return view
+  }, [createView, views])
 
-  const updateTabListing = useCallback(async (
-    tab: RepositoryTab,
+  const updateViewListing = useCallback(async (
+    view: QueryView,
     listing: ListingData,
   ) => {
     const attributes = {
-      ...tab.attributes,
-      listing: serializeTabListing(listing),
+      ...view.attributes,
+      listing: serializeQueryViewListing(listing),
     }
     await requestAction('updateItem', {
-      id: tab.id,
+      id: view.id,
       data: { attributes },
     })
-    setTabs(prev => prev.map(item => (
-      item.id === tab.id
+    setViews(prev => prev.map(item => (
+      item.id === view.id
         ? { ...item, attributes, listing }
         : item
     )))
   }, [])
 
-  const deleteTab = useCallback(async (
-    tab_id: ItemID,
+  const deleteView = useCallback(async (
+    view_id: ItemID,
     fallback_listing: ListingData,
-  ): Promise<RepositoryTab[]> => {
-    await requestAction('deleteItem', tab_id)
+  ): Promise<QueryView[]> => {
+    await requestAction('deleteItem', view_id)
 
-    let remaining = tabs.filter(tab => tab.id !== tab_id)
+    let remaining = views.filter(view => view.id !== view_id)
     if (remaining.length === 0) {
-      const default_tab = await createTab('默认', fallback_listing, 0)
-      remaining = [default_tab]
+      const default_view = await createView('默认', fallback_listing, 0)
+      remaining = [default_view]
     }
-    remaining = sortRepositoryTabs(remaining)
-    setTabs(remaining)
+    remaining = sortQueryViews(remaining)
+    setViews(remaining)
     return remaining
-  }, [createTab, tabs])
+  }, [createView, views])
 
   return {
-    tabs,
+    views,
     loading,
-    addTab,
-    updateTabListing,
-    deleteTab,
+    addView,
+    updateViewListing,
+    deleteView,
   }
 }

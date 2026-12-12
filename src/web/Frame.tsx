@@ -1,7 +1,6 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { itemID, parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
-import type { FilterGroup, FilterRule, FilterRuleLogic, ItemIndexedField } from '../server/core/ItemPool'
 import { fileId2Url, requestAction } from './api/action'
 import moment from 'moment'
 import SideBarView from './views/sidebar'
@@ -14,9 +13,17 @@ import { CoverClickEvent } from './components/PhotoBox'
 import PhotoDetail, { Detail } from './components/Detail'
 import { findListByProperty } from './utils/common'
 import MangaViewer, { MangaViewerDetail } from './components/MangaViewer'
-import RepositoryTabs from './views/RepositoryTabs'
-import { useRepositoryTabs } from './views/RepositoryTabs/useRepositoryTabs'
-import { REPOSITORY_TAB_TAG_NAME, type RepositoryTab } from './views/RepositoryTabs/tab-data'
+import QueryViews from './views/QueryViews'
+import { useQueryViews } from './views/QueryViews/useQueryViews'
+import { RankQueryBar } from './views/RankQuery'
+import {
+  DEFAULT_RANK,
+  buildRankAuthorFilters,
+  buildRankedMangaFilters,
+  type FrameQuery,
+  type RankValue,
+} from './views/RankQuery/query'
+import type { QueryView } from './views/QueryViews/query-view-data'
 
 function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
   return (
@@ -69,80 +76,20 @@ function ViewItemsByTable({ items, selected, onSelect }: ItemsViewProps) {
   )
 }
 
-const repository_tab_exclusion: FilterGroup = {
-  invert: false,
-  logic: 'and',
-  rules: [{
-    input: REPOSITORY_TAB_TAG_NAME,
-    logic: 'and',
-    invert: true,
-    name: '__tagname_contains',
-  }],
-}
-
-async function rankItems() {
+async function rankItems(rank: RankValue) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
 
   const ranked_items = await requestAction('listingItemAdvanced', {
-    filter_groups: [{
-      invert: false,
-      logic: 'and',
-      rules: [{
-        input: author_tag.id,
-        logic: 'and',
-        invert: false,
-        name: 'has_tag'
-      }, {
-        input: { name: 'rank', value: '💘💘💘' },
-        logic: 'and',
-        invert: false,
-        name: 'attribute_equal'
-      }]
-    }, repository_tab_exclusion],
+    filter_groups: buildRankAuthorFilters(author_tag.id, rank),
     sort_by: 'release_date',
     desc: false,
     limit: 50,
   })
 
   return requestAction('listingItemAdvanced', {
-    filter_groups: [{
-      invert: false,
-      logic: 'and',
-      rules: [{
-        input: 'Viewed',
-        logic: 'and',
-        invert: true,
-        name: '__tagname_contains'
-      }, {
-        input: 'type/manga',
-        logic: 'and',
-        invert: false,
-        name: '__tagname_contains'
-      }]
-    }, {
-      invert: false,
-      logic: 'and',
-      rules: [{
-        input: 'must read',
-        logic: 'or',
-        invert: false,
-        name: '__tagname_contains'
-      }, {
-        input: 'need read',
-        logic: 'or',
-        invert: false,
-        name: '__tagname_contains'
-      }]
-    }, {
-      invert: false,
-      logic: 'and',
-      rules: ranked_items.map<FilterRule>(t => ({
-        input: `author/${t.title}`,
-        logic: 'or',
-        invert: false,
-        name: '__tagname_contains'
-      }))
-    }, repository_tab_exclusion],
+    filter_groups: buildRankedMangaFilters(
+      ranked_items.map(item => item.title)
+    ),
     sort_by: 'release_date',
     desc: false,
     limit: 200,
@@ -257,21 +204,21 @@ export default function Frame() {
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
 
-  const rankmode_ref = useRef(false)
+  const [active_query, setActiveQuery] = useState<FrameQuery>({ kind: 'listing' })
 
   const [limit] = useState(50)
 
   const {
-    tabs,
-    loading: tabs_loading,
-    addTab,
-    updateTabListing,
-    deleteTab,
-  } = useRepositoryTabs()
-  const [active_tab_id, setActiveTabId] = useState<ItemID | null>(null)
-  const active_tab = useMemo(() => (
-    tabs.find(tab => tab.id === active_tab_id)
-  ), [tabs, active_tab_id])
+    views,
+    loading: query_views_loading,
+    addView,
+    updateViewListing,
+    deleteView,
+  } = useQueryViews()
+  const [active_view_id, setActiveViewId] = useState<ItemID | null>(null)
+  const active_view = useMemo(() => (
+    views.find(view => view.id === active_view_id)
+  ), [views, active_view_id])
 
   const [
     {
@@ -284,85 +231,85 @@ export default function Frame() {
     listing_bar,
   ] = useListing({ persist_default: false })
 
-  const active_tab_ref = useRef(active_tab)
+  const active_view_ref = useRef(active_view)
   const listing_data_ref = useRef(listing_data)
-  const tab_save_timer_ref = useRef<number | null>(null)
+  const view_save_timer_ref = useRef<number | null>(null)
 
   useEffect(() => {
-    if (tabs.length === 0) {
+    if (views.length === 0) {
       return
     }
     if (
-      active_tab_id !== null &&
-      tabs.some(tab => tab.id === active_tab_id)
+      active_view_id !== null &&
+      views.some(view => view.id === active_view_id)
     ) {
       return
     }
 
-    const first_tab = tabs[0]
-    setActiveTabId(first_tab.id)
-    apply_listing_data(first_tab.listing)
-  }, [active_tab_id, apply_listing_data, tabs])
+    const first_view = views[0]
+    setActiveViewId(first_view.id)
+    apply_listing_data(first_view.listing)
+  }, [active_view_id, apply_listing_data, views])
 
-  const flushTabSave = useCallback(() => {
-    if (tab_save_timer_ref.current !== null) {
-      window.clearTimeout(tab_save_timer_ref.current)
-      tab_save_timer_ref.current = null
+  const flushViewSave = useCallback(() => {
+    if (view_save_timer_ref.current !== null) {
+      window.clearTimeout(view_save_timer_ref.current)
+      view_save_timer_ref.current = null
     }
 
-    const tab = active_tab_ref.current
-    if (tab === undefined) {
+    const view = active_view_ref.current
+    if (view === undefined) {
       return
     }
 
     const data = listing_data_ref.current
-    if (JSON.stringify(tab.listing) === JSON.stringify(data)) {
+    if (JSON.stringify(view.listing) === JSON.stringify(data)) {
       return
     }
 
-    updateTabListing(tab, data).catch(error => {
-      console.warn('保存标签页筛选配置失败', error)
+    updateViewListing(view, data).catch(error => {
+      console.warn('保存查询视图筛选配置失败', error)
     })
-  }, [updateTabListing])
+  }, [updateViewListing])
 
   useEffect(() => {
-    active_tab_ref.current = active_tab
+    active_view_ref.current = active_view
     listing_data_ref.current = listing_data
 
-    if (active_tab === undefined) {
+    if (active_view === undefined) {
       return
     }
-    if (JSON.stringify(active_tab.listing) === JSON.stringify(listing_data)) {
+    if (JSON.stringify(active_view.listing) === JSON.stringify(listing_data)) {
       return
     }
 
-    if (tab_save_timer_ref.current !== null) {
-      window.clearTimeout(tab_save_timer_ref.current)
+    if (view_save_timer_ref.current !== null) {
+      window.clearTimeout(view_save_timer_ref.current)
     }
-    tab_save_timer_ref.current = window.setTimeout(() => {
-      tab_save_timer_ref.current = null
-      updateTabListing(active_tab, listing_data).catch(error => {
-        console.warn('保存标签页筛选配置失败', error)
+    view_save_timer_ref.current = window.setTimeout(() => {
+      view_save_timer_ref.current = null
+      updateViewListing(active_view, listing_data).catch(error => {
+        console.warn('保存查询视图筛选配置失败', error)
       })
     }, 300)
 
     return () => {
-      if (tab_save_timer_ref.current !== null) {
-        window.clearTimeout(tab_save_timer_ref.current)
-        tab_save_timer_ref.current = null
+      if (view_save_timer_ref.current !== null) {
+        window.clearTimeout(view_save_timer_ref.current)
+        view_save_timer_ref.current = null
       }
     }
-  }, [active_tab, listing_data, updateTabListing])
+  }, [active_view, listing_data, updateViewListing])
 
   useEffect(() => {
     return () => {
-      flushTabSave()
+      flushViewSave()
     }
-  }, [flushTabSave])
+  }, [flushViewSave])
 
   useEffect(() => {
     setSelectedID([])
-  }, [filter_groups, sort_by, desc, limit])
+  }, [active_query, desc, filter_groups, limit, sort_by])
 
   const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
 
@@ -377,8 +324,8 @@ export default function Frame() {
 
     loading_ref.current = true
     setLoading(true)
-    if (rankmode_ref.current) {
-      return rankItems().then((new_raw_items) => {
+    if (active_query.kind === 'rank') {
+      return rankItems(active_query.rank).then((new_raw_items) => {
         setItems(() => {
           setLoading(false)
           loading_ref.current = false
@@ -400,7 +347,7 @@ export default function Frame() {
         })
       })
     }
-  }, [desc, filter_groups, limit, sort_by])
+  }, [active_query, desc, filter_groups, limit, sort_by])
 
   const [is_appending, setAppending] = useState(false)
 
@@ -411,7 +358,7 @@ export default function Frame() {
       if (loading_ref.current) {
         return
       }
-      if (rankmode_ref.current) {
+      if (active_query.kind === 'rank') {
         return
       }
 
@@ -442,7 +389,7 @@ export default function Frame() {
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [desc, filter_groups, items, limit, scroll_to_bottom_signal, sort_by])
+  }, [active_query, desc, filter_groups, items, limit, scroll_to_bottom_signal, sort_by])
 
   useEffect(() => {
     refreshItems()
@@ -457,23 +404,27 @@ export default function Frame() {
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
 
-  function selectRepositoryTab(tab_id: ItemID) {
-    if (tab_id === active_tab_id) {
+  function selectQueryView(view_id: ItemID) {
+    if (
+      view_id === active_view_id &&
+      active_query.kind === 'listing'
+    ) {
       return
     }
 
-    flushTabSave()
+    flushViewSave()
 
-    const tab = tabs.find(item => item.id === tab_id)
-    if (tab === undefined) {
+    const view = views.find(item => item.id === view_id)
+    if (view === undefined) {
       return
     }
-    setActiveTabId(tab_id)
-    apply_listing_data(tab.listing)
+    setActiveQuery({ kind: 'listing' })
+    setActiveViewId(view_id)
+    apply_listing_data(view.listing)
   }
 
-  async function addRepositoryTab() {
-    const raw_name = window.prompt('请输入标签页名称')
+  async function addQueryView() {
+    const raw_name = window.prompt('请输入查询名称')
     if (raw_name === null) {
       return
     }
@@ -482,57 +433,67 @@ export default function Frame() {
       return
     }
 
-    flushTabSave()
+    flushViewSave()
 
     try {
-      const tab = await addTab(name, listing_data)
-      setActiveTabId(tab.id)
-      apply_listing_data(tab.listing)
+      const view = await addView(name, listing_data)
+      setActiveQuery({ kind: 'listing' })
+      setActiveViewId(view.id)
+      apply_listing_data(view.listing)
     } catch (error) {
-      console.error('新增标签页失败', error)
-      window.alert('新增标签页失败')
+      console.error('创建查询失败', error)
+      window.alert('创建查询失败')
     }
   }
 
-  async function deleteRepositoryTab(tab: RepositoryTab) {
-    if (!window.confirm(`确定删除标签页「${tab.name}」吗？`)) {
+  async function deleteQueryView(view: QueryView) {
+    if (!window.confirm(`确定删除查询「${view.name}」吗？`)) {
       return
     }
 
     try {
-      const remaining = await deleteTab(tab.id, listing_data)
-      if (active_tab_id !== tab.id) {
+      const remaining = await deleteView(view.id, listing_data)
+      if (active_view_id !== view.id) {
         return
       }
 
       const next = remaining[0]
-      setActiveTabId(next.id)
+      setActiveViewId(next.id)
       apply_listing_data(next.listing)
     } catch (error) {
-      console.error('删除标签页失败', error)
-      window.alert('删除标签页失败')
+      console.error('删除查询失败', error)
+      window.alert('删除查询失败')
     }
   }
 
-  const tabs_node = (
-    <RepositoryTabs
-      tabs={tabs}
-      active_id={active_tab_id}
-      loading={tabs_loading}
-      on_select={selectRepositoryTab}
-      on_add={addRepositoryTab}
-      on_delete={deleteRepositoryTab}
+  const query_views_node = (
+    <QueryViews
+      views={views}
+      active_query={active_query}
+      active_view_id={active_view_id}
+      loading={query_views_loading}
+      on_select_view={selectQueryView}
+      on_select_rank={() => {
+        if (active_query.kind === 'listing') {
+          setActiveQuery({ kind: 'rank', rank: DEFAULT_RANK })
+        }
+      }}
+      on_add_view={addQueryView}
+      on_delete_view={deleteQueryView}
     />
   )
+
+  const rank_query_bar = active_query.kind === 'rank' ? (
+    <RankQueryBar
+      rank={active_query.rank}
+      on_change={rank => setActiveQuery({ kind: 'rank', rank })}
+    />
+  ) : undefined
 
   return (
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
-        tabs={tabs_node}
-        onClickAuthorFav={() => {
-          rankmode_ref.current = true
-          refreshItems()
-        }}
+        query_views={query_views_node}
         selected_items={selected_items}
         onItemsUpdate={(new_items) => {
           const will_update_ids = new_items.map(i => i.id)
@@ -594,7 +555,7 @@ export default function Frame() {
         items={items}
         selected={selected_ids}
         onSelect={setSelectedID}
-        topbar={listing_bar}
+        topbar={rank_query_bar ?? listing_bar}
         loading={is_loading}
         error={error}
         onDrag={() => {}}

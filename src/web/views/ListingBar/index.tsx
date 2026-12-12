@@ -8,7 +8,7 @@ import {
   saveListingPreference,
   type ListingData,
 } from './listing-data'
-import { REPOSITORY_TAB_TAG_NAME } from '../RepositoryTabs/tab-data'
+import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,
@@ -258,7 +258,7 @@ export function useListing(options: {
       invert: false,
       logic: 'and' as const,
       rules: [{
-        input: REPOSITORY_TAB_TAG_NAME,
+        input: QUERY_VIEW_TAG_NAME,
         logic: 'and' as const,
         invert: true,
         name: '__tagname_contains' as const,

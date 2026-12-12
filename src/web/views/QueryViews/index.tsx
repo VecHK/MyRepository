@@ -1,32 +1,35 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 
 import type { ItemID } from 'server/core/Item'
-import type { RepositoryTab } from './tab-data'
+import type { FrameQuery } from '../RankQuery/query'
+import type { QueryView } from './query-view-data'
 import './index.scss'
 
 type Props = {
-  tabs: RepositoryTab[]
-  active_id: ItemID | null
+  views: QueryView[]
+  active_query: FrameQuery
+  active_view_id: ItemID | null
   loading: boolean
-  on_select: (tab_id: ItemID) => void
-  on_add: () => void
-  on_delete: (tab: RepositoryTab) => void
+  on_select_view: (view_id: ItemID) => void
+  on_select_rank: () => void
+  on_add_view: () => void
+  on_delete_view: (view: QueryView) => void
 }
 
 const LONG_PRESS_DELAY = 600
 
-function RepositoryTabButton({
-  tab,
+function QueryViewRow({
+  name,
   active,
   deletable,
   on_select,
   on_delete,
 }: {
-  tab: RepositoryTab
+  name: string
   active: boolean
   deletable: boolean
   on_select: () => void
-  on_delete: () => void
+  on_delete?: () => void
 }) {
   const long_press_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number, y: number } | null>(null)
@@ -40,7 +43,7 @@ function RepositoryTabButton({
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!deletable || event.pointerType !== 'touch') {
+    if (!deletable || on_delete === undefined || event.pointerType !== 'touch') {
       return
     }
     touch_start_ref.current = {
@@ -88,7 +91,7 @@ function RepositoryTabButton({
 
   return (
     <div
-      className={`repository-tab ${active ? 'active' : ''}`}
+      className={`query-view-row ${active ? 'active' : ''}`}
       role="button"
       tabIndex={0}
       onClick={onClick}
@@ -103,16 +106,14 @@ function RepositoryTabButton({
         }
       }}
     >
-      <span className="repository-tab-name">
-        {tab.name}
-      </span>
+      <span className="query-view-name">{name}</span>
 
       {
-        deletable && (
+        deletable && on_delete !== undefined && (
           <button
             type="button"
-            className="repository-tab-close"
-            aria-label={`删除标签页 ${tab.name}`}
+            className="query-view-close"
+            aria-label={`删除查询 ${name}`}
             onPointerDown={event => event.stopPropagation()}
             onPointerUp={event => event.stopPropagation()}
             onKeyDown={event => event.stopPropagation()}
@@ -127,36 +128,52 @@ function RepositoryTabButton({
   )
 }
 
-export default function RepositoryTabs({
-  tabs,
-  active_id,
+export default function QueryViews({
+  views,
+  active_query,
+  active_view_id,
   loading,
-  on_select,
-  on_add,
-  on_delete,
+  on_select_view,
+  on_select_rank,
+  on_add_view,
+  on_delete_view,
 }: Props) {
-  const can_delete = tabs.length >= 2
+  const can_delete = views.length >= 2
 
   return (
-    <div className="repository-tabs">
-      {tabs.map(tab => (
-        <RepositoryTabButton
-          key={tab.id}
-          tab={tab}
-          active={active_id === tab.id}
-          deletable={can_delete}
-          on_select={() => on_select(tab.id)}
-          on_delete={() => on_delete(tab)}
+    <aside className="query-views">
+      <div className="query-views-section">
+        <div className="query-views-header">特殊查询</div>
+        <QueryViewRow
+          name="依作者Rank查询"
+          active={active_query.kind === 'rank'}
+          deletable={false}
+          on_select={on_select_rank}
         />
-      ))}
+      </div>
 
-      <button
-        type="button"
-        className="repository-tab-add"
-        aria-label="新增标签页"
-        disabled={loading}
-        onClick={on_add}
-      >+</button>
-    </div>
+      <div className="query-views-section">
+        <div className="query-views-header">一般查询</div>
+        {views.map(view => (
+          <QueryViewRow
+            key={view.id}
+            name={view.name}
+            active={
+              active_query.kind === 'listing' &&
+              active_view_id === view.id
+            }
+            deletable={can_delete}
+            on_select={() => on_select_view(view.id)}
+            on_delete={() => on_delete_view(view)}
+          />
+        ))}
+        <button
+          type="button"
+          className="query-view-add"
+          disabled={loading}
+          onClick={on_add_view}
+        >+ 创建查询</button>
+      </div>
+    </aside>
   )
 }

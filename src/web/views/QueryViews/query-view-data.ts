@@ -5,9 +5,10 @@ import {
   type ListingData,
 } from '../ListingBar/listing-data'
 
-export const REPOSITORY_TAB_TAG_NAME = 'type/repository_tab'
+// 持久化 tag 名称保持兼容；UI 与前端模型统一称为 query view。
+export const QUERY_VIEW_TAG_NAME = 'type/repository_tab'
 
-export type RepositoryTab = {
+export type QueryView = {
   id: ItemID
   name: string
   index: number
@@ -15,7 +16,7 @@ export type RepositoryTab = {
   attributes: Item['attributes']
 }
 
-export function parseRepositoryTab(item: Item): RepositoryTab {
+export function parseQueryView(item: Item): QueryView {
   const raw_index = item.attributes.index
   const index = (
     typeof raw_index === 'number' &&
@@ -31,8 +32,8 @@ export function parseRepositoryTab(item: Item): RepositoryTab {
   }
 }
 
-export function sortRepositoryTabs(tabs: RepositoryTab[]): RepositoryTab[] {
-  return [...tabs].sort((a, b) => {
+export function sortQueryViews(views: QueryView[]): QueryView[] {
+  return [...views].sort((a, b) => {
     if (a.index !== b.index) {
       return a.index - b.index
     }
@@ -40,13 +41,13 @@ export function sortRepositoryTabs(tabs: RepositoryTab[]): RepositoryTab[] {
   })
 }
 
-export function getNextRepositoryTabIndex(tabs: RepositoryTab[]): number {
-  if (tabs.length === 0) {
+export function getNextQueryViewIndex(views: QueryView[]): number {
+  if (views.length === 0) {
     return 0
   }
-  return Math.max(...tabs.map(tab => tab.index)) + 1
+  return Math.max(...views.map(view => view.index)) + 1
 }
 
-export function serializeTabListing(listing: ListingData): string {
+export function serializeQueryViewListing(listing: ListingData): string {
   return serializeListingAttribute(listing)
 }

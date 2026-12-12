@@ -1,0 +1,33 @@
+.rank-query-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #96c2d2;
+  border-radius: 5px;
+  background: rgb(248, 251, 254);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.rank-query-context {
+  color: #555;
+}
+
+.rank-query-condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rank-query-condition select {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid #96c2d2;
+  border-radius: 4px;
+  background: white;
+  color: #222;
+  font-size: 14px;
+  cursor: pointer;
+}

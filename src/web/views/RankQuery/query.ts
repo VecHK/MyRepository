@@ -1,0 +1,95 @@
+import type { TagID } from 'server/core/Tag'
+import type { FilterGroup, FilterRule } from 'server/core/ItemPool'
+import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
+
+export const RANK_VALUES = ['💘💘💘', '💘💘', '💘'] as const
+export type RankValue = typeof RANK_VALUES[number]
+export const DEFAULT_RANK: RankValue = '💘💘💘'
+
+export type FrameQuery =
+  | { kind: 'listing' }
+  | { kind: 'rank', rank: RankValue }
+
+export function isRankValue(value: unknown): value is RankValue {
+  return (
+    typeof value === 'string' &&
+    (RANK_VALUES as ReadonlyArray<string>).includes(value)
+  )
+}
+
+export function buildQueryViewExclusion(): FilterGroup {
+  return {
+    invert: false,
+    logic: 'and',
+    rules: [{
+      input: QUERY_VIEW_TAG_NAME,
+      logic: 'and',
+      invert: true,
+      name: '__tagname_contains',
+    }],
+  }
+}
+
+export function buildRankAuthorFilters(
+  author_tag_id: TagID,
+  rank: RankValue,
+): FilterGroup[] {
+  return [{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      input: author_tag_id,
+      logic: 'and',
+      invert: false,
+      name: 'has_tag',
+    }, {
+      input: { name: 'rank', value: rank },
+      logic: 'and',
+      invert: false,
+      name: 'attribute_equal',
+    }],
+  }, buildQueryViewExclusion()]
+}
+
+export function buildRankedMangaFilters(
+  ranked_author_titles: string[],
+): FilterGroup[] {
+  return [{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      input: 'Viewed',
+      logic: 'and',
+      invert: true,
+      name: '__tagname_contains',
+    }, {
+      input: 'type/manga',
+      logic: 'and',
+      invert: false,
+      name: '__tagname_contains',
+    }],
+  }, {
+    invert: false,
+    logic: 'and',
+    rules: [{
+      input: 'must read',
+      logic: 'or',
+      invert: false,
+      name: '__tagname_contains',
+    }, {
+      input: 'need read',
+      logic: 'or',
+      invert: false,
+      name: '__tagname_contains',
+    }],
+  }, {
+    invert: false,
+    logic: 'and',
+    rules: ranked_author_titles.map<FilterRule>(title => ({
+      input: `author/${title}`,
+      logic: 'or',
+      invert: false,
+      name: '__tagname_contains',
+    })),
+  }, buildQueryViewExclusion()]
+}

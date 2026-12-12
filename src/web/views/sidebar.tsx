@@ -9,7 +9,7 @@ import useSWR from 'swr'
 
 export default function SideBarView(props: {
   selected_items: Item[]
-  tabs?: ReactNode
+  query_views?: ReactNode
 
   // items: Item[]
   onItemsUpdate(items: Item[]): void
@@ -18,7 +18,6 @@ export default function SideBarView(props: {
   onSubmitTags(): void
   onDeleteTags(): void
   onUpdateTag(): void
-  onClickAuthorFav(): void
 }) {
   return (
     <aside className="sidebar-view" style={{ display: 'flex', width: '300px', height: '100vh' }}>
@@ -38,10 +37,9 @@ export default function SideBarView(props: {
               onClickAllSelect={props.onClickAllSelect}
               onDelete={props.onClickDelete}
               onItemsUpdate={props.onItemsUpdate}
-              onClickAuthorFav={props.onClickAuthorFav}
             />
           </div>
-          { props.tabs }
+          { props.query_views }
       </div>
     </aside>
   )
@@ -64,12 +62,11 @@ function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   })
 }
 
-function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onDelete, onClickAllSelect,onClickAuthorFav }: {
+function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onDelete, onClickAllSelect }: {
   selected_items: Item[],
   onItemsUpdate(items: Item[]): void,
   onDelete: () => void,
-  onClickAllSelect(): void,
-  onClickAuthorFav(): void
+  onClickAllSelect(): void
 }) {
   const [selected_options, setSelectedOptions] = useState<TagOption[]>([])
   const [options, setOptions] = useState<TagOption[]>([])
@@ -318,7 +315,6 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
       return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
     })}</div>
 
-    <button onClick={onClickAuthorFav}>💘💘💘</button>
     </div>
   )
 }
