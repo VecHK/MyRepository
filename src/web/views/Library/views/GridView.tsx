@@ -30,7 +30,7 @@ function GridBook({
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
   const cover_image_ref = useRef<HTMLImageElement>(null)
-  const more_button_ref = useRef<HTMLButtonElement>(null)
+  const more_button_ref = useRef<HTMLDivElement>(null)
   const [cover_right_inset, setCoverRightInset] = useState(0)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0

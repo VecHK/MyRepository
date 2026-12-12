@@ -17,7 +17,7 @@ export default function ItemMenu({
   on_rename,
   on_close,
 }: {
-  anchor_ref: RefObject<HTMLButtonElement>
+  anchor_ref: RefObject<HTMLElement>
   download_label: string | null
   on_download: () => void
   on_rename: () => void

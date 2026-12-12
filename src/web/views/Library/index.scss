@@ -139,23 +139,43 @@
   gap: 2px;
 }
 
-.library-more {
+.library-more.icon-wrapper {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 18px;
   height: 24px;
+  color: #777;
+  line-height: 0;
+  overflow: visible;
+}
+
+.library-more .click-area {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: #777;
   background: transparent;
-  line-height: 0;
+  transform: translate(-50%, -50%);
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
-.library-more:hover {
+.library-more .click-area:hover,
+.library-more .click-area:focus-visible {
   background: rgba(0, 0, 0, 0.07);
+}
+
+.library-more .icon {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .library-dots-icon {

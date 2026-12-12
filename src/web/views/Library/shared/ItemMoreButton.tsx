@@ -8,28 +8,28 @@ type Props = {
   on_close: () => void
 }
 
-const ItemMoreButton = forwardRef<HTMLButtonElement, Props>(
+const ItemMoreButton = forwardRef<HTMLDivElement, Props>(
   function ItemMoreButton({ open, on_open, on_close }, ref) {
     return (
-      <button
-        ref={ref}
-        type="button"
-        className="library-more"
-        aria-label="项目菜单"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={event => {
-          event.stopPropagation()
-          if (open) {
-            on_close()
-          } else {
-            on_open()
-          }
-        }}
-        onDoubleClick={event => event.stopPropagation()}
-      >
-        <LibraryDotsIcon className="library-more-icon" />
-      </button>
+      <div className="library-more icon-wrapper" ref={ref}>
+        <LibraryDotsIcon className="library-more-icon icon" />
+        <button
+          type="button"
+          className="click-area"
+          aria-label="项目菜单"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={event => {
+            event.stopPropagation()
+            if (open) {
+              on_close()
+            } else {
+              on_open()
+            }
+          }}
+          onDoubleClick={event => event.stopPropagation()}
+        />
+      </div>
     )
   },
 )
