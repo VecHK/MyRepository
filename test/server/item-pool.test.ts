@@ -1,12 +1,12 @@
 import assert from 'node:assert'
 
-import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, deleteItemRecursive, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
+import { FilterGroup, FilterRule, ItemFilterCond, ItemPool, addItem, createItemPool, deleteItem, deleteItemRecursive, getItem, idList2Items, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
 import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../../src/server/core/Item'
 import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../../src/server/core/TagPool'
 import { TagID, tagID } from '../../src/server/core/Tag'
 import { timeout } from 'vait'
 import { last, partial, range } from 'ramda'
-import { ItemOperation, TagOperation, createForm, generateRawItems } from './common'
+import { ItemOperation, TagOperation, createForm, generateRawItems, initPlainRawItem } from './common'
 import { deleteTagAndUpdateItemsOperate } from '../../src/server/core/Pool'
 
 beforeEach(() => {
@@ -1044,4 +1044,78 @@ test('deleteTagAndUpdateItems', () => {
       ).toThrow()
     }
   }
+})
+
+test('attribute_exists filter', () => {
+  const [getPool, op] = ItemOperation(createItemPool([]))
+  const with_attr = op(addItem, createForm({
+    attributes: { last_read_position: 10 },
+  }))
+  const without_attr = op(addItem, createForm({}))
+
+  const pool = getPool()
+  const match = ItemFilterCond([{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'attribute_exists',
+      input: 'last_read_position',
+      logic: 'and',
+      invert: false,
+    }],
+  }])
+
+  expect(match(getItem(pool, with_attr.id))).toBe(true)
+  expect(match(getItem(pool, without_attr.id))).toBe(false)
+})
+
+test('date_range filter follows inclusive start and end bounds', () => {
+  const raw_items = [
+    initPlainRawItem(1),
+    initPlainRawItem(2),
+    initPlainRawItem(3),
+    initPlainRawItem(4),
+  ].map((item, index) => ({
+    ...item,
+    release_date: index === 0
+      ? new Date('2026-01-01T00:00:00.000Z').toJSON()
+      : index === 1
+        ? new Date('2026-01-15T12:00:00.000Z').toJSON()
+        : index === 2
+          ? new Date('2026-02-01T00:00:00.000Z').toJSON()
+          : null,
+  }))
+  const pool = createItemPool(parseRawItems(raw_items as Item_raw[]))
+
+  const match = (start_date: string | null, end_date: string | null) => (
+    ItemFilterCond([{
+      invert: false,
+      logic: 'and',
+      rules: [{
+        name: 'date_range',
+        input: {
+          field: 'release_date',
+          start_date,
+          end_date,
+        },
+        logic: 'and',
+        invert: false,
+      }],
+    }])
+  )
+
+  const ids = (predicate: (item: Item) => boolean) => (
+    idList2Items(pool, pool.index.id)
+      .filter(predicate)
+      .map(item => Number(item.id))
+  )
+
+  expect(ids(match(
+    '2026-01-01T00:00:00.000Z',
+    '2026-01-31T23:59:59.999Z',
+  ))).toEqual([1, 2])
+  expect(ids(match(null, '2026-01-15T12:00:00.000Z'))).toEqual([1, 2])
+  expect(ids(match('2026-01-15T12:00:00.000Z', null))).toEqual([2, 3])
+  expect(ids(match(null, null))).toEqual([1, 2, 3, 4])
+  expect(ids(match('not-a-date', null))).toEqual([])
 })

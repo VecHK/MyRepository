@@ -14,7 +14,6 @@ export default function SideBarView(props: {
 
   // items: Item[]
   onItemsUpdate(items: Item[]): void
-  onClickDelete(): void
   onClickAllSelect(): void
   onSubmitTags(): void
   onDeleteTags(): void
@@ -27,7 +26,6 @@ export default function SideBarView(props: {
             <MultiSelectSideBar
               selected_items={props.selected_items}
               onClickAllSelect={props.onClickAllSelect}
-              onDelete={props.onClickDelete}
               onItemsUpdate={props.onItemsUpdate}
             />
           </div>
@@ -71,10 +69,9 @@ function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   })
 }
 
-function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onDelete, onClickAllSelect }: {
+function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onClickAllSelect }: {
   selected_items: Item[],
   onItemsUpdate(items: Item[]): void,
-  onDelete: () => void,
   onClickAllSelect(): void
 }) {
   const [selected_options, setSelectedOptions] = useState<TagOption[]>([])
@@ -255,9 +252,6 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
       // console.warn('aaaaaaa', common_tagid_list, no_common_tagid_list)
       // console.warn('new_items', new_items)
     }}>apply</button>
-    <button onClick={() => {
-      onDelete()
-    }}>delete</button>
     <button onClick={() => {
       onClickAllSelect()
     }}>全选</button>

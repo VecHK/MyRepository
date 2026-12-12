@@ -9,6 +9,7 @@ export const DEFAULT_RANK: RankValue = '💘💘💘'
 export type FrameQuery =
   | { kind: 'listing' }
   | { kind: 'rank', rank: RankValue }
+  | { kind: 'home' }
 
 export function isRankValue(value: unknown): value is RankValue {
   return (

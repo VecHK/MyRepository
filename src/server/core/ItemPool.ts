@@ -7,7 +7,8 @@ import Immutable from 'immutable'
 import { AttributeFieldName, AttributeValueType, Attributes } from './Attributes'
 import { bisectionCallback } from '../utils/bisection'
 
-export type ItemIndexedField = 'id' | 'release_date' | 'create_date' | 'update_date' // | 'title'
+export type ItemDateField = 'release_date' | 'create_date' | 'update_date'
+export type ItemIndexedField = 'id' | ItemDateField // | 'title'
 export type ItemPool = {
   latest_id: ItemID
   index: Record<ItemIndexedField, ItemID[]>
@@ -444,6 +445,12 @@ export type FilterRule =
     name: AttributeFieldName,
     value: AttributeValueType
   }> |
+  DefineFilterRule<'attribute_exists', AttributeFieldName> |
+  DefineFilterRule<'date_range', {
+    field: ItemDateField
+    start_date: string | null
+    end_date: string | null
+  }> |
   DefineFilterRule<'__tagname_contains', string> |
   DefineFilterRule<'__tagname_equal', string> |
   DefineFilterRule<'__custom_predicate', (item: Item) => boolean>
@@ -497,6 +504,34 @@ function rulePredicate(rule: FilterRule, item: Item): boolean {
     return item.release_date === null
   } else if (rule.name === 'attribute_equal') {
     return compareAttribute(item.attributes, rule.input.name, rule.input.value)
+  } else if (rule.name === 'attribute_exists') {
+    return Reflect.has(item.attributes, rule.input)
+  } else if (rule.name === 'date_range') {
+    const { field, start_date, end_date } = rule.input
+    if (start_date === null && end_date === null) {
+      return true
+    }
+    const item_date = item[field]
+    if (item_date === null) {
+      return false
+    }
+    const item_timestamp = item_date.valueOf()
+    if (Number.isNaN(item_timestamp)) {
+      return false
+    }
+    if (start_date !== null) {
+      const start_timestamp = Date.parse(start_date)
+      if (!Number.isFinite(start_timestamp) || item_timestamp < start_timestamp) {
+        return false
+      }
+    }
+    if (end_date !== null) {
+      const end_timestamp = Date.parse(end_date)
+      if (!Number.isFinite(end_timestamp) || item_timestamp > end_timestamp) {
+        return false
+      }
+    }
+    return true
   } else if (rule.name === '__custom_predicate') {
     return rule.input(item)
   } else {

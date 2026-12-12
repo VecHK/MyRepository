@@ -25,6 +25,7 @@ import Library from './views/Library'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
+import HomeView from './views/Home'
 
 async function rankItems(rank: RankValue) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
@@ -212,7 +213,7 @@ export default function Frame() {
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
 
-  const [active_query, setActiveQuery] = useState<FrameQuery>({ kind: 'listing' })
+  const [active_query, setActiveQuery] = useState<FrameQuery>({ kind: 'home' })
 
   const [limit] = useState(50)
 
@@ -325,6 +326,11 @@ export default function Frame() {
   const [items, setItems] = useState<Item[]>([])
   const loading_ref = useRef(false)
   const refreshItems = useCallback(() => {
+    if (active_query.kind === 'home') {
+      loading_ref.current = false
+      setLoading(false)
+      return
+    }
     if (loading_ref.current) {
       return
     }
@@ -365,7 +371,7 @@ export default function Frame() {
       if (loading_ref.current) {
         return
       }
-      if (active_query.kind === 'rank') {
+      if (active_query.kind === 'rank' || active_query.kind === 'home') {
         return
       }
 
@@ -410,6 +416,42 @@ export default function Frame() {
 
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
+
+  const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
+    const { from, thumbBlobUrl } = event
+    if (Array.isArray(item.original)) {
+      const allow_tags = [
+        'type/artistcg',
+        'type/doujinshi',
+        'type/manga',
+      ].map(tag => requestAction('getTagIfNoexistsWillCreateIt', tag))
+      Promise.all(allow_tags).then(tags => {
+        for (const tag of tags) {
+          if (item.tags.includes(tag.id)) {
+            setMangaViewer({
+              direction: 'rtl',
+              item_id: item.id,
+            })
+            return
+          }
+        }
+      })
+    } else if (!Array.isArray(item.original) && item.original) {
+      requestAction('imageDimession', item.original).then(dim => {
+        if (dim.height && dim.width) {
+          setImageDetail({
+            from,
+            thumb: thumbBlobUrl,
+            src: fileId2Url(item.original as NonNullable<typeof item.original>),
+            height: dim.height,
+            width: dim.width,
+          })
+        } else {
+          alert('获取图片长宽失败')
+        }
+      })
+    }
+  }, [])
 
   const deleteSelectedItems = useCallback(async () => {
     const roots = getSelectedRootItems(items, selected_ids)
@@ -552,8 +594,13 @@ export default function Frame() {
       active_view_id={active_view_id}
       loading={query_views_loading}
       on_select_view={selectQueryView}
+      on_select_home={() => {
+        flushViewSave()
+        setActiveQuery({ kind: 'home' })
+      }}
       on_select_rank={() => {
-        if (active_query.kind === 'listing') {
+        if (active_query.kind !== 'rank') {
+          flushViewSave()
           setActiveQuery({ kind: 'rank', rank: DEFAULT_RANK })
         }
       }}
@@ -614,15 +661,6 @@ export default function Frame() {
             })
           })()
         }}
-        onClickDelete={async () => {
-          for (const id of selected_ids) {
-            await requestAction('deleteItem', id)
-          }
-          setItems(items => {
-            setSelectedID(() => [])
-            return items.filter(item => !selected_ids.includes(item.id))
-          })
-        }}
         onClickAllSelect={() => {
           setSelectedID(() => items.map(item => item.id))
         }}
@@ -630,58 +668,33 @@ export default function Frame() {
         onDeleteTags={() => console.log('onDeleteTags')}
         onUpdateTag={() => console.log('onUpdateTag')}
       />
-      <MainView
-        items={items}
-        selected={selected_ids}
-        onSelect={setSelectedID}
-        topbar={rank_query_bar ?? listing_bar}
-        loading={is_loading}
-        onRenameItem={renameItem}
-        onDeleteItem={deleteItem}
-        onDeleteSelected={deleteSelectedItems}
-        onClickCover={(
-          { from, thumbBlobUrl },
-          item_id,
-        ) => {
-          const idx = findListByProperty(items, 'id', item_id)
-          console.log('click', idx)
-          if (idx !== -1) {
-            const item = items[idx]
-            if (Array.isArray(item.original)) {
-              // const items = item.original
-              const allow_tags = ['type/artistcg', 'type/doujinshi','type/manga'].map(tag => {
-                return requestAction('getTagIfNoexistsWillCreateIt', tag)
-              })
-              Promise.all(allow_tags).then(allow_tags => {
-                for (const tag of allow_tags) {
-                  console.log(item.tags.includes(tag.id), tag)
-                  if (item.tags.includes(tag.id)) {
-                    setMangaViewer({
-                      direction: 'rtl',
-                      item_id: item.id,
-                    })
-                    return
-                  }
-                }
-              })
-            } else if (!Array.isArray(item.original) && item.original) {
-              const res = requestAction('imageDimession', item.original).then(dim => {
-                if (dim.height && dim.width) {
-                  setImageDetail({
-                    from: from,
-                    thumb: thumbBlobUrl,
-                    src: fileId2Url((item.original || 0) as any),
-                    height: dim.height,
-                    width: dim.width
-                  })
-                } else {
-                  alert('获取图片长宽失败')
-                }
-              })
+      {
+        active_query.kind === 'home'
+          ? (
+            <HomeView
+              query_views={views}
+              onOpenItem={openItemCover}
+            />
+          )
+          : (
+        <MainView
+          items={items}
+          selected={selected_ids}
+          onSelect={setSelectedID}
+          topbar={rank_query_bar ?? listing_bar}
+          loading={is_loading}
+          onRenameItem={renameItem}
+          onDeleteItem={deleteItem}
+          onDeleteSelected={deleteSelectedItems}
+          onClickCover={(event, item_id) => {
+            const idx = findListByProperty(items, 'id', item_id)
+            if (idx !== -1) {
+              openItemCover(items[idx], event)
             }
-          }
-        }}
-      />
+          }}
+        />
+          )
+      }
       <PhotoDetail
         detail={image_detail}
         onCancel={() => {

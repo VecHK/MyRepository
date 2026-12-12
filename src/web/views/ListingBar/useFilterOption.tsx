@@ -1,60 +1,22 @@
 import type { Tag, TagID } from '../../../server/core/Tag'
-import type { FilterGroup, FilterRule, FilterRuleLogic } from '../../../server/core/ItemPool'
+import type { FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { TagOption } from '../sidebar'
 import { ListingOptionModal, OptionNode, optionNode } from '.'
+import {
+  buildServerFilterGroups,
+  type ClientFilterRule,
+  type ClientFilterRuleType,
+  type ClientFilterValue,
+  type ClientFilterValueInput,
+  type ClientFilterValues,
+  getClientFilterValue,
+  type ClientFilterValueTable,
+  type DefineClientFilterRule,
+  type DefineClientFilterValue,
+} from './filter-data'
 
-type DefineClientFilterValue<Input> = {
-  invert: boolean
-  logic: FilterRuleLogic
-  input: Input
-}
-
-type DefineClientFilterRule<Type, Input> = {
-  id: number
-  type: Type
-  init_value: DefineClientFilterValue<Input>
-}
-
-export type ClientFilterRule =
-  DefineClientFilterRule<'has_tag', TagOption[]> |
-  DefineClientFilterRule<'title', string> |
-  DefineClientFilterRule<'top_parent', null> |
-  DefineClientFilterRule<'empty_release_date', null> |
-  DefineClientFilterRule<'tagname_contains', string> |
-  DefineClientFilterRule<'attribute_equal', {
-    name: string,
-    value: string,
-  }>
-
-type ClientFilterRuleType = ClientFilterRule['type']
-type ClientFilterValues = ClientFilterValue<keyof ClientFilterValueMap>
-type ClientFilterValue<K extends ClientFilterRuleType> =
-  Extract<ClientFilterRule, { type: K }>['init_value'] extends infer V ? V : never
-type ClientFilterValueInput<K extends ClientFilterRuleType> =
-  Extract<ClientFilterRule, { type: K }>['init_value']['input'] extends infer V ? V : never
-
-type ClientFilterValueMap = {
-  [K in ClientFilterRuleType]: ClientFilterValue<K>
-}
-
-export type ClientFilterValueTable = {
-  [id: number]: ClientFilterValueMap[keyof ClientFilterValueMap]
-}
-
-function getValue<
-  T extends ClientFilterRuleType,
-  I extends ClientFilterValueInput<T>,
->(
-  value_table: ClientFilterValueTable,
-  rule: DefineClientFilterRule<T, I>
-) {
-  if (Reflect.has(value_table, rule.id)) {
-    return value_table[rule.id] as DefineClientFilterValue<I>
-  } else {
-    return rule.init_value
-  }
-}
+export type { ClientFilterRule, ClientFilterValueTable } from './filter-data'
 
 export default function useFilterOption(init: {
   init_value_table: ClientFilterValueTable,
@@ -133,96 +95,38 @@ export default function useFilterOption(init: {
           invert: false
         }
       })
+    },
+    {
+      text: '属性存在', init: () => ({
+        id: Date.now(),
+        type: 'attribute_exists',
+        init_value: {
+          input: '',
+          logic: 'and',
+          invert: false,
+        }
+      })
+    },
+    {
+      text: '时间范围', init: () => ({
+        id: Date.now(),
+        type: 'date_range',
+        init_value: {
+          input: {
+            field: 'update_date',
+            start_date: '',
+            end_date: '',
+          },
+          logic: 'and',
+          invert: false,
+        }
+      })
     }
   ]
 
-  const constructSimple = useCallback((rules: FilterRule[]) => {
-    return { type: 'simple', rules } as const
-  }, [])
-  const constructGroup = useCallback((rules: FilterRule[]) => {
-    return { type: 'group', rules } as const
-  }, [])
-  const client_filter_rules_middle = useMemo(() => {
-    return client_filter_rules
-      .map<{
-        type: 'simple' | 'group',
-        rules: FilterRule[]
-      }>(rule => {
-        // console.log('rule', rule)
-        if (rule.type === 'title') {
-          const val = getValue(value_table, rule)
-          if (val.input.length === 0) {
-            return constructSimple([])
-          } else {
-            return constructSimple([ {
-              name: 'title',
-              ...val,
-              // input: val,
-              // invert: false,
-              // logic: 'and',
-              use_regexp: false
-            } ])
-          }
-        } else if (rule.type === 'has_tag') {
-          const val = getValue(value_table, rule)
-          return constructSimple(
-            val.input.map(tag => {
-              return { ...val, name: 'has_tag', input: tag.value }
-            })
-          )
-        } else if (rule.type === 'top_parent') {
-          const val = getValue(value_table, rule)
-          if (val.invert) {
-            return constructSimple([
-              { ...val, name: 'is_child_item', invert: false }
-            ])
-          } else {
-            return constructSimple([
-              { ...val, name: 'has_multi_original' },
-              { ...val, name: 'is_child_item', invert: true }
-            ])
-          }
-        } else if (rule.type === 'empty_release_date') {
-          const val = getValue(value_table, rule)
-          return constructSimple([{ ...val, name: 'empty_release_date' }])
-        } else if (rule.type === 'tagname_contains') {
-          const val = getValue(value_table, rule)
-          return constructSimple([{ ...val, name: '__tagname_contains' }])
-        } else if (rule.type === 'attribute_equal') {
-          const val = getValue(value_table, rule)
-          return constructSimple([{
-            ...val,
-            name: 'attribute_equal',
-          }])
-        } else {
-          const r = rule as any
-          throw new Error(`unknown rule.type: ${r.type}`)
-          return constructSimple([])
-        }
-      })
-      .flat()
-    // return []
-  }, [client_filter_rules, constructSimple, value_table])
-
   const server_filter_groups = useMemo<FilterGroup[]>(() => {
-    const simepls = client_filter_rules_middle.filter(({ type }) => type === 'simple')
-    const groups = client_filter_rules_middle.filter(({ type }) => type === 'group')
-
-    return [
-      {
-        invert: false,
-        logic: 'and',
-        rules: simepls.map(({ rules }) => rules).flat()
-      },
-      ...groups.map<FilterGroup>(({ rules }) => {
-        return {
-          invert: false,
-          logic: 'and',
-          rules
-        }
-      })
-    ]
-  }, [client_filter_rules_middle])
+    return buildServerFilterGroups(value_table, client_filter_rules)
+  }, [client_filter_rules, value_table])
 
   function updateValue<
     T extends ClientFilterRuleType,
@@ -234,7 +138,7 @@ export default function useFilterOption(init: {
     setValueTable({
       ...value_table,
       [rule.id]: {
-        ...getValue(value_table, rule),
+        ...getClientFilterValue(value_table, rule),
         ...new_value as ClientFilterValues,
       }
     })
@@ -248,7 +152,7 @@ export default function useFilterOption(init: {
 
   const filter_option_nodes: OptionNode[] = client_filter_rules.map((rule, idx) => {
     if (rule.type === 'title') {
-      const { input, invert } = getValue(value_table, rule)
+      const { input, invert } = getClientFilterValue(value_table, rule)
       return (
         optionNode(rule.id, (
           <ListingOptionModal
@@ -275,7 +179,7 @@ export default function useFilterOption(init: {
         ))
       )
     } else if (rule.type === 'has_tag') {
-      const { invert, input: selected_options } = getValue(value_table, rule)
+      const { invert, input: selected_options } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`🏷️ ${invert ? '不' : '包'}含标签：${selected_options.map(tag => tag.label).join('、')}`}
@@ -301,7 +205,7 @@ export default function useFilterOption(init: {
         />
       ))
     } else if (rule.type === 'top_parent') {
-      const { invert, input: selected_options } = getValue(value_table, rule)
+      const { invert, input: selected_options } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`${invert ? '不是' : '是'}最上层项目`}
@@ -321,7 +225,7 @@ export default function useFilterOption(init: {
         />
       ))
     } else if (rule.type === 'empty_release_date') {
-      const { invert } = getValue(value_table, rule)
+      const { invert } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`发布时间${invert ? '不为空' : '为空'}`}
@@ -341,7 +245,7 @@ export default function useFilterOption(init: {
         />
       ))
     } else if (rule.type === 'tagname_contains') {
-      const { input, invert } = getValue(value_table, rule)
+      const { input, invert } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`标签名${invert ? '不' : ''}含有：${input}`}
@@ -365,8 +269,102 @@ export default function useFilterOption(init: {
           )}
         />
       ))
+    } else if (rule.type === 'attribute_exists') {
+      const { input, invert } = getClientFilterValue(value_table, rule)
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`属性${invert ? '不' : ''}存在：${input}`}
+          renderModal={(setModal) => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={() => {
+                removeClientRule(rule.id)
+                setModal({ open: false })
+              }}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <div>
+                  属性名
+                  <TitleFilterInput
+                    input={input}
+                    onInputChange={(input) => {
+                      updateValue(rule, { input })
+                    }}
+                  />
+                </div>
+              }
+            />
+          )}
+        />
+      ))
+    } else if (rule.type === 'date_range') {
+      const { input, invert } = getClientFilterValue(value_table, rule)
+      const field_labels: Record<ItemDateField, string> = {
+        release_date: '发布时间',
+        create_date: '创建时间',
+        update_date: '更新时间',
+      }
+      const invalid_start = input.start_date !== '' && Number.isNaN(Date.parse(input.start_date))
+      const invalid_end = input.end_date !== '' && Number.isNaN(Date.parse(input.end_date))
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`${field_labels[input.field]}范围：${input.start_date || '...'} ~ ${input.end_date || '...'}`}
+          renderModal={(setModal) => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={() => {
+                removeClientRule(rule.id)
+                setModal({ open: false })
+              }}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <div>
+                  <div>
+                    字段
+                    <select
+                      value={input.field}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            field: event.target.value as ItemDateField,
+                          },
+                        })
+                      }}
+                    >
+                      {Object.entries(field_labels).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    start_date
+                    <TitleFilterInput
+                      input={input.start_date}
+                      onInputChange={(start_date) => {
+                        updateValue(rule, { input: { ...input, start_date } })
+                      }}
+                    />
+                    {invalid_start && <div className="filter-rule-error">请输入 ISO JSON 时间</div>}
+                  </div>
+                  <div>
+                    end_date
+                    <TitleFilterInput
+                      input={input.end_date}
+                      onInputChange={(end_date) => {
+                        updateValue(rule, { input: { ...input, end_date } })
+                      }}
+                    />
+                    {invalid_end && <div className="filter-rule-error">请输入 ISO JSON 时间</div>}
+                  </div>
+                </div>
+              }
+            />
+          )}
+        />
+      ))
     } else if (rule.type === 'attribute_equal') {
-      const { input, invert } = getValue(value_table, rule)
+      const { input, invert } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
           children={'🟰 属性键值相等'}
