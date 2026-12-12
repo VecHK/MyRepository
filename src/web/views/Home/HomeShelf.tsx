@@ -19,6 +19,7 @@ export default function HomeShelf({
   onOpen,
   render_items,
   scroll_class,
+  shelf_board,
 }: {
   title: string
   subtitle?: string
@@ -27,6 +28,7 @@ export default function HomeShelf({
   onOpen: (item: Item, event: CoverClickEvent) => void
   render_items?: (items: Item[]) => ReactNode
   scroll_class?: string
+  shelf_board?: boolean
 }) {
   const scroll_ref = useRef<HTMLDivElement>(null)
   const [can_scroll_left, setCanScrollLeft] = useState(false)
@@ -90,6 +92,7 @@ export default function HomeShelf({
               ? <div className="home-shelf-message">暂无项目</div>
               : (
                 <div className="home-shelf-scroll-wrap">
+                  {shelf_board === true && <div className="bookshelf-board" aria-hidden />}
                   <button
                     type="button"
                     className="home-shelf-arrow home-shelf-arrow-left"

@@ -45,7 +45,6 @@ export default function HomeView({
   )
   const tag_info = useLibraryTagInfo()
   const {
-    recent,
     want_read,
     featured,
     bookshelf,
@@ -66,11 +65,9 @@ export default function HomeView({
   return (
     <LibraryTagContext.Provider value={tag_info}>
       <main className="home-view">
-          <h1>主页</h1>
-
-          <HomeShelf
-          title="最近阅读"
-          subtitle="当前周期内标记为 status/Viewed 的漫画"
+        <HomeShelf
+          title="已读项"
+          subtitle="当前周期内标记为 status/readed 的漫画"
           controls={
             <select
               value={period}
@@ -85,8 +82,13 @@ export default function HomeView({
               ))}
             </select>
           }
-          state={recent}
+          state={bookshelf}
           onOpen={onOpenItem}
+          scroll_class="bookshelf-scroll"
+          shelf_board
+          render_items={items => (
+            <BookshelfRow items={items} onOpen={onOpenItem} />
+          )}
         />
 
         <HomeShelf
@@ -118,17 +120,6 @@ export default function HomeView({
           subtitle="依作者 Rank 精选，按发布时间从早到晚"
           state={featured}
           onOpen={onOpenItem}
-        />
-
-        <HomeShelf
-          title="书架"
-          subtitle="已设定贴图并标记为已读"
-          state={bookshelf}
-          onOpen={onOpenItem}
-          scroll_class="bookshelf-scroll"
-          render_items={items => (
-            <BookshelfRow items={items} onOpen={onOpenItem} />
-          )}
         />
 
         {custom.map(shelf => (

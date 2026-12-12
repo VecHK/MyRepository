@@ -6,11 +6,6 @@
   padding: 24px 0 calc(90px + var(--safe-area-bottom)) 0;
 }
 
-.home-view > h1 {
-  margin: 0 0 24px calc(var(--side-bar-width) + 24px);
-  font-size: 28px;
-  font-weight: 600;
-}
 
 .home-shelf {
   padding-top: 32px;
@@ -164,10 +159,6 @@
     padding: 20px 12px 80px 0;
   }
 
-  .home-view > h1 {
-    margin-left: calc(var(--side-bar-width) + 12px);
-    font-size: 24px;
-  }
 
   .home-shelf-header,
   .home-shelf-message {

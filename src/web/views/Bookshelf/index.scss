@@ -1,10 +1,22 @@
 .home-shelf-scroll.bookshelf-scroll {
+  position: relative;
+  z-index: 1;
   gap: 0;
   align-items: flex-end;
   padding-bottom: 24px;
   padding-left: var(--side-bar-width);
-  background:
-    linear-gradient(to bottom, transparent calc(100% - 24px), #f0f0f0 calc(100% - 24px), #cdc6bf 100%)
+}
+
+.bookshelf-board {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: var(--side-bar-width);
+  z-index: 0;
+  height: 24px;
+  background: linear-gradient(to bottom, rgba(216, 222, 230, 0.68) 50%, rgba(244, 246, 249, 0.72));
+  box-shadow: 0 8px 8px rgba(244, 246, 249, 0.72);
+  pointer-events: none;
 }
 
 .bookshelf-row {

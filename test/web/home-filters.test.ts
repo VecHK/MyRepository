@@ -2,7 +2,7 @@ import { tagID } from '../../src/server/core/Tag'
 import {
   HOME_WANT_READ_TAG_NAMES,
   buildFeaturedAuthorFilters,
-  buildRecentReadFilters,
+  buildReadedShelfFilters,
   buildWantReadFilters,
 } from '../../src/web/views/Home/home-filters'
 import { RANK_VALUES } from '../../src/web/views/RankQuery/query'
@@ -12,8 +12,8 @@ const range = {
   end_date: '2026-12-31T23:59:59.999Z',
 }
 
-test('recent read filters use update date and exact status/Viewed tag', () => {
-  const groups = buildRecentReadFilters(range, tagID(34))
+test('readed shelf filters use update date and exact status/readed tag', () => {
+  const groups = buildReadedShelfFilters(range, tagID(34))
 
   expect(groups[0].rules[0]).toMatchObject({
     name: 'date_range',

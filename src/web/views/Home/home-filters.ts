@@ -32,9 +32,9 @@ export const HOME_WANT_READ_SORT_LABELS: Record<HomeWantReadSort, string> = {
   create_date_desc: '最近创建',
 }
 
-export function buildRecentReadFilters(
+export function buildReadedShelfFilters(
   range: HomeDateRange,
-  viewed_tag_id: TagID,
+  readed_tag_id: TagID,
 ): FilterGroup[] {
   return [
     {
@@ -51,7 +51,7 @@ export function buildRecentReadFilters(
         invert: false,
       }, {
         name: 'has_tag',
-        input: viewed_tag_id,
+        input: readed_tag_id,
         logic: 'and',
         invert: false,
       }],
