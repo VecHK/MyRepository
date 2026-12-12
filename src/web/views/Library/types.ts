@@ -10,13 +10,19 @@ export type CoverClickEvent = {
   thumbBlobUrl: string
 }
 
+export type MenuPoint = {
+  x: number
+  y: number
+}
+
 export type LibraryItemActions = {
   onClickCover: (event: CoverClickEvent, item_id: ItemID) => void
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
-  onOpenMenu: (item_id: ItemID) => void
+  onOpenMenu: (item_id: ItemID, point?: MenuPoint) => void
   onCloseMenu: () => void
   onRename: (item: Item) => void
+  onDelete: (item: Item) => void
 }
 
 export type LibraryViewProps = {
@@ -24,5 +30,6 @@ export type LibraryViewProps = {
   selected_id_list: ItemID[]
   multi_select: boolean
   menu_item_id: ItemID | null
+  menu_point: MenuPoint | null
   actions: LibraryItemActions
 }

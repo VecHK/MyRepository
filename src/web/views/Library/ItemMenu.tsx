@@ -8,7 +8,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import type { ItemID } from 'server/core/Item'
+
 import { formatItemDate } from './display'
+import type { MenuPoint } from './types'
 import { computeMenuPosition } from './shared/menu-position'
 
 type ItemDates = {
@@ -19,17 +22,27 @@ type ItemDates = {
 
 export default function ItemMenu({
   anchor_ref,
+  point,
+  item_id,
+  item_title,
+  has_children,
   download_label,
   dates,
   on_download,
   on_rename,
+  on_delete,
   on_close,
 }: {
   anchor_ref: RefObject<HTMLElement>
+  point: MenuPoint | null
+  item_id: ItemID
+  item_title: string
+  has_children: boolean
   download_label: string | null
   dates?: ItemDates
   on_download: () => void
   on_rename: () => void
+  on_delete: () => void
   on_close: () => void
 }) {
   const menu_ref = useRef<HTMLDivElement>(null)
@@ -47,7 +60,7 @@ export default function ItemMenu({
   useLayoutEffect(() => {
     const anchor = anchor_ref.current
     const menu = menu_ref.current
-    if (anchor === null || menu === null) {
+    if (menu === null) {
       return
     }
 
@@ -57,17 +70,32 @@ export default function ItemMenu({
     }
 
     function update_position() {
-      if (anchor === null || menu === null) {
+      if (menu === null) {
+        return
+      }
+      const trigger = point === null
+        ? anchor?.getBoundingClientRect()
+        : {
+            top: point.y,
+            bottom: point.y,
+            left: point.x,
+            right: point.x,
+            width: 0,
+            height: 0,
+          }
+      if (trigger === undefined) {
         return
       }
       const container_rect = container.getBoundingClientRect()
       const position = computeMenuPosition({
-        trigger: anchor.getBoundingClientRect(),
+        trigger,
         menu: menu.getBoundingClientRect(),
         viewport: {
           width: window.innerWidth,
           height: window.innerHeight,
         },
+        align: point === null ? 'end' : 'start',
+        gap: point === null ? 4 : 0,
       })
       setMenuStyle({
         position: 'absolute',
@@ -90,7 +118,40 @@ export default function ItemMenu({
       window.removeEventListener('resize', update_position)
       observer?.disconnect()
     }
-  }, [anchor_ref, portal_container])
+  }, [anchor_ref, point, portal_container])
+
+  useLayoutEffect(() => {
+    if (point === null) {
+      return
+    }
+
+    function cleanup() {
+      window.removeEventListener('pointerup', on_pointer_up, true)
+      window.removeEventListener('pointercancel', on_pointer_cancel, true)
+    }
+
+    function on_pointer_up(event: PointerEvent) {
+      if (event.button !== 2) {
+        return
+      }
+      const target = document.elementFromPoint(event.clientX, event.clientY)
+      const action = target?.closest(
+        '.library-item-menu button',
+      ) as HTMLButtonElement | null
+      if (action !== null && menu_ref.current?.contains(action)) {
+        action.click()
+      }
+      cleanup()
+    }
+
+    function on_pointer_cancel() {
+      cleanup()
+    }
+
+    window.addEventListener('pointerup', on_pointer_up, true)
+    window.addEventListener('pointercancel', on_pointer_cancel, true)
+    return cleanup
+  }, [point])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
@@ -120,6 +181,10 @@ export default function ItemMenu({
       onPointerDown={event => event.stopPropagation()}
       onClick={event => event.stopPropagation()}
       onDoubleClick={event => event.stopPropagation()}
+      onContextMenu={event => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
     >
       {
         download_label !== null && (
@@ -141,6 +206,31 @@ export default function ItemMenu({
           on_rename()
         }}
       >重新命名…</button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          on_close()
+          void navigator.clipboard
+            ?.writeText(String(item_id))
+            .catch(() => undefined)
+        }}
+      >复制itemID=({item_id})</button>
+      <button
+        type="button"
+        role="menuitem"
+        className="library-item-menu-delete"
+        onClick={() => {
+          const message = has_children
+            ? '这是一个含有子项目的item，删除会删掉所有的子项目，你确定吗？'
+            : `确定删除「${item_title}」吗？`
+          if (!window.confirm(message)) {
+            return
+          }
+          on_close()
+          on_delete()
+        }}
+      >删除</button>
       {
         dates !== undefined && (
           <div className="library-item-menu-dates">

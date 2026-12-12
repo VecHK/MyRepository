@@ -20,12 +20,14 @@ function ListBook({
   selected,
   multi_select,
   menu_open,
+  menu_point,
   actions,
 }: {
   item: Item
   selected: boolean
   multi_select: boolean
   menu_open: boolean
+  menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
 }) {
   const { cover_ref, thumb, thumb_loaded, get_click_event } = useBookCover(item)
@@ -43,6 +45,7 @@ function ListBook({
     },
     on_select_only: actions.onSelectOnly,
     on_toggle_select: actions.onToggleSelect,
+    on_open_context_menu: point => actions.onOpenMenu(item.id, point),
   })
 
   return (
@@ -88,6 +91,10 @@ function ListBook({
         menu_open && (
           <ItemMenu
             anchor_ref={more_button_ref}
+            point={menu_point}
+            item_id={item.id}
+            item_title={item.title}
+            has_children={has_children}
             download_label={download_label}
             on_download={() => {
               if (download_label === '下载为tar') {
@@ -97,6 +104,7 @@ function ListBook({
               }
             }}
             on_rename={() => actions.onRename(item)}
+            on_delete={() => actions.onDelete(item)}
             on_close={actions.onCloseMenu}
           />
         )
@@ -110,6 +118,7 @@ export default function ListView({
   selected_id_list,
   multi_select,
   menu_item_id,
+  menu_point,
   actions,
 }: LibraryViewProps) {
   return (
@@ -121,6 +130,7 @@ export default function ListView({
           selected={selected_id_list.includes(item.id)}
           multi_select={multi_select}
           menu_open={menu_item_id === item.id}
+          menu_point={menu_point}
           actions={actions}
         />
       ))}

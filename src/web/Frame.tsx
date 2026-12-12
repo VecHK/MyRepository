@@ -22,6 +22,7 @@ import {
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
+import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 
@@ -51,6 +52,8 @@ type ItemsViewProps = {
   onSelect(ids: ItemID[]): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
   onRenameItem(item: Item): void
+  onDeleteItem(item: Item): void
+  onDeleteSelected(): void
 }
 
 function MainView({
@@ -59,6 +62,8 @@ function MainView({
   onSelect,
   onClickCover,
   onRenameItem,
+  onDeleteItem,
+  onDeleteSelected,
   topbar,
   loading,
 }: ItemsViewProps & {
@@ -83,6 +88,13 @@ function MainView({
     onSelect([item_id])
   }
 
+  function prepare_item_menu(item_id: ItemID) {
+    setMultiSelect(false)
+    if (selected.length !== 1 || selected[0] !== item_id) {
+      onSelect([item_id])
+    }
+  }
+
   function toggle_select(item_id: ItemID) {
     setMultiSelect(true)
     const index = selected.indexOf(item_id)
@@ -103,7 +115,20 @@ function MainView({
           <div className="main-top-bar-left">
             {
               multi_select
-                ? <div className="main-top-bar-selection-hint">请选择项目</div>
+                ? (
+                  <div className="main-top-bar-selection-bar">
+                    <div className="main-top-bar-selection-hint">请选择项目</div>
+                    {
+                      selected.length > 0 && (
+                        <button
+                          type="button"
+                          className="main-top-bar-batch-delete"
+                          onClick={onDeleteSelected}
+                        >批量删除</button>
+                      )
+                    }
+                  </div>
+                )
                 : topbar
             }
           </div>
@@ -137,6 +162,8 @@ function MainView({
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
               onRenameItem={onRenameItem}
+              onDeleteItem={onDeleteItem}
+              onPrepareItemMenu={prepare_item_menu}
             />
           </div>
         )
@@ -384,6 +411,54 @@ export default function Frame() {
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
 
+  const deleteSelectedItems = useCallback(async () => {
+    const roots = getSelectedRootItems(items, selected_ids)
+    if (roots.length === 0) {
+      return
+    }
+
+    const message = roots.some(hasChildItems)
+      ? '选中的项目中含有子项目，删除会删掉所有的子项目，你确定吗？'
+      : `确定删除选中的 ${selected_ids.length} 个项目吗？`
+
+    if (!window.confirm(message)) {
+      return
+    }
+
+    const deleted_ids = new Set<ItemID>()
+    try {
+      for (const item of roots) {
+        const result = await requestAction('deleteItemRecursive', item.id)
+        for (const id of result.deleted_ids) {
+          deleted_ids.add(id)
+        }
+      }
+    } catch (error) {
+      console.error('批量删除失败', error)
+      window.alert('批量删除失败')
+    }
+
+    if (deleted_ids.size > 0) {
+      setItems(prev => prev.filter(item => !deleted_ids.has(item.id)))
+      setSelectedID(prev => prev.filter(id => !deleted_ids.has(id)))
+    }
+  }, [items, selected_ids])
+
+  const deleteItem = useCallback(async (item: Item) => {
+    try {
+      const { deleted_ids } = await requestAction(
+        'deleteItemRecursive',
+        item.id,
+      )
+      const deleted_id_set = new Set<ItemID>(deleted_ids)
+      setItems(prev => prev.filter(current => !deleted_id_set.has(current.id)))
+      setSelectedID(prev => prev.filter(id => !deleted_id_set.has(id)))
+    } catch (error) {
+      console.error('删除失败', error)
+      window.alert('删除失败')
+    }
+  }, [])
+
   const renameItem = useCallback(async (item: Item) => {
     const raw_title = window.prompt('重新命名', item.title)
     if (raw_title === null) {
@@ -562,6 +637,8 @@ export default function Frame() {
         topbar={rank_query_bar ?? listing_bar}
         loading={is_loading}
         onRenameItem={renameItem}
+        onDeleteItem={deleteItem}
+        onDeleteSelected={deleteSelectedItems}
         onClickCover={(
           { from, thumbBlobUrl },
           item_id,

@@ -64,3 +64,33 @@ test('clamps vertically when neither side fits', () => {
     top: 8,
   })
 })
+
+test('anchors a context menu to the cursor start point', () => {
+  const trigger = rect(100, 400, 0, 0)
+  expect(computeMenuPosition({
+    trigger,
+    menu,
+    viewport,
+    align: 'start',
+    gap: 0,
+  })).toEqual({
+    top: 100,
+    left: 400,
+    placement: 'below',
+  })
+})
+
+test('clamps and flips a context menu near viewport edges', () => {
+  const trigger = rect(550, 780, 0, 0)
+  expect(computeMenuPosition({
+    trigger,
+    menu,
+    viewport,
+    align: 'start',
+    gap: 0,
+  })).toEqual({
+    top: 430,
+    left: 642,
+    placement: 'above',
+  })
+})

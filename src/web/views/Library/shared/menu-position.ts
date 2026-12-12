@@ -24,18 +24,20 @@ export function computeMenuPosition({
   viewport,
   margin = 8,
   gap = 4,
+  align = 'end',
 }: {
   trigger: RectLike
   menu: RectLike
   viewport: ViewportLike
   margin?: number
   gap?: number
+  align?: 'start' | 'end'
 }): MenuPosition {
   const max_left = Math.max(margin, viewport.width - margin - menu.width)
-  const left = Math.min(
-    Math.max(margin, trigger.right - menu.width),
-    max_left,
-  )
+  const raw_left = align === 'start'
+    ? trigger.left
+    : trigger.right - menu.width
+  const left = Math.min(Math.max(margin, raw_left), max_left)
 
   const below_top = trigger.bottom + gap
   const above_top = trigger.top - gap - menu.height

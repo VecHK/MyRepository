@@ -40,12 +40,40 @@
   min-width: 0;
 }
 
+.main-top-bar-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .main-top-bar-selection-hint {
   display: flex;
   align-items: center;
   min-height: 32px;
   color: #5f6368;
   font-size: 14px;
+}
+
+.main-top-bar-batch-delete {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: #fce8e6;
+  color: #c5221f;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.main-top-bar-batch-delete:hover {
+  background: #fad2cf;
+}
+
+.main-top-bar-batch-delete:focus-visible {
+  outline: 2px solid #c5221f;
+  outline-offset: 2px;
 }
 
 .main-top-bar .library-view-actions {

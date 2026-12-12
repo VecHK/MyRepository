@@ -228,6 +228,14 @@
   background: rgba(0, 0, 0, 0.07);
 }
 
+.library-item-menu button.library-item-menu-delete {
+  color: #d93025;
+}
+
+.library-item-menu button.library-item-menu-delete:hover {
+  background: rgba(217, 48, 37, 0.08);
+}
+
 .library-item-menu-dates {
   margin-top: 5px;
   padding: 8px 10px 5px;

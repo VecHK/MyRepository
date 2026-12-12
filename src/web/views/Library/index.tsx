@@ -4,7 +4,7 @@ import type { Item, ItemID } from 'server/core/Item'
 import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import { LibraryTagContext } from './shared/LibraryTagContext'
-import type { CoverClickEvent } from './types'
+import type { CoverClickEvent, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import './index.scss'
 
@@ -17,6 +17,8 @@ export default function Library({
   onSelectOnly,
   onToggleSelect,
   onRenameItem,
+  onDeleteItem,
+  onPrepareItemMenu,
 }: {
   items: Item[]
   selected_id_list: ItemID[]
@@ -26,8 +28,15 @@ export default function Library({
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
   onRenameItem: (item: Item) => void
+  onDeleteItem: (item: Item) => void
+  onPrepareItemMenu: (item_id: ItemID) => void
 }) {
-  const [menu_item_id, setMenuItemId] = useState<ItemID | null>(null)
+  const [menu_state, setMenuState] = useState<{
+    item_id: ItemID
+    point: MenuPoint | null
+  } | null>(null)
+  const menu_item_id = menu_state?.item_id ?? null
+  const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
 
   const active_view = (
@@ -40,11 +49,18 @@ export default function Library({
     onClickCover,
     onSelectOnly,
     onToggleSelect,
-    onOpenMenu: setMenuItemId,
-    onCloseMenu: () => setMenuItemId(null),
+    onOpenMenu: (item_id: ItemID, point?: MenuPoint) => {
+      onPrepareItemMenu(item_id)
+      setMenuState({ item_id, point: point ?? null })
+    },
+    onCloseMenu: () => setMenuState(null),
     onRename: (item: Item) => {
-      setMenuItemId(null)
+      setMenuState(null)
       onRenameItem(item)
+    },
+    onDelete: (item: Item) => {
+      setMenuState(null)
+      onDeleteItem(item)
     },
   }
 
@@ -60,6 +76,7 @@ export default function Library({
                 selected_id_list={selected_id_list}
                 multi_select={multi_select}
                 menu_item_id={menu_item_id}
+                menu_point={menu_point}
                 actions={actions}
               />
             </LibraryTagContext.Provider>

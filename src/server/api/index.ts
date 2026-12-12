@@ -9,7 +9,7 @@ import { bodyParser } from '@koa/bodyparser'
 
 import { RepositoryInstance } from '../init/repository'
 
-import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, deleteItem, getItem, idList2Items, listingItemAdvanced, listingItemSimple, select, updateItem } from '../core/ItemPool'
+import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, deleteItem, deleteItemRecursive, getItem, getItemWithChildrenIDs, idList2Items, listingItemAdvanced, listingItemSimple, select, updateItem } from '../core/ItemPool'
 import { ItemJSONForm, Item, ItemID, Item_raw } from '../core/Item'
 import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
@@ -330,6 +330,15 @@ function ItemActionRoute(
     deleteItem(will_del_id: ItemID): { message: 'done' } {
       itemOp(deleteItem, will_del_id)
       return { message: 'done' }
+    },
+
+    deleteItemRecursive(will_del_id: ItemID): {
+      message: 'done'
+      deleted_ids: ItemID[]
+    } {
+      const deleted_ids = getItemWithChildrenIDs(itemPool(), will_del_id)
+      itemOp(deleteItemRecursive, will_del_id)
+      return { message: 'done', deleted_ids }
     },
 
     filterList({ ids, filter_groups }: {

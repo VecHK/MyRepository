@@ -183,6 +183,59 @@ function getItemById(map: ItemPool['map'], id: number): Item | null {
   return map.get(id as ItemID) || null
 }
 
+function collectItemAndChildren(
+  pool: ItemPool,
+  item_id: ItemID,
+  seen: Set<ItemID>,
+): ItemID[] {
+  if (seen.has(item_id)) {
+    return []
+  }
+  seen.add(item_id)
+
+  const item = getItemById(pool.map, item_id)
+  if (item === null) {
+    throw new Error(`removeItem: Item(id=${item_id}) not found`)
+  }
+
+  const ids = [item_id]
+  if (Array.isArray(item.original)) {
+    for (const child_id of item.original) {
+      ids.push(...collectItemAndChildren(pool, child_id, seen))
+    }
+  }
+  return ids
+}
+
+export function getItemWithChildrenIDs(
+  pool: ItemPool,
+  will_del_id: number,
+): ItemID[] {
+  const found_item = getItemById(pool.map, will_del_id)
+  if (found_item === null) {
+    throw new Error(`removeItem: Item(id=${will_del_id}) not found`)
+  }
+  if (found_item.parent) {
+    throw new Error(`removeItem: Item(id=${will_del_id}) can't delete because these is a child item`)
+  }
+  return collectItemAndChildren(pool, found_item.id, new Set())
+}
+
+export function deleteItemRecursive(
+  oldpool: ItemPool,
+  will_del_id: number,
+): ItemPool {
+  let pool = oldpool
+  for (const item_id of getItemWithChildrenIDs(oldpool, will_del_id)) {
+    pool = {
+      latest_id: pool.latest_id,
+      map: pool.map.delete(item_id),
+      index: deleteIndexItem(pool.index, item_id),
+    }
+  }
+  return pool
+}
+
 function getMapItem(map: ItemPool['map'], id: number) {
   const item = getItemById(map, id)
   if (item === null) {

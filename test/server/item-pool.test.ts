@@ -1,6 +1,6 @@
 import assert from 'node:assert'
 
-import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
+import { FilterGroup, FilterRule, ItemPool, addItem, createItemPool, deleteItem, deleteItemRecursive, getItem, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
 import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../../src/server/core/Item'
 import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../../src/server/core/TagPool'
 import { TagID, tagID } from '../../src/server/core/Tag'
@@ -927,6 +927,34 @@ test('prevent delete parent item that has childs', () => {
     op(deleteItem, empty_parent.id)
     expect(() => getItem(getPool(), empty_parent.id)).toThrow()
   }
+})
+
+test('deleteItemRecursive removes a parent and all descendants', () => {
+  const [getPool, op] = ItemOperation(
+    createItemPool(parseRawItems(generateRawItems()))
+  )
+
+  const grandchild = op(addItem, createForm({ title: 'grandchild' }))
+  const child = op(addItem, createForm({
+    title: 'child',
+    original: [grandchild.id],
+  }))
+  const parent = op(addItem, createForm({
+    title: 'parent',
+    original: [child.id],
+  }))
+  const sibling = op(addItem, createForm({ title: 'sibling' }))
+
+  op(deleteItemRecursive, parent.id)
+  const pool = getPool()
+
+  expect(pool.map.has(parent.id)).toBe(false)
+  expect(pool.map.has(child.id)).toBe(false)
+  expect(pool.map.has(grandchild.id)).toBe(false)
+  expect(() => getItem(pool, parent.id)).toThrow()
+  expect(() => getItem(pool, child.id)).toThrow()
+  expect(() => getItem(pool, grandchild.id)).toThrow()
+  expect(getItem(pool, sibling.id).title).toBe('sibling')
 })
 
 test('updateItem', () => {
