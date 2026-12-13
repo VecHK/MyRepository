@@ -7,6 +7,7 @@ import {
 
 import type { Item } from 'server/core/Item'
 import useDisableScroll from 'web/hooks/useDisableScroll'
+import { getPageDirection } from 'web/utils/page-direction'
 import type { CoverClickEvent } from '../Library/types'
 import {
   FallbackBack,
@@ -42,13 +43,12 @@ export default function FlyingBook({
   onOpen: (item: Item, event: CoverClickEvent) => void
 }) {
   const config = getBookTexture(item)
-  const { faces } = useBookFaces(item, config)
+  const direction = getPageDirection(item) ?? 'rtl'
+  const { faces } = useBookFaces(item, config, direction)
   const front_ref = useRef<HTMLDivElement>(null)
   const [settled, setSettled] = useState(false)
   const [spinning, setSpinning] = useState(false)
   const [closing, setClosing] = useState(false)
-
-  const direction = config?.direction ?? 'rtl'
   const geometry = getFlyingBookGeometry({
     from: event.from,
     viewportWidth: window.innerWidth,

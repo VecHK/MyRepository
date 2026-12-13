@@ -80,7 +80,6 @@ async function create_case({
     book_texture = {
       version: 1,
       mode,
-      direction,
       front_file_id: file_id,
       back_file_id: null,
       image_width: image.width,
@@ -90,7 +89,6 @@ async function create_case({
     book_texture = {
       version: 1,
       mode,
-      direction,
       composite_file_id: file_id,
       source_file_ids: [file_id],
       center_x,
@@ -106,6 +104,7 @@ async function create_case({
     title,
     tags: [manga_tag_id, readed_tag_id],
     attributes: {
+      page_direction: direction,
       book_texture: JSON.stringify(book_texture),
     },
     cover: thumb.id,

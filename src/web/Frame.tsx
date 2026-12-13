@@ -469,10 +469,7 @@ export default function Frame() {
       Promise.all(allow_tags).then(tags => {
         for (const tag of tags) {
           if (item.tags.includes(tag.id)) {
-            setMangaViewer({
-              direction: 'rtl',
-              item_id: item.id,
-            })
+            setMangaViewer({ item_id: item.id })
             return
           }
         }
@@ -773,6 +770,14 @@ export default function Frame() {
         detail={manga_detail}
         onCancel={() => {
           setMangaViewer(null)
+        }}
+        onItemUpdated={updated => {
+          setItems(prev => prev.map(current => (
+            current.id === updated.id ? updated : current
+          )))
+          setBookTextureItem(prev => (
+            prev !== null && prev.id === updated.id ? updated : prev
+          ))
         }}
       />
       {

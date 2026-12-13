@@ -15,10 +15,18 @@
   position: absolute;
   inset: 0;
   overflow: scroll;
-  direction: rtl;
-  writing-mode: vertical-rl;
   overflow-y: hidden;
   touch-action: pan-x;
+}
+
+.manga-scroll-layer.is-rtl {
+  direction: rtl;
+  writing-mode: vertical-rl;
+}
+
+.manga-scroll-layer.is-ltr {
+  direction: ltr;
+  writing-mode: vertical-lr;
 }
 
 .manga-page-layer {
@@ -136,4 +144,92 @@
 .manga-exit {
   margin-left: 2px;
   background: rgba(255, 80, 80, 0.22) !important;
+}
+
+.manga-direction-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.manga-direction-switch select {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: white;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.manga-direction-switch select:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.manga-direction-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.manga-direction-dialog {
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  padding: 22px 24px;
+  border-radius: 12px;
+  background: #242426;
+  color: white;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+
+.manga-direction-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.manga-direction-dialog p {
+  margin: 0 0 18px;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.manga-direction-error {
+  margin-bottom: 14px;
+  color: #ff9b9b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.manga-direction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manga-direction-actions button {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 7px 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: white;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.manga-direction-actions button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.manga-direction-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

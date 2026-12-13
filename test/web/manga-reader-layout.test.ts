@@ -4,6 +4,7 @@ import {
   getPageTurnDelta,
   getPreloadPageIndices,
   getSpreadIndexForPage,
+  orderSpreadPagesForDirection,
   type ReaderPage,
 } from '../../src/web/components/MangaViewer/reader-layout'
 
@@ -114,4 +115,21 @@ test('maps touch edges and keyboard keys by reading direction', () => {
   expect(getPageTurnDelta('ltr', 'left')).toBe(-1)
   expect(getPageTurnDelta('ltr', 'right')).toBe(1)
   expect(getPageTurnDelta('rtl', 'center')).toBe(0)
+})
+
+
+test('orders spread pages according to reading direction', () => {
+  const spreads = buildSpreads(
+    [portrait(), portrait(500), portrait(500), portrait()],
+    { width: 1000, height: 1000 },
+  )
+  const spread = spreads[1]
+  expect(orderSpreadPagesForDirection(spread, 'ltr').map(page => page.index))
+    .toEqual([1, 2])
+  expect(orderSpreadPagesForDirection(spread, 'rtl').map(page => page.index))
+    .toEqual([2, 1])
+
+  const single = spreads[0]
+  expect(orderSpreadPagesForDirection(single, 'rtl').map(page => page.index))
+    .toEqual([0])
 })

@@ -6,8 +6,14 @@ import type { Item, ItemID } from 'server/core/Item'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { concurrentMap } from 'vait/legacy'
 
+import {
+  getPageDirection,
+  withPageDirection,
+  type PageDirection,
+} from 'web/utils/page-direction'
 import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-read'
 import ScrollContentLayer from './ScrollContentLayer'
+import PageDirectionPrompt from './PageDirectionPrompt'
 import PageContentLayer from './PageContentLayer'
 import MangaUiLayout from './MangaUiLayout'
 import type { ReaderMode, ViewerImage } from './types'
@@ -29,21 +35,27 @@ import {
   getPointerZone,
   isPointInExpandedRect,
 } from './ui-controls'
+import {
+  getEdgeProbeX,
+  getScrollAlignmentDelta,
+  pickEdgePage,
+} from './scroll-layout'
 import './style.scss'
 
 export type MangaViewerDetail = {
-  direction: 'rtl' | 'ltr'
   item_id: ItemID
 }
 
 type Props = {
   detail: MangaViewerDetail
   onCancel: () => void
+  onItemUpdated?: (item: Item) => void
 }
 
 export default function MangaViewer(p: {
   detail: MangaViewerDetail | null
   onCancel: () => void
+  onItemUpdated?: (item: Item) => void
 }) {
   if (p.detail === null) {
     return <></>
@@ -62,7 +74,7 @@ const failureImage = (id: ItemID, failure: string | null): ViewerImage => ({
 const UI_HIDE_DELAY = 3000
 const UI_HOVER_PADDING = 25
 
-function MangaViewerFrame({ onCancel, detail }: Props) {
+function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const [loaded, setLoaded] = useState(false)
   const [scroll_number, setScrollNumber] = useState(0)
   const [images, setImages] = useState<ViewerImage[]>([])
@@ -84,6 +96,13 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     height: window.innerHeight,
   })
   const [ui_visible, setUiVisible] = useState(false)
+  const [page_direction, setPageDirection] = useState<PageDirection | null>(null)
+  const [direction_prompt_visible, setDirectionPromptVisible] = useState(false)
+  const [direction_saving, setDirectionSaving] = useState(false)
+  const [direction_error, setDirectionError] = useState<unknown>(null)
+  const direction_saving_ref = useRef(false)
+
+  const direction = page_direction ?? 'rtl'
 
   useEffect(() => {
     try {
@@ -107,6 +126,51 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   const toggleOffsetPage = useCallback(() => {
     setOffsetPageEnabled(enabled => !enabled)
   }, [])
+
+  const savePageDirection = useCallback(async (next: PageDirection): Promise<boolean> => {
+    const item = manga_item_ref.current
+    if (item === null || direction_saving_ref.current) {
+      return false
+    }
+
+    direction_saving_ref.current = true
+    setDirectionSaving(true)
+    setDirectionError(null)
+    setPageDirection(next)
+
+    const attributes = withPageDirection(item.attributes, next)
+    try {
+      await requestAction('updateItem', {
+        id: item.id,
+        data: { attributes },
+      })
+      const updated = { ...item, attributes }
+      manga_item_ref.current = updated
+      onItemUpdated?.(updated)
+      return true
+    } catch (error) {
+      setPageDirection(getPageDirection(item))
+      setDirectionError(error)
+      return false
+    } finally {
+      direction_saving_ref.current = false
+      setDirectionSaving(false)
+    }
+  }, [onItemUpdated])
+
+  const changePageDirection = useCallback(async (next: PageDirection) => {
+    const saved = await savePageDirection(next)
+    if (!saved) {
+      window.alert('保存阅读方向失败')
+    }
+  }, [savePageDirection])
+
+  const chooseInitialPageDirection = useCallback(async (next: PageDirection) => {
+    const saved = await savePageDirection(next)
+    if (saved) {
+      setDirectionPromptVisible(false)
+    }
+  }, [savePageDirection])
 
   const root_ref = useRef<HTMLDivElement>(null)
   const viewer_ref = useRef<HTMLDivElement>(null)
@@ -222,35 +286,39 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     }
   }, [scheduleSave])
 
-  const findRightmostVisiblePage = useCallback((): HTMLImageElement | null => {
-    const at_right_edge = document.elementsFromPoint(
-      window.innerWidth - 1,
+  const findVisibleEdgePage = useCallback((): HTMLImageElement | null => {
+    const probe_x = getEdgeProbeX(direction, window.innerWidth)
+    const at_edge = document.elementsFromPoint(
+      probe_x,
       window.innerHeight / 2,
     )
-    const page_at_right_edge = at_right_edge.find(el => (
+    const page_at_edge = at_edge.find(el => (
       el instanceof HTMLElement && el.classList.contains('manga-page')
     )) as HTMLImageElement | undefined
-    if (page_at_right_edge !== undefined) {
-      return page_at_right_edge
+    if (page_at_edge !== undefined) {
+      return page_at_edge
     }
 
-    let rightmost_page: HTMLImageElement | null = null
-    let rightmost_left = -Infinity
+    const pages: Array<{
+      page: HTMLImageElement
+      left: number
+      right: number
+      width: number
+    }> = []
     for (const page of page_refs.current.values()) {
       const rect = page.getBoundingClientRect()
-      if (rect.width <= 0 || rect.right <= 0 || rect.left >= window.innerWidth) {
-        continue
-      }
-      if (rect.left > rightmost_left) {
-        rightmost_left = rect.left
-        rightmost_page = page
-      }
+      pages.push({
+        page,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+      })
     }
-    return rightmost_page
-  }, [])
+    return pickEdgePage(pages, direction, window.innerWidth)?.page ?? null
+  }, [direction])
 
   const updateCurrentPage = useCallback((force: boolean = false) => {
-    const page = findRightmostVisiblePage()
+    const page = findVisibleEdgePage()
     const raw_item_id = page?.dataset.itemId
     if (raw_item_id === undefined) {
       return
@@ -266,7 +334,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return
     }
     setCurrentPage(page_id, true)
-  }, [findRightmostVisiblePage, setCurrentPage])
+  }, [findVisibleEdgePage, setCurrentPage])
 
   const scheduleCurrentPageUpdate = useCallback(() => {
     if (scroll_frame_ref.current !== null) {
@@ -291,10 +359,18 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return
     }
 
-    viewer.scrollLeft += (
-      target_rect.right - (viewer_rect.left + viewer.clientWidth)
+    viewer.scrollLeft += getScrollAlignmentDelta(
+      direction,
+      {
+        left: viewer_rect.left,
+        width: viewer.clientWidth,
+      },
+      {
+        left: target_rect.left,
+        right: target_rect.right,
+      },
     )
-  }, [])
+  }, [direction])
 
   const flushSave = useCallback(() => {
     if (save_timer_ref.current !== null) {
@@ -327,12 +403,20 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
   }, [flushSave])
 
   useEffect(() => {
+    let active = true
     requestAction('getItem', { item_id: detail.item_id }).then(item => {
+      if (!active) {
+        return
+      }
       if (!Array.isArray(item.original)) {
         alert('这似乎并不是一个多项目的item')
         onCancel()
         return
       }
+
+      const item_direction = getPageDirection(item)
+      setPageDirection(item_direction)
+      setDirectionPromptVisible(item_direction === null)
 
       const page_ids = item.original
       const resume_page = normalizeLastReadPosition(
@@ -347,9 +431,14 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       setCurrentPageId(start_page)
 
       fetchImages(page_ids).then(() => {
-        setLoaded(true)
+        if (active) {
+          setLoaded(true)
+        }
       })
     })
+    return () => {
+      active = false
+    }
   }, [detail.item_id, fetchImages, onCancel])
 
   useEffect(() => {
@@ -442,7 +531,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
     })
 
     return () => window.cancelAnimationFrame(raf_id)
-  }, [loaded, mode, images.length, scrollToPage, updateCurrentPage])
+  }, [loaded, mode, images.length, direction, scrollToPage, updateCurrentPage])
 
   const reader_pages = useMemo(() => (
     images.map(image => ({
@@ -545,6 +634,9 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (direction_prompt_visible) {
+        return
+      }
       const target = event.target
       if (
         target instanceof HTMLElement && (
@@ -557,7 +649,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
         return
       }
 
-      const delta = getKeyboardPageDelta(detail.direction, event.key)
+      const delta = getKeyboardPageDelta(direction, event.key)
       if (delta === 0) {
         return
       }
@@ -567,7 +659,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [detail.direction, turnPage])
+  }, [direction, direction_prompt_visible, turnPage])
 
   useEffect(() => {
     function onPointerMove(event: PointerEvent) {
@@ -639,7 +731,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
       return
     }
 
-    const delta = getPageTurnDelta(detail.direction, zone)
+    const delta = getPageTurnDelta(direction, zone)
     if (delta !== 0) {
       turnPage(delta)
     }
@@ -666,6 +758,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
               offset_table={offset_table}
               images={images}
               src_table={src_table}
+              direction={direction}
               on_scroll={event => {
                 setScrollNumber(event.currentTarget.scrollLeft)
                 scheduleCurrentPageUpdate()
@@ -675,7 +768,7 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
             <PageContentLayer
               spread={active_spread}
               images={images}
-              direction={detail.direction}
+              direction={direction}
               on_turn_page={turnPage}
             />
           )
@@ -691,11 +784,27 @@ function MangaViewerFrame({ onCancel, detail }: Props) {
         offset_page_enabled={offset_page_enabled}
         offset_page_available={offset_page_index !== null}
         single_page_mode={single_page_mode}
+        direction={page_direction}
+        direction_saving={direction_saving}
         on_mode_change={setMode}
         on_toggle_single_page={toggleSinglePageMode}
         on_toggle_offset_page={toggleOffsetPage}
+        on_direction_change={next => {
+          void changePageDirection(next)
+        }}
         on_exit={requestClose}
       />
+
+      {direction_prompt_visible && (
+        <PageDirectionPrompt
+          saving={direction_saving}
+          error={direction_error}
+          on_select={next => {
+            void chooseInitialPageDirection(next)
+          }}
+          on_cancel={requestClose}
+        />
+      )}
     </div>
   )
 }

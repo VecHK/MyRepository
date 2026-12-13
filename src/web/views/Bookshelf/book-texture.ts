@@ -1,10 +1,11 @@
 import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
+import type { PageDirection } from 'web/utils/page-direction'
 
 export const BOOK_TEXTURE_ATTRIBUTE = 'book_texture'
 export const BOOKSHELF_TAG_NAME = 'status/Viewed'
 
-export type BookDirection = 'ltr' | 'rtl'
+export type BookDirection = PageDirection
 
 export type BookCropRect = {
   x: number
@@ -16,7 +17,6 @@ export type BookCropRect = {
 export type CompleteBookTexture = {
   version: 1
   mode: 'complete'
-  direction: BookDirection
   composite_file_id: FileID
   source_file_ids: FileID[]
   center_x: number
@@ -29,7 +29,6 @@ export type CompleteBookTexture = {
 export type SpineNoBackTexture = {
   version: 1
   mode: 'spine-no-back'
-  direction: BookDirection
   composite_file_id: FileID
   source_file_ids: FileID[]
   center_x: number
@@ -43,7 +42,6 @@ export type SpineNoBackTexture = {
 export type NoSpineBookTexture = {
   version: 1
   mode: 'no-spine'
-  direction: BookDirection
   front_file_id: FileID
   back_file_id: FileID | null
   image_width: number
@@ -67,10 +65,6 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
-function isDirection(value: unknown): value is BookDirection {
-  return value === 'ltr' || value === 'rtl'
-}
-
 export function parseBookTexture(value: unknown): BookTextureConfig | null {
   let parsed = value
   if (typeof value === 'string') {
@@ -84,7 +78,6 @@ export function parseBookTexture(value: unknown): BookTextureConfig | null {
     return null
   }
   if (
-    !isDirection(parsed.direction) ||
     !isPositiveNumber(parsed.image_width) ||
     !isPositiveNumber(parsed.image_height)
   ) {
@@ -101,7 +94,6 @@ export function parseBookTexture(value: unknown): BookTextureConfig | null {
     return {
       version: 1,
       mode: 'no-spine',
-      direction: parsed.direction,
       front_file_id: parsed.front_file_id,
       back_file_id: parsed.back_file_id as FileID | null,
       image_width: parsed.image_width,
@@ -124,7 +116,6 @@ export function parseBookTexture(value: unknown): BookTextureConfig | null {
 
   const base = {
     version: 1 as const,
-    direction: parsed.direction,
     composite_file_id: parsed.composite_file_id,
     source_file_ids: parsed.source_file_ids as FileID[],
     center_x: parsed.center_x,
@@ -177,7 +168,10 @@ export function getMissingBackPlaceholderWidth(
   )
 }
 
-export function getTextureCropRects(config: BookTextureConfig): {
+export function getTextureCropRects(
+  config: BookTextureConfig,
+  direction: PageDirection,
+): {
   front: BookCropRect | null
   spine: BookCropRect | null
   back: BookCropRect | null
@@ -231,7 +225,7 @@ export function getTextureCropRects(config: BookTextureConfig): {
     height: image_height,
   }
 
-  if (config.direction === 'rtl') {
+  if (direction === 'rtl') {
     return {
       front: left,
       spine,
@@ -245,10 +239,13 @@ export function getTextureCropRects(config: BookTextureConfig): {
   }
 }
 
-export function getDirectionalRects(config: BookTextureConfig) {
-  const rects = getTextureCropRects(config)
+export function getDirectionalRects(
+  config: BookTextureConfig,
+  direction: PageDirection,
+) {
+  const rects = getTextureCropRects(config, direction)
   return {
     ...rects,
-    frontSide: config.direction === 'rtl' ? 'left' as const : 'right' as const,
+    frontSide: direction === 'rtl' ? 'left' as const : 'right' as const,
   }
 }

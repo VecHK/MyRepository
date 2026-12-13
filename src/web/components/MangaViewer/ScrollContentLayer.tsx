@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type {
   MutableRefObject,
   RefObject,
@@ -5,6 +6,7 @@ import type {
 } from 'react'
 
 import type { ItemID } from 'server/core/Item'
+import type { PageDirection } from 'web/utils/page-direction'
 import type { ViewerImage } from './types'
 
 type Props = {
@@ -13,6 +15,7 @@ type Props = {
   offset_table: MutableRefObject<Record<ItemID, number>>
   images: ViewerImage[]
   src_table: Record<ItemID, string>
+  direction: PageDirection
   on_scroll: UIEventHandler<HTMLDivElement>
 }
 
@@ -22,11 +25,21 @@ export default function ScrollContentLayer({
   offset_table,
   images,
   src_table,
+  direction,
   on_scroll,
 }: Props) {
+  useEffect(() => {
+    const raf_id = window.requestAnimationFrame(() => {
+      for (const [item_id, page] of page_refs.current) {
+        offset_table.current[item_id] = page.getBoundingClientRect().x
+      }
+    })
+    return () => window.cancelAnimationFrame(raf_id)
+  }, [direction, images.length, offset_table, page_refs])
+
   return (
     <div
-      className="manga-scroll-layer"
+      className={`manga-scroll-layer is-${direction}`}
       ref={viewer_ref}
       onScroll={on_scroll}
     >

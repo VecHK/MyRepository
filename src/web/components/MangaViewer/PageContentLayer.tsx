@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 
 import {
   getPageTurnDelta,
+  orderSpreadPagesForDirection,
   type ReaderDirection,
   type ReaderSpread,
 } from './reader-layout'
@@ -90,7 +91,7 @@ export default function PageContentLayer({
       {
         spread === undefined ? null : (
           <div className="manga-page-spread">
-            {spread.pages.map(page => {
+            {orderSpreadPagesForDirection(spread, direction).map(page => {
               const image = images[page.index]
               if (
                 image === undefined ||

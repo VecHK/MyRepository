@@ -3,6 +3,7 @@ import { type CSSProperties } from 'react'
 import type { Item } from 'server/core/Item'
 import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
+import { getPageDirection } from 'web/utils/page-direction'
 import { getBookTexture } from './book-texture'
 import {
   FallbackBack,
@@ -30,10 +31,9 @@ export default function Book3D({
   is_flying_source?: boolean
 }) {
   const config = getBookTexture(item)
-  const { faces, loading } = useBookFaces(item, config)
+  const direction = getPageDirection(item) ?? 'rtl'
+  const { faces, loading } = useBookFaces(item, config, direction)
   const { cover_ref, thumb, get_click_event } = useBookCover(item, false)
-
-  const direction = config?.direction ?? 'rtl'
   const face_ratio = faces?.face_ratio ?? 0.68
   const spine_ratio = faces?.spine_ratio ?? 0.07
   const min_thickness = config?.mode === 'no-spine' ? 52 : 12

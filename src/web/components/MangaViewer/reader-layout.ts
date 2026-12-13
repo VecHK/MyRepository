@@ -161,6 +161,13 @@ export function getSpreadIndexForPage(
   ))
 }
 
+export function orderSpreadPagesForDirection(
+  spread: ReaderSpread,
+  direction: ReaderDirection,
+): SpreadPage[] {
+  return direction === 'rtl' ? [...spread.pages].reverse() : spread.pages
+}
+
 export function getPageTurnDelta(
   direction: ReaderDirection,
   edge: ReaderEdge,

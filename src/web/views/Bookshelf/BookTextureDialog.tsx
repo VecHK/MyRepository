@@ -3,6 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
 import { fileId2Url, requestAction } from 'web/api/action'
+import {
+  PAGE_DIRECTION_ATTRIBUTE,
+  getPageDirection,
+} from 'web/utils/page-direction'
 import { baseURL } from 'web/utils/request'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
@@ -97,7 +101,9 @@ export default function BookTextureDialog({
   onSaved: (item: Item) => void
 }) {
   const [mode, setMode] = useState<DialogMode>('complete')
-  const [direction, setDirection] = useState<BookDirection>('rtl')
+  const [direction, setDirection] = useState<BookDirection>(() => (
+    getPageDirection(item) ?? 'rtl'
+  ))
   const [step, setStep] = useState<'source' | 'crop'>('source')
   const [sources, setSources] = useState<SourceOption[]>([])
   const [selected, setSelected] = useState<SourceOption[]>([])
@@ -295,7 +301,6 @@ export default function BookTextureDialog({
         config = {
           version: 1,
           mode: 'no-spine',
-          direction,
           front_file_id: front.file_id,
           back_file_id: back?.file_id ?? null,
           image_width: front_size.width,
@@ -308,7 +313,6 @@ export default function BookTextureDialog({
         const composite_file_id = await upload_blob(composite.blob)
         const base = {
           version: 1 as const,
-          direction,
           composite_file_id,
           source_file_ids: selected.map(source => source.file_id),
           center_x,
@@ -331,6 +335,7 @@ export default function BookTextureDialog({
 
       const attributes = {
         ...item.attributes,
+        [PAGE_DIRECTION_ATTRIBUTE]: direction,
         [BOOK_TEXTURE_ATTRIBUTE]: serializeBookTexture(config),
       }
       await requestAction('updateItem', {

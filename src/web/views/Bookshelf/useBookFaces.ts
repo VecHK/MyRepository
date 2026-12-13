@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { Item } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
+import type { PageDirection } from 'web/utils/page-direction'
 import {
   getTextureCropRects,
   type BookCropRect,
@@ -91,6 +92,7 @@ function fallback_ratio(item: Item): number {
 async function load_book_faces(
   item: Item,
   config: BookTextureConfig,
+  direction: PageDirection,
 ): Promise<BookFaces> {
   if (config.mode === 'no-spine') {
     const front_image = await load_image(fileId2Url(config.front_file_id))
@@ -107,7 +109,7 @@ async function load_book_faces(
   }
 
   const image = await load_image(fileId2Url(config.composite_file_id))
-  const rects = getTextureCropRects(config)
+  const rects = getTextureCropRects(config, direction)
   const scale_x = image.naturalWidth / config.image_width
   const scale_y = image.naturalHeight / config.image_height
   const [front, spine, back] = await Promise.all([
@@ -127,6 +129,7 @@ async function load_book_faces(
 export function useBookFaces(
   item: Item,
   config: BookTextureConfig | null,
+  direction: PageDirection,
 ): {
   faces: BookFaces | null
   loading: boolean
@@ -137,7 +140,7 @@ export function useBookFaces(
   const [error, setError] = useState<unknown>(null)
   const cache_key = config === null
     ? null
-    : `${item.id}:${JSON.stringify(config)}`
+    : `${item.id}:${direction}:${JSON.stringify(config)}`
 
   useEffect(() => {
     if (config === null || cache_key === null) {
@@ -150,7 +153,7 @@ export function useBookFaces(
     let entry = face_cache.get(cache_key)
     if (entry === undefined) {
       entry = {
-        promise: load_book_faces(item, config),
+        promise: load_book_faces(item, config, direction),
         refs: 0,
       }
       face_cache.set(cache_key, entry)

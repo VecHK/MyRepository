@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { Item } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
+import { getPageDirection, type PageDirection } from 'web/utils/page-direction'
 import {
   getBookTexture,
   getTextureCropRects,
@@ -32,12 +33,13 @@ function canvas_to_blob_url(canvas: HTMLCanvasElement): Promise<string> {
 
 async function crop_front_cover(
   config: BookTextureConfig,
+  direction: PageDirection,
 ): Promise<string | null> {
   if (config.mode === 'no-spine') {
     return fileId2Url(config.front_file_id)
   }
 
-  const rect = getTextureCropRects(config).front
+  const rect = getTextureCropRects(config, direction).front
   if (rect === null || rect.width <= 0 || rect.height <= 0) {
     return null
   }
@@ -68,7 +70,10 @@ async function crop_front_cover(
 
 export function useBookFrontCover(item: Item): string | null {
   const config = getBookTexture(item)
-  const cache_key = config === null ? null : JSON.stringify(config)
+  const direction = getPageDirection(item) ?? 'rtl'
+  const cache_key = config === null
+    ? null
+    : `${direction}:${JSON.stringify(config)}`
   const [url, setUrl] = useState<string | null>(null)
 
   useEffect(() => {
@@ -79,7 +84,7 @@ export function useBookFrontCover(item: Item): string | null {
 
     let active = true
     let created_url: string | null = null
-    crop_front_cover(config).then(next_url => {
+    crop_front_cover(config, direction).then(next_url => {
       if (next_url === null) {
         return
       }
@@ -101,7 +106,7 @@ export function useBookFrontCover(item: Item): string | null {
         URL.revokeObjectURL(created_url)
       }
     }
-  }, [item.id, cache_key])
+  }, [item.id, direction, cache_key])
 
   return url
 }

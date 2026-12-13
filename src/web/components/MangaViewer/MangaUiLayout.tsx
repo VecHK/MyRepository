@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import type { PageDirection } from 'web/utils/page-direction'
 import type { ReaderMode } from './types'
 
 type Props = {
@@ -10,9 +11,12 @@ type Props = {
   offset_page_enabled: boolean
   offset_page_available: boolean
   single_page_mode: boolean
+  direction: PageDirection | null
+  direction_saving: boolean
   on_mode_change: (mode: ReaderMode) => void
   on_toggle_single_page: () => void
   on_toggle_offset_page: () => void
+  on_direction_change: (direction: PageDirection) => void
   on_exit: () => void
 }
 
@@ -25,9 +29,12 @@ export default function MangaUiLayout({
   offset_page_enabled,
   offset_page_available,
   single_page_mode,
+  direction,
+  direction_saving,
   on_mode_change,
   on_toggle_single_page,
   on_toggle_offset_page,
+  on_direction_change,
   on_exit,
 }: Props) {
   return (
@@ -81,6 +88,25 @@ export default function MangaUiLayout({
           >偏移页</button>
         )
       }
+
+      {direction !== null && (
+        <label className="manga-direction-switch">
+          <span>翻页方向</span>
+          <select
+            value={direction}
+            disabled={direction_saving}
+            onChange={event => {
+              const next = event.target.value
+              if (next === 'rtl' || next === 'ltr') {
+                on_direction_change(next)
+              }
+            }}
+          >
+            <option value="rtl">RTL</option>
+            <option value="ltr">LTR</option>
+          </select>
+        </label>
+      )}
 
       <button
         type="button"

@@ -30,7 +30,6 @@ function item(attributes: Item['attributes']): Item {
 const complete: BookTextureConfig = {
   version: 1,
   mode: 'complete',
-  direction: 'rtl',
   composite_file_id: '10.jpg' as any,
   source_file_ids: ['10.jpg' as any],
   center_x: 0.5,
@@ -47,14 +46,19 @@ test('parses book texture attributes', () => {
   expect(parseBookTexture('bad json')).toBe(null)
 })
 
+test('ignores legacy direction left in book texture config', () => {
+  const legacy = { ...complete, direction: 'rtl' }
+  expect(parseBookTexture(legacy)).toEqual(complete)
+})
+
 test('derives cuts for rtl and ltr', () => {
-  const rtl = getTextureCropRects(complete)
+  const rtl = getTextureCropRects(complete, 'rtl')
   expect(rtl.front?.x).toBeCloseTo(82)
   expect(rtl.front?.width).toBeCloseTo(656)
   expect(rtl.spine?.x).toBeCloseTo(738)
   expect(rtl.back?.x).toBeCloseTo(902)
 
-  const ltr = getTextureCropRects({ ...complete, direction: 'ltr' })
+  const ltr = getTextureCropRects(complete, 'ltr')
   expect(ltr.front?.x).toBeCloseTo(902)
   expect(ltr.back?.x).toBeCloseTo(82)
 })
@@ -64,7 +68,7 @@ test('spine-no-back has no back rect', () => {
     ...complete,
     mode: 'spine-no-back',
     back_missing: true,
-  })
+  }, 'rtl')
   expect(rects.front).not.toBe(null)
   expect(rects.spine).not.toBe(null)
   expect(rects.back).toBe(null)
@@ -74,12 +78,11 @@ test('no-spine uses the full source image for each face', () => {
   const rects = getTextureCropRects({
     version: 1,
     mode: 'no-spine',
-    direction: 'rtl',
     front_file_id: '11.jpg' as any,
     back_file_id: '12.jpg' as any,
     image_width: 800,
     image_height: 1200,
-  })
+  }, 'rtl')
   expect(rects.front).toEqual({ x: 0, y: 0, width: 800, height: 1200 })
   expect(rects.back).toEqual({ x: 0, y: 0, width: 800, height: 1200 })
   expect(rects.spine).toBe(null)
