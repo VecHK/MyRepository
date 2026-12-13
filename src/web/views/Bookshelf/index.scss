@@ -940,13 +940,31 @@
   justify-content: space-between;
 }
 
+.book-texture-picker-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .book-texture-picker-head button,
+.book-texture-picker-upload,
 .book-texture-crop-editor-head button {
   padding: 6px 12px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 6px;
   background: #f5f5f5;
+  color: #333;
+  font-size: 13px;
   cursor: pointer;
+}
+
+.book-texture-picker-upload input {
+  display: none;
+}
+
+.book-texture-picker-upload:hover,
+.book-texture-picker-head button:hover {
+  background: #ececec;
 }
 
 .book-texture-picker-body {

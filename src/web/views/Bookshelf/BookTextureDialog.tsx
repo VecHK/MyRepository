@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
 import { fileId2Url, requestAction } from 'web/api/action'
+import { baseURL } from 'web/utils/request'
 import {
   PAGE_DIRECTION_ATTRIBUTE,
   getPageDirection,
@@ -436,13 +437,19 @@ function SourcePicker({
   groups,
   related_loading,
   related_error,
+  uploading,
+  upload_error,
   onPick,
+  onUploadFiles,
   onClose,
 }: {
   groups: SourceGroup[]
   related_loading: boolean
   related_error: string | null
+  uploading: boolean
+  upload_error: string | null
   onPick: (option: SourceOption) => void
+  onUploadFiles: (files: File[]) => void
   onClose: () => void
 }) {
   const has_options = groups.some(group => group.options.length > 0)
@@ -456,7 +463,25 @@ function SourcePicker({
       >
         <div className="book-texture-picker-head">
           <strong>选择图片</strong>
-          <button type="button" onClick={onClose}>取消</button>
+          <div className="book-texture-picker-head-actions">
+            <label className="book-texture-picker-upload">
+              {uploading ? '上传中…' : '上传临时文件'}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={uploading}
+                onChange={event => {
+                  const files = Array.from(event.currentTarget.files ?? [])
+                  event.currentTarget.value = ''
+                  if (files.length > 0) {
+                    onUploadFiles(files)
+                  }
+                }}
+              />
+            </label>
+            <button type="button" onClick={onClose}>取消</button>
+          </div>
         </div>
         <div className="book-texture-picker-body">
           {!has_options && related_loading && (
@@ -501,6 +526,9 @@ function SourcePicker({
           )}
           {related_error !== null && (
             <div className="book-texture-picker-error">{related_error}</div>
+          )}
+          {upload_error !== null && (
+            <div className="book-texture-picker-error">{upload_error}</div>
           )}
         </div>
       </div>
@@ -582,6 +610,8 @@ export default function BookTextureDialog({
   ))
   const [options, setOptions] = useState<SourceOption[]>([])
   const [related_groups, setRelatedGroups] = useState<SourceGroup[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [upload_error, setUploadError] = useState<string | null>(null)
   const [related_loading, setRelatedLoading] = useState(false)
   const [related_error, setRelatedError] = useState<string | null>(null)
   const related_loaded_ref = useRef(false)
@@ -692,6 +722,62 @@ export default function BookTextureDialog({
       setMode('complete')
     }
   }, [can_use_no_spine, mode])
+
+  async function uploadTemporaryFiles(files: File[]) {
+    setUploading(true)
+    setUploadError(null)
+    const options: SourceOption[] = []
+    const errors: string[] = []
+
+    for (const file of files) {
+      try {
+        const form = new FormData()
+        form.append('file', file, file.name)
+        const response = await fetch(baseURL`file`, {
+          method: 'POST',
+          body: form,
+        })
+        if (!response.ok) {
+          throw new Error(`上传失败: ${response.status}`)
+        }
+        const file_id = await response.json() as FileID
+        const url = fileId2Url(file_id)
+        const size = await load_image_size(url)
+        options.push({
+          file_id,
+          preview_url: url,
+          full_url: url,
+          title: file.name,
+          width: size.width,
+          height: size.height,
+        })
+      } catch (error) {
+        console.error('上传临时图片失败', error)
+        errors.push(file.name)
+      }
+    }
+
+    if (options.length > 0) {
+      const side = picker_side ?? 'right'
+      const sources: SelectedSource[] = options.map(option => ({
+        key: nextSourceKey(),
+        file_id: option.file_id,
+        preview_url: option.full_url,
+        width: option.width,
+        height: option.height,
+        crop: FULL_CROP,
+      }))
+      setSelected(prev => (
+        side === 'left' ? [...sources, ...prev] : [...prev, ...sources]
+      ))
+      setPickerSide(null)
+    }
+
+    if (errors.length > 0) {
+      setUploadError(`上传失败：${errors.join('、')}`)
+    }
+    setUploading(false)
+  }
 
   async function loadRelatedGroups() {
     if (related_loaded_ref.current || related_loading_ref.current) {
@@ -1318,7 +1404,10 @@ export default function BookTextureDialog({
           groups={picker_groups}
           related_loading={related_loading}
           related_error={related_error}
+          uploading={uploading}
+          upload_error={upload_error}
           onPick={option => addSource(option, picker_side)}
+          onUploadFiles={files => { void uploadTemporaryFiles(files) }}
           onClose={() => setPickerSide(null)}
         />
       )}
