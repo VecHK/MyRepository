@@ -3,19 +3,31 @@ import { useCallback, useRef } from 'react'
 import type { Item } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
 import { useQueueload } from 'web/utils/queue-load'
-import { useBookFrontCover } from '../../Bookshelf/useBookFrontCover'
+import {
+  shouldUseFallbackCover,
+  useBookFrontCover,
+  type BookFrontCoverState,
+} from '../../Bookshelf/useBookFrontCover'
 import type { CoverClickEvent } from '../types'
 
 export function useBookCover(item: Item, prefer_book_front = true) {
   const cover_ref = useRef<HTMLDivElement>(null)
-  const front_thumb = prefer_book_front ? useBookFrontCover(item) : null
+  const front = prefer_book_front
+    ? useBookFrontCover(item)
+    : { url: null, pending: false } satisfies BookFrontCoverState
   const fallback_src = item.cover === null ? undefined : fileId2Url(item.cover)
   const [fallback_loaded, fallback_thumb] = useQueueload(
-    front_thumb === null ? fallback_src : undefined,
+    shouldUseFallbackCover(front) ? fallback_src : undefined,
   )
-  const thumb = front_thumb ?? fallback_thumb
-  const thumb_loaded = front_thumb !== null || fallback_loaded
-  const has_display_cover = front_thumb !== null || item.cover !== null
+  const thumb = front.url ?? (front.pending ? undefined : fallback_thumb)
+  const thumb_loaded = front.url !== null || (
+    !front.pending && fallback_loaded
+  )
+  const has_display_cover = front.pending
+    ? false
+    : front.url !== null || (
+      shouldUseFallbackCover(front) && item.cover !== null
+    )
 
   const get_click_event = useCallback((): CoverClickEvent | null => {
     const cover = cover_ref.current
@@ -30,7 +42,7 @@ export function useBookCover(item: Item, prefer_book_front = true) {
         top: rect.top,
         left: rect.left,
       },
-      thumbBlobUrl: thumb,
+      thumbBlobUrl: thumb ?? '',
     }
   }, [thumb])
 

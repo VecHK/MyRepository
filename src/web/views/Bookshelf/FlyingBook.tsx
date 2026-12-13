@@ -44,7 +44,7 @@ export default function FlyingBook({
 }) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
-  const { faces } = useBookFaces(item, config, direction)
+  const { faces, loading } = useBookFaces(item, config, direction)
   const front_ref = useRef<HTMLDivElement>(null)
   const [settled, setSettled] = useState(false)
   const [spinning, setSpinning] = useState(false)
@@ -57,7 +57,7 @@ export default function FlyingBook({
     direction,
   })
   const has_texture = config !== null
-  const front = has_texture ? (faces?.front ?? event.thumbBlobUrl) : null
+  const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
   const spine = faces?.spine
   const back = faces?.back
 
@@ -178,9 +178,11 @@ export default function FlyingBook({
                 {
                   !has_texture
                     ? <MissingTextureFront title={item.title} />
-                    : front === null
-                      ? <FallbackFront item={item} />
-                      : <div
+                    : loading
+                      ? <div className="flying-face-loading" />
+                      : front === null
+                        ? <FallbackFront item={item} />
+                        : <div
                           className="flying-face-texture"
                           style={{ backgroundImage: `url("${front}")` }}
                         />

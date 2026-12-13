@@ -9,6 +9,11 @@ import {
   type BookTextureConfig,
 } from './book-texture'
 
+export type BookFrontCoverState = {
+  url: string | null
+  pending: boolean
+}
+
 function load_image(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
@@ -68,24 +73,58 @@ async function crop_front_cover(
   return canvas_to_blob_url(canvas)
 }
 
-export function useBookFrontCover(item: Item): string | null {
+export function getInitialBookFrontCoverState(
+  item: Item,
+  direction: PageDirection,
+): BookFrontCoverState {
+  const config = getBookTexture(item)
+  if (config === null) {
+    return { url: null, pending: false }
+  }
+  if (config.mode === 'no-spine') {
+    return {
+      url: fileId2Url(config.front_file_id),
+      pending: false,
+    }
+  }
+  return { url: null, pending: true }
+}
+
+export function shouldUseFallbackCover(
+  front: BookFrontCoverState,
+): boolean {
+  return !front.pending && front.url === null
+}
+
+export function useBookFrontCover(item: Item): BookFrontCoverState {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
   const cache_key = config === null
     ? null
     : `${direction}:${JSON.stringify(config)}`
-  const [url, setUrl] = useState<string | null>(null)
+  const [state, setState] = useState<BookFrontCoverState>(() => (
+    getInitialBookFrontCoverState(item, direction)
+  ))
 
   useEffect(() => {
-    setUrl(null)
     if (config === null || cache_key === null) {
+      setState({ url: null, pending: false })
+      return
+    }
+    if (config.mode === 'no-spine') {
+      setState(getInitialBookFrontCoverState(item, direction))
       return
     }
 
     let active = true
     let created_url: string | null = null
+    setState({ url: null, pending: true })
+
     crop_front_cover(config, direction).then(next_url => {
       if (next_url === null) {
+        if (active) {
+          setState({ url: null, pending: false })
+        }
         return
       }
       if (!active) {
@@ -95,9 +134,12 @@ export function useBookFrontCover(item: Item): string | null {
         return
       }
       created_url = next_url
-      setUrl(next_url)
+      setState({ url: next_url, pending: false })
     }).catch(error => {
       console.error('load book front cover failed', error)
+      if (active) {
+        setState({ url: null, pending: false })
+      }
     })
 
     return () => {
@@ -108,5 +150,5 @@ export function useBookFrontCover(item: Item): string | null {
     }
   }, [item.id, direction, cache_key])
 
-  return url
+  return state
 }

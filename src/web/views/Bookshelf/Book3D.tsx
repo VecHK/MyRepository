@@ -33,14 +33,14 @@ export default function Book3D({
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
   const { faces, loading } = useBookFaces(item, config, direction)
-  const { cover_ref, thumb, get_click_event } = useBookCover(item, false)
+  const { cover_ref, get_click_event } = useBookCover(item, false)
   const face_ratio = faces?.face_ratio ?? 0.68
   const spine_ratio = faces?.spine_ratio ?? 0.07
   const min_thickness = config?.mode === 'no-spine' ? 52 : 12
   const thickness = clamp(Math.round(spine_ratio * BOOK_HEIGHT), min_thickness, 80)
   const depth = clamp(Math.round(face_ratio * BOOK_HEIGHT), 80, 500)
   const has_texture = config !== null
-  const front = has_texture ? (faces?.front ?? thumb) : null
+  const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
   const back = faces?.back
   const spine = faces?.spine
 
@@ -96,9 +96,11 @@ export default function Book3D({
             {
               !has_texture
                 ? <MissingTextureFront title={item.title} />
-                : front === null
-                  ? <FallbackFront item={item} />
-                  : <div
+                : loading
+                  ? <div className="book-face-loading" />
+                  : front === null
+                    ? <FallbackFront item={item} />
+                    : <div
                       className="book-face-texture"
                       style={{ backgroundImage: `url("${front}")` }}
                     />
