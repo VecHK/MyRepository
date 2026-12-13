@@ -14,7 +14,8 @@
     "build-front": "vite build",
     "test": "vitest run",
     "test-watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "migrate-book-texture": "node --loader ts-node/esm ./src/server/commands/migrate-book-texture.ts"
   },
   "dependencies": {
     "@juggle/resize-observer": "^3.4.0",

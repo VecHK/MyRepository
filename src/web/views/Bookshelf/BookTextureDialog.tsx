@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
@@ -7,72 +7,100 @@ import {
   PAGE_DIRECTION_ATTRIBUTE,
   getPageDirection,
 } from 'web/utils/page-direction'
-import { baseURL } from 'web/utils/request'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
-  getMissingBackPlaceholderWidth,
-  serializeBookTexture,
+  getBookTexture,
+  isBookTextureV2,
+  type BookCropParams,
   type BookDirection,
-  type BookTextureConfig,
+  type BookTextureConfigV2,
+  type NormalizedCrop,
+  type TextureFileRef,
+  type TextureSource,
 } from './book-texture'
 import './index.scss'
 
-type DialogMode = 'complete' | 'no-spine' | 'spine-no-back'
+type DialogStep = 'source' | 'crop'
+type DialogMode = 'complete' | 'spine-no-back' | 'no-spine'
+type PickerSide = 'left' | 'right'
 
 type SourceOption = {
-  item: Item
   file_id: FileID
   preview_url: string
-}
-
-type CompositePreview = {
-  blob: Blob
-  url: string
+  full_url: string
+  title: string
   width: number
   height: number
 }
 
-const MODE_LABELS: Record<DialogMode, string> = {
-  complete: '完整封面',
-  'no-spine': '这个漫画没有书脊',
-  'spine-no-back': '这个漫画有书脊但缺失背面',
+type SelectedSource = {
+  key: string
+  file_id: FileID
+  preview_url: string
+  width: number
+  height: number
+  crop: NormalizedCrop
 }
 
-function load_image(url: string): Promise<HTMLImageElement> {
+type CropDraft = {
+  index: number
+  crop: NormalizedCrop
+}
+
+const FULL_CROP: NormalizedCrop = { x: 0, y: 0, width: 1, height: 1 }
+const SOURCE_STRIP_HEIGHT = 220
+const SOURCE_PLUS_WIDTH = 84
+const SOURCE_PLUS_MARGIN = 10
+const MODE_LABELS: Record<DialogMode, string> = {
+  complete: '完整封面',
+  'spine-no-back': '有书脊但缺失背面',
+  'no-spine': '没有书脊',
+}
+
+let source_key_seed = 0
+function nextSourceKey(): string {
+  source_key_seed += 1
+  return `source-${source_key_seed}`
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function load_image_size(url: string): Promise<{ width: number, height: number }> {
   return new Promise((resolve, reject) => {
     const image = new Image()
-    image.onload = () => resolve(image)
+    image.onload = () => resolve({
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+    })
     image.onerror = reject
     image.src = url
   })
 }
 
-function canvas_to_blob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (blob === null) {
-        reject(new Error('无法创建拼接图片'))
-      } else {
-        resolve(blob)
-      }
-    }, 'image/jpeg', 0.92)
-  })
-}
-
-async function upload_blob(blob: Blob): Promise<FileID> {
-  const form = new FormData()
-  form.append('file', blob, 'book-texture.jpg')
-  const response = await fetch(baseURL`file`, {
-    method: 'POST',
-    body: form,
-  })
-  if (!response.ok) {
-    throw new Error(`上传完整贴图失败: ${response.status}`)
+function getInitialDirection(item: Item): BookDirection {
+  const page_direction = getPageDirection(item)
+  if (page_direction !== null) {
+    return page_direction
   }
-  return response.json()
+  const raw = item.attributes[BOOK_TEXTURE_ATTRIBUTE]
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      (parsed as { direction?: unknown }).direction === 'ltr'
+    ) {
+      return 'ltr'
+    }
+  } catch {
+    // 忽略旧方向字段
+  }
+  return 'rtl'
 }
 
-function get_source_options(item: Item, children: Item[]): SourceOption[] {
+function getSourceOptions(item: Item, children: Item[]): SourceOption[] {
   const candidates = children.length > 0 ? children : [item]
   return candidates.flatMap(candidate => {
     const file_id = (
@@ -81,13 +109,394 @@ function get_source_options(item: Item, children: Item[]): SourceOption[] {
     if (file_id === null) {
       return []
     }
+    const width = Number(candidate.attributes.width)
+    const height = Number(candidate.attributes.height)
     return [{
-      item: candidate,
       file_id,
       preview_url: candidate.cover === null
         ? fileId2Url(file_id)
         : fileId2Url(candidate.cover),
+      full_url: fileId2Url(file_id),
+      title: candidate.title,
+      width: Number.isFinite(width) && width > 0 ? width : 0,
+      height: Number.isFinite(height) && height > 0 ? height : 0,
     }]
+  })
+}
+
+function ScissorsIcon() {
+  return (
+    <svg
+      className="book-texture-scissors-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M8.12 8.12 20 20" />
+      <path d="M14.47 14.48 20 20" />
+      <path d="M8.12 15.88 20 4" />
+    </svg>
+  )
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 7h16" />
+      <path d="M9 7V4h6v3" />
+      <path d="M6 7l1 14h10l1-14" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  )
+}
+
+function cropIsFull(crop: NormalizedCrop): boolean {
+  return (
+    crop.x <= 0.0001 &&
+    crop.y <= 0.0001 &&
+    crop.width >= 0.9999 &&
+    crop.height >= 0.9999
+  )
+}
+
+function sourceAspect(source: SelectedSource): number {
+  const width = source.width * source.crop.width
+  const height = source.height * source.crop.height
+  if (!(width > 0) || !(height > 0)) {
+    return 0.7
+  }
+  return width / height
+}
+
+function sourceCardWidth(source: SelectedSource, strip_height: number): number {
+  return Math.max(40, Math.round(strip_height * sourceAspect(source)))
+}
+
+function SourcePreview({
+  source,
+  strip_height,
+  showActions,
+  onEdit,
+  onDelete,
+}: {
+  source: SelectedSource
+  strip_height: number
+  showActions: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const card_width = sourceCardWidth(source, strip_height)
+  const image_width = source.crop.width > 0
+    ? card_width / source.crop.width
+    : card_width
+  const image_height = source.crop.height > 0
+    ? strip_height / source.crop.height
+    : strip_height
+  const cropped = !cropIsFull(source.crop)
+
+  return (
+    <div className="book-texture-source-card">
+      <div
+        className={`book-texture-source-image ${cropped ? 'is-cropped' : ''}`}
+        style={{ width: `${card_width}px`, height: `${strip_height}px` }}
+      >
+        <img
+          src={source.preview_url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          style={{
+            width: `${image_width}px`,
+            height: `${image_height}px`,
+            left: `${-source.crop.x * image_width}px`,
+            top: `${-source.crop.y * image_height}px`,
+          }}
+        />
+      </div>
+      {
+        showActions && (
+          <div className="book-texture-source-actions">
+            <button
+              type="button"
+              title="裁剪这张图"
+              aria-label="裁剪这张图"
+              onClick={onEdit}
+            ><ScissorsIcon /></button>
+            <button
+              type="button"
+              title="删除这张图"
+              aria-label="删除这张图"
+              onClick={onDelete}
+            ><TrashIcon /></button>
+          </div>
+        )
+      }
+    </div>
+  )
+}
+
+function SourceCropEditor({
+  source,
+  onCancel,
+  onConfirm,
+}: {
+  source: SelectedSource
+  onCancel: () => void
+  onConfirm: (crop: NormalizedCrop) => void
+}) {
+  const stage_ref = useRef<HTMLDivElement>(null)
+  const drag_ref = useRef<{
+    handle: string
+    start_x: number
+    start_y: number
+    start_crop: NormalizedCrop
+    stage_width: number
+    stage_height: number
+  } | null>(null)
+  const [crop, setCrop] = useState<NormalizedCrop>(source.crop)
+
+  function onPointerDown(
+    event: React.PointerEvent<HTMLElement>,
+    handle: string,
+  ) {
+    const stage = stage_ref.current
+    if (stage === null) {
+      return
+    }
+    const rect = stage.getBoundingClientRect()
+    drag_ref.current = {
+      handle,
+      start_x: event.clientX,
+      start_y: event.clientY,
+      start_crop: crop,
+      stage_width: rect.width,
+      stage_height: rect.height,
+    }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+  }
+
+  function onPointerMove(event: React.PointerEvent<HTMLElement>) {
+    const drag = drag_ref.current
+    if (drag === null) {
+      return
+    }
+    const dx = (event.clientX - drag.start_x) / drag.stage_width
+    const dy = (event.clientY - drag.start_y) / drag.stage_height
+    const start = drag.start_crop
+    let next = { ...start }
+
+    const min_width = 0.03
+    const min_height = 0.03
+
+    if (drag.handle === 'move') {
+      next.x = clamp(start.x + dx, 0, 1 - start.width)
+      next.y = clamp(start.y + dy, 0, 1 - start.height)
+    } else {
+      if (drag.handle.includes('w')) {
+        const right = start.x + start.width
+        next.x = clamp(start.x + dx, 0, right - min_width)
+        next.width = right - next.x
+      }
+      if (drag.handle.includes('e')) {
+        next.width = clamp(start.width + dx, min_width, 1 - start.x)
+      }
+      if (drag.handle.includes('n')) {
+        const bottom = start.y + start.height
+        next.y = clamp(start.y + dy, 0, bottom - min_height)
+        next.height = bottom - next.y
+      }
+      if (drag.handle.includes('s')) {
+        next.height = clamp(start.height + dy, min_height, 1 - start.y)
+      }
+    }
+    setCrop(next)
+  }
+
+  function onPointerUp() {
+    drag_ref.current = null
+  }
+
+  const image_style = useMemo(() => ({
+    width: `${1 / Math.max(crop.width, 0.0001) * 100}%`,
+    height: `${1 / Math.max(crop.height, 0.0001) * 100}%`,
+    left: `${-crop.x / Math.max(crop.width, 0.0001) * 100}%`,
+    top: `${-crop.y / Math.max(crop.height, 0.0001) * 100}%`,
+  }), [crop])
+
+  return (
+    <div className="book-texture-crop-editor">
+      <div className="book-texture-crop-editor-box">
+        <div className="book-texture-crop-editor-head">
+          <strong>裁剪源图</strong>
+        </div>
+        <div className="book-texture-crop-editor-stage-wrap">
+          <div
+            ref={stage_ref}
+            className="book-texture-crop-editor-stage"
+            style={{
+              aspectRatio: source.width > 0 && source.height > 0
+                ? `${source.width} / ${source.height}`
+                : '3 / 4',
+            }}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+          >
+            <img src={source.preview_url} alt="" draggable={false} />
+            <div
+              className="book-texture-crop-selection"
+              style={{
+                left: `${crop.x * 100}%`,
+                top: `${crop.y * 100}%`,
+                width: `${crop.width * 100}%`,
+                height: `${crop.height * 100}%`,
+              }}
+              onPointerDown={event => onPointerDown(event, 'move')}
+            >
+              <div className="book-texture-crop-grid" />
+              {(['nw', 'ne', 'sw', 'se'] as const).map(handle => (
+                <span
+                  key={handle}
+                  className={`book-texture-crop-handle is-${handle}`}
+                  onPointerDown={event => {
+                    event.stopPropagation()
+                    onPointerDown(event, handle)
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="book-texture-crop-editor-footer">
+          <button
+            type="button"
+            onClick={() => setCrop(FULL_CROP)}
+          >重置</button>
+          <span />
+          <button type="button" onClick={onCancel}>取消</button>
+          <button type="button" onClick={() => onConfirm(crop)}>确定</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SourcePicker({
+  options,
+  onPick,
+  onClose,
+}: {
+  options: SourceOption[]
+  onPick: (option: SourceOption) => void
+  onClose: () => void
+}) {
+  return (
+    <div className="book-texture-picker-backdrop" onClick={onClose}>
+      <div
+        className="book-texture-picker"
+        role="dialog"
+        aria-modal="true"
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="book-texture-picker-head">
+          <strong>选择图片</strong>
+          <button type="button" onClick={onClose}>取消</button>
+        </div>
+        {options.length === 0
+          ? <div className="book-texture-message">没有可用图片</div>
+          : (
+            <div className="book-texture-picker-grid">
+              {options.map(option => (
+                <button
+                  key={option.file_id}
+                  type="button"
+                  onClick={() => onPick(option)}
+                >
+                  <img src={option.preview_url} alt="" />
+                  <span>{option.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+      </div>
+    </div>
+  )
+}
+
+function sourceFromConfig(
+  source: TextureSource,
+  options: SourceOption[],
+): SelectedSource {
+  const option = options.find(item => item.file_id === source.file_id)
+  return {
+    key: nextSourceKey(),
+    file_id: source.file_id,
+    preview_url: option?.full_url ?? fileId2Url(source.file_id),
+    width: source.width,
+    height: source.height,
+    crop: source.crop,
+  }
+}
+
+function legacySources(
+  config: NonNullable<ReturnType<typeof getBookTexture>>,
+  options: SourceOption[],
+): SelectedSource[] {
+  if (config.version === 2) {
+    return config.sources.map(source => sourceFromConfig(source, options))
+  }
+  if (config.mode === 'no-spine') {
+    return [
+      config.front_file_id,
+      ...(config.back_file_id === null ? [] : [config.back_file_id]),
+    ].map(file_id => {
+      const option = options.find(item => item.file_id === file_id)
+      return {
+        key: nextSourceKey(),
+        file_id,
+        preview_url: option?.full_url ?? fileId2Url(file_id),
+        width: option?.width || config.image_width,
+        height: option?.height || config.image_height,
+        crop: FULL_CROP,
+      }
+    })
+  }
+  const source_ids = config.source_file_ids.length > 0
+    ? config.source_file_ids
+    : [config.composite_file_id]
+  return source_ids.map(file_id => {
+    const option = options.find(item => item.file_id === file_id)
+    return {
+      key: nextSourceKey(),
+      file_id,
+      preview_url: option?.full_url ?? fileId2Url(file_id),
+      width: file_id === config.composite_file_id
+        ? config.image_width
+        : (option?.width || config.image_width),
+      height: file_id === config.composite_file_id
+        ? config.image_height
+        : (option?.height || config.image_height),
+      crop: FULL_CROP,
+    }
   })
 }
 
@@ -100,243 +509,306 @@ export default function BookTextureDialog({
   onClose: () => void
   onSaved: (item: Item) => void
 }) {
+  const [step, setStep] = useState<DialogStep>('source')
   const [mode, setMode] = useState<DialogMode>('complete')
   const [direction, setDirection] = useState<BookDirection>(() => (
-    getPageDirection(item) ?? 'rtl'
+    getInitialDirection(item)
   ))
-  const [step, setStep] = useState<'source' | 'crop'>('source')
-  const [sources, setSources] = useState<SourceOption[]>([])
-  const [selected, setSelected] = useState<SourceOption[]>([])
-  const [front, setFront] = useState<SourceOption | null>(null)
-  const [back, setBack] = useState<SourceOption | null>(null)
-  const [composite, setComposite] = useState<CompositePreview | null>(null)
-  const [front_size, setFrontSize] = useState<{ width: number, height: number } | null>(null)
+  const [options, setOptions] = useState<SourceOption[]>([])
+  const [options_loading, setOptionsLoading] = useState(true)
+  const [initialized, setInitialized] = useState(false)
+  const [selected, setSelected] = useState<SelectedSource[]>([])
   const [center_x, setCenterX] = useState(0.5)
   const [spine_width, setSpineWidth] = useState(0.08)
   const [face_width, setFaceWidth] = useState(0.42)
-  const [loading_sources, setLoadingSources] = useState(true)
+  const [picker_side, setPickerSide] = useState<PickerSide | null>(null)
+  const [crop_draft, setCropDraft] = useState<CropDraft | null>(null)
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const source_scroll_ref = useRef<HTMLDivElement>(null)
+  const [source_strip_width, setSourceStripWidth] = useState(0)
 
   useEffect(() => {
     let active = true
     ;(async () => {
-      if (!Array.isArray(item.original) || item.original.length === 0) {
-        return []
+      let children: Item[] = []
+      if (Array.isArray(item.original) && item.original.length > 0) {
+        children = await requestAction('getItems', item.original)
       }
-      return requestAction('getItems', item.original)
-    })().then(children => {
-      if (active) {
-        setSources(get_source_options(item, children))
+      return getSourceOptions(item, children)
+    })().then(async next_options => {
+      if (!active) {
+        return
       }
-    }).catch(setError).finally(() => {
+      setOptions(next_options)
+      const config = getBookTexture(item)
+      if (!initialized) {
+        if (config !== null) {
+          const sources = legacySources(config, next_options)
+          if (config.version === 2) {
+            setMode(config.mode)
+            if (config.mode !== 'no-spine') {
+              setCenterX(config.crop.center_x)
+              setSpineWidth(config.crop.spine_width)
+              setFaceWidth(config.crop.face_width)
+            }
+          } else {
+            setMode(config.mode)
+            if (config.mode !== 'no-spine') {
+              setCenterX(config.center_x)
+              setSpineWidth(config.spine_width)
+              setFaceWidth(config.face_width)
+            }
+          }
+          setSelected(sources)
+          setStep('crop')
+        }
+        setInitialized(true)
+      }
+      setOptionsLoading(false)
+    }).catch(reason => {
       if (active) {
-        setLoadingSources(false)
+        setError(reason)
+        setOptionsLoading(false)
+        setInitialized(true)
       }
     })
     return () => {
       active = false
     }
-  }, [item])
+  }, [item, initialized])
 
   useEffect(() => {
-    return () => {
-      if (composite !== null) {
-        URL.revokeObjectURL(composite.url)
-      }
+    const element = source_scroll_ref.current
+    if (element === null) {
+      return
     }
-  }, [composite])
-
-  const selected_count = mode === 'no-spine'
-    ? (front === null ? 0 : 1) + (back === null ? 0 : 1)
-    : selected.length
-
-  const can_next = mode === 'no-spine'
-    ? front !== null
-    : selected.length > 0
-
-  const crop_preview = useMemo(() => {
-    const image_width = composite?.width ?? 0
-    const image_height = composite?.height ?? 0
-    const spine_start = Math.max(0, Math.min(1, center_x - spine_width / 2))
-    const spine_end = Math.max(spine_start, Math.min(1, center_x + spine_width / 2))
-    const left_start = Math.max(0, spine_start - face_width)
-    const right_end = Math.min(1, spine_end + face_width)
-    return {
-      image_width,
-      image_height,
-      spine: {
-        left: spine_start * 100,
-        width: Math.max(0, (spine_end - spine_start) * 100),
-      },
-      left: {
-        left: left_start * 100,
-        width: Math.max(0, (spine_start - left_start) * 100),
-      },
-      right: {
-        left: spine_end * 100,
-        width: Math.max(0, (right_end - spine_end) * 100),
-      },
+    const update = () => {
+      setSourceStripWidth(Math.max(0, element.clientWidth))
     }
-  }, [center_x, composite, face_width, spine_width])
+    update()
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(update)
+      observer.observe(element)
+      return () => observer.disconnect()
+    }
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [initialized, options_loading])
 
-  function switch_mode(next: DialogMode) {
-    setMode(next)
-    setStep('source')
-    setError(null)
-  }
+  const total_source_aspect = selected.reduce(
+    (sum, source) => sum + sourceAspect(source),
+    0,
+  )
+  const plus_count = step === 'source'
+    ? (selected.length === 0 ? 1 : 2)
+    : 0
+  const plus_width = plus_count * SOURCE_PLUS_WIDTH +
+    (plus_count > 0 ? (plus_count * 2) * SOURCE_PLUS_MARGIN : 0)
+  const source_strip_height = source_strip_width > 0 && total_source_aspect > 0
+    ? Math.max(
+      80,
+      (source_strip_width - plus_width) / total_source_aspect,
+    )
+    : SOURCE_STRIP_HEIGHT
 
-  function toggle_source(source: SourceOption) {
-    setSelected(prev => (
-      prev.some(item => item.file_id === source.file_id)
-        ? prev.filter(item => item.file_id !== source.file_id)
-        : [...prev, source]
-    ))
-  }
+  const can_use_no_spine = selected.length <= 2
 
-  async function prepare_next() {
-    setError(null)
-    setProcessing(true)
-    try {
-      if (mode === 'no-spine') {
-        if (front === null) {
-          return
+  useEffect(() => {
+    if (!can_use_no_spine && mode === 'no-spine') {
+      setMode('complete')
+    }
+  }, [can_use_no_spine, mode])
+
+  function addSource(option: SourceOption, side: PickerSide) {
+    if (mode === 'no-spine' && selected.length >= 2) {
+      return
+    }
+    ;(async () => {
+      let width = option.width
+      let height = option.height
+      if (!(width > 0) || !(height > 0)) {
+        try {
+          const size = await load_image_size(option.preview_url)
+          width = size.width
+          height = size.height
+        } catch {
+          width = 1
+          height = 1
         }
-        const image = await load_image(fileId2Url(front.file_id))
-        setFrontSize({
-          width: image.naturalWidth,
-          height: image.naturalHeight,
-        })
-        setStep('crop')
-        return
       }
-
-      const images = await Promise.all(
-        selected.map(source => load_image(fileId2Url(source.file_id))),
-      )
-      const height = Math.max(...images.map(image => image.naturalHeight))
-      const widths = images.map(image => (
-        image.naturalWidth * (height / image.naturalHeight)
+      const source: SelectedSource = {
+        key: nextSourceKey(),
+        file_id: option.file_id,
+        preview_url: option.full_url,
+        width,
+        height,
+        crop: FULL_CROP,
+      }
+      setSelected(prev => (
+        side === 'left' ? [source, ...prev] : [...prev, source]
       ))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(widths.reduce((sum, width) => sum + width, 0)))
-      canvas.height = height
-      const context = canvas.getContext('2d')
-      if (context === null) {
-        throw new Error('无法创建拼接画布')
-      }
-      context.fillStyle = '#ffffff'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      let x = 0
-      for (let index = 0; index < images.length; index += 1) {
-        const image = images[index]
-        const width = widths[index]
-        context.drawImage(image, x, 0, width, height)
-        x += width
-      }
+      setPickerSide(null)
+    })()
+  }
 
-      let output_canvas = canvas
-      if (mode === 'spine-no-back') {
-        const back_width = getMissingBackPlaceholderWidth(
-          canvas.width,
-          face_width,
-          spine_width,
-        )
-        const synthetic = document.createElement('canvas')
-        synthetic.width = canvas.width + back_width
-        synthetic.height = canvas.height
-        const synthetic_context = synthetic.getContext('2d')
-        if (synthetic_context === null) {
-          throw new Error('无法创建缺失背面合成画布')
-        }
-
-        const source_x = direction === 'rtl' ? 0 : back_width
-        const back_x = direction === 'rtl' ? canvas.width : 0
-        synthetic_context.fillStyle = '#d6d6d6'
-        synthetic_context.fillRect(back_x, 0, back_width, canvas.height)
-        synthetic_context.strokeStyle = 'rgba(0, 0, 0, 0.07)'
-        synthetic_context.lineWidth = 2
-        for (let line_x = -canvas.height; line_x < back_width; line_x += 18) {
-          synthetic_context.beginPath()
-          synthetic_context.moveTo(back_x + line_x, 0)
-          synthetic_context.lineTo(back_x + line_x + canvas.height, canvas.height)
-          synthetic_context.stroke()
-        }
-        synthetic_context.strokeStyle = 'rgba(0, 0, 0, 0.18)'
-        synthetic_context.lineWidth = 2
-        synthetic_context.strokeRect(
-          back_x + 1,
-          1,
-          Math.max(0, back_width - 2),
-          Math.max(0, canvas.height - 2),
-        )
-        synthetic_context.drawImage(canvas, source_x, 0)
-        output_canvas = synthetic
-      }
-
-      const blob = await canvas_to_blob(output_canvas)
-      setComposite({
-        blob,
-        url: URL.createObjectURL(blob),
-        width: output_canvas.width,
-        height: output_canvas.height,
-      })
-      setStep('crop')
-    } catch (reason) {
-      setError(reason)
-    } finally {
-      setProcessing(false)
+  function removeSource(index: number) {
+    setSelected(prev => prev.filter((_, i) => i !== index))
+    if (crop_draft?.index === index) {
+      setCropDraft(null)
     }
   }
+
+  function openCropEditor(index: number) {
+    const source = selected[index]
+    if (source === undefined) {
+      return
+    }
+    setCropDraft({ index, crop: source.crop })
+  }
+
+  function applyCrop(index: number, crop_value: NormalizedCrop) {
+    setSelected(prev => prev.map((source, source_index) => (
+      source_index === index
+        ? { ...source, crop: crop_value }
+        : source
+    )))
+    setCropDraft(null)
+  }
+
+  const crop = useMemo<BookCropParams>(() => ({
+    center_x,
+    spine_width,
+    face_width,
+  }), [center_x, spine_width, face_width])
+
+  const crop_bands = useMemo(() => {
+    if (mode === 'no-spine') {
+      return []
+    }
+    const spine_start = clamp(center_x - spine_width / 2, 0, 1)
+    const spine_end = clamp(center_x + spine_width / 2, 0, 1)
+    const left_start = clamp(spine_start - face_width, 0, 1)
+    const right_end = clamp(spine_end + face_width, 0, 1)
+    const bands: Array<{ key: string, label: string, left: number, width: number }> = []
+    if (direction === 'rtl') {
+      bands.push({ key: 'left', label: '正面', left: left_start, width: spine_start - left_start })
+      bands.push({ key: 'spine', label: '书脊', left: spine_start, width: spine_end - spine_start })
+      if (mode === 'complete') {
+        bands.push({ key: 'right', label: '背面', left: spine_end, width: right_end - spine_end })
+      }
+    } else {
+      if (mode === 'complete') {
+        bands.push({ key: 'left', label: '背面', left: left_start, width: spine_start - left_start })
+      }
+      bands.push({ key: 'spine', label: '书脊', left: spine_start, width: spine_end - spine_start })
+      bands.push({ key: 'right', label: '正面', left: spine_end, width: right_end - spine_end })
+    }
+    return bands.filter(band => band.width > 0.0001)
+  }, [center_x, direction, face_width, mode, spine_width])
 
   async function save() {
-    setError(null)
+    if (selected.length === 0) {
+      setError(new Error('请至少选择一张图片'))
+      return
+    }
+    if (mode === 'no-spine' && selected.length > 2) {
+      setError(new Error('没有书脊时最多只能选择两张图片'))
+      return
+    }
+
     setProcessing(true)
+    setError(null)
     try {
-      let config: BookTextureConfig
-      if (mode === 'no-spine') {
-        if (front === null || front_size === null) {
-          throw new Error('请选择正面图片')
+      const result = await requestAction('generateBookTexture', {
+        mode,
+        direction,
+        sources: selected.map(source => ({
+          file_id: source.file_id,
+          crop: source.crop,
+        })),
+        crop: mode === 'no-spine' ? undefined : crop,
+      })
+
+      let config: BookTextureConfigV2
+      if (result.mode === 'no-spine') {
+        const sources = result.sources
+        if (result.assets.kind === 'single') {
+          if (sources.length !== 1) {
+            throw new Error('没有书脊的正面资源异常')
+          }
+          config = {
+            version: 2,
+            mode: 'no-spine',
+            sources: [sources[0]],
+            assets: {
+              kind: 'single',
+              faces: { front: result.assets.faces.front },
+              thumbs: { front: result.assets.thumbs.front },
+            },
+          }
+        } else {
+          if (sources.length !== 2) {
+            throw new Error('没有书脊的正反面资源异常')
+          }
+          config = {
+            version: 2,
+            mode: 'no-spine',
+            sources: [sources[0], sources[1]],
+            assets: {
+              kind: 'spread',
+              faces: {
+                left: result.assets.faces.left,
+                right: result.assets.faces.right,
+              },
+              thumbs: {
+                left: result.assets.thumbs.left,
+                right: result.assets.thumbs.right,
+              },
+            },
+          }
         }
+      } else if (result.mode === 'spine-no-back') {
         config = {
-          version: 1,
-          mode: 'no-spine',
-          front_file_id: front.file_id,
-          back_file_id: back?.file_id ?? null,
-          image_width: front_size.width,
-          image_height: front_size.height,
+          version: 2,
+          mode: 'spine-no-back',
+          sources: result.sources,
+          crop,
+          assets: {
+            faces: {
+              front: result.assets.faces.front,
+              spine: result.assets.faces.spine,
+            },
+            thumbs: {
+              front: result.assets.thumbs.front,
+            },
+          },
+          back_missing: true,
         }
       } else {
-        if (composite === null) {
-          throw new Error('完整贴图尚未生成')
+        config = {
+          version: 2,
+          mode: 'complete',
+          sources: result.sources,
+          crop,
+          assets: {
+            faces: {
+              left: result.assets.faces.left,
+              spine: result.assets.faces.spine,
+              right: result.assets.faces.right,
+            },
+            thumbs: {
+              left: result.assets.thumbs.left,
+              right: result.assets.thumbs.right,
+            },
+          },
         }
-        const composite_file_id = await upload_blob(composite.blob)
-        const base = {
-          version: 1 as const,
-          composite_file_id,
-          source_file_ids: selected.map(source => source.file_id),
-          center_x,
-          spine_width,
-          face_width,
-          image_width: composite.width,
-          image_height: composite.height,
-        }
-        config = mode === 'spine-no-back'
-          ? {
-              ...base,
-              mode: 'spine-no-back',
-              back_missing: true,
-            }
-          : {
-              ...base,
-              mode: 'complete',
-            }
       }
 
       const attributes = {
         ...item.attributes,
         [PAGE_DIRECTION_ATTRIBUTE]: direction,
-        [BOOK_TEXTURE_ATTRIBUTE]: serializeBookTexture(config),
+        [BOOK_TEXTURE_ATTRIBUTE]: config,
       }
       await requestAction('updateItem', {
         id: item.id,
@@ -355,237 +827,205 @@ export default function BookTextureDialog({
       <div className="book-texture-dialog" role="dialog" aria-modal="true">
         <div className="book-texture-head">
           <h2>设定图书贴图</h2>
-          <button type="button" onClick={onClose}>关闭</button>
-        </div>
-
-        <div className="book-texture-modes">
-          {(Object.keys(MODE_LABELS) as DialogMode[]).map(value => (
-            <button
-              key={value}
-              type="button"
-              className={mode === value ? 'active' : ''}
-              onClick={() => switch_mode(value)}
-            >{MODE_LABELS[value]}</button>
-          ))}
+          <div className="book-texture-direction">
+            <span>阅读方向</span>
+            <select
+              value={direction}
+              onChange={event => setDirection(event.target.value as BookDirection)}
+            >
+              <option value="rtl">RTL</option>
+              <option value="ltr">LTR</option>
+            </select>
+          </div>
         </div>
 
         {
-          step === 'source' && (
-            <>
-              <div className="book-texture-direction">
-                <span>阅读方向</span>
-                <select
-                  value={direction}
-                  onChange={event => setDirection(event.target.value as BookDirection)}
-                >
-                  <option value="rtl">RTL</option>
-                  <option value="ltr">LTR</option>
-                </select>
-              </div>
-
-              {
-                loading_sources
-                  ? <div className="book-texture-message">读取图片…</div>
-                  : sources.length === 0
-                    ? <div className="book-texture-message">没有可用的子项目图片</div>
-                    : mode === 'no-spine'
-                      ? (
-                        <div className="book-texture-slots">
-                          <div>
-                            <strong>正面（必选）</strong>
-                            <div className="book-texture-source-grid">
-                              {sources.map(source => (
-                                <button
-                                  type="button"
-                                  key={source.file_id}
-                                  className={front?.file_id === source.file_id ? 'selected' : ''}
-                                  onClick={() => setFront(source)}
-                                >
-                                  <img src={source.preview_url} alt="" />
-                                  <span>{source.item.title}</span>
-                                </button>
-                              ))}
-                            </div>
+          options_loading || !initialized
+            ? <div className="book-texture-message">读取图片…</div>
+            : (
+              <>
+                <div className="book-texture-source-scroll" ref={source_scroll_ref}>
+                  <div className="book-texture-source-stage">
+                    {step === 'source' && (
+                      <button
+                        type="button"
+                        className="book-texture-plus"
+                        style={{ height: `${source_strip_height}px` }}
+                        onClick={() => setPickerSide('left')}
+                        disabled={mode === 'no-spine' && selected.length >= 2}
+                        title="在左侧添加图片"
+                      >+</button>
+                    )}
+                    {selected.map((source, index) => (
+                      <SourcePreview
+                        key={source.key}
+                        source={source}
+                        strip_height={source_strip_height}
+                        showActions
+                        onEdit={() => openCropEditor(index)}
+                        onDelete={() => removeSource(index)}
+                      />
+                    ))}
+                    {step === 'source' && selected.length > 0 && (
+                      <button
+                        type="button"
+                        className="book-texture-plus"
+                        style={{ height: `${source_strip_height}px` }}
+                        onClick={() => setPickerSide('right')}
+                        disabled={mode === 'no-spine' && selected.length >= 2}
+                        title="在右侧添加图片"
+                      >+</button>
+                    )}
+                    {step === 'crop' && mode !== 'no-spine' && (
+                      <div
+                        className="book-texture-crop-bands"
+                        style={{ height: `${source_strip_height}px` }}
+                      >
+                        {crop_bands.map(band => (
+                          <div
+                            key={band.key}
+                            className={`book-texture-crop-band is-${band.key}`}
+                            style={{
+                              left: `${band.left * 100}%`,
+                              width: `${band.width * 100}%`,
+                            }}
+                          >
+                            <span>{band.label}</span>
                           </div>
-                          <div>
-                            <strong>背面（可选，缺省则 fallback）</strong>
-                            <div className="book-texture-source-grid">
-                              {sources.map(source => (
-                                <button
-                                  type="button"
-                                  key={source.file_id}
-                                  className={back?.file_id === source.file_id ? 'selected' : ''}
-                                  onClick={() => setBack(
-                                    back?.file_id === source.file_id ? null : source,
-                                  )}
-                                >
-                                  <img src={source.preview_url} alt="" />
-                                  <span>{source.item.title}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      )
-                      : (
-                        <div className="book-texture-source-grid">
-                          {sources.map(source => {
-                            const index = selected.findIndex(
-                              item => item.file_id === source.file_id,
-                            )
-                            return (
-                              <button
-                                type="button"
-                                key={source.file_id}
-                                className={index === -1 ? '' : 'selected'}
-                                onClick={() => toggle_source(source)}
-                              >
-                                <img src={source.preview_url} alt="" />
-                                <span>{source.item.title}</span>
-                                {index !== -1 && <b>{index + 1}</b>}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )
-              }
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-              <div className="book-texture-footer">
-                <span>已选择 {selected_count} 张</span>
-                <button
-                  type="button"
-                  disabled={!can_next || processing}
-                  onClick={() => void prepare_next()}
-                >下一步</button>
-              </div>
-            </>
-          )
-        }
-
-        {
-          step === 'crop' && (
-            <>
-              {
-                mode === 'no-spine'
+                {step === 'source'
                   ? (
-                    <div className="book-texture-no-spine-preview">
-                      <div>
-                        <p>正面</p>
-                        {front !== null && <img src={front.preview_url} alt="" />}
-                      </div>
-                      <div>
-                        <p>背面</p>
-                        {
-                          back === null
-                            ? <div className="book-texture-missing-face">缺少背面，使用 fallback</div>
-                            : <img src={back.preview_url} alt="" />
-                        }
-                      </div>
+                    <div className="book-texture-footer">
+                      <button
+                        type="button"
+                        className="book-texture-footer-cancel"
+                        onClick={onClose}
+                      >取消</button>
+                      <span>已选择 {selected.length} 张图片</span>
+                      <button
+                        type="button"
+                        disabled={selected.length === 0 || processing}
+                        onClick={() => setStep('crop')}
+                      >下一步</button>
                     </div>
                   )
                   : (
                     <>
-                      <div className="book-texture-crop-preview">
-                        {composite !== null && <img src={composite.url} alt="" />}
-                        <div
-                          className={`book-texture-crop-box is-frame ${
-                            mode === 'spine-no-back' && direction === 'ltr'
-                              ? 'is-missing'
-                              : ''
-                          }`}
-                          style={{
-                            left: `${crop_preview.left.left}%`,
-                            width: `${crop_preview.left.width}%`,
-                          }}
-                        >{
-                          direction === 'rtl'
-                            ? '正面'
-                            : mode === 'spine-no-back' ? '背面（缺失）' : '背面'
-                        }</div>
-                        <div
-                          className="book-texture-crop-box is-spine"
-                          style={{
-                            left: `${crop_preview.spine.left}%`,
-                            width: `${crop_preview.spine.width}%`,
-                          }}
-                        >书脊</div>
-                        <div
-                          className={`book-texture-crop-box is-frame ${
-                            mode === 'spine-no-back' && direction === 'rtl'
-                              ? 'is-missing'
-                              : ''
-                          }`}
-                          style={{
-                            left: `${crop_preview.right.left}%`,
-                            width: `${crop_preview.right.width}%`,
-                          }}
-                        >{
-                          direction === 'ltr'
-                            ? '正面'
-                            : mode === 'spine-no-back' ? '背面（缺失）' : '背面'
-                        }</div>
+                      <div className="book-texture-modes">
+                        {(Object.keys(MODE_LABELS) as DialogMode[])
+                          .filter(value => (
+                            value !== 'no-spine' || can_use_no_spine
+                          ))
+                          .map(value => (
+                            <button
+                              key={value}
+                              type="button"
+                              className={mode === value ? 'active' : ''}
+                              onClick={() => setMode(value)}
+                            >{MODE_LABELS[value]}</button>
+                          ))}
                       </div>
-                      {
-                        mode === 'spine-no-back' && (
-                          <div className="book-texture-missing-back-note">
-                            背面缺失，将使用灰色 fallback
+
+                      {mode === 'no-spine'
+                        ? (
+                          <div className="book-texture-no-spine-note">
+                            {selected.length === 1
+                              ? '单张图片作为正面，背面使用 fallback。'
+                              : direction === 'rtl'
+                                ? 'RTL：左图作为正面，右图作为背面。'
+                                : 'LTR：右图作为正面，左图作为背面。'}
                           </div>
+                        )
+                        : (
+                          <>
+                            <label>
+                              中线位置 {Math.round(center_x * 100)}%
+                              <input
+                                type="range"
+                                min="0"
+                                max="1"
+                                step="0.001"
+                                value={center_x}
+                                onChange={event => setCenterX(Number(event.target.value))}
+                              />
+                            </label>
+                            <label>
+                              书脊宽度 {Math.round(spine_width * 100)}%
+                              <input
+                                type="range"
+                                min="0.01"
+                                max="0.3"
+                                step="0.001"
+                                value={spine_width}
+                                onChange={event => setSpineWidth(Number(event.target.value))}
+                              />
+                            </label>
+                            <label>
+                              书面宽度 {Math.round(face_width * 100)}%
+                              <input
+                                type="range"
+                                min="0.1"
+                                max="0.6"
+                                step="0.001"
+                                value={face_width}
+                                onChange={event => setFaceWidth(Number(event.target.value))}
+                              />
+                            </label>
+                            {mode === 'spine-no-back' && (
+                              <div className="book-texture-missing-back-note">
+                                背面缺失，3D 书背面使用 fallback。
+                              </div>
+                            )}
+                          </>
                         )
                       }
 
-                      <label>
-                        中线位置 {Math.round(center_x * 100)}%
-                        <input
-                          type="range"
-                          min="0"
-                          max="1"
-                          step="0.001"
-                          value={center_x}
-                          onChange={event => setCenterX(Number(event.target.value))}
-                        />
-                      </label>
-                      <label>
-                        书脊宽度 {Math.round(spine_width * 100)}%
-                        <input
-                          type="range"
-                          min="0.01"
-                          max="0.3"
-                          step="0.001"
-                          value={spine_width}
-                          onChange={event => setSpineWidth(Number(event.target.value))}
-                        />
-                      </label>
-                      <label>
-                        书面宽度 {Math.round(face_width * 100)}%
-                        <input
-                          type="range"
-                          min="0.1"
-                          max="0.6"
-                          step="0.001"
-                          value={face_width}
-                          onChange={event => setFaceWidth(Number(event.target.value))}
-                        />
-                      </label>
+                      <div className="book-texture-footer">
+                        <button
+                          type="button"
+                          className="book-texture-footer-cancel"
+                          onClick={onClose}
+                        >取消</button>
+                        <button type="button" onClick={() => setStep('source')}>上一步</button>
+                        <button
+                          type="button"
+                          disabled={processing || selected.length === 0}
+                          onClick={() => void save()}
+                        >{processing ? '保存中…' : '保存'}</button>
+                      </div>
                     </>
                   )
-              }
-
-              <div className="book-texture-footer">
-                <button type="button" onClick={() => setStep('source')}>上一步</button>
-                <button
-                  type="button"
-                  disabled={processing}
-                  onClick={() => void save()}
-                >{processing ? '保存中…' : '保存'}</button>
-              </div>
-            </>
-          )
+                }
+              </>
+            )
         }
 
         {error !== null && (
           <div className="book-texture-error">操作失败，请重试</div>
         )}
       </div>
+
+      {picker_side !== null && (
+        <SourcePicker
+          options={options}
+          onPick={option => addSource(option, picker_side)}
+          onClose={() => setPickerSide(null)}
+        />
+      )}
+      {crop_draft !== null && (
+        <SourceCropEditor
+          source={selected[crop_draft.index]}
+          onCancel={() => setCropDraft(null)}
+          onConfirm={crop_value => {
+            applyCrop(crop_draft.index, crop_value)
+          }}
+        />
+      )}
     </div>
   )
 }

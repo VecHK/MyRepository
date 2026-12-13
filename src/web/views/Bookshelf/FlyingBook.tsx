@@ -16,14 +16,26 @@ import {
   MissingTextureSpine,
   SyntheticSpine,
 } from './book-face-content'
-import { getBookTexture, type BookTextureConfig } from './book-texture'
+import {
+  getBookFaces,
+  getBookTexture,
+  isBookTextureV2,
+  type BookTextureConfig,
+} from './book-texture'
 import { getFlyingBookGeometry } from './flying-geometry'
 import { useBookFaces } from './useBookFaces'
 import './FlyingBook.scss'
 
-function configFaceRatio(config: BookTextureConfig | null): number {
+function configFaceRatio(
+  config: BookTextureConfig | null,
+  direction: 'rtl' | 'ltr',
+): number {
   if (config === null) {
     return 0.68
+  }
+  if (isBookTextureV2(config)) {
+    const front = getBookFaces(config, direction).front
+    return front === null ? 0.68 : front.width / front.height
   }
   if (config.mode === 'no-spine') {
     return config.image_width / config.image_height
@@ -53,7 +65,7 @@ export default function FlyingBook({
     from: event.from,
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
-    faceRatio: configFaceRatio(config),
+    faceRatio: configFaceRatio(config, direction),
     direction,
   })
   const has_texture = config !== null

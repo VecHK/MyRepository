@@ -15,6 +15,11 @@ import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
 import { UpdateTagForm, findNameTable, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
 import { generateThumb, getImageDimession } from '../utils/generate-image'
+import {
+  generateBookTexture as generateBookTextureAssets,
+  type BookTextureSourceInput,
+} from '../utils/generate-book-texture'
+import type { BookCropParams, BookDirection } from '../../shared/book-texture'
 import pathExists, { initDirectorySync, prepareWriteDirectory } from '../utils/directory'
 import { deleteTagAndUpdateItemsOperate } from '../core/Pool'
 
@@ -449,6 +454,35 @@ function ActionRoute(
     imageDimession(file_id: FileID) {
       const image_path = repo.file_pool.getFilePath(file_id)
       return getImageDimession(image_path)
+    },
+
+    async generateBookTexture(payload: {
+      mode: 'complete' | 'spine-no-back' | 'no-spine'
+      direction: BookDirection
+      sources: BookTextureSourceInput[]
+      crop?: BookCropParams
+    }) {
+      if (!Array.isArray(payload.sources) || payload.sources.length === 0) {
+        throw new Error('至少需要一张图片')
+      }
+      if (
+        payload.direction !== 'rtl' &&
+        payload.direction !== 'ltr'
+      ) {
+        throw new Error('阅读方向无效')
+      }
+      if (
+        payload.mode !== 'complete' &&
+        payload.mode !== 'spine-no-back' &&
+        payload.mode !== 'no-spine'
+      ) {
+        throw new Error('图书贴图模式无效')
+      }
+      return generateBookTextureAssets({
+        getFilePath: file_id => repo.file_pool.getFilePath(file_id),
+        requestFileNumber: () => repo.file_pool.requestFileNumber(),
+        saveFile: (file_id, buffer) => repo.file_pool.saveFile(file_id, buffer),
+      }, payload)
     },
 
     async generateThumb(payload: {

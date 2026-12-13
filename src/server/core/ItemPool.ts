@@ -1,5 +1,6 @@
 import { remove, sort } from 'ramda'
-import { ItemJSONForm, Item, ItemDateFields, ItemID, Item_raw, NullableFileID, NullableFileIDFields, constructNewItem, itemID, parseRawItems, unique } from './Item'
+import { ItemJSONForm, Item, ItemDateFields, ItemID, Item_raw, NullableFileID, constructNewItem, itemID, parseRawItems, unique } from './Item'
+import { collectBookTextureFileIds, getBookTexture } from '../../shared/book-texture'
 import { TagID } from './Tag'
 import { maxId } from './ID'
 import type { FileID } from './File'
@@ -789,10 +790,15 @@ export function collectReferencedFileIds(pool: ItemPool): string[] {
 }
 
 export function collectReferencedFileIdTable(
-  pool: ItemPool
-): Record<NullableFileIDFields, Array<NullableFileID>> {
+  pool: ItemPool,
+): {
+  cover: Array<NullableFileID>
+  original: Array<NullableFileID>
+  book_texture: Array<FileID>
+} {
   const cover_fids: Array<FileID> = []
   const original_fids: Array<FileID> = []
+  const book_texture_fids: Array<FileID> = []
 
   for (const item of pool.map.values()) {
     if (item.cover !== null) {
@@ -805,10 +811,16 @@ export function collectReferencedFileIdTable(
     ) {
       original_fids.push(item.original)
     }
+
+    const book_texture = getBookTexture(item)
+    if (book_texture !== null) {
+      book_texture_fids.push(...collectBookTextureFileIds(book_texture))
+    }
   }
 
   return {
     cover: cover_fids,
     original: original_fids,
+    book_texture: book_texture_fids,
   }
 }

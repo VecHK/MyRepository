@@ -1,0 +1,401 @@
+import sharp from 'sharp'
+
+import {
+  type BookCropParams,
+  type BookDirection,
+  type BookTextureConfigV2,
+  type CompleteBookTextureV2,
+  type NoSpineTextureV2,
+  type SpineNoBackTextureV2,
+  type TextureFileRef,
+  type TextureSource,
+} from '../../shared/book-texture'
+import { FileID, constructFileID } from '../core/File'
+import { getTextureCropRectsFromParams } from '../../shared/book-texture'
+
+const FACE_HEIGHT = 1440
+const THUMB_SIZE = 480
+const AVIF_OPTIONS = { quality: 60, effort: 8 }
+
+export type BookTextureSourceInput = {
+  file_id: FileID
+  crop: {
+    x: number
+    y: number
+    width: number
+    height: number
+  }
+}
+
+export type GenerateBookTextureInput = {
+  mode: 'complete' | 'spine-no-back' | 'no-spine'
+  direction: BookDirection
+  sources: BookTextureSourceInput[]
+  crop?: BookCropParams
+}
+
+export type GenerateBookTextureResult =
+  | {
+      mode: 'complete'
+      sources: TextureSource[]
+      assets: CompleteBookTextureV2['assets']
+    }
+  | {
+      mode: 'spine-no-back'
+      sources: TextureSource[]
+      assets: SpineNoBackTextureV2['assets']
+    }
+  | {
+      mode: 'no-spine'
+      sources: TextureSource[]
+      assets: NoSpineTextureV2['assets']
+    }
+
+type FileStore = {
+  getFilePath: (file_id: FileID) => string
+  requestFileNumber: () => Promise<number>
+  saveFile: (file_id: FileID, buffer: Buffer) => Promise<void>
+}
+
+type ImageData = {
+  data: Buffer
+  width: number
+  height: number
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function normalizeCrop(
+  crop: BookTextureSourceInput['crop'],
+): BookTextureSourceInput['crop'] {
+  const x = clamp(crop.x, 0, 1)
+  const y = clamp(crop.y, 0, 1)
+  return {
+    x,
+    y,
+    width: clamp(crop.width, 0.001, 1 - x),
+    height: clamp(crop.height, 0.001, 1 - y),
+  }
+}
+
+async function read_oriented_image(file_path: string): Promise<ImageData> {
+  return sharp(file_path)
+    .rotate()
+    .flatten({ background: '#FFFFFF' })
+    .toBuffer({ resolveWithObject: true })
+    .then(result => ({
+      data: result.data,
+      width: result.info.width,
+      height: result.info.height,
+    }))
+}
+
+async function crop_image(
+  image: ImageData,
+  crop: BookTextureSourceInput['crop'],
+): Promise<{ image: ImageData; crop: BookTextureSourceInput['crop'] }> {
+  const normalized = normalizeCrop(crop)
+  const left = Math.max(0, Math.floor(normalized.x * image.width))
+  const top = Math.max(0, Math.floor(normalized.y * image.height))
+  const width = Math.max(1, Math.min(
+    image.width - left,
+    Math.round(normalized.width * image.width),
+  ))
+  const height = Math.max(1, Math.min(
+    image.height - top,
+    Math.round(normalized.height * image.height),
+  ))
+
+  const result = await sharp(image.data)
+    .extract({ left, top, width, height })
+    .toBuffer({ resolveWithObject: true })
+
+  return {
+    image: {
+      data: result.data,
+      width: result.info.width,
+      height: result.info.height,
+    },
+    crop: {
+      x: left / image.width,
+      y: top / image.height,
+      width: width / image.width,
+      height: height / image.height,
+    },
+  }
+}
+
+async function resize_to_height(image: ImageData, height: number): Promise<ImageData> {
+  if (image.height === height) {
+    return image
+  }
+  const result = await sharp(image.data)
+    .resize({ height })
+    .toBuffer({ resolveWithObject: true })
+  return {
+    data: result.data,
+    width: result.info.width,
+    height: result.info.height,
+  }
+}
+
+async function stitch_images(images: ImageData[]): Promise<ImageData> {
+  const height = Math.max(...images.map(image => image.height))
+  const resized = await Promise.all(images.map(image => resize_to_height(image, height)))
+  const total_width = resized.reduce((sum, image) => sum + image.width, 0)
+  let left = 0
+  const composite = resized.map(image => {
+    const placement = { input: image.data, left, top: 0 }
+    left += image.width
+    return placement
+  })
+  const result = await sharp({
+    create: {
+      width: total_width,
+      height,
+      channels: 3,
+      background: '#FFFFFF',
+    },
+  })
+    .composite(composite)
+    .png()
+    .toBuffer({ resolveWithObject: true })
+  return {
+    data: result.data,
+    width: result.info.width,
+    height: result.info.height,
+  }
+}
+
+async function crop_face(image: ImageData, rect: {
+  x: number
+  y: number
+  width: number
+  height: number
+}): Promise<ImageData> {
+  const left = clamp(Math.round(rect.x), 0, image.width - 1)
+  const top = clamp(Math.round(rect.y), 0, image.height - 1)
+  const width = Math.max(1, Math.min(image.width - left, Math.round(rect.width)))
+  const height = Math.max(1, Math.min(image.height - top, Math.round(rect.height)))
+  const result = await sharp(image.data)
+    .extract({ left, top, width, height })
+    .toBuffer({ resolveWithObject: true })
+  return {
+    data: result.data,
+    width: result.info.width,
+    height: result.info.height,
+  }
+}
+
+async function thumbnail_from(image: ImageData): Promise<ImageData> {
+  const shortest = Math.min(image.width, image.height)
+  const scale = Math.min(1, THUMB_SIZE / shortest)
+  const width = Math.max(1, Math.round(image.width * scale))
+  const height = Math.max(1, Math.round(image.height * scale))
+  const result = await sharp(image.data)
+    .resize(width, height)
+    .avif(AVIF_OPTIONS)
+    .toBuffer({ resolveWithObject: true })
+  return {
+    data: result.data,
+    width: result.info.width,
+    height: result.info.height,
+  }
+}
+
+async function face_from(image: ImageData): Promise<ImageData> {
+  const scaled = await resize_to_height(image, FACE_HEIGHT)
+  const result = await sharp(scaled.data)
+    .avif(AVIF_OPTIONS)
+    .toBuffer({ resolveWithObject: true })
+  return {
+    data: result.data,
+    width: result.info.width,
+    height: result.info.height,
+  }
+}
+
+async function save_image(
+  store: FileStore,
+  image: ImageData,
+): Promise<TextureFileRef> {
+  const file_id = constructFileID(await store.requestFileNumber(), 'avif')
+  await store.saveFile(file_id, image.data)
+  return {
+    file_id,
+    width: image.width,
+    height: image.height,
+  }
+}
+
+async function load_source_data(
+  store: FileStore,
+  sources: BookTextureSourceInput[],
+): Promise<{
+  sources: TextureSource[]
+  images: ImageData[]
+}> {
+  const loaded_sources: TextureSource[] = []
+  const images: ImageData[] = []
+  for (const source of sources) {
+    const oriented = await read_oriented_image(store.getFilePath(source.file_id))
+    const cropped = await crop_image(oriented, source.crop)
+    loaded_sources.push({
+      file_id: source.file_id,
+      width: oriented.width,
+      height: oriented.height,
+      crop: cropped.crop,
+    })
+    images.push(cropped.image)
+  }
+  return { sources: loaded_sources, images }
+}
+
+async function generate_complete(
+  store: FileStore,
+  sources: BookTextureSourceInput[],
+  crop: BookCropParams,
+  direction: BookDirection,
+  missing_back: boolean,
+): Promise<GenerateBookTextureResult> {
+  const loaded = await load_source_data(store, sources)
+  const loaded_sources = loaded.sources
+  const stitched = await stitch_images(loaded.images)
+  const rects = getTextureCropRectsFromParams(
+    crop,
+    stitched.width,
+    stitched.height,
+    direction,
+  )
+  if (rects.spine === null || rects.front === null) {
+    throw new Error('书的裁剪区域无效')
+  }
+
+  const front_image = await crop_face(stitched, rects.front)
+  const spine_image = await crop_face(stitched, rects.spine)
+
+  if (missing_back) {
+    const [front, spine, front_thumb] = await Promise.all([
+      face_from(front_image).then(image => save_image(store, image)),
+      face_from(spine_image).then(image => save_image(store, image)),
+      thumbnail_from(front_image).then(image => save_image(store, image)),
+    ])
+    return {
+      mode: 'spine-no-back',
+      sources: loaded_sources,
+      assets: {
+        faces: { front, spine },
+        thumbs: { front: front_thumb },
+      },
+    }
+  }
+
+  if (rects.back === null) {
+    throw new Error('背面裁剪区域无效')
+  }
+  const back_image = await crop_face(stitched, rects.back)
+  const [front_face, spine_face, back_face, front_thumb, back_thumb] = await Promise.all([
+    face_from(front_image).then(image => save_image(store, image)),
+    face_from(spine_image).then(image => save_image(store, image)),
+    face_from(back_image).then(image => save_image(store, image)),
+    thumbnail_from(front_image).then(image => save_image(store, image)),
+    thumbnail_from(back_image).then(image => save_image(store, image)),
+  ])
+
+  const left = direction === 'rtl' ? front_face : back_face
+  const right = direction === 'rtl' ? back_face : front_face
+  const left_thumb = direction === 'rtl' ? front_thumb : back_thumb
+  const right_thumb = direction === 'rtl' ? back_thumb : front_thumb
+
+  return {
+    mode: 'complete',
+    sources: loaded_sources,
+    assets: {
+      faces: { left, spine: spine_face, right },
+      thumbs: { left: left_thumb, right: right_thumb },
+    },
+  }
+}
+
+async function generate_no_spine(
+  store: FileStore,
+  sources: BookTextureSourceInput[],
+  direction: BookDirection,
+): Promise<GenerateBookTextureResult> {
+  const loaded = await load_source_data(store, sources)
+  const loaded_sources = loaded.sources
+  const images = loaded.images
+  const faces = await Promise.all(images.map(image => face_from(image).then(data => save_image(store, data))))
+
+  if (faces.length === 1) {
+    const front = faces[0]
+    const thumb = await save_image(store, await thumbnail_from(images[0]))
+    return {
+      mode: 'no-spine',
+      sources: loaded_sources,
+      assets: {
+        kind: 'single',
+        faces: { front },
+        thumbs: { front: thumb },
+      },
+    }
+  }
+  if (faces.length !== 2) {
+    throw new Error('没有书脊时只能选择 1 张或 2 张图片')
+  }
+
+  const left = faces[0]
+  const right = faces[1]
+  const [left_thumb, right_thumb] = await Promise.all([
+    thumbnail_from(images[0]).then(image => save_image(store, image)),
+    thumbnail_from(images[1]).then(image => save_image(store, image)),
+  ])
+  void direction
+  return {
+    mode: 'no-spine',
+    sources: loaded_sources,
+    assets: {
+      kind: 'spread',
+      faces: { left, right },
+      thumbs: { left: left_thumb, right: right_thumb },
+    },
+  }
+}
+
+export async function generateBookTexture(
+  store: FileStore,
+  input: GenerateBookTextureInput,
+): Promise<GenerateBookTextureResult> {
+  if (input.sources.length === 0) {
+    throw new Error('至少需要一张图片')
+  }
+
+  if (input.mode === 'no-spine') {
+    if (input.sources.length > 2) {
+      throw new Error('没有书脊时只能选择 1 张或 2 张图片')
+    }
+    return generate_no_spine(store, input.sources, input.direction)
+  }
+
+  if (input.crop === undefined) {
+    throw new Error('缺少书的裁剪参数')
+  }
+  return generate_complete(
+    store,
+    input.sources,
+    input.crop,
+    input.direction,
+    input.mode === 'spine-no-back',
+  )
+}
+
+export async function generateBookTextureAssets(
+  store: FileStore,
+  input: GenerateBookTextureInput,
+): Promise<GenerateBookTextureResult> {
+  return generateBookTexture(store, input)
+}
+
+export type { BookTextureConfigV2 }

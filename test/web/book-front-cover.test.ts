@@ -16,7 +16,8 @@ function itemWithTexture(value: unknown): Item {
     id: 1,
     title: 'book',
     attributes: {
-      book_texture: JSON.stringify(value),
+      page_direction: 'rtl',
+      book_texture: value,
     },
     cover: 'original-cover.jpg',
     cover_width: 400,
@@ -30,47 +31,57 @@ function itemWithTexture(value: unknown): Item {
   } as Item
 }
 
-test('no-spine texture has an immediate front cover', () => {
-  const state = front_cover.getInitialBookFrontCoverState(
-    itemWithTexture({
-      version: 1,
-      mode: 'no-spine',
-      front_file_id: 'front.jpg',
-      back_file_id: 'back.jpg',
-      image_width: 900,
-      image_height: 1200,
-    }),
-    'rtl',
-  )
-  expect(state.pending).toBe(false)
-  expect(state.url).toContain('front.jpg')
+const v2 = {
+  version: 2,
+  mode: 'complete',
+  sources: [{
+    file_id: 'source.jpg',
+    width: 1200,
+    height: 800,
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+  }],
+  crop: { center_x: 0.5, spine_width: 0.06, face_width: 0.22 },
+  assets: {
+    faces: {
+      left: { file_id: 'left.avif', width: 900, height: 1440 },
+      spine: { file_id: 'spine.avif', width: 100, height: 1440 },
+      right: { file_id: 'right.avif', width: 900, height: 1440 },
+    },
+    thumbs: {
+      left: { file_id: 'left-thumb.avif', width: 480, height: 768 },
+      right: { file_id: 'right-thumb.avif', width: 480, height: 768 },
+    },
+  },
+}
+
+test('v2 textures use the direction-aware precomputed thumbnail immediately', () => {
+  const rtl = front_cover.getInitialBookFrontCoverState(itemWithTexture(v2), 'rtl')
+  expect(rtl.pending).toBe(false)
+  expect(rtl.url).toContain('left-thumb.avif')
+
+  const ltr = front_cover.getInitialBookFrontCoverState(itemWithTexture(v2), 'ltr')
+  expect(ltr.url).toContain('right-thumb.avif')
+  expect(front_cover.shouldUseFallbackCover(rtl)).toBe(false)
 })
 
-test('composite texture waits for the cropped front cover', () => {
-  const state = front_cover.getInitialBookFrontCoverState(
-    itemWithTexture({
-      version: 1,
-      mode: 'complete',
-      composite_file_id: 'composite.jpg',
-      source_file_ids: [],
-      center_x: 0.5,
-      spine_width: 0.06,
-      face_width: 0.22,
-      image_width: 1200,
-      image_height: 800,
-    }),
-    'rtl',
-  )
-  expect(state).toEqual({ url: null, pending: true })
-  expect(front_cover.shouldUseFallbackCover(state)).toBe(false)
+test('legacy textures fall back to the ordinary cover until migrated', () => {
+  const state = front_cover.getInitialBookFrontCoverState(itemWithTexture({
+    version: 1,
+    mode: 'no-spine',
+    front_file_id: 'front.jpg',
+    back_file_id: null,
+    image_width: 600,
+    image_height: 800,
+  }), 'rtl')
+  expect(state).toEqual({ url: null, pending: false })
+  expect(front_cover.shouldUseFallbackCover(state)).toBe(true)
 })
 
 test('items without texture use the ordinary cover immediately', () => {
-  const item = {
+  const state = front_cover.getInitialBookFrontCoverState({
     ...itemWithTexture({}),
     attributes: {},
-  }
-  const state = front_cover.getInitialBookFrontCoverState(item, 'ltr')
+  }, 'ltr')
   expect(state).toEqual({ url: null, pending: false })
   expect(front_cover.shouldUseFallbackCover(state)).toBe(true)
 })

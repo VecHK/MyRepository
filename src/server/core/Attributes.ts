@@ -1,21 +1,29 @@
 import { DefineValidator, v_isObject } from '../utils/my-validator'
 
 export type AttributeFieldName = string
-type AttributeValueBaseType = string | number | boolean
-export type AttributeValueType = AttributeValueBaseType | Array<AttributeValueBaseType>
+export type AttributeValueBaseType = string | number | boolean
+export type AttributeValueType =
+  | AttributeValueBaseType
+  | AttributeValueType[]
+  | { [key: string]: AttributeValueType }
 export type Attributes = Record<AttributeFieldName, AttributeValueType>
 
-const isAttributeBaseValue = (attr_value: AttributeValueType) => (
-  (typeof attr_value === 'string') ||
-  (typeof attr_value === 'number') ||
-  (typeof attr_value === 'boolean')
-)
-
-const isAttributeValue = (attr_value: AttributeValueType) => (
-  Array.isArray(attr_value) ?
-  attr_value.every(isAttributeBaseValue) :
-  isAttributeBaseValue(attr_value)
-)
+const isAttributeValue = (attr_value: unknown): attr_value is AttributeValueType => {
+  if (
+    typeof attr_value === 'string' ||
+    typeof attr_value === 'number' ||
+    typeof attr_value === 'boolean'
+  ) {
+    return true
+  }
+  if (Array.isArray(attr_value)) {
+    return attr_value.every(isAttributeValue)
+  }
+  if (typeof attr_value === 'object' && attr_value !== null) {
+    return Object.values(attr_value).every(isAttributeValue)
+  }
+  return false
+}
 
 export const v_isAttributes = DefineValidator<Attributes>('Attributes', [
   v_isObject,
