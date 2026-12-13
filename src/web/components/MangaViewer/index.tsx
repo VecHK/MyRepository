@@ -15,6 +15,13 @@ import { LAST_READ_POSITION_ATTRIBUTE, normalizeLastReadPosition } from './last-
 import ScrollContentLayer from './ScrollContentLayer'
 import PageDirectionPrompt from './PageDirectionPrompt'
 import PageContentLayer from './PageContentLayer'
+import ReaderColorFilters from './ReaderColorFilters'
+import { detectColorPage } from './color-page'
+import {
+  getReaderBackgroundColor,
+  type InkColorTheme,
+  type PageBackgroundTheme,
+} from './reader-color'
 import MangaUiLayout from './MangaUiLayout'
 import type { ReaderMode, ViewerImage } from './types'
 import {
@@ -88,6 +95,8 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const {
     mode,
     single_page_mode,
+    page_background,
+    ink_color,
   } = reader_settings
   const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
   const [current_page_id, setCurrentPageId] = useState<ItemID | null>(null)
@@ -100,7 +109,9 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const [direction_prompt_visible, setDirectionPromptVisible] = useState(false)
   const [direction_saving, setDirectionSaving] = useState(false)
   const [direction_error, setDirectionError] = useState<unknown>(null)
+  const [mono_pages, setMonoPages] = useState<Set<ItemID>>(() => new Set())
   const direction_saving_ref = useRef(false)
+  const analyzed_pages_ref = useRef<Map<ItemID, boolean>>(new Map())
 
   const direction = page_direction ?? 'rtl'
 
@@ -125,6 +136,36 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
 
   const toggleOffsetPage = useCallback(() => {
     setOffsetPageEnabled(enabled => !enabled)
+  }, [])
+
+  const setPageBackground = useCallback((next: PageBackgroundTheme) => {
+    setReaderSettings(prev => ({ ...prev, page_background: next }))
+  }, [])
+
+  const setInkColor = useCallback((next: InkColorTheme) => {
+    setReaderSettings(prev => ({ ...prev, ink_color: next }))
+  }, [])
+
+  const isMonoPage = useCallback((item_id: ItemID): boolean => (
+    mono_pages.has(item_id)
+  ), [mono_pages])
+
+  const analyzePageColor = useCallback((
+    item_id: ItemID,
+    image: HTMLImageElement,
+  ) => {
+    if (analyzed_pages_ref.current.has(item_id)) {
+      return
+    }
+    const is_color = detectColorPage(image)
+    analyzed_pages_ref.current.set(item_id, is_color)
+    if (!is_color) {
+      setMonoPages(prev => {
+        const next = new Set(prev)
+        next.add(item_id)
+        return next
+      })
+    }
   }, [])
 
   const savePageDirection = useCallback(async (next: PageDirection): Promise<boolean> => {
@@ -401,6 +442,11 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       }
     }
   }, [flushSave])
+
+  useEffect(() => {
+    analyzed_pages_ref.current.clear()
+    setMonoPages(new Set())
+  }, [detail.item_id])
 
   useEffect(() => {
     let active = true
@@ -745,10 +791,13 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     <div
       className="manga-viewer"
       ref={root_ref}
+      style={{ backgroundColor: getReaderBackgroundColor(page_background) }}
       onPointerDown={onRootPointerDown}
       onPointerUp={onRootPointerUp}
       onPointerCancel={onRootPointerCancel}
     >
+      <ReaderColorFilters />
+
       <div className="manga-content-layer">
         {
           mode === 'scroll' ? (
@@ -759,6 +808,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
               images={images}
               src_table={src_table}
               direction={direction}
+              page_background={page_background}
+              ink_color={ink_color}
+              is_mono_page={isMonoPage}
+              on_page_load={analyzePageColor}
               on_scroll={event => {
                 setScrollNumber(event.currentTarget.scrollLeft)
                 scheduleCurrentPageUpdate()
@@ -769,6 +822,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
               spread={active_spread}
               images={images}
               direction={direction}
+              page_background={page_background}
+              ink_color={ink_color}
+              is_mono_page={isMonoPage}
+              on_page_load={analyzePageColor}
               on_turn_page={turnPage}
             />
           )
@@ -786,12 +843,16 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
         single_page_mode={single_page_mode}
         direction={page_direction}
         direction_saving={direction_saving}
+        page_background={page_background}
+        ink_color={ink_color}
         on_mode_change={setMode}
         on_toggle_single_page={toggleSinglePageMode}
         on_toggle_offset_page={toggleOffsetPage}
         on_direction_change={next => {
           void changePageDirection(next)
         }}
+        on_page_background_change={setPageBackground}
+        on_ink_color_change={setInkColor}
         on_exit={requestClose}
       />
 

@@ -1,6 +1,13 @@
 import type { RefObject } from 'react'
 import type { PageDirection } from 'web/utils/page-direction'
 import type { ReaderMode } from './types'
+import {
+  INK_COLOR_OPTIONS,
+  PAGE_BACKGROUND_OPTIONS,
+  type InkColorTheme,
+  type PageBackgroundTheme,
+} from './reader-color'
+
 
 type Props = {
   visible: boolean
@@ -13,10 +20,14 @@ type Props = {
   single_page_mode: boolean
   direction: PageDirection | null
   direction_saving: boolean
+  page_background: PageBackgroundTheme
+  ink_color: InkColorTheme
   on_mode_change: (mode: ReaderMode) => void
   on_toggle_single_page: () => void
   on_toggle_offset_page: () => void
   on_direction_change: (direction: PageDirection) => void
+  on_page_background_change: (value: PageBackgroundTheme) => void
+  on_ink_color_change: (value: InkColorTheme) => void
   on_exit: () => void
 }
 
@@ -31,10 +42,14 @@ export default function MangaUiLayout({
   single_page_mode,
   direction,
   direction_saving,
+  page_background,
+  ink_color,
   on_mode_change,
   on_toggle_single_page,
   on_toggle_offset_page,
   on_direction_change,
+  on_page_background_change,
+  on_ink_color_change,
   on_exit,
 }: Props) {
   return (
@@ -88,6 +103,50 @@ export default function MangaUiLayout({
           >偏移页</button>
         )
       }
+
+      <label className="manga-color-switch">
+        <span>白底配色</span>
+        <select
+          value={page_background}
+          onChange={event => {
+            const value = event.target.value
+            const option = PAGE_BACKGROUND_OPTIONS.find(
+              current => current.value === value,
+            )
+            if (option !== undefined) {
+              on_page_background_change(option.value)
+            }
+          }}
+        >
+          {PAGE_BACKGROUND_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="manga-color-switch">
+        <span>墨水颜色</span>
+        <select
+          value={ink_color}
+          onChange={event => {
+            const value = event.target.value
+            const option = INK_COLOR_OPTIONS.find(
+              current => current.value === value,
+            )
+            if (option !== undefined) {
+              on_ink_color_change(option.value)
+            }
+          }}
+        >
+          {INK_COLOR_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {direction !== null && (
         <label className="manga-direction-switch">

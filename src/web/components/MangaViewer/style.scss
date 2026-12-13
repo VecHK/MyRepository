@@ -78,7 +78,9 @@
   z-index: 10;
 
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   box-sizing: border-box;
   max-width: calc(100vw - 24px);
@@ -146,7 +148,8 @@
   background: rgba(255, 80, 80, 0.22) !important;
 }
 
-.manga-direction-switch {
+.manga-direction-switch,
+.manga-color-switch {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -154,7 +157,8 @@
   color: rgba(255, 255, 255, 0.82);
 }
 
-.manga-direction-switch select {
+.manga-direction-switch select,
+.manga-color-switch select {
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 5px;
   padding: 4px 6px;
@@ -167,6 +171,14 @@
 .manga-direction-switch select:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.manga-color-filters {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .manga-direction-backdrop {

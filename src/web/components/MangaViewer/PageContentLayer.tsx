@@ -8,12 +8,21 @@ import {
   type ReaderSpread,
 } from './reader-layout'
 import { getPointerZone, getSwipePageDelta } from './ui-controls'
+import {
+  getPageImageFilterStyle,
+  type InkColorTheme,
+  type PageBackgroundTheme,
+} from './reader-color'
 import type { ViewerImage } from './types'
 
 type Props = {
   spread: ReaderSpread | undefined
   images: ViewerImage[]
   direction: ReaderDirection
+  page_background: PageBackgroundTheme
+  ink_color: InkColorTheme
+  is_mono_page: (item_id: ViewerImage['id']) => boolean
+  on_page_load: (item_id: ViewerImage['id'], image: HTMLImageElement) => void
   on_turn_page: (delta: -1 | 1) => void
 }
 
@@ -28,6 +37,10 @@ export default function PageContentLayer({
   spread,
   images,
   direction,
+  page_background,
+  ink_color,
+  is_mono_page,
+  on_page_load,
   on_turn_page,
 }: Props) {
   const pointer_start_ref = useRef<PointerStart | null>(null)
@@ -115,11 +128,19 @@ export default function PageContentLayer({
                   data-item-id={image.id}
                   src={image.src}
                   draggable={false}
+                  onLoad={event => {
+                    on_page_load(image.id, event.currentTarget)
+                  }}
                   style={{
                     width: `${page.width}px`,
                     height: `${page.height}px`,
                     maxWidth: 'none',
                     maxHeight: 'none',
+                    ...getPageImageFilterStyle(
+                      page_background,
+                      ink_color,
+                      is_mono_page(image.id),
+                    ),
                   }}
                 />
               )

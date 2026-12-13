@@ -7,6 +7,11 @@ import type {
 
 import type { ItemID } from 'server/core/Item'
 import type { PageDirection } from 'web/utils/page-direction'
+import {
+  getPageImageFilterStyle,
+  type InkColorTheme,
+  type PageBackgroundTheme,
+} from './reader-color'
 import type { ViewerImage } from './types'
 
 type Props = {
@@ -16,6 +21,10 @@ type Props = {
   images: ViewerImage[]
   src_table: Record<ItemID, string>
   direction: PageDirection
+  page_background: PageBackgroundTheme
+  ink_color: InkColorTheme
+  is_mono_page: (item_id: ItemID) => boolean
+  on_page_load: (item_id: ItemID, image: HTMLImageElement) => void
   on_scroll: UIEventHandler<HTMLDivElement>
 }
 
@@ -26,6 +35,10 @@ export default function ScrollContentLayer({
   images,
   src_table,
   direction,
+  page_background,
+  ink_color,
+  is_mono_page,
+  on_page_load,
   on_scroll,
 }: Props) {
   useEffect(() => {
@@ -60,10 +73,18 @@ export default function ScrollContentLayer({
             className="manga-page"
             data-item-id={image.id}
             src={src_table[image.id] || ''}
+            onLoad={event => {
+              on_page_load(image.id, event.currentTarget)
+            }}
             style={{
               display: 'block',
               width: `${scaleHeight(window.innerHeight, image.width, image.height)}px`,
               height: '100vh',
+              ...getPageImageFilterStyle(
+                page_background,
+                ink_color,
+                is_mono_page(image.id),
+              ),
             }}
           />
         )

@@ -39,6 +39,8 @@ test('parses the persisted reader settings', () => {
   }))).toEqual({
     mode: 'page',
     single_page_mode: true,
+    page_background: 'original',
+    ink_color: 'original',
   })
 })
 
@@ -47,6 +49,8 @@ test('saves and loads settings without a last-read position', () => {
   const settings: ReaderSettings = {
     mode: 'page',
     single_page_mode: true,
+    page_background: 'paper',
+    ink_color: 'blue',
   }
 
   saveReaderSettings(storage, settings)
@@ -59,8 +63,23 @@ test('saves and loads settings without a last-read position', () => {
     version: READER_SETTINGS_VERSION,
     mode: 'page',
     single_page_mode: true,
+    page_background: 'paper',
+    ink_color: 'blue',
   })
   expect(loadReaderSettings(storage)).toEqual(settings)
+})
+
+test('falls back to original colors for older settings', () => {
+  expect(parseReaderSettings(JSON.stringify({
+    version: READER_SETTINGS_VERSION,
+    mode: 'page',
+    single_page_mode: true,
+  }))).toEqual({
+    mode: 'page',
+    single_page_mode: true,
+    page_background: 'original',
+    ink_color: 'original',
+  })
 })
 
 test('falls back safely when localStorage is unavailable', () => {

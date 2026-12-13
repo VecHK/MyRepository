@@ -1,8 +1,19 @@
 import type { ReaderMode } from './types'
+import {
+  DEFAULT_INK_COLOR,
+  DEFAULT_PAGE_BACKGROUND,
+  isInkColorTheme,
+  isPageBackgroundTheme,
+  type InkColorTheme,
+  type PageBackgroundTheme,
+} from './reader-color'
+
 
 export type ReaderSettings = {
   mode: ReaderMode
   single_page_mode: boolean
+  page_background: PageBackgroundTheme
+  ink_color: InkColorTheme
 }
 
 export type ReaderSettingsStorage = {
@@ -16,6 +27,8 @@ export const READER_SETTINGS_VERSION = 1
 export const DEFAULT_READER_SETTINGS: ReaderSettings = Object.freeze({
   mode: 'scroll',
   single_page_mode: false,
+  page_background: DEFAULT_PAGE_BACKGROUND,
+  ink_color: DEFAULT_INK_COLOR,
 })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,6 +52,12 @@ export function parseReaderSettings(raw: string | null): ReaderSettings {
     return {
       mode: value.mode === 'page' ? 'page' : 'scroll',
       single_page_mode: value.single_page_mode === true,
+      page_background: isPageBackgroundTheme(value.page_background)
+        ? value.page_background
+        : DEFAULT_PAGE_BACKGROUND,
+      ink_color: isInkColorTheme(value.ink_color)
+        ? value.ink_color
+        : DEFAULT_INK_COLOR,
     }
   } catch {
     return { ...DEFAULT_READER_SETTINGS }
@@ -66,6 +85,8 @@ export function saveReaderSettings(
         version: READER_SETTINGS_VERSION,
         mode: settings.mode,
         single_page_mode: settings.single_page_mode,
+        page_background: settings.page_background,
+        ink_color: settings.ink_color,
       }),
     )
   } catch {
