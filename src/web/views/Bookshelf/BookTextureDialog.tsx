@@ -18,6 +18,10 @@ import {
   type TextureFileRef,
   type TextureSource,
 } from './book-texture'
+import {
+  buildRelatedMangaFilter,
+  isRelatedTagName,
+} from './book-texture-related'
 import './index.scss'
 
 type DialogStep = 'source' | 'crop'
@@ -42,6 +46,14 @@ type SelectedSource = {
   crop: NormalizedCrop
 }
 
+type SourceGroup = {
+  key: string
+  kind: 'current' | 'related'
+  title: string
+  relation_tags: string[]
+  options: SourceOption[]
+}
+
 type CropDraft = {
   index: number
   crop: NormalizedCrop
@@ -64,6 +76,7 @@ type CropDrag = {
 }
 
 const FULL_CROP: NormalizedCrop = { x: 0, y: 0, width: 1, height: 1 }
+const RELATED_PAGE_SIZE = 200
 const SOURCE_STRIP_HEIGHT = 220
 const SOURCE_PLUS_WIDTH = 84
 const SOURCE_PLUS_MARGIN = 10
@@ -116,8 +129,7 @@ function getInitialDirection(item: Item): BookDirection {
   return 'rtl'
 }
 
-function getSourceOptions(item: Item, children: Item[]): SourceOption[] {
-  const candidates = children.length > 0 ? children : [item]
+function getSourceOptionsFromItems(candidates: Item[]): SourceOption[] {
   return candidates.flatMap(candidate => {
     const file_id = (
       !Array.isArray(candidate.original) && candidate.original !== null
@@ -138,6 +150,10 @@ function getSourceOptions(item: Item, children: Item[]): SourceOption[] {
       height: Number.isFinite(height) && height > 0 ? height : 0,
     }]
   })
+}
+
+function getSourceOptions(item: Item, children: Item[]): SourceOption[] {
+  return getSourceOptionsFromItems(children.length > 0 ? children : [item])
 }
 
 function ScissorsIcon() {
@@ -417,14 +433,19 @@ function SourceCropEditor({
 }
 
 function SourcePicker({
-  options,
+  groups,
+  related_loading,
+  related_error,
   onPick,
   onClose,
 }: {
-  options: SourceOption[]
+  groups: SourceGroup[]
+  related_loading: boolean
+  related_error: string | null
   onPick: (option: SourceOption) => void
   onClose: () => void
 }) {
+  const has_options = groups.some(group => group.options.length > 0)
   return (
     <div className="book-texture-picker-backdrop" onClick={onClose}>
       <div
@@ -437,22 +458,51 @@ function SourcePicker({
           <strong>选择图片</strong>
           <button type="button" onClick={onClose}>取消</button>
         </div>
-        {options.length === 0
-          ? <div className="book-texture-message">没有可用图片</div>
-          : (
-            <div className="book-texture-picker-grid">
-              {options.map(option => (
-                <button
-                  key={option.file_id}
-                  type="button"
-                  onClick={() => onPick(option)}
-                >
-                  <img src={option.preview_url} alt="" />
-                  <span>{option.title}</span>
-                </button>
-              ))}
-            </div>
+        <div className="book-texture-picker-body">
+          {!has_options && related_loading && (
+            <div className="book-texture-message">读取图片…</div>
           )}
+          {groups.map(group => (
+            <section
+              key={group.key}
+              className={`book-texture-picker-group is-${group.kind}`}
+            >
+              <h4 className="book-texture-picker-group-title">
+                {group.kind === 'current' ? '当前项目：' : '关联项目：'}
+                {group.title}
+              </h4>
+              {group.relation_tags.length > 0 && (
+                <div className="book-texture-picker-relations">
+                  {group.relation_tags.map(tag_name => (
+                    <span key={tag_name}>{tag_name}</span>
+                  ))}
+                </div>
+              )}
+              {group.options.length === 0
+                ? <div className="book-texture-picker-empty">没有可用图片</div>
+                : (
+                  <div className="book-texture-picker-grid">
+                    {group.options.map(option => (
+                      <button
+                        key={`${group.key}:${option.file_id}`}
+                        type="button"
+                        onClick={() => onPick(option)}
+                      >
+                        <img src={option.preview_url} alt="" loading="lazy" />
+                        <span>{option.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+            </section>
+          ))}
+          {related_loading && (
+            <div className="book-texture-picker-loading">正在读取关联漫画…</div>
+          )}
+          {related_error !== null && (
+            <div className="book-texture-picker-error">{related_error}</div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -531,6 +581,11 @@ export default function BookTextureDialog({
     getInitialDirection(item)
   ))
   const [options, setOptions] = useState<SourceOption[]>([])
+  const [related_groups, setRelatedGroups] = useState<SourceGroup[]>([])
+  const [related_loading, setRelatedLoading] = useState(false)
+  const [related_error, setRelatedError] = useState<string | null>(null)
+  const related_loaded_ref = useRef(false)
+  const related_loading_ref = useRef(false)
   const [options_loading, setOptionsLoading] = useState(true)
   const [initialized, setInitialized] = useState(false)
   const [selected, setSelected] = useState<SelectedSource[]>([])
@@ -637,6 +692,135 @@ export default function BookTextureDialog({
       setMode('complete')
     }
   }, [can_use_no_spine, mode])
+
+  async function loadRelatedGroups() {
+    if (related_loaded_ref.current || related_loading_ref.current) {
+      return
+    }
+    related_loading_ref.current = true
+    setRelatedLoading(true)
+    setRelatedError(null)
+    const errors: string[] = []
+
+    try {
+      const tag_ids = [...new Set(item.tags)]
+      const tags = await Promise.all(
+        tag_ids.map(tag_id => requestAction('getTag', { tag_id })),
+      )
+      const related_tags = tags
+        .filter(tag => isRelatedTagName(tag.name))
+        .sort((a, b) => a.name.localeCompare(b.name))
+
+      if (related_tags.length === 0) {
+        setRelatedGroups([])
+        related_loaded_ref.current = true
+        return
+      }
+
+      const parents = new Map<number, {
+        item: Item
+        relation_tags: Set<string>
+      }>()
+
+      for (const tag of related_tags) {
+        try {
+          let after_id
+          while (true) {
+            const page = await requestAction('listingItemAdvanced', {
+              sort_by: 'id',
+              after_id,
+              desc: false,
+              limit: RELATED_PAGE_SIZE,
+              filter_groups: [buildRelatedMangaFilter(tag.id)],
+            })
+
+            if (!Array.isArray(page) || page.length === 0) {
+              break
+            }
+            for (const parent of page) {
+              if (parent.id === item.id) {
+                continue
+              }
+              const entry = parents.get(parent.id)
+              if (entry === undefined) {
+                parents.set(parent.id, {
+                  item: parent,
+                  relation_tags: new Set([tag.name]),
+                })
+              } else {
+                entry.relation_tags.add(tag.name)
+              }
+            }
+            if (page.length < RELATED_PAGE_SIZE) {
+              break
+            }
+            after_id = page[page.length - 1].id
+          }
+        } catch (error) {
+          console.error('读取关联漫画失败', error)
+          errors.push(`读取 ${tag.name} 失败`)
+        }
+      }
+
+      const sorted_parents = [...parents.values()].sort((a, b) => {
+        const a_tag = [...a.relation_tags].sort()[0] ?? ''
+        const b_tag = [...b.relation_tags].sort()[0] ?? ''
+        return a_tag.localeCompare(b_tag) || a.item.id - b.item.id
+      })
+
+      const groups: SourceGroup[] = []
+      for (const parent of sorted_parents) {
+        if (!Array.isArray(parent.item.original)) {
+          continue
+        }
+        try {
+          const children = await requestAction('getItems', parent.item.original)
+          const child_options = getSourceOptionsFromItems(children)
+          if (child_options.length === 0) {
+            continue
+          }
+          groups.push({
+            key: `related-${parent.item.id}`,
+            kind: 'related',
+            title: parent.item.title,
+            relation_tags: [...parent.relation_tags].sort(),
+            options: child_options,
+          })
+        } catch (error) {
+          console.error('读取关联漫画页面失败', error)
+          errors.push(`读取「${parent.item.title}」页面失败`)
+        }
+      }
+
+      setRelatedGroups(groups)
+      related_loaded_ref.current = true
+      if (errors.length > 0) {
+        setRelatedError(errors.join('；'))
+      }
+    } catch (error) {
+      console.error('读取关联漫画失败', error)
+      setRelatedError('读取关联漫画失败')
+    } finally {
+      related_loading_ref.current = false
+      setRelatedLoading(false)
+    }
+  }
+
+  const picker_groups = useMemo<SourceGroup[]>(() => [
+    {
+      key: 'current',
+      kind: 'current',
+      title: item.title,
+      relation_tags: [],
+      options,
+    },
+    ...related_groups,
+  ], [item.title, options, related_groups])
+
+  function openSourcePicker(side: PickerSide) {
+    setPickerSide(side)
+    void loadRelatedGroups()
+  }
 
   function addSource(option: SourceOption, side: PickerSide) {
     if (mode === 'no-spine' && selected.length >= 2) {
@@ -929,7 +1113,7 @@ export default function BookTextureDialog({
                         type="button"
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
-                        onClick={() => setPickerSide('left')}
+                        onClick={() => openSourcePicker('left')}
                         disabled={mode === 'no-spine' && selected.length >= 2}
                         title="在左侧添加图片"
                       >+</button>
@@ -949,7 +1133,7 @@ export default function BookTextureDialog({
                         type="button"
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
-                        onClick={() => setPickerSide('right')}
+                        onClick={() => openSourcePicker('right')}
                         disabled={mode === 'no-spine' && selected.length >= 2}
                         title="在右侧添加图片"
                       >+</button>
@@ -1131,7 +1315,9 @@ export default function BookTextureDialog({
 
       {picker_side !== null && (
         <SourcePicker
-          options={options}
+          groups={picker_groups}
+          related_loading={related_loading}
+          related_error={related_error}
           onPick={option => addSource(option, picker_side)}
           onClose={() => setPickerSide(null)}
         />
