@@ -682,17 +682,23 @@
 /* 新版图书贴图弹窗 */
 .book-texture-dialog {
   width: calc(100vw - 24px);
+  height: auto;
   max-width: none;
   max-height: calc(100vh - 24px);
   gap: 16px;
+  overflow: hidden;
 }
 
 .book-texture-source-scroll {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  min-height: 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 4px 2px 8px;
+  border-top: 1px solid #ececec;
+  border-bottom: 1px solid #ececec;
 }
 
 .book-texture-source-stage {
@@ -1080,4 +1086,16 @@
 .book-texture-error {
   color: #b42318;
   font-size: 13px;
+}
+
+
+.book-texture-head,
+.book-texture-modes,
+.book-texture-footer,
+.book-texture-direction,
+.book-texture-dialog > label,
+.book-texture-no-spine-note,
+.book-texture-missing-back-note,
+.book-texture-error {
+  flex: 0 0 auto;
 }
