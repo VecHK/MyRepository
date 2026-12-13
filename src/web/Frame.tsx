@@ -429,6 +429,7 @@ export default function Frame() {
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
   const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
+  const [home_refresh_key, setHomeRefreshKey] = useState(0)
 
   const markItemReaded = useCallback(async (item: Item) => {
     if (getBookTexture(item) === null) {
@@ -735,6 +736,8 @@ export default function Frame() {
             <HomeView
               query_views={views}
               onOpenItem={openItemCover}
+              onSetupBookTexture={setBookTextureItem}
+              refresh_key={home_refresh_key}
             />
           )
           : (
@@ -790,6 +793,7 @@ export default function Frame() {
                 current.id === updated.id ? updated : current
               )))
               setBookTextureItem(null)
+              setHomeRefreshKey(key => key + 1)
             }}
           />
         )

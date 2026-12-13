@@ -24,10 +24,12 @@ function clamp(value: number, min: number, max: number): number {
 export default function Book3D({
   item,
   onOpen,
+  onSetupTexture,
   is_flying_source = false,
 }: {
   item: Item
   onOpen: (item: Item, event: CoverClickEvent) => void
+  onSetupTexture?: () => void
   is_flying_source?: boolean
 }) {
   const config = getBookTexture(item)
@@ -51,6 +53,10 @@ export default function Book3D({
   } as CSSProperties
 
   function activate() {
+    if (!has_texture) {
+      onSetupTexture?.()
+      return
+    }
     const event = get_click_event()
     if (event !== null) {
       onOpen(item, event)

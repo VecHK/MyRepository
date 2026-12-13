@@ -76,10 +76,12 @@ export function useHomeShelves({
   views,
   period,
   want_read_sort,
+  refresh_key = 0,
 }: {
   views: QueryView[]
   period: HomePeriod
   want_read_sort: HomeWantReadSort
+  refresh_key?: number
 }) {
   const [want_read, setWantRead] = useState<HomeShelfState>(loading_state)
   const [featured, setFeatured] = useState<HomeShelfState>(loading_state)
@@ -107,7 +109,7 @@ export function useHomeShelves({
     return () => {
       active = false
     }
-  }, [want_read_sort])
+  }, [want_read_sort, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -144,7 +146,7 @@ export function useHomeShelves({
     return () => {
       active = false
     }
-  }, [])
+  }, [refresh_key])
 
   useEffect(() => {
     let active = true
@@ -169,7 +171,7 @@ export function useHomeShelves({
     return () => {
       active = false
     }
-  }, [period, views])
+  }, [period, views, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -218,7 +220,7 @@ export function useHomeShelves({
     return () => {
       active = false
     }
-  }, [views])
+  }, [views, refresh_key])
 
   return {
     want_read,

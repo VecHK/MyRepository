@@ -36,9 +36,13 @@ const PERIOD_LABELS: Record<HomePeriod, string> = {
 export default function HomeView({
   query_views,
   onOpenItem,
+  onSetupBookTexture,
+  refresh_key = 0,
 }: {
   query_views: QueryView[]
   onOpenItem: (item: Item, event: CoverClickEvent) => void
+  onSetupBookTexture: (item: Item) => void
+  refresh_key?: number
 }) {
   const initial_preferences = loadHomePreferences()
   const [period, setPeriod] = useState<HomePeriod>(initial_preferences.period)
@@ -59,6 +63,7 @@ export default function HomeView({
     views: query_views,
     period,
     want_read_sort,
+    refresh_key,
   })
 
   useEffect(() => {
@@ -99,6 +104,7 @@ export default function HomeView({
               onFlyOpen={(item, event) => {
                 setFlyingBook({ item, event })
               }}
+              onSetupTexture={onSetupBookTexture}
             />
           )}
         />
