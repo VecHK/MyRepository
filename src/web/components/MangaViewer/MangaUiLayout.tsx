@@ -7,6 +7,10 @@ import {
   type InkColorTheme,
   type PageBackgroundTheme,
 } from './reader-color'
+import {
+  PAGE_TURN_EFFECT_OPTIONS,
+  type PageTurnEffect,
+} from './page-turn'
 
 
 type Props = {
@@ -22,12 +26,14 @@ type Props = {
   direction_saving: boolean
   page_background: PageBackgroundTheme
   ink_color: InkColorTheme
+  page_turn_effect: PageTurnEffect
   on_mode_change: (mode: ReaderMode) => void
   on_toggle_single_page: () => void
   on_toggle_offset_page: () => void
   on_direction_change: (direction: PageDirection) => void
   on_page_background_change: (value: PageBackgroundTheme) => void
   on_ink_color_change: (value: InkColorTheme) => void
+  on_page_turn_effect_change: (value: PageTurnEffect) => void
   on_exit: () => void
 }
 
@@ -44,12 +50,14 @@ export default function MangaUiLayout({
   direction_saving,
   page_background,
   ink_color,
+  page_turn_effect,
   on_mode_change,
   on_toggle_single_page,
   on_toggle_offset_page,
   on_direction_change,
   on_page_background_change,
   on_ink_color_change,
+  on_page_turn_effect_change,
   on_exit,
 }: Props) {
   return (
@@ -147,6 +155,30 @@ export default function MangaUiLayout({
           ))}
         </select>
       </label>
+
+      {mode === 'page' && (
+        <label className="manga-effect-switch">
+          <span>翻页动效</span>
+          <select
+            value={page_turn_effect}
+            onChange={event => {
+              const value = event.target.value
+              const option = PAGE_TURN_EFFECT_OPTIONS.find(
+                current => current.value === value,
+              )
+              if (option !== undefined) {
+                on_page_turn_effect_change(option.value)
+              }
+            }}
+          >
+            {PAGE_TURN_EFFECT_OPTIONS.map(option => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {direction !== null && (
         <label className="manga-direction-switch">

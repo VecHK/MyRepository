@@ -41,6 +41,7 @@ test('parses the persisted reader settings', () => {
     single_page_mode: true,
     page_background: 'original',
     ink_color: 'original',
+    page_turn_effect: 'flip-3d',
   })
 })
 
@@ -51,6 +52,7 @@ test('saves and loads settings without a last-read position', () => {
     single_page_mode: true,
     page_background: 'paper',
     ink_color: 'blue',
+    page_turn_effect: 'none',
   }
 
   saveReaderSettings(storage, settings)
@@ -65,6 +67,7 @@ test('saves and loads settings without a last-read position', () => {
     single_page_mode: true,
     page_background: 'paper',
     ink_color: 'blue',
+    page_turn_effect: 'none',
   })
   expect(loadReaderSettings(storage)).toEqual(settings)
 })
@@ -79,6 +82,7 @@ test('falls back to original colors for older settings', () => {
     single_page_mode: true,
     page_background: 'original',
     ink_color: 'original',
+    page_turn_effect: 'flip-3d',
   })
 })
 

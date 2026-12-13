@@ -7,6 +7,11 @@ import {
   type InkColorTheme,
   type PageBackgroundTheme,
 } from './reader-color'
+import {
+  DEFAULT_PAGE_TURN_EFFECT,
+  isPageTurnEffect,
+  type PageTurnEffect,
+} from './page-turn'
 
 
 export type ReaderSettings = {
@@ -14,6 +19,7 @@ export type ReaderSettings = {
   single_page_mode: boolean
   page_background: PageBackgroundTheme
   ink_color: InkColorTheme
+  page_turn_effect: PageTurnEffect
 }
 
 export type ReaderSettingsStorage = {
@@ -29,6 +35,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = Object.freeze({
   single_page_mode: false,
   page_background: DEFAULT_PAGE_BACKGROUND,
   ink_color: DEFAULT_INK_COLOR,
+  page_turn_effect: DEFAULT_PAGE_TURN_EFFECT,
 })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,6 +65,9 @@ export function parseReaderSettings(raw: string | null): ReaderSettings {
       ink_color: isInkColorTheme(value.ink_color)
         ? value.ink_color
         : DEFAULT_INK_COLOR,
+      page_turn_effect: isPageTurnEffect(value.page_turn_effect)
+        ? value.page_turn_effect
+        : DEFAULT_PAGE_TURN_EFFECT,
     }
   } catch {
     return { ...DEFAULT_READER_SETTINGS }
@@ -87,6 +97,7 @@ export function saveReaderSettings(
         single_page_mode: settings.single_page_mode,
         page_background: settings.page_background,
         ink_color: settings.ink_color,
+        page_turn_effect: settings.page_turn_effect,
       }),
     )
   } catch {

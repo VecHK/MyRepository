@@ -18,6 +18,12 @@ import PageContentLayer from './PageContentLayer'
 import ReaderColorFilters from './ReaderColorFilters'
 import { detectColorPage } from './color-page'
 import {
+  PAGE_TURN_DURATION_MS,
+  type PageTurnEffect,
+  type PageTurnTransition,
+} from './page-turn'
+import { canAnimatePageTurn } from './page-turn-layout'
+import {
   getReaderBackgroundColor,
   type InkColorTheme,
   type PageBackgroundTheme,
@@ -97,6 +103,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     single_page_mode,
     page_background,
     ink_color,
+    page_turn_effect,
   } = reader_settings
   const [offset_page_enabled, setOffsetPageEnabled] = useState(false)
   const [current_page_id, setCurrentPageId] = useState<ItemID | null>(null)
@@ -110,8 +117,14 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const [direction_saving, setDirectionSaving] = useState(false)
   const [direction_error, setDirectionError] = useState<unknown>(null)
   const [mono_pages, setMonoPages] = useState<Set<ItemID>>(() => new Set())
+  const [page_turn, setPageTurn] = useState<PageTurnTransition | null>(null)
   const direction_saving_ref = useRef(false)
   const analyzed_pages_ref = useRef<Map<ItemID, boolean>>(new Map())
+  const page_turn_ref = useRef<PageTurnTransition | null>(null)
+  const prefers_reduced_motion = useMemo(() => (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ), [])
 
   const direction = page_direction ?? 'rtl'
 
@@ -144,6 +157,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
 
   const setInkColor = useCallback((next: InkColorTheme) => {
     setReaderSettings(prev => ({ ...prev, ink_color: next }))
+  }, [])
+
+  const setPageTurnEffect = useCallback((next: PageTurnEffect) => {
+    setReaderSettings(prev => ({ ...prev, page_turn_effect: next }))
   }, [])
 
   const isMonoPage = useCallback((item_id: ItemID): boolean => (
@@ -639,23 +656,76 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     }
   }, [])
 
+  const finishPageTurn = useCallback(() => {
+    const turn = page_turn_ref.current
+    if (turn === null) {
+      return
+    }
+    page_turn_ref.current = null
+    const target_page = images[turn.to.start]
+    if (target_page !== undefined) {
+      setCurrentPage(target_page.id, true)
+    }
+    setPageTurn(null)
+  }, [images, setCurrentPage])
+
+  useEffect(() => {
+    if (page_turn === null) {
+      return
+    }
+    const timer = window.setTimeout(
+      finishPageTurn,
+      PAGE_TURN_DURATION_MS + 180,
+    )
+    return () => window.clearTimeout(timer)
+  }, [page_turn, finishPageTurn])
+
+  useEffect(() => {
+    if (mode !== 'page' && page_turn !== null) {
+      finishPageTurn()
+    }
+  }, [mode, page_turn, finishPageTurn])
+
   const turnPage = useCallback((delta: -1 | 1) => {
     if (images.length === 0) {
       return
     }
 
     if (mode === 'page') {
-      if (active_spread_index < 0) {
+      if (page_turn_ref.current !== null || active_spread_index < 0) {
         return
       }
       const target = spreads[active_spread_index + delta]
-      if (target === undefined) {
+      if (target === undefined || active_spread === undefined) {
         return
       }
-      const target_page = images[target.start]
-      if (target_page !== undefined) {
-        setCurrentPage(target_page.id, true)
+      const effect: PageTurnEffect = prefers_reduced_motion
+        ? 'none'
+        : page_turn_effect
+      if (effect === 'none') {
+        const target_page = images[target.start]
+        if (target_page !== undefined) {
+          setCurrentPage(target_page.id, true)
+        }
+        return
       }
+
+      if (!canAnimatePageTurn(active_spread, target, direction)) {
+        const target_page = images[target.start]
+        if (target_page !== undefined) {
+          setCurrentPage(target_page.id, true)
+        }
+        return
+      }
+
+      const transition: PageTurnTransition = {
+        from: active_spread,
+        to: target,
+        effect,
+        delta,
+      }
+      page_turn_ref.current = transition
+      setPageTurn(transition)
       return
     }
 
@@ -669,10 +739,15 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     setCurrentPage(target_page.id, true)
     window.requestAnimationFrame(() => scrollToPage(target_page.id))
   }, [
+    active_spread,
     active_spread_index,
     current_page_index,
+    direction,
     images,
     mode,
+    page_turn,
+    page_turn_effect,
+    prefers_reduced_motion,
     scrollToPage,
     setCurrentPage,
     spreads,
@@ -820,12 +895,14 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
           ) : (
             <PageContentLayer
               spread={active_spread}
+              page_turn={page_turn}
               images={images}
               direction={direction}
               page_background={page_background}
               ink_color={ink_color}
               is_mono_page={isMonoPage}
               on_page_load={analyzePageColor}
+              on_page_turn_end={finishPageTurn}
               on_turn_page={turnPage}
             />
           )
@@ -845,6 +922,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
         direction_saving={direction_saving}
         page_background={page_background}
         ink_color={ink_color}
+        page_turn_effect={page_turn_effect}
         on_mode_change={setMode}
         on_toggle_single_page={toggleSinglePageMode}
         on_toggle_offset_page={toggleOffsetPage}
@@ -853,6 +931,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
         }}
         on_page_background_change={setPageBackground}
         on_ink_color_change={setInkColor}
+        on_page_turn_effect_change={setPageTurnEffect}
         on_exit={requestClose}
       />
 
