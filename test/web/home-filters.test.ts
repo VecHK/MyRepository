@@ -41,6 +41,18 @@ test('want-read filters use tag-name contains for all labels', () => {
   expect(HOME_WANT_READ_TAG_NAMES).toContain('reading')
 })
 
+test('want-read filters exclude status/Viewed', () => {
+  const groups = buildWantReadFilters()
+  expect(groups[1]).toMatchObject({
+    logic: 'and',
+    rules: [{
+      name: '__tagname_equal',
+      input: 'status/Viewed',
+      invert: true,
+    }],
+  })
+})
+
 test('featured author filters include every rank', () => {
   const groups = buildFeaturedAuthorFilters(tagID(12))
   expect(groups[0].rules[0]).toMatchObject({

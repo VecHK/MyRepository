@@ -72,6 +72,16 @@ export function buildWantReadFilters(): FilterGroup[] {
         invert: false,
       })),
     },
+    {
+      invert: false,
+      logic: 'and',
+      rules: [{
+        name: '__tagname_equal' as const,
+        input: 'status/Viewed',
+        logic: 'and' as const,
+        invert: true,
+      }],
+    },
     buildQueryViewExclusion(),
   ]
 }

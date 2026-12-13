@@ -822,7 +822,7 @@
   top: 0;
   left: 0;
   right: 0;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
 }
 
@@ -852,29 +852,51 @@
 }
 
 .book-texture-crop-band.is-spine {
-  border-left: 1px solid rgba(255, 185, 40, 0.95);
-  border-right: 1px solid rgba(255, 185, 40, 0.95);
   background: rgba(255, 185, 40, 0.18);
 }
 
-.book-texture-crop-bands::before,
-.book-texture-crop-bands::after {
+.book-texture-crop-spine-body {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.book-texture-crop-spine-guide,
+.book-texture-crop-face-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 1px;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.book-texture-crop-spine-guide::before,
+.book-texture-crop-face-guide::before {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 2;
-  width: 1px;
+  left: -6px;
+  width: 13px;
+}
+
+.book-texture-crop-spine-guide {
+  background: rgba(255, 185, 40, 0.95);
+}
+
+.book-texture-crop-face-guide {
   background: rgba(64, 145, 255, 0.95);
-  pointer-events: none;
 }
 
-.book-texture-crop-bands::before {
-  left: 0;
-}
-
-.book-texture-crop-bands::after {
-  right: 0;
+.book-texture-crop-face-guide.is-right {
+  transform: translateX(-1px);
 }
 
 .book-texture-no-spine-note,

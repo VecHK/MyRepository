@@ -47,6 +47,22 @@ type CropDraft = {
   crop: NormalizedCrop
 }
 
+type CropDragKind =
+  | 'center'
+  | 'spine-left'
+  | 'spine-right'
+  | 'face-left'
+  | 'face-right'
+
+type CropDrag = {
+  kind: CropDragKind
+  start_x: number
+  overlay_width: number
+  center_x: number
+  spine_width: number
+  face_width: number
+}
+
 const FULL_CROP: NormalizedCrop = { x: 0, y: 0, width: 1, height: 1 }
 const SOURCE_STRIP_HEIGHT = 220
 const SOURCE_PLUS_WIDTH = 84
@@ -526,6 +542,8 @@ export default function BookTextureDialog({
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const source_scroll_ref = useRef<HTMLDivElement>(null)
+  const crop_overlay_ref = useRef<HTMLDivElement>(null)
+  const crop_drag_ref = useRef<CropDrag | null>(null)
   const [source_strip_width, setSourceStripWidth] = useState(0)
 
   useEffect(() => {
@@ -682,14 +700,22 @@ export default function BookTextureDialog({
     face_width,
   }), [center_x, spine_width, face_width])
 
-  const crop_bands = useMemo(() => {
+  const crop_geometry = useMemo(() => {
     if (mode === 'no-spine') {
-      return []
+      return null
     }
     const spine_start = clamp(center_x - spine_width / 2, 0, 1)
     const spine_end = clamp(center_x + spine_width / 2, 0, 1)
     const left_start = clamp(spine_start - face_width, 0, 1)
     const right_end = clamp(spine_end + face_width, 0, 1)
+    return { spine_start, spine_end, left_start, right_end }
+  }, [center_x, face_width, mode, spine_width])
+
+  const crop_bands = useMemo(() => {
+    if (crop_geometry === null) {
+      return []
+    }
+    const { spine_start, spine_end, left_start, right_end } = crop_geometry
     const bands: Array<{ key: string, label: string, left: number, width: number }> = []
     if (direction === 'rtl') {
       bands.push({ key: 'left', label: '正面', left: left_start, width: spine_start - left_start })
@@ -705,7 +731,59 @@ export default function BookTextureDialog({
       bands.push({ key: 'right', label: '正面', left: spine_end, width: right_end - spine_end })
     }
     return bands.filter(band => band.width > 0.0001)
-  }, [center_x, direction, face_width, mode, spine_width])
+  }, [crop_geometry, direction, mode])
+
+  function startCropDrag(
+    event: React.PointerEvent<HTMLDivElement>,
+    kind: CropDragKind,
+  ) {
+    const overlay = crop_overlay_ref.current
+    if (overlay === null || crop_geometry === null) {
+      return
+    }
+    crop_drag_ref.current = {
+      kind,
+      start_x: event.clientX,
+      overlay_width: overlay.getBoundingClientRect().width,
+      center_x,
+      spine_width,
+      face_width,
+    }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  function moveCropDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = crop_drag_ref.current
+    if (drag === null || drag.overlay_width <= 0) {
+      return
+    }
+    const dx = (event.clientX - drag.start_x) / drag.overlay_width
+    if (drag.kind === 'center') {
+      const half = drag.spine_width / 2
+      setCenterX(clamp(drag.center_x + dx, half, 1 - half))
+      return
+    }
+    if (drag.kind === 'spine-left' || drag.kind === 'spine-right') {
+      const start_left = drag.center_x - drag.spine_width / 2
+      const start_right = drag.center_x + drag.spine_width / 2
+      const next_width = drag.kind === 'spine-left'
+        ? clamp((drag.center_x - (start_left + dx)) * 2, 0.01, 0.3)
+        : clamp(((start_right + dx) - drag.center_x) * 2, 0.01, 0.3)
+      setSpineWidth(next_width)
+      return
+    }
+    if (drag.kind === 'face-left') {
+      setFaceWidth(clamp(drag.face_width - dx, 0.01, 0.6))
+    } else {
+      setFaceWidth(clamp(drag.face_width + dx, 0.01, 0.6))
+    }
+  }
+
+  function endCropDrag() {
+    crop_drag_ref.current = null
+  }
 
   async function save() {
     if (selected.length === 0) {
@@ -878,8 +956,12 @@ export default function BookTextureDialog({
                     )}
                     {step === 'crop' && mode !== 'no-spine' && (
                       <div
+                        ref={crop_overlay_ref}
                         className="book-texture-crop-bands"
                         style={{ height: `${source_strip_height}px` }}
+                        onPointerMove={moveCropDrag}
+                        onPointerUp={endCropDrag}
+                        onPointerCancel={endCropDrag}
                       >
                         {crop_bands.map(band => (
                           <div
@@ -893,6 +975,43 @@ export default function BookTextureDialog({
                             <span>{band.label}</span>
                           </div>
                         ))}
+                        {crop_geometry !== null && (
+                          <>
+                            <div
+                              className="book-texture-crop-spine-body"
+                              style={{
+                                left: `${crop_geometry.spine_start * 100}%`,
+                                width: `${(crop_geometry.spine_end - crop_geometry.spine_start) * 100}%`,
+                              }}
+                              title="拖动调整中线位置"
+                              onPointerDown={event => startCropDrag(event, 'center')}
+                            />
+                            <div
+                              className="book-texture-crop-spine-guide is-left"
+                              style={{ left: `${crop_geometry.spine_start * 100}%` }}
+                              title="拖动调整书脊宽度"
+                              onPointerDown={event => startCropDrag(event, 'spine-left')}
+                            />
+                            <div
+                              className="book-texture-crop-spine-guide is-right"
+                              style={{ left: `${crop_geometry.spine_end * 100}%` }}
+                              title="拖动调整书脊宽度"
+                              onPointerDown={event => startCropDrag(event, 'spine-right')}
+                            />
+                            <div
+                              className="book-texture-crop-face-guide is-left"
+                              style={{ left: `${crop_geometry.left_start * 100}%` }}
+                              title="拖动调整书面宽度"
+                              onPointerDown={event => startCropDrag(event, 'face-left')}
+                            />
+                            <div
+                              className="book-texture-crop-face-guide is-right"
+                              style={{ left: `${crop_geometry.right_end * 100}%` }}
+                              title="拖动调整书面宽度"
+                              onPointerDown={event => startCropDrag(event, 'face-right')}
+                            />
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
