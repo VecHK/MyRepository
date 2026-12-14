@@ -44,16 +44,23 @@ function HomeRackLayers({ has_bottom }: { has_bottom: boolean }) {
 export default function HomeRackShelf({
   state,
   onOpen,
+  title = '同人志',
+  subtitle = 'has_multi_original / type/doujinshi',
+  hide_header,
 }: {
   state: HomeShelfState
   onOpen: (item: Item, event: CoverClickEvent) => void
+  title?: string
+  subtitle?: string
+  hide_header?: boolean
 }) {
   return (
     <HomeShelf
-      title="同人志"
-      subtitle="has_multi_original / type/doujinshi"
+      title={title}
+      subtitle={subtitle}
       state={state}
       onOpen={onOpen}
+      hide_header={hide_header}
       scroll_class="home-rack-scroll"
       overlay={<HomeRackLayers has_bottom={state.items.length > 1} />}
       render_items={items => <HomeRackRows items={items} onOpen={onOpen} />}

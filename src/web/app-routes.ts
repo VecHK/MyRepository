@@ -8,6 +8,7 @@ import {
 
 export type AppBaseRoute =
   | { kind: 'home' }
+  | { kind: 'viewed' }
   | { kind: 'rank', rank: RankValue }
   | { kind: 'query', view_id: ItemID }
 
@@ -51,6 +52,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'home') {
     return '/home'
   }
+  if (base.kind === 'viewed') {
+    return '/viewed'
+  }
   if (base.kind === 'rank') {
     return '/rank'
   }
@@ -69,6 +73,9 @@ export function buildMangaViewerPath(
 function parseBase(value: string, search: string): AppBaseRoute | null {
   if (value === '/home') {
     return { kind: 'home' }
+  }
+  if (value === '/viewed') {
+    return { kind: 'viewed' }
   }
   if (value === '/rank') {
     return { kind: 'rank', rank: getRankFromSearch(search) }
@@ -102,6 +109,17 @@ export function parseAppRoute(
       : {
           kind: 'route',
           route: { base: { kind: 'home' }, manga_item_id },
+        }
+  }
+
+  const viewed_manga = path.match(/^\/viewed\/manga-viewer\/([^/]+)$/)
+  if (viewed_manga !== null) {
+    const manga_item_id = parseItemId(viewed_manga[1])
+    return manga_item_id === null
+      ? { kind: 'invalid-manga', base: { kind: 'viewed' } }
+      : {
+          kind: 'route',
+          route: { base: { kind: 'viewed' }, manga_item_id },
         }
   }
 
@@ -140,6 +158,7 @@ export function parseAppRoute(
 
   if (
     path === '/home/manga-viewer' ||
+    path === '/viewed/manga-viewer' ||
     path === '/rank/manga-viewer' ||
     path === '/query/manga-viewer'
   ) {

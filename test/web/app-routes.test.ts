@@ -8,6 +8,10 @@ import {
 } from '../../src/web/app-routes'
 
 test('parses base routes', () => {
+  expect(parseAppRoute('/viewed', '')).toEqual({
+    kind: 'route',
+    route: { base: { kind: 'viewed' }, manga_item_id: null },
+  })
   expect(parseAppRoute('/home', '')).toEqual({
     kind: 'route',
     route: { base: { kind: 'home' }, manga_item_id: null },
@@ -36,6 +40,13 @@ test('parses nested manga viewer routes', () => {
       manga_item_id: itemID(867),
     },
   })
+  expect(parseAppRoute('/viewed/manga-viewer/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'viewed' },
+      manga_item_id: itemID(867),
+    },
+  })
   expect(parseAppRoute('/rank/manga-viewer/867', '?rank=%F0%9F%92%98')).toEqual({
     kind: 'route',
     route: {
@@ -61,6 +72,10 @@ test('handles root, query index, trailing slash and invalid routes', () => {
   })
   expect(parseAppRoute('/unknown', '')).toEqual({ kind: 'invalid' })
   expect(parseAppRoute('/query/not-a-number', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/viewed/manga-viewer/oops', '')).toEqual({
+    kind: 'invalid-manga',
+    base: { kind: 'viewed' },
+  })
   expect(parseAppRoute('/query/865/manga-viewer/oops', '')).toEqual({
     kind: 'invalid-manga',
     base: { kind: 'query', view_id: itemID(865) },

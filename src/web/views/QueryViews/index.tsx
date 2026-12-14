@@ -12,6 +12,7 @@ type Props = {
   loading: boolean
   on_select_view: (view_id: ItemID) => void
   on_select_home: () => void
+  on_select_viewed: () => void
   on_select_rank: () => void
   on_add_view: () => void
   on_delete_view: (view: QueryView) => void
@@ -136,6 +137,7 @@ export default function QueryViews({
   loading,
   on_select_view,
   on_select_home,
+  on_select_viewed,
   on_select_rank,
   on_add_view,
   on_delete_view,
@@ -150,6 +152,12 @@ export default function QueryViews({
           active={active_query.kind === 'home'}
           deletable={false}
           on_select={on_select_home}
+        />
+        <QueryViewRow
+          name="已读"
+          active={active_query.kind === 'viewed'}
+          deletable={false}
+          on_select={on_select_viewed}
         />
         <QueryViewRow
           name="依作者Rank查询"

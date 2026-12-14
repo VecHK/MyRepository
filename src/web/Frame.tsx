@@ -30,6 +30,7 @@ import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-textu
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
+import ViewedView from './views/Viewed'
 import {
   buildBasePath,
   buildMangaViewerPath,
@@ -267,6 +268,9 @@ function FrameContent({
     if (route_kind === 'home') {
       return { kind: 'home' }
     }
+    if (route_kind === 'viewed') {
+      return { kind: 'viewed' }
+    }
     if (route_kind === 'rank' && rank_value !== null) {
       return { kind: 'rank', rank: rank_value }
     }
@@ -391,7 +395,7 @@ function FrameContent({
     if (!listing_ready) {
       return
     }
-    if (active_query.kind === 'home') {
+    if (active_query.kind === 'home' || active_query.kind === 'viewed') {
       loading_ref.current = false
       setLoading(false)
       return
@@ -436,7 +440,11 @@ function FrameContent({
       if (!listing_ready || loading_ref.current) {
         return
       }
-      if (active_query.kind === 'rank' || active_query.kind === 'home') {
+      if (
+        active_query.kind === 'rank' ||
+        active_query.kind === 'home' ||
+        active_query.kind === 'viewed'
+      ) {
         return
       }
 
@@ -717,6 +725,12 @@ function FrameContent({
         flushViewSave()
         navigate('/home')
       }}
+      on_select_viewed={() => {
+        if (active_query.kind !== 'viewed') {
+          flushViewSave()
+          navigate('/viewed')
+        }
+      }}
       on_select_rank={() => {
         if (active_query.kind !== 'rank') {
           flushViewSave()
@@ -798,11 +812,18 @@ function FrameContent({
             <HomeView
               query_views={views}
               onOpenItem={openItemCover}
-              onSetupBookTexture={setBookTextureItem}
               refresh_key={home_refresh_key}
             />
           )
-          : (
+          : active_query.kind === 'viewed'
+            ? (
+              <ViewedView
+                onOpenItem={openItemCover}
+                onSetupBookTexture={setBookTextureItem}
+                refresh_key={home_refresh_key}
+              />
+            )
+            : (
         <MainView
           items={items}
           selected={selected_ids}

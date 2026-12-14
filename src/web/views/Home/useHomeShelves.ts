@@ -3,20 +3,16 @@ import { useEffect, useState } from 'react'
 import { parseRawItems } from 'server/core/Item'
 import type { Item, Item_raw } from 'server/core/Item'
 import type { FilterGroup, ItemIndexedField } from 'server/core/ItemPool'
-import type { TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 import { buildServerFilterGroups } from '../ListingBar/filter-data'
-import { BOOKSHELF_TAG_NAME } from '../Bookshelf/book-texture'
 import type { QueryView } from '../QueryViews/query-view-data'
 import { buildRankedMangaFilters, buildQueryViewExclusion } from '../RankQuery/query'
 import {
   buildDoujinshiFilters,
   buildFeaturedAuthorFilters,
-  buildReadedShelfFilters,
   buildWantReadFilters,
   HOME_WANT_READ_SORT_VALUES,
 } from './home-filters'
-import { getHomeDateRange, type HomePeriod } from './home-date-range'
 import type { HomeWantReadSort } from './home-preferences'
 
 export type HomeShelfState = {
@@ -35,29 +31,6 @@ const loading_state = (): HomeShelfState => ({
   error: null,
 })
 
-let bookshelf_tag_id: TagID | null = null
-let bookshelf_tag_promise: Promise<TagID> | null = null
-
-async function getBookshelfTagID(): Promise<TagID> {
-  if (bookshelf_tag_id !== null) {
-    return bookshelf_tag_id
-  }
-  if (bookshelf_tag_promise === null) {
-    bookshelf_tag_promise = requestAction(
-      'getTagIfNoexistsWillCreateIt',
-      BOOKSHELF_TAG_NAME,
-    ).then(tag => {
-      bookshelf_tag_id = tag.id
-      bookshelf_tag_promise = null
-      return tag.id
-    }).catch(error => {
-      bookshelf_tag_promise = null
-      throw error
-    })
-  }
-  return bookshelf_tag_promise
-}
-
 async function loadListing(
   filter_groups: FilterGroup[],
   sort_by: ItemIndexedField,
@@ -75,18 +48,15 @@ async function loadListing(
 
 export function useHomeShelves({
   views,
-  period,
   want_read_sort,
   refresh_key = 0,
 }: {
   views: QueryView[]
-  period: HomePeriod
   want_read_sort: HomeWantReadSort
   refresh_key?: number
 }) {
   const [want_read, setWantRead] = useState<HomeShelfState>(loading_state)
   const [featured, setFeatured] = useState<HomeShelfState>(loading_state)
-  const [bookshelf, setBookshelf] = useState<HomeShelfState>(loading_state)
   const [doujinshi, setDoujinshi] = useState<HomeShelfState>(loading_state)
   const [custom, setCustom] = useState<HomeCustomShelfState[]>([])
 
@@ -149,31 +119,6 @@ export function useHomeShelves({
       active = false
     }
   }, [refresh_key])
-
-  useEffect(() => {
-    let active = true
-    setBookshelf(prev => ({ ...prev, loading: true, error: null }))
-    ;(async () => {
-      const tag_id = await getBookshelfTagID()
-      return loadListing(
-        buildReadedShelfFilters(getHomeDateRange(period), tag_id),
-        'update_date',
-        true,
-        50,
-      )
-    })().then(items => {
-      if (active) {
-        setBookshelf({ items, loading: false, error: null })
-      }
-    }).catch(error => {
-      if (active) {
-        setBookshelf(prev => ({ ...prev, loading: false, error }))
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [period, views, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -249,7 +194,6 @@ export function useHomeShelves({
   return {
     want_read,
     featured,
-    bookshelf,
     doujinshi,
     custom,
   }

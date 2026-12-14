@@ -1,0 +1,86 @@
+import {
+  buildViewedMagazineFilters,
+  buildViewedSpineFilters,
+  VIEWED_TAG_NAME,
+} from '../../src/web/views/Viewed/viewed-filters'
+
+const range = {
+  start_date: '2026-12-01T00:00:00.000Z',
+  end_date: '2026-12-31T23:59:59.999Z',
+}
+
+test('viewed base filters use date range, multi-original and status/Viewed', () => {
+  expect(VIEWED_TAG_NAME).toBe('status/Viewed')
+  const base = {
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'date_range',
+      input: {
+        field: 'update_date',
+        ...range,
+      },
+      logic: 'and',
+      invert: false,
+    }, {
+      name: 'has_multi_original',
+      input: null,
+      logic: 'and',
+      invert: false,
+    }, {
+      name: '__tagname_equal',
+      input: 'status/Viewed',
+      logic: 'and',
+      invert: false,
+    }],
+  }
+  expect(buildViewedMagazineFilters(range)[0]).toEqual(base)
+  expect(buildViewedSpineFilters(range)[0]).toEqual(base)
+})
+
+test('viewed magazine filters match no-spine texture or missing texture', () => {
+  const groups = buildViewedMagazineFilters(range)
+  expect(groups[1]).toEqual({
+    invert: false,
+    logic: 'or',
+    rules: [{
+      name: 'attribute_object_match',
+      input: {
+        attr_name: 'book_texture',
+        match: { mode: 'no-spine' },
+      },
+      logic: 'or',
+      invert: false,
+    }, {
+      name: 'attribute_exists',
+      input: 'book_texture',
+      logic: 'or',
+      invert: true,
+    }],
+  })
+})
+
+test('viewed spine filters match complete or spine-no-back textures', () => {
+  const groups = buildViewedSpineFilters(range)
+  expect(groups[1]).toEqual({
+    invert: false,
+    logic: 'or',
+    rules: [{
+      name: 'attribute_object_match',
+      input: {
+        attr_name: 'book_texture',
+        match: { mode: 'complete' },
+      },
+      logic: 'or',
+      invert: false,
+    }, {
+      name: 'attribute_object_match',
+      input: {
+        attr_name: 'book_texture',
+        match: { mode: 'spine-no-back' },
+      },
+      logic: 'or',
+      invert: false,
+    }],
+  })
+})

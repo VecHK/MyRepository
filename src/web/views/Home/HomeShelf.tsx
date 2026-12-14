@@ -21,6 +21,7 @@ export default function HomeShelf({
   scroll_class,
   shelf_board,
   overlay,
+  hide_header,
 }: {
   title: string
   subtitle?: string
@@ -31,6 +32,7 @@ export default function HomeShelf({
   scroll_class?: string
   shelf_board?: boolean
   overlay?: ReactNode
+  hide_header?: boolean
 }) {
   const scroll_ref = useRef<HTMLDivElement>(null)
   const [can_scroll_left, setCanScrollLeft] = useState(false)
@@ -75,15 +77,17 @@ export default function HomeShelf({
 
   return (
     <section className="home-shelf">
-      <div className="home-shelf-header">
-        <div>
-          <h2>{title}</h2>
-          {subtitle !== undefined && <p>{subtitle}</p>}
+      {hide_header !== true && (
+        <div className="home-shelf-header">
+          <div>
+            <h2>{title}</h2>
+            {subtitle !== undefined && <p>{subtitle}</p>}
+          </div>
+          {controls !== undefined && (
+            <div className="home-shelf-controls">{controls}</div>
+          )}
         </div>
-        {controls !== undefined && (
-          <div className="home-shelf-controls">{controls}</div>
-        )}
-      </div>
+      )}
 
       {
         state.loading
