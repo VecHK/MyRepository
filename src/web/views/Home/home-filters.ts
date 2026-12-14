@@ -7,6 +7,9 @@ import {
 import type { HomeDateRange } from './home-date-range'
 import type { HomeWantReadSort } from './home-preferences'
 
+export const READED_REQUIRED_TAG_NAME = 'type/manga'
+export const READED_EXCLUDED_ARCHIVED_TAG_NAME = 'archived'
+
 export const HOME_WANT_READ_TAG_NAMES = [
   'unread',
   'will read',
@@ -54,6 +57,16 @@ export function buildReadedShelfFilters(
         input: readed_tag_id,
         logic: 'and',
         invert: false,
+      }, {
+        name: '__tagname_equal',
+        input: READED_REQUIRED_TAG_NAME,
+        logic: 'and',
+        invert: false,
+      }, {
+        name: '__tagname_contains',
+        input: READED_EXCLUDED_ARCHIVED_TAG_NAME,
+        logic: 'and',
+        invert: true,
       }],
     },
     buildQueryViewExclusion(),

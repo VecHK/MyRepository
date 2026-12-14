@@ -26,6 +26,20 @@ test('readed shelf filters use update date and exact status/Viewed tag', () => {
     name: 'has_tag',
     input: 34,
   })
+  expect(groups[0].rules).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      name: '__tagname_equal',
+      input: 'type/manga',
+      logic: 'and',
+      invert: false,
+    }),
+    expect.objectContaining({
+      name: '__tagname_contains',
+      input: 'archived',
+      logic: 'and',
+      invert: true,
+    }),
+  ]))
   expect(groups[0].rules.some(rule => rule.name === 'attribute_exists')).toBe(false)
   expect(groups[0].rules.some(rule => (
     rule.name === '__tagname_contains' && rule.input === 'reading'
