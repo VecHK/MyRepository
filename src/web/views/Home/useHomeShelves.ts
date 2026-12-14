@@ -10,6 +10,7 @@ import { BOOKSHELF_TAG_NAME } from '../Bookshelf/book-texture'
 import type { QueryView } from '../QueryViews/query-view-data'
 import { buildRankedMangaFilters, buildQueryViewExclusion } from '../RankQuery/query'
 import {
+  buildDoujinshiFilters,
   buildFeaturedAuthorFilters,
   buildReadedShelfFilters,
   buildWantReadFilters,
@@ -86,6 +87,7 @@ export function useHomeShelves({
   const [want_read, setWantRead] = useState<HomeShelfState>(loading_state)
   const [featured, setFeatured] = useState<HomeShelfState>(loading_state)
   const [bookshelf, setBookshelf] = useState<HomeShelfState>(loading_state)
+  const [doujinshi, setDoujinshi] = useState<HomeShelfState>(loading_state)
   const [custom, setCustom] = useState<HomeCustomShelfState[]>([])
 
   useEffect(() => {
@@ -175,6 +177,28 @@ export function useHomeShelves({
 
   useEffect(() => {
     let active = true
+    setDoujinshi(prev => ({ ...prev, loading: true, error: null }))
+    loadListing(
+      buildDoujinshiFilters(),
+      'update_date',
+      true,
+      50,
+    ).then(items => {
+      if (active) {
+        setDoujinshi({ items, loading: false, error: null })
+      }
+    }).catch(error => {
+      if (active) {
+        setDoujinshi(prev => ({ ...prev, loading: false, error }))
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [refresh_key])
+
+  useEffect(() => {
+    let active = true
     const initial = views.map(view => ({
       view,
       items: [],
@@ -226,6 +250,7 @@ export function useHomeShelves({
     want_read,
     featured,
     bookshelf,
+    doujinshi,
     custom,
   }
 }

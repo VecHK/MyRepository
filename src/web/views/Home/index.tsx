@@ -24,6 +24,7 @@ import {
   type HomeWantReadSort,
 } from './home-preferences'
 import HomeShelf from './HomeShelf'
+import HomeRackShelf from './HomeRackShelf'
 import { useHomeShelves } from './useHomeShelves'
 import './index.scss'
 
@@ -58,6 +59,7 @@ export default function HomeView({
     want_read,
     featured,
     bookshelf,
+    doujinshi,
     custom,
   } = useHomeShelves({
     views: query_views,
@@ -107,6 +109,11 @@ export default function HomeView({
               onSetupTexture={onSetupBookTexture}
             />
           )}
+        />
+
+        <HomeRackShelf
+          state={doujinshi}
+          onOpen={onOpenItem}
         />
 
         <HomeShelf

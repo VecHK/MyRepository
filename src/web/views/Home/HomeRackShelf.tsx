@@ -1,0 +1,51 @@
+import type { Item } from 'server/core/Item'
+import type { CoverClickEvent } from '../Library/types'
+import HomeShelf from './HomeShelf'
+import HomeRackBook from './HomeRackBook'
+import { splitHomeRackRows } from './home-rack'
+import type { HomeShelfState } from './useHomeShelves'
+
+function HomeRackRows({
+  items,
+  onOpen,
+}: {
+  items: Item[]
+  onOpen: (item: Item, event: CoverClickEvent) => void
+}) {
+  const { top, bottom } = splitHomeRackRows(items)
+  return (
+    <div className="home-rack-rows">
+      <div className="home-rack-row is-top">
+        {top.map(item => (
+          <HomeRackBook key={item.id} item={item} onOpen={onOpen} />
+        ))}
+      </div>
+      {bottom.length > 0 && (
+        <div className="home-rack-row is-bottom">
+          {bottom.map(item => (
+            <HomeRackBook key={item.id} item={item} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function HomeRackShelf({
+  state,
+  onOpen,
+}: {
+  state: HomeShelfState
+  onOpen: (item: Item, event: CoverClickEvent) => void
+}) {
+  return (
+    <HomeShelf
+      title="同人志"
+      subtitle="has_multi_original / type/doujinshi"
+      state={state}
+      onOpen={onOpen}
+      scroll_class="home-rack-scroll"
+      render_items={items => <HomeRackRows items={items} onOpen={onOpen} />}
+    />
+  )
+}

@@ -1,6 +1,8 @@
 import { tagID } from '../../src/server/core/Tag'
 import {
+  HOME_DOUJINSHI_TAG_NAME,
   HOME_WANT_READ_TAG_NAMES,
+  buildDoujinshiFilters,
   buildFeaturedAuthorFilters,
   buildReadedShelfFilters,
   buildWantReadFilters,
@@ -77,4 +79,26 @@ test('featured author filters include every rank', () => {
   expect(groups[1].rules.map(rule => (
     rule.name === 'attribute_equal' ? rule.input.value : null
   ))).toEqual([...RANK_VALUES])
+})
+
+
+test('doujinshi shelf filters require multi-original and exact type/doujinshi', () => {
+  const groups = buildDoujinshiFilters()
+  expect(HOME_DOUJINSHI_TAG_NAME).toBe('type/doujinshi')
+  expect(groups).toHaveLength(1)
+  expect(groups[0]).toEqual({
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'has_multi_original',
+      input: null,
+      logic: 'and',
+      invert: false,
+    }, {
+      name: '__tagname_equal',
+      input: 'type/doujinshi',
+      logic: 'and',
+      invert: false,
+    }],
+  })
 })

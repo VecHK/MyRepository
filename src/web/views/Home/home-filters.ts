@@ -9,6 +9,7 @@ import type { HomeWantReadSort } from './home-preferences'
 
 export const READED_REQUIRED_TAG_NAME = 'type/manga'
 export const READED_EXCLUDED_ARCHIVED_TAG_NAME = 'archived'
+export const HOME_DOUJINSHI_TAG_NAME = 'type/doujinshi'
 
 export const HOME_WANT_READ_TAG_NAMES = [
   'unread',
@@ -125,4 +126,23 @@ export function buildFeaturedAuthorFilters(
     },
     buildQueryViewExclusion(),
   ]
+}
+
+
+export function buildDoujinshiFilters(): FilterGroup[] {
+  return [{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'has_multi_original',
+      input: null,
+      logic: 'and',
+      invert: false,
+    }, {
+      name: '__tagname_equal',
+      input: HOME_DOUJINSHI_TAG_NAME,
+      logic: 'and',
+      invert: false,
+    }],
+  }]
 }
