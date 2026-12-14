@@ -693,7 +693,8 @@
   flex: 0 1 auto;
   width: 100%;
   min-height: 120px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 4px 2px 8px;
