@@ -20,6 +20,7 @@ export default function HomeShelf({
   render_items,
   scroll_class,
   shelf_board,
+  overlay,
 }: {
   title: string
   subtitle?: string
@@ -29,6 +30,7 @@ export default function HomeShelf({
   render_items?: (items: Item[]) => ReactNode
   scroll_class?: string
   shelf_board?: boolean
+  overlay?: ReactNode
 }) {
   const scroll_ref = useRef<HTMLDivElement>(null)
   const [can_scroll_left, setCanScrollLeft] = useState(false)
@@ -91,7 +93,7 @@ export default function HomeShelf({
             : state.items.length === 0
               ? <div className="home-shelf-message">暂无项目</div>
               : (
-                <div className="home-shelf-scroll-wrap">
+                <div className={`home-shelf-scroll-wrap ${overlay !== undefined ? 'has-rack-layers' : ''}`}>
                   {shelf_board === true && <div className="bookshelf-board" aria-hidden />}
                   <button
                     type="button"
@@ -122,6 +124,7 @@ export default function HomeShelf({
                     disabled={!can_scroll_right}
                     onClick={() => scroll(1)}
                   >›</button>
+                  {overlay}
                 </div>
               )
       }

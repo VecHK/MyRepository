@@ -31,6 +31,16 @@ function HomeRackRows({
   )
 }
 
+function HomeRackLayers({ has_bottom }: { has_bottom: boolean }) {
+  return (
+    <div className="home-rack-layers" aria-hidden>
+      <div className="home-rack-bg" />
+      <div className="home-rack-row-stand is-top" />
+      {has_bottom && <div className="home-rack-row-stand is-bottom" />}
+    </div>
+  )
+}
+
 export default function HomeRackShelf({
   state,
   onOpen,
@@ -45,6 +55,7 @@ export default function HomeRackShelf({
       state={state}
       onOpen={onOpen}
       scroll_class="home-rack-scroll"
+      overlay={<HomeRackLayers has_bottom={state.items.length > 1} />}
       render_items={items => <HomeRackRows items={items} onOpen={onOpen} />}
     />
   )
