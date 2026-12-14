@@ -2,7 +2,7 @@ import type { Item } from 'server/core/Item'
 import type { CoverClickEvent } from '../Library/types'
 import HomeShelf from './HomeShelf'
 import HomeRackBook from './HomeRackBook'
-import { splitHomeRackRows } from './home-rack'
+import { layoutHomeRackRows } from './home-rack'
 import type { HomeShelfState } from './useHomeShelves'
 
 function HomeRackRows({
@@ -12,7 +12,7 @@ function HomeRackRows({
   items: Item[]
   onOpen: (item: Item, event: CoverClickEvent) => void
 }) {
-  const { top, bottom } = splitHomeRackRows(items)
+  const { top, bottom } = layoutHomeRackRows(items)
   return (
     <div className="home-rack-rows">
       <div className="home-rack-row is-top">
