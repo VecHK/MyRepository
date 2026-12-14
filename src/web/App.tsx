@@ -1,4 +1,5 @@
 import React, { Component, createContext, useEffect, useState } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Signal } from 'vait'
 
 // import BgImageUrl from 'src/assets/bg.png'
@@ -6,6 +7,7 @@ import { useFailureLayout } from './components/FailureLayout'
 
 import './App.css'
 import Frame from './Frame'
+import { normalizeRouterBasename } from './app-routes'
 
 const err_sig = Signal<string>()
 
@@ -60,7 +62,13 @@ function AppInner() {
       )
     }
 
-    <Frame />
+    <BrowserRouter
+      basename={normalizeRouterBasename(import.meta.env.BASE_URL)}
+    >
+      <Routes>
+        <Route path="*" element={<Frame />} />
+      </Routes>
+    </BrowserRouter>
 
     {/* <GalleryHome /> */}
 

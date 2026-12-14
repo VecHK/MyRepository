@@ -1,0 +1,163 @@
+import { itemID } from 'server/core/Item'
+import type { ItemID } from 'server/core/Item'
+import {
+  DEFAULT_RANK,
+  isRankValue,
+  type RankValue,
+} from './views/RankQuery/query'
+
+export type AppBaseRoute =
+  | { kind: 'home' }
+  | { kind: 'rank', rank: RankValue }
+  | { kind: 'query', view_id: ItemID }
+
+export type AppRoute = {
+  base: AppBaseRoute
+  manga_item_id: ItemID | null
+}
+
+export type AppRouteParse =
+  | { kind: 'route', route: AppRoute }
+  | { kind: 'root' }
+  | { kind: 'query-index' }
+  | { kind: 'invalid-manga', base: AppBaseRoute }
+  | { kind: 'invalid' }
+
+function parseItemId(value: string): ItemID | null {
+  if (!/^\d+$/.test(value)) {
+    return null
+  }
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return null
+  }
+  return itemID(id)
+}
+
+export function getRankFromSearch(search: string): RankValue {
+  const value = new URLSearchParams(search).get('rank')
+  return isRankValue(value) ? value : DEFAULT_RANK
+}
+
+export function buildRankSearch(rank: RankValue): string {
+  return new URLSearchParams({ rank }).toString()
+}
+
+export function buildQueryViewPath(view_id: ItemID): string {
+  return `/query/${view_id}`
+}
+
+export function buildBasePath(base: AppBaseRoute): string {
+  if (base.kind === 'home') {
+    return '/home'
+  }
+  if (base.kind === 'rank') {
+    return '/rank'
+  }
+  return buildQueryViewPath(base.view_id)
+}
+
+export function buildMangaViewerPath(
+  base_path: string,
+  item_id: ItemID,
+  search = '',
+): string {
+  const path = `${base_path.replace(/\/+$/, '')}/manga-viewer/${item_id}`
+  return search.length > 0 ? `${path}${search}` : path
+}
+
+function parseBase(value: string, search: string): AppBaseRoute | null {
+  if (value === '/home') {
+    return { kind: 'home' }
+  }
+  if (value === '/rank') {
+    return { kind: 'rank', rank: getRankFromSearch(search) }
+  }
+  const query_match = value.match(/^\/query\/([^/]+)$/)
+  if (query_match !== null) {
+    const view_id = parseItemId(query_match[1])
+    return view_id === null ? null : { kind: 'query', view_id }
+  }
+  return null
+}
+
+export function parseAppRoute(
+  pathname: string,
+  search: string,
+): AppRouteParse {
+  const path = pathname.replace(/\/+$/, '') || '/'
+
+  if (path === '/') {
+    return { kind: 'root' }
+  }
+  if (path === '/query') {
+    return { kind: 'query-index' }
+  }
+
+  const home_manga = path.match(/^\/home\/manga-viewer\/([^/]+)$/)
+  if (home_manga !== null) {
+    const manga_item_id = parseItemId(home_manga[1])
+    return manga_item_id === null
+      ? { kind: 'invalid-manga', base: { kind: 'home' } }
+      : {
+          kind: 'route',
+          route: { base: { kind: 'home' }, manga_item_id },
+        }
+  }
+
+  const rank_manga = path.match(/^\/rank\/manga-viewer\/([^/]+)$/)
+  if (rank_manga !== null) {
+    const base: AppBaseRoute = {
+      kind: 'rank',
+      rank: getRankFromSearch(search),
+    }
+    const manga_item_id = parseItemId(rank_manga[1])
+    return manga_item_id === null
+      ? { kind: 'invalid-manga', base }
+      : {
+          kind: 'route',
+          route: { base, manga_item_id },
+        }
+  }
+
+  const query_manga = path.match(
+    /^\/query\/([^/]+)\/manga-viewer\/([^/]+)$/,
+  )
+  if (query_manga !== null) {
+    const view_id = parseItemId(query_manga[1])
+    if (view_id === null) {
+      return { kind: 'invalid' }
+    }
+    const base: AppBaseRoute = { kind: 'query', view_id }
+    const manga_item_id = parseItemId(query_manga[2])
+    return manga_item_id === null
+      ? { kind: 'invalid-manga', base }
+      : {
+          kind: 'route',
+          route: { base, manga_item_id },
+        }
+  }
+
+  if (
+    path === '/home/manga-viewer' ||
+    path === '/rank/manga-viewer' ||
+    path === '/query/manga-viewer'
+  ) {
+    return { kind: 'invalid' }
+  }
+
+  const base = parseBase(path, search)
+  if (base !== null) {
+    return {
+      kind: 'route',
+      route: { base, manga_item_id: null },
+    }
+  }
+
+  return { kind: 'invalid' }
+}
+
+export function normalizeRouterBasename(base_url: string): string {
+  const normalized = base_url.replace(/\/+$/, '')
+  return normalized === '' ? '/' : normalized
+}

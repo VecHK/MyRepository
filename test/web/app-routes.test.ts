@@ -1,0 +1,82 @@
+import { itemID } from '../../src/server/core/Item'
+import {
+  buildMangaViewerPath,
+  buildQueryViewPath,
+  getRankFromSearch,
+  normalizeRouterBasename,
+  parseAppRoute,
+} from '../../src/web/app-routes'
+
+test('parses base routes', () => {
+  expect(parseAppRoute('/home', '')).toEqual({
+    kind: 'route',
+    route: { base: { kind: 'home' }, manga_item_id: null },
+  })
+  expect(parseAppRoute('/rank', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'rank', rank: '💘💘💘' },
+      manga_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/query/865', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'query', view_id: itemID(865) },
+      manga_item_id: null,
+    },
+  })
+})
+
+test('parses nested manga viewer routes', () => {
+  expect(parseAppRoute('/home/manga-viewer/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'home' },
+      manga_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/rank/manga-viewer/867', '?rank=%F0%9F%92%98')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'rank', rank: '💘' },
+      manga_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/query/865/manga-viewer/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'query', view_id: itemID(865) },
+      manga_item_id: itemID(867),
+    },
+  })
+})
+
+test('handles root, query index, trailing slash and invalid routes', () => {
+  expect(parseAppRoute('/', '')).toEqual({ kind: 'root' })
+  expect(parseAppRoute('/query', '')).toEqual({ kind: 'query-index' })
+  expect(parseAppRoute('/home/', '')).toMatchObject({
+    kind: 'route',
+    route: { base: { kind: 'home' } },
+  })
+  expect(parseAppRoute('/unknown', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/query/not-a-number', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/query/865/manga-viewer/oops', '')).toEqual({
+    kind: 'invalid-manga',
+    base: { kind: 'query', view_id: itemID(865) },
+  })
+})
+
+test('builds paths and normalizes rank/base URL', () => {
+  expect(buildQueryViewPath(itemID(865))).toBe('/query/865')
+  expect(buildMangaViewerPath('/query/865', itemID(867))).toBe(
+    '/query/865/manga-viewer/867',
+  )
+  expect(buildMangaViewerPath('/rank', itemID(867), '?rank=%F0%9F%92%98')).toBe(
+    '/rank/manga-viewer/867?rank=%F0%9F%92%98',
+  )
+  expect(getRankFromSearch('')).toBe('💘💘💘')
+  expect(getRankFromSearch('?rank=invalid')).toBe('💘💘💘')
+  expect(normalizeRouterBasename('/')).toBe('/')
+  expect(normalizeRouterBasename('/app/')).toBe('/app')
+})

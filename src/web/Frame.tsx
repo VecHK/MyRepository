@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
 import { fileId2Url, requestAction } from './api/action'
@@ -9,7 +10,7 @@ import Loading from './components/Loading'
 import type { CoverClickEvent } from './views/Library/types'
 import PhotoDetail, { Detail } from './components/Detail'
 import { findListByProperty } from './utils/common'
-import MangaViewer, { MangaViewerDetail } from './components/MangaViewer'
+import MangaViewer from './components/MangaViewer'
 import QueryViews from './views/QueryViews'
 import { useQueryViews } from './views/QueryViews/useQueryViews'
 import { RankQueryBar } from './views/RankQuery'
@@ -29,6 +30,15 @@ import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-textu
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
+import {
+  buildBasePath,
+  buildMangaViewerPath,
+  buildQueryViewPath,
+  buildRankSearch,
+  getRankFromSearch,
+  parseAppRoute,
+  type AppRoute,
+} from './app-routes'
 
 async function rankItems(rank: RankValue) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
@@ -220,12 +230,20 @@ function useMyFetching<Data>(
   return [data, error, loading, setData] as const
 }
 
-export default function Frame() {
+type QueryViewsState = ReturnType<typeof useQueryViews>
+
+function FrameContent({
+  route,
+  query_views,
+}: {
+  route: AppRoute
+  query_views: QueryViewsState
+}) {
   const { scroll_to_bottom_signal } = useContext(AppContext)
+  const location = useLocation()
+  const navigate = useNavigate()
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
-
-  const [active_query, setActiveQuery] = useState<FrameQuery>({ kind: 'home' })
 
   const [limit] = useState(50)
 
@@ -235,11 +253,31 @@ export default function Frame() {
     addView,
     updateViewListing,
     deleteView,
-  } = useQueryViews()
-  const [active_view_id, setActiveViewId] = useState<ItemID | null>(null)
+  } = query_views
+
+  const active_view_id = route.base.kind === 'query'
+    ? route.base.view_id
+    : null
   const active_view = useMemo(() => (
     views.find(view => view.id === active_view_id)
   ), [views, active_view_id])
+  const route_kind = route.base.kind
+  const rank_value = route.base.kind === 'rank' ? route.base.rank : null
+  const active_query = useMemo<FrameQuery>(() => {
+    if (route_kind === 'home') {
+      return { kind: 'home' }
+    }
+    if (route_kind === 'rank' && rank_value !== null) {
+      return { kind: 'rank', rank: rank_value }
+    }
+    return { kind: 'listing' }
+  }, [rank_value, route_kind])
+  const active_base_path = buildBasePath(route.base)
+  const manga_detail = useMemo(() => (
+    route.manga_item_id === null
+      ? null
+      : { item_id: route.manga_item_id }
+  ), [route.manga_item_id])
 
   const [
     {
@@ -255,22 +293,26 @@ export default function Frame() {
   const active_view_ref = useRef(active_view)
   const listing_data_ref = useRef(listing_data)
   const view_save_timer_ref = useRef<number | null>(null)
+  const [applied_view_id, setAppliedViewId] = useState<ItemID | null>(null)
 
   useEffect(() => {
-    if (views.length === 0) {
+    if (active_view_id === null) {
+      setAppliedViewId(null)
       return
     }
-    if (
-      active_view_id !== null &&
-      views.some(view => view.id === active_view_id)
-    ) {
+    if (active_view === undefined) {
       return
     }
+    if (applied_view_id === active_view_id) {
+      return
+    }
+    apply_listing_data(active_view.listing)
+    setAppliedViewId(active_view_id)
+  }, [active_view, active_view_id, applied_view_id, apply_listing_data])
 
-    const first_view = views[0]
-    setActiveViewId(first_view.id)
-    apply_listing_data(first_view.listing)
-  }, [active_view_id, apply_listing_data, views])
+  const listing_ready = (
+    active_view_id === null || applied_view_id === active_view_id
+  )
 
   const flushViewSave = useCallback(() => {
     if (view_save_timer_ref.current !== null) {
@@ -292,6 +334,14 @@ export default function Frame() {
       console.warn('保存查询视图筛选配置失败', error)
     })
   }, [updateViewListing])
+
+  useEffect(() => {
+    return () => {
+      if (active_view_id !== null) {
+        flushViewSave()
+      }
+    }
+  }, [active_view_id, flushViewSave])
 
   useEffect(() => {
     active_view_ref.current = active_view
@@ -330,7 +380,7 @@ export default function Frame() {
 
   useEffect(() => {
     setSelectedID([])
-  }, [active_query, desc, filter_groups, limit, sort_by])
+  }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
 
   const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
 
@@ -338,6 +388,9 @@ export default function Frame() {
   const [items, setItems] = useState<Item[]>([])
   const loading_ref = useRef(false)
   const refreshItems = useCallback(() => {
+    if (!listing_ready) {
+      return
+    }
     if (active_query.kind === 'home') {
       loading_ref.current = false
       setLoading(false)
@@ -372,7 +425,7 @@ export default function Frame() {
         })
       })
     }
-  }, [active_query, desc, filter_groups, limit, sort_by])
+  }, [active_query, desc, filter_groups, limit, listing_ready, sort_by])
 
   const [is_appending, setAppending] = useState(false)
 
@@ -380,7 +433,7 @@ export default function Frame() {
     const id = Date.now()
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
-      if (loading_ref.current) {
+      if (!listing_ready || loading_ref.current) {
         return
       }
       if (active_query.kind === 'rank' || active_query.kind === 'home') {
@@ -414,11 +467,13 @@ export default function Frame() {
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, desc, filter_groups, items, limit, scroll_to_bottom_signal, sort_by])
+  }, [active_query, desc, filter_groups, items, limit, listing_ready, scroll_to_bottom_signal, sort_by])
 
   useEffect(() => {
-    refreshItems()
-  }, [refreshItems])
+    if (listing_ready) {
+      refreshItems()
+    }
+  }, [listing_ready, refreshItems])
 
   const selected_items = useMemo(() => {
     return items.filter(item => {
@@ -427,7 +482,6 @@ export default function Frame() {
   }, [items, selected_ids])
 
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
-  const [manga_detail, setMangaViewer] = useState<MangaViewerDetail | null>(null)
   const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
   const [home_refresh_key, setHomeRefreshKey] = useState(0)
 
@@ -470,7 +524,11 @@ export default function Frame() {
       Promise.all(allow_tags).then(tags => {
         for (const tag of tags) {
           if (item.tags.includes(tag.id)) {
-            setMangaViewer({ item_id: item.id })
+            navigate(buildMangaViewerPath(
+              active_base_path,
+              item.id,
+              location.search,
+            ))
             return
           }
         }
@@ -490,7 +548,7 @@ export default function Frame() {
         }
       })
     }
-  }, [])
+  }, [active_base_path, location.search, navigate])
 
   const deleteSelectedItems = useCallback(async () => {
     const roots = getSelectedRootItems(items, selected_ids)
@@ -601,9 +659,7 @@ export default function Frame() {
     if (view === undefined) {
       return
     }
-    setActiveQuery({ kind: 'listing' })
-    setActiveViewId(view_id)
-    apply_listing_data(view.listing)
+    navigate(buildQueryViewPath(view.id))
   }
 
   async function addQueryView() {
@@ -620,9 +676,7 @@ export default function Frame() {
 
     try {
       const view = await addView(name, listing_data)
-      setActiveQuery({ kind: 'listing' })
-      setActiveViewId(view.id)
-      apply_listing_data(view.listing)
+      navigate(buildQueryViewPath(view.id))
     } catch (error) {
       console.error('创建查询失败', error)
       window.alert('创建查询失败')
@@ -641,8 +695,11 @@ export default function Frame() {
       }
 
       const next = remaining[0]
-      setActiveViewId(next.id)
-      apply_listing_data(next.listing)
+      if (next === undefined) {
+        navigate('/home')
+      } else {
+        navigate(buildQueryViewPath(next.id))
+      }
     } catch (error) {
       console.error('删除查询失败', error)
       window.alert('删除查询失败')
@@ -658,12 +715,12 @@ export default function Frame() {
       on_select_view={selectQueryView}
       on_select_home={() => {
         flushViewSave()
-        setActiveQuery({ kind: 'home' })
+        navigate('/home')
       }}
       on_select_rank={() => {
         if (active_query.kind !== 'rank') {
           flushViewSave()
-          setActiveQuery({ kind: 'rank', rank: DEFAULT_RANK })
+          navigate('/rank')
         }
       }}
       on_add_view={addQueryView}
@@ -674,7 +731,12 @@ export default function Frame() {
   const rank_query_bar = active_query.kind === 'rank' ? (
     <RankQueryBar
       rank={active_query.rank}
-      on_change={rank => setActiveQuery({ kind: 'rank', rank })}
+      on_change={rank => {
+        navigate({
+          pathname: '/rank',
+          search: `?${buildRankSearch(rank)}`,
+        }, { replace: true })
+      }}
     />
   ) : undefined
 
@@ -772,7 +834,10 @@ export default function Frame() {
       <MangaViewer
         detail={manga_detail}
         onCancel={() => {
-          setMangaViewer(null)
+          navigate({
+            pathname: active_base_path,
+            search: location.search,
+          }, { replace: true })
         }}
         onItemUpdated={updated => {
           setItems(prev => prev.map(current => (
@@ -800,4 +865,81 @@ export default function Frame() {
       }
     </div>
   )
+}
+
+function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
+  const location = useLocation()
+  const parsed = useMemo(() => (
+    parseAppRoute(location.pathname, location.search)
+  ), [location.pathname, location.search])
+  const first_view = query_views.views[0]
+  const first_view_path = first_view === undefined
+    ? '/home'
+    : buildQueryViewPath(first_view.id)
+  const route_view_id = (
+    parsed.kind === 'route' && parsed.route.base.kind === 'query'
+  ) ? parsed.route.base.view_id : null
+
+  if (parsed.kind === 'root') {
+    return <Navigate to="/home" replace />
+  }
+  if (
+    parsed.kind === 'query-index' ||
+    (
+      route_view_id !== null &&
+      !query_views.views.some(view => view.id === route_view_id)
+    )
+  ) {
+    return <Navigate to={first_view_path} replace />
+  }
+  if (parsed.kind === 'invalid') {
+    return <Navigate to="/home" replace />
+  }
+  if (parsed.kind === 'invalid-manga') {
+    return (
+      <Navigate
+        to={{
+          pathname: buildBasePath(parsed.base),
+          search: parsed.base.kind === 'rank' ? location.search : '',
+        }}
+        replace
+      />
+    )
+  }
+
+  const route = parsed.route
+  if (route.base.kind === 'rank') {
+    const raw_rank = new URLSearchParams(location.search).get('rank')
+    if (
+      raw_rank !== null &&
+      raw_rank !== route.base.rank &&
+      getRankFromSearch(location.search) === DEFAULT_RANK
+    ) {
+      return (
+        <Navigate
+          to={{
+            pathname: buildBasePath(route.base),
+            search: `?${buildRankSearch(DEFAULT_RANK)}`,
+          }}
+          replace
+        />
+      )
+    }
+  }
+
+  return <FrameContent route={route} query_views={query_views} />
+}
+
+export default function Frame() {
+  const query_views = useQueryViews()
+
+  if (query_views.loading) {
+    return (
+      <div className="route-loading">
+        <Loading />
+      </div>
+    )
+  }
+
+  return <FrameRouter query_views={query_views} />
 }
