@@ -308,6 +308,13 @@ function TagActionRoute(
     searchTag(find_tag_name: string) {
       return idList2Tags(tagPool(), searchTag(tagPool(), find_tag_name))
     },
+
+    getServerStatus(): { tag_count: number; item_count: number } {
+      return {
+        tag_count: tagPool().map.size,
+        item_count: itemPool().map.size,
+      }
+    },
   }
 }
 

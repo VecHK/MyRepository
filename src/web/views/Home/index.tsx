@@ -16,7 +16,7 @@ import {
   type HomeWantReadSort,
 } from './home-preferences'
 import HomeShelf from './HomeShelf'
-import HomeRackShelf from './HomeRackShelf'
+import HomeServerStatus from './HomeServerStatus'
 import { useHomeShelves } from './useHomeShelves'
 import './index.scss'
 
@@ -37,7 +37,6 @@ export default function HomeView({
   const {
     want_read,
     featured,
-    doujinshi,
     custom,
   } = useHomeShelves({
     views: query_views,
@@ -55,10 +54,7 @@ export default function HomeView({
   return (
     <LibraryTagContext.Provider value={tag_info}>
       <main className="home-view">
-        <HomeRackShelf
-          state={doujinshi}
-          onOpen={onOpenItem}
-        />
+        <HomeServerStatus />
 
         <HomeShelf
           title="打算阅读"
