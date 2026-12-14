@@ -193,7 +193,7 @@
   --home-rack-cover-height: 320px;
   --home-rack-padding-top: 6px;
   --home-rack-padding-bottom: 12px;
-  --home-rack-stand-height: 32px;
+  --home-rack-stand-height: 52px;
 }
 
 .home-shelf-scroll.home-rack-scroll {
@@ -302,6 +302,7 @@
   width: max-content;
   height: var(--home-rack-cover-height);
   position: relative;
+  clip-path: inset(-24px -24px 0 -24px);
 }
 
 .home-rack-row.is-top {
@@ -324,6 +325,8 @@
   align-items: flex-end;
   justify-content: center;
   cursor: pointer;
+  transform: perspective(1440px) rotateX(3deg);
+  transform-origin: center bottom;
 }
 
 .home-rack-book-cover img {
