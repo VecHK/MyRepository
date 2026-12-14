@@ -1,5 +1,12 @@
 import type { TagOption } from '../sidebar'
-import type { FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
+import type {
+  AttributeObjectMatch,
+  ChildCountOperator,
+  FilterGroup,
+  FilterRule,
+  FilterRuleLogic,
+  ItemDateField,
+} from '../../../server/core/ItemPool'
 
 type DefineClientFilterValue<Input> = {
   invert: boolean
@@ -24,6 +31,14 @@ export type ClientFilterRule =
     value: string,
   }> |
   DefineClientFilterRule<'attribute_exists', string> |
+  DefineClientFilterRule<'child_count', {
+    operator: ChildCountOperator,
+    value: string,
+  }> |
+  DefineClientFilterRule<'attribute_object_match', {
+    attr_name: string,
+    match: string,
+  }> |
   DefineClientFilterRule<'date_range', {
     field: ItemDateField,
     start_date: string,
@@ -61,6 +76,75 @@ export function getClientFilterValue<
 }
 
 export type { DefineClientFilterRule, DefineClientFilterValue }
+
+export const CHILD_COUNT_OPERATORS: ReadonlyArray<ChildCountOperator> = [
+  '=',
+  '<',
+  '<=',
+  '>',
+  '>=',
+]
+
+export function parseChildCountValue(value: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') {
+    return null
+  }
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null
+  }
+  return parsed
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseAttributeMatchObject(value: unknown): AttributeObjectMatch | null {
+  if (!isPlainObject(value)) {
+    return null
+  }
+  const entries = Object.entries(value)
+  if (entries.length === 0) {
+    return null
+  }
+  const result: AttributeObjectMatch = {}
+  for (const [key, field] of entries) {
+    if (
+      typeof field === 'string' ||
+      typeof field === 'boolean' ||
+      field === null
+    ) {
+      result[key] = field
+    } else if (typeof field === 'number') {
+      if (!Number.isFinite(field)) {
+        return null
+      }
+      result[key] = field
+    } else if (isPlainObject(field)) {
+      const nested = parseAttributeMatchObject(field)
+      if (nested === null) {
+        return null
+      }
+      result[key] = nested
+    } else {
+      return null
+    }
+  }
+  return result
+}
+
+export function parseAttributeMatcher(value: string): AttributeObjectMatch | null {
+  if (value.trim() === '') {
+    return null
+  }
+  try {
+    return parseAttributeMatchObject(JSON.parse(value) as unknown)
+  } catch {
+    return null
+  }
+}
 
 export function buildServerFilterGroups(
   value_table: ClientFilterValueTable,
@@ -123,6 +207,41 @@ export function buildServerFilterGroups(
         return { type: 'simple', rules: [] }
       }
       return { type: 'simple', rules: [{ ...value, name: 'attribute_exists' }] }
+    }
+    if (rule.type === 'child_count') {
+      const count_value = parseChildCountValue(value.input.value)
+      if (
+        count_value === null ||
+        !CHILD_COUNT_OPERATORS.includes(value.input.operator)
+      ) {
+        return { type: 'simple', rules: [] }
+      }
+      return {
+        type: 'simple',
+        rules: [{
+          ...value,
+          name: 'child_count',
+          input: {
+            operator: value.input.operator,
+            value: count_value,
+          },
+        }],
+      }
+    }
+    if (rule.type === 'attribute_object_match') {
+      const attr_name = value.input.attr_name.trim()
+      const match = parseAttributeMatcher(value.input.match)
+      if (attr_name === '' || match === null) {
+        return { type: 'simple', rules: [] }
+      }
+      return {
+        type: 'simple',
+        rules: [{
+          ...value,
+          name: 'attribute_object_match',
+          input: { attr_name, match },
+        }],
+      }
     }
     if (rule.type === 'date_range') {
       if (value.input.start_date === '' && value.input.end_date === '') {

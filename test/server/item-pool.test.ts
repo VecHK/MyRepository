@@ -6,6 +6,7 @@ import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '..
 import { TagID, tagID } from '../../src/server/core/Tag'
 import { timeout } from 'vait'
 import { last, partial, range } from 'ramda'
+import { FileID, constructFileID } from '../../src/server/core/File'
 import { ItemOperation, TagOperation, createForm, generateRawItems, initPlainRawItem } from './common'
 import { deleteTagAndUpdateItemsOperate } from '../../src/server/core/Pool'
 
@@ -1118,4 +1119,182 @@ test('date_range filter follows inclusive start and end bounds', () => {
   expect(ids(match('2026-01-15T12:00:00.000Z', null))).toEqual([2, 3])
   expect(ids(match(null, null))).toEqual([1, 2, 3, 4])
   expect(ids(match('not-a-date', null))).toEqual([])
+})
+
+
+test('child_count filter compares original array length', () => {
+  const [getPool, op] = ItemOperation(createItemPool([]))
+  const child1 = op(addItem, createForm({}))
+  const child2 = op(addItem, createForm({}))
+  const child3 = op(addItem, createForm({}))
+  const empty = op(addItem, createForm({ original: [] }))
+  const one = op(addItem, createForm({ original: [child1.id] }))
+  const three = op(addItem, createForm({
+    original: [child1.id, child2.id, child3.id],
+  }))
+  const single_file = op(addItem, createForm({
+    original: constructFileID(1, 'jpg'),
+  }))
+  const no_original = op(addItem, createForm({ original: null }))
+  const pool = getPool()
+
+  const predicate = (
+    operator: '<' | '<=' | '>' | '>=' | '=',
+    value: number,
+  ) => ItemFilterCond([{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'child_count',
+      input: { operator, value },
+      logic: 'and',
+      invert: false,
+    }],
+  }])
+
+  const ids = (match: (item: Item) => boolean) => (
+    idList2Items(pool, pool.index.id)
+      .filter(match)
+      .map(item => Number(item.id))
+  )
+
+  expect(ids(predicate('=', 0))).toEqual([Number(empty.id)])
+  expect(ids(predicate('=', 1))).toEqual([Number(one.id)])
+  expect(ids(predicate('>', 1))).toEqual([Number(three.id)])
+  expect(ids(predicate('>=', 1))).toEqual([Number(one.id), Number(three.id)])
+  expect(ids(predicate('<', 1))).toEqual([Number(empty.id)])
+  expect(ids(predicate('<=', 1))).toEqual([
+    Number(empty.id),
+    Number(one.id),
+  ])
+  expect(ids(predicate('=', 3))).toEqual([Number(three.id)])
+  expect(ids(predicate('>', 3))).toEqual([])
+
+  // 非数组 original 永远不满足子 item 数量比较
+  const non_array_ids = [Number(single_file.id), Number(no_original.id)]
+  for (const id of non_array_ids) {
+    expect(ids(predicate('>=', 0))).not.toContain(id)
+    expect(ids(predicate('<=', 0))).not.toContain(id)
+    expect(ids(predicate('=', 0))).not.toContain(id)
+  }
+})
+
+test('attribute_object_match recursively matches string, number, boolean and null', () => {
+  const [getPool, op] = ItemOperation(createItemPool([]))
+  const matching = op(addItem, createForm({
+    attributes: {
+      name: {
+        foo: 9,
+        label: 'foo',
+        empty: null,
+        stats: {
+          reads: 120,
+          tag: 'hot',
+          score: { value: 4 },
+        },
+        extra: true,
+      },
+    },
+  }))
+  const wrong_number = op(addItem, createForm({
+    attributes: {
+      name: { foo: 9, label: 'foo', stats: { reads: 121 } },
+    },
+  }))
+  const string_number = op(addItem, createForm({
+    attributes: { name: { foo: '9' } },
+  }))
+  const missing_null = op(addItem, createForm({
+    attributes: { name: { foo: 9 } },
+  }))
+  const root_string = op(addItem, createForm({
+    attributes: { name: 'foo' },
+  }))
+  const root_array = op(addItem, createForm({
+    attributes: { name: [9] },
+  }))
+  const pool = getPool()
+
+  const predicate = (attr_name: string, match: unknown) => ItemFilterCond([{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'attribute_object_match',
+      input: { attr_name, match } as never,
+      logic: 'and',
+      invert: false,
+    }],
+  }])
+
+  const ids = (match: (item: Item) => boolean) => (
+    idList2Items(pool, pool.index.id)
+      .filter(match)
+      .map(item => Number(item.id))
+  )
+
+  expect(ids(predicate('name', { foo: 9 }))).toEqual([
+    Number(matching.id),
+    Number(wrong_number.id),
+    Number(missing_null.id),
+  ])
+  expect(ids(predicate('name', {
+    foo: 9,
+    label: 'foo',
+    empty: null,
+    stats: { reads: 120, tag: 'hot', score: { value: 4 } },
+  }))).toEqual([Number(matching.id)])
+  expect(ids(predicate('name', { foo: 9, stats: { reads: 120 } })))
+    .toEqual([Number(matching.id)])
+  expect(ids(predicate('name', { foo: 9, label: 'bar' }))).toEqual([])
+  expect(ids(predicate('name', { empty: null }))).toEqual([Number(matching.id)])
+  expect(ids(predicate('name', { empty: null }))).not.toContain(Number(missing_null.id))
+  expect(ids(predicate('name', { foo: 9 }))).not.toContain(Number(string_number.id))
+  expect(ids(predicate('name', { foo: 9 }))).not.toContain(Number(root_string.id))
+  expect(ids(predicate('name', { foo: 9 }))).not.toContain(Number(root_array.id))
+  expect(ids(predicate('missing', { foo: 9 }))).toEqual([])
+
+  // 空 match、空嵌套、数组、boolean 叶子都不匹配
+  expect(ids(predicate('name', {}))).toEqual([])
+  expect(ids(predicate('name', { stats: {} }))).toEqual([])
+  expect(ids(predicate('name', { extra: true }))).toEqual([Number(matching.id)])
+  expect(ids(predicate('name', { extra: false }))).toEqual([])
+  expect(ids(predicate('name', { foo: true }))).toEqual([])
+  expect(ids(predicate('name', { extra: [true] }))).toEqual([])
+  expect(ids(predicate('name', { foo: 9, extra: true }))).toEqual([Number(matching.id)])
+})
+
+test('child_count and attribute_object_match reject invalid input', () => {
+  const [getPool, op] = ItemOperation(createItemPool([]))
+  const child1 = op(addItem, createForm({}))
+  const child2 = op(addItem, createForm({}))
+  const parent = op(addItem, createForm({
+    original: [child1.id, child2.id],
+    attributes: { name: { foo: 9 } },
+  }))
+  const pool = getPool()
+  const item = getItem(pool, parent.id)
+
+  const child_invalid = ItemFilterCond([{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'child_count',
+      input: { operator: '!' as never, value: 2 },
+      logic: 'and',
+      invert: false,
+    }],
+  }])
+  expect(child_invalid(item)).toBe(false)
+
+  const attr_invalid = ItemFilterCond([{
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'attribute_object_match',
+      input: { attr_name: 'name', match: null } as never,
+      logic: 'and',
+      invert: false,
+    }],
+  }])
+  expect(attr_invalid(item)).toBe(false)
 })

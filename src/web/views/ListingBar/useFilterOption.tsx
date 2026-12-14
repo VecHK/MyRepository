@@ -1,10 +1,13 @@
 import type { Tag, TagID } from '../../../server/core/Tag'
-import type { FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
+import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { TagOption } from '../sidebar'
 import { ListingOptionModal, OptionNode, optionNode } from '.'
 import {
+  CHILD_COUNT_OPERATORS,
   buildServerFilterGroups,
+  parseAttributeMatcher,
+  parseChildCountValue,
   type ClientFilterRule,
   type ClientFilterRuleType,
   type ClientFilterValue,
@@ -102,6 +105,34 @@ export default function useFilterOption(init: {
         type: 'attribute_exists',
         init_value: {
           input: '',
+          logic: 'and',
+          invert: false,
+        }
+      })
+    },
+    {
+      text: '子item数量', init: () => ({
+        id: Date.now(),
+        type: 'child_count',
+        init_value: {
+          input: {
+            operator: '=',
+            value: '',
+          },
+          logic: 'and',
+          invert: false,
+        }
+      })
+    },
+    {
+      text: '属性对象匹配', init: () => ({
+        id: Date.now(),
+        type: 'attribute_object_match',
+        init_value: {
+          input: {
+            attr_name: '',
+            match: '',
+          },
           logic: 'and',
           invert: false,
         }
@@ -291,6 +322,127 @@ export default function useFilterOption(init: {
                       updateValue(rule, { input })
                     }}
                   />
+                </div>
+              }
+            />
+          )}
+        />
+      ))
+    } else if (rule.type === 'child_count') {
+      const { input, invert } = getClientFilterValue(value_table, rule)
+      const invalid_value = parseChildCountValue(input.value) === null
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`子item数量 ${input.operator} ${input.value || '...'}`}
+          renderModal={(setModal) => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={() => {
+                removeClientRule(rule.id)
+                setModal({ open: false })
+              }}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <div>
+                  <div>
+                    算符
+                    <select
+                      value={input.operator}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            operator: event.target.value as ChildCountOperator,
+                          },
+                        })
+                      }}
+                    >
+                      {CHILD_COUNT_OPERATORS.map(operator => (
+                        <option key={operator} value={operator}>{operator}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    数量
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={input.value}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            value: event.target.value,
+                          },
+                        })
+                      }}
+                    />
+                  </div>
+                  {invalid_value && (
+                    <div className="filter-rule-error">请输入非负数字</div>
+                  )}
+                </div>
+              }
+            />
+          )}
+        />
+      ))
+    } else if (rule.type === 'attribute_object_match') {
+      const { input, invert } = getClientFilterValue(value_table, rule)
+      const parsed = parseAttributeMatcher(input.match)
+      const invalid_attr_name = input.attr_name.trim() === ''
+      const invalid_match = input.match.trim() !== '' && parsed === null
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`属性对象匹配：${input.attr_name || '...'} ${input.match}`}
+          renderModal={(setModal) => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={() => {
+                removeClientRule(rule.id)
+                setModal({ open: false })
+              }}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <div>
+                  <div>
+                    属性名
+                    <TitleFilterInput
+                      input={input.attr_name}
+                      onInputChange={attr_name => {
+                        updateValue(rule, {
+                          input: { ...input, attr_name },
+                        })
+                      }}
+                    />
+                  </div>
+                  <div>
+                    匹配对象
+                    <textarea
+                      value={input.match}
+                      placeholder={'{"foo": 9, "bar": "x", "flag": true, "baz": null}'}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            match: event.target.value,
+                          },
+                        })
+                      }}
+                    />
+                  </div>
+                  {invalid_attr_name && (
+                    <div className="filter-rule-error">请输入属性名</div>
+                  )}
+                  {invalid_match && (
+                    <div className="filter-rule-error">
+                      请输入非空 JSON 对象；值只能是 string、number、boolean、null 或嵌套对象
+                    </div>
+                  )}
+                  {input.match.trim() === '' && (
+                    <div className="filter-rule-error">请输入匹配对象</div>
+                  )}
                 </div>
               }
             />

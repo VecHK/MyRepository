@@ -1,7 +1,7 @@
 import { DefineValidator, v_isObject } from '../utils/my-validator'
 
 export type AttributeFieldName = string
-export type AttributeValueBaseType = string | number | boolean
+export type AttributeValueBaseType = string | number | boolean | null
 export type AttributeValueType =
   | AttributeValueBaseType
   | AttributeValueType[]
@@ -12,7 +12,8 @@ const isAttributeValue = (attr_value: unknown): attr_value is AttributeValueType
   if (
     typeof attr_value === 'string' ||
     typeof attr_value === 'number' ||
-    typeof attr_value === 'boolean'
+    typeof attr_value === 'boolean' ||
+    attr_value === null
   ) {
     return true
   }

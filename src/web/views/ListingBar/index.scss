@@ -46,3 +46,11 @@
   color: #c5221f;
   font-size: 12px;
 }
+
+.filter-rule-modal textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+  font-family: monospace;
+}

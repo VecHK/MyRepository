@@ -500,6 +500,22 @@ type DefineFilterRule <R = FilterRuleName, I = never>= {
   invert?: boolean
 }
 
+export type ChildCountOperator = '<' | '<=' | '>' | '>=' | '='
+
+export type ChildCountFilterInput = {
+  operator: ChildCountOperator
+  value: number
+}
+
+export type AttributeObjectMatch = {
+  [key: string]: string | number | boolean | null | AttributeObjectMatch
+}
+
+export type AttributeObjectMatchInput = {
+  attr_name: string
+  match: AttributeObjectMatch
+}
+
 export type FilterRule =
   // DefineFilterRule<'tag_contains', string> |
   // DefineFilterRule<'search', string> |
@@ -515,6 +531,8 @@ export type FilterRule =
     value: AttributeValueType
   }> |
   DefineFilterRule<'attribute_exists', AttributeFieldName> |
+  DefineFilterRule<'child_count', ChildCountFilterInput> |
+  DefineFilterRule<'attribute_object_match', AttributeObjectMatchInput> |
   DefineFilterRule<'date_range', {
     field: ItemDateField
     start_date: string | null
@@ -556,6 +574,79 @@ function compareAttribute(
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function matchAttributeObject(
+  actual: unknown,
+  match: AttributeObjectMatch,
+): boolean {
+  if (!isPlainObject(actual) || !isPlainObject(match)) {
+    return false
+  }
+  const entries = Object.entries(match)
+  if (entries.length === 0) {
+    return false
+  }
+
+  for (const [key, expected] of entries) {
+    if (!Object.prototype.hasOwnProperty.call(actual, key)) {
+      return false
+    }
+    const value = actual[key]
+    if (expected === null) {
+      if (value !== null) {
+        return false
+      }
+    } else if (typeof expected === 'string') {
+      if (typeof value !== 'string' || value !== expected) {
+        return false
+      }
+    } else if (typeof expected === 'boolean') {
+      if (typeof value !== 'boolean' || value !== expected) {
+        return false
+      }
+    } else if (typeof expected === 'number') {
+      if (
+        !Number.isFinite(expected) ||
+        typeof value !== 'number' ||
+        value !== expected
+      ) {
+        return false
+      }
+    } else if (isPlainObject(expected)) {
+      if (!matchAttributeObject(value, expected as AttributeObjectMatch)) {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
+  return true
+}
+
+function matchChildCount(
+  count: number,
+  input: ChildCountFilterInput,
+): boolean {
+  if (
+    !isPlainObject(input) ||
+    typeof input.value !== 'number' ||
+    !Number.isFinite(input.value)
+  ) {
+    return false
+  }
+  switch (input.operator) {
+    case '<': return count < input.value
+    case '<=': return count <= input.value
+    case '>': return count > input.value
+    case '>=': return count >= input.value
+    case '=': return count === input.value
+    default: return false
+  }
+}
+
 function rulePredicate(rule: FilterRule, item: Item): boolean {
   if (rule.name === 'title') {
     return item.title.includes(rule.input)
@@ -575,6 +666,23 @@ function rulePredicate(rule: FilterRule, item: Item): boolean {
     return compareAttribute(item.attributes, rule.input.name, rule.input.value)
   } else if (rule.name === 'attribute_exists') {
     return Reflect.has(item.attributes, rule.input)
+  } else if (rule.name === 'child_count') {
+    if (!Array.isArray(item.original)) {
+      return false
+    }
+    return matchChildCount(item.original.length, rule.input)
+  } else if (rule.name === 'attribute_object_match') {
+    if (
+      !isPlainObject(rule.input) ||
+      typeof rule.input.attr_name !== 'string' ||
+      !isPlainObject(rule.input.match)
+    ) {
+      return false
+    }
+    return matchAttributeObject(
+      item.attributes[rule.input.attr_name],
+      rule.input.match as AttributeObjectMatch,
+    )
   } else if (rule.name === 'date_range') {
     const { field, start_date, end_date } = rule.input
     if (start_date === null && end_date === null) {
