@@ -69,6 +69,7 @@ type CropDragKind =
 
 type CropDrag = {
   kind: CropDragKind
+  mode: DialogMode
   start_x: number
   overlay_width: number
   center_x: number
@@ -78,6 +79,16 @@ type CropDrag = {
 
 const FULL_CROP: NormalizedCrop = { x: 0, y: 0, width: 1, height: 1 }
 const RELATED_PAGE_SIZE = 200
+const FACE_WIDTH_MAX = 1
+const SPINE_WIDTH_MAX = 0.3
+
+function maxSpineWidthAtCenter(center_x: number): number {
+  return Math.min(
+    SPINE_WIDTH_MAX,
+    center_x * 2,
+    (1 - center_x) * 2,
+  )
+}
 const SOURCE_STRIP_HEIGHT = 220
 const SOURCE_PLUS_WIDTH = 84
 const SOURCE_PLUS_MARGIN = 10
@@ -624,6 +635,9 @@ export default function BookTextureDialog({
   const [face_width, setFaceWidth] = useState(0.42)
   const [picker_side, setPickerSide] = useState<PickerSide | null>(null)
   const [crop_draft, setCropDraft] = useState<CropDraft | null>(null)
+  const [crop_drag_cursor, setCropDragCursor] = useState<
+    'grabbing' | 'ew-resize' | null
+  >(null)
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const source_scroll_ref = useRef<HTMLDivElement>(null)
@@ -1003,6 +1017,19 @@ export default function BookTextureDialog({
     return bands.filter(band => band.width > 0.0001)
   }, [crop_geometry, direction, mode])
 
+  useEffect(() => {
+    if (crop_drag_cursor === null) {
+      return
+    }
+    const class_name = crop_drag_cursor === 'grabbing'
+      ? 'is-book-texture-crop-dragging'
+      : 'is-book-texture-crop-resizing'
+    document.body.classList.add(class_name)
+    return () => {
+      document.body.classList.remove(class_name)
+    }
+  }, [crop_drag_cursor])
+
   function startCropDrag(
     event: React.PointerEvent<HTMLDivElement>,
     kind: CropDragKind,
@@ -1011,8 +1038,17 @@ export default function BookTextureDialog({
     if (overlay === null || crop_geometry === null) {
       return
     }
+    setCropDragCursor(
+      kind === 'face-left' ||
+      kind === 'face-right' ||
+      kind === 'spine-left' ||
+      kind === 'spine-right'
+        ? 'ew-resize'
+        : 'grabbing',
+    )
     crop_drag_ref.current = {
       kind,
+      mode,
       start_x: event.clientX,
       overlay_width: overlay.getBoundingClientRect().width,
       center_x,
@@ -1036,23 +1072,43 @@ export default function BookTextureDialog({
       return
     }
     if (drag.kind === 'spine-left' || drag.kind === 'spine-right') {
-      const start_left = drag.center_x - drag.spine_width / 2
-      const start_right = drag.center_x + drag.spine_width / 2
+      const start_left = clamp(drag.center_x - drag.spine_width / 2, 0, 1)
+      const start_right = clamp(drag.center_x + drag.spine_width / 2, 0, 1)
+
+      if (drag.mode === 'spine-no-back') {
+        if (drag.kind === 'spine-left') {
+          const next_left = clamp(start_left + dx, 0, start_right - 0.01)
+          const next_width = clamp(start_right - next_left, 0.01, SPINE_WIDTH_MAX)
+          const final_left = start_right - next_width
+          setSpineWidth(next_width)
+          setCenterX((final_left + start_right) / 2)
+        } else {
+          const next_right = clamp(start_right + dx, start_left + 0.01, 1)
+          const next_width = clamp(next_right - start_left, 0.01, SPINE_WIDTH_MAX)
+          const final_right = start_left + next_width
+          setSpineWidth(next_width)
+          setCenterX((start_left + final_right) / 2)
+        }
+        return
+      }
+
+      const max_width = maxSpineWidthAtCenter(drag.center_x)
       const next_width = drag.kind === 'spine-left'
-        ? clamp((drag.center_x - (start_left + dx)) * 2, 0.01, 0.3)
-        : clamp(((start_right + dx) - drag.center_x) * 2, 0.01, 0.3)
+        ? clamp((drag.center_x - (start_left + dx)) * 2, 0.01, max_width)
+        : clamp(((start_right + dx) - drag.center_x) * 2, 0.01, max_width)
       setSpineWidth(next_width)
       return
     }
     if (drag.kind === 'face-left') {
-      setFaceWidth(clamp(drag.face_width - dx, 0.01, 0.6))
+      setFaceWidth(clamp(drag.face_width - dx, 0.01, FACE_WIDTH_MAX))
     } else {
-      setFaceWidth(clamp(drag.face_width + dx, 0.01, 0.6))
+      setFaceWidth(clamp(drag.face_width + dx, 0.01, FACE_WIDTH_MAX))
     }
   }
 
   function endCropDrag() {
     crop_drag_ref.current = null
+    setCropDragCursor(null)
   }
 
   async function save() {
@@ -1233,18 +1289,31 @@ export default function BookTextureDialog({
                         onPointerUp={endCropDrag}
                         onPointerCancel={endCropDrag}
                       >
-                        {crop_bands.map(band => (
-                          <div
-                            key={band.key}
-                            className={`book-texture-crop-band is-${band.key}`}
-                            style={{
-                              left: `${band.left * 100}%`,
-                              width: `${band.width * 100}%`,
-                            }}
-                          >
-                            <span>{band.label}</span>
-                          </div>
-                        ))}
+                        {crop_bands.map(band => {
+                          const face_drag_kind = (
+                            band.key === 'left' || band.key === 'right'
+                          )
+                            ? 'center'
+                            : null
+                          return (
+                            <div
+                              key={band.key}
+                              className={`book-texture-crop-band is-${band.key}`}
+                              style={{
+                                left: `${band.left * 100}%`,
+                                width: `${band.width * 100}%`,
+                              }}
+                              title={face_drag_kind === null
+                                ? undefined
+                                : '拖动调整中线位置'}
+                              onPointerDown={face_drag_kind === null
+                                ? undefined
+                                : event => startCropDrag(event, face_drag_kind)}
+                            >
+                              <span>{band.label}</span>
+                            </div>
+                          )
+                        })}
                         {crop_geometry !== null && (
                           <>
                             <div
@@ -1305,18 +1374,29 @@ export default function BookTextureDialog({
                   )
                   : (
                     <>
-                      <div className="book-texture-modes">
+                      <div
+                        className="book-texture-modes"
+                        role="radiogroup"
+                        aria-label="贴图模式"
+                      >
                         {(Object.keys(MODE_LABELS) as DialogMode[])
                           .filter(value => (
                             value !== 'no-spine' || can_use_no_spine
                           ))
                           .map(value => (
-                            <button
+                            <label
                               key={value}
-                              type="button"
                               className={mode === value ? 'active' : ''}
-                              onClick={() => setMode(value)}
-                            >{MODE_LABELS[value]}</button>
+                            >
+                              <input
+                                type="radio"
+                                name="book-texture-mode"
+                                value={value}
+                                checked={mode === value}
+                                onChange={() => setMode(value)}
+                              />
+                              {MODE_LABELS[value]}
+                            </label>
                           ))}
                       </div>
 
@@ -1336,11 +1416,17 @@ export default function BookTextureDialog({
                               中线位置 {Math.round(center_x * 100)}%
                               <input
                                 type="range"
-                                min="0"
-                                max="1"
+                                min={spine_width / 2}
+                                max={1 - spine_width / 2}
                                 step="0.001"
                                 value={center_x}
-                                onChange={event => setCenterX(Number(event.target.value))}
+                                onChange={event => {
+                                  setCenterX(clamp(
+                                    Number(event.target.value),
+                                    spine_width / 2,
+                                    1 - spine_width / 2,
+                                  ))
+                                }}
                               />
                             </label>
                             <label>
@@ -1348,10 +1434,16 @@ export default function BookTextureDialog({
                               <input
                                 type="range"
                                 min="0.01"
-                                max="0.3"
+                                max={maxSpineWidthAtCenter(center_x)}
                                 step="0.001"
                                 value={spine_width}
-                                onChange={event => setSpineWidth(Number(event.target.value))}
+                                onChange={event => {
+                                  setSpineWidth(clamp(
+                                    Number(event.target.value),
+                                    0.01,
+                                    maxSpineWidthAtCenter(center_x),
+                                  ))
+                                }}
                               />
                             </label>
                             <label>
@@ -1359,7 +1451,7 @@ export default function BookTextureDialog({
                               <input
                                 type="range"
                                 min="0.1"
-                                max="0.6"
+                                max={FACE_WIDTH_MAX}
                                 step="0.001"
                                 value={face_width}
                                 onChange={event => setFaceWidth(Number(event.target.value))}

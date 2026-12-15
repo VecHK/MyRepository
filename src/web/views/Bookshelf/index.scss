@@ -388,7 +388,10 @@
   gap: 8px;
 }
 
-.book-texture-modes button {
+.book-texture-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 8px;
@@ -396,10 +399,16 @@
   cursor: pointer;
 }
 
-.book-texture-modes button.active {
+.book-texture-modes label.active {
   border-color: #6c9bd1;
   background: #dfeaf7;
   color: #204b79;
+}
+
+.book-texture-modes input[type="radio"] {
+  margin: 0;
+  accent-color: #3a76c4;
+  cursor: pointer;
 }
 
 .book-texture-direction {
@@ -850,6 +859,9 @@
 .book-texture-crop-band.is-left,
 .book-texture-crop-band.is-right {
   background: rgba(64, 145, 255, 0.14);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
 }
 
 .book-texture-crop-band.is-spine {
@@ -862,7 +874,7 @@
   bottom: 0;
   z-index: 3;
   pointer-events: auto;
-  cursor: ew-resize;
+  cursor: grab;
   touch-action: none;
 }
 
@@ -1197,4 +1209,15 @@
 .book-texture-missing-back-note,
 .book-texture-error {
   flex: 0 0 auto;
+}
+
+
+body.is-book-texture-crop-dragging,
+body.is-book-texture-crop-dragging * {
+  cursor: grabbing !important;
+}
+
+body.is-book-texture-crop-resizing,
+body.is-book-texture-crop-resizing * {
+  cursor: ew-resize !important;
 }

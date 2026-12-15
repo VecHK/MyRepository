@@ -52,7 +52,7 @@ export default function HomeServerStatus() {
                 <strong>{status.tag_count.toLocaleString()}</strong>
               </div>
               <div className="home-server-status-card">
-                <span>item数量</span>
+                <span>Item数量</span>
                 <strong>{status.item_count.toLocaleString()}</strong>
               </div>
             </div>
