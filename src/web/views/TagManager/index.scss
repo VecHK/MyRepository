@@ -9,7 +9,7 @@
   background: #fff;
 }
 
-.tag-manager-list {
+.tag-manager-left-area {
   display: flex;
   flex-direction: column;
   flex: 0 0 310px;
@@ -18,6 +18,14 @@
   box-sizing: border-box;
   border-right: 1px solid rgba(0, 0, 0, 0.12);
   background: #f8f9fb;
+}
+
+.tag-manager-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .tag-manager-search {
@@ -113,10 +121,11 @@
   border-radius: 6px;
   background: transparent;
   color: #1d1d1f;
-  cursor: pointer;
+  cursor: grab;
   font: inherit;
   font-size: 14px;
   text-align: left;
+  touch-action: none;
 }
 
 .tag-manager-tag-row:hover {
@@ -126,6 +135,14 @@
 .tag-manager-tag-row.active {
   background: #e1efff;
   color: #0b57d0;
+}
+
+.tag-manager-tag-row.is-dragging {
+  opacity: 0.35;
+}
+
+.tag-manager-tag-row:active {
+  cursor: grabbing;
 }
 
 .tag-manager-tag-row:focus-visible {
@@ -379,24 +396,6 @@
   font-size: 12px;
 }
 
-.tag-manager-quick-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-.tag-manager-quick-field input {
-  margin: 0;
-  accent-color: #0a84ff;
-}
-
-.tag-manager-quick-field > span {
-  margin-left: 3px;
-  color: #8e8e93;
-  font-size: 12px;
-}
-
 .tag-manager-color-palette {
   display: flex;
   flex-wrap: wrap;
@@ -455,8 +454,209 @@
   background: rgba(255, 255, 255, 0.96);
 }
 
+
+.quick-tag-setting {
+  flex-shrink: 0;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  background: #fff;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.quick-tag-setting.is-over {
+  background: #eaf4ff;
+  box-shadow: inset 0 0 0 2px #64aefb;
+}
+
+.quick-tag-setting-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.quick-tag-setting-title {
+  flex-shrink: 0;
+  color: #333;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.quick-tag-setting-hint {
+  color: #888;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.quick-tag-setting-list {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 68px;
+  padding: 2px 2px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.quick-tag-setting-empty {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px dashed #b8c0ca;
+  border-radius: 8px;
+  color: #888;
+  font-size: 12px;
+}
+
+.quick-tag-setting-item {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 62px;
+  user-select: none;
+  touch-action: none;
+}
+
+.quick-tag-setting-item.is-dragging {
+  opacity: 0.35;
+}
+
+.quick-tag-setting-item.is-drop-before::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 3px;
+  border-radius: 2px;
+  background: #0a84ff;
+  pointer-events: none;
+}
+
+.quick-tag-setting-insert-end {
+  width: 3px;
+  height: 58px;
+  flex: 0 0 3px;
+  border-radius: 2px;
+  background: #0a84ff;
+}
+
+.quick-tag-setting-dot {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  box-sizing: border-box;
+  border: 2px solid rgba(0, 0, 0, 0.16);
+  border-radius: 50%;
+  background: var(--tag-color);
+  cursor: grab;
+  touch-action: none;
+}
+
+.quick-tag-setting-dot.is-colorless {
+  border-style: dashed;
+  border-color: #9aa1aa;
+  background: transparent;
+}
+
+.quick-tag-setting-dot:active {
+  cursor: grabbing;
+}
+
+.quick-tag-setting-name {
+  width: 62px;
+  overflow: hidden;
+  color: #333;
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-tag-setting-remove {
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 50%;
+  background: #fff;
+  color: #666;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+
+.quick-tag-setting-item:hover .quick-tag-setting-remove,
+.quick-tag-setting-item:focus-within .quick-tag-setting-remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.quick-tag-setting-remove:hover {
+  background: #fdecea;
+  color: #c5221f;
+}
+
+.quick-tag-setting-remove:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.quick-tag-setting-error {
+  flex-shrink: 0;
+  margin: 0 12px 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #fdecea;
+  color: #b3261e;
+  font-size: 12px;
+}
+
+.tag-manager-drag-preview {
+  display: inline-flex;
+  max-width: 280px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  color: #222;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tag-manager-drag-preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: none) {
+  .quick-tag-setting-remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 @media (max-width: 900px) {
-  .tag-manager-list {
+  .tag-manager-left-area {
     flex-basis: 230px;
   }
 

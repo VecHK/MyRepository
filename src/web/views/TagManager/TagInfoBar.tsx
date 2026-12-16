@@ -5,12 +5,10 @@ import { requestAction } from 'web/api/action'
 import {
   getQuickTagOrder,
   getTagColor,
-  nextQuickTagOrder,
   QUICK_TAG_COLOR_HEX,
   QUICK_TAG_COLOR_LABELS,
   QUICK_TAG_COLORS,
   sortQuickTags,
-  withQuickTagOrder,
   withTagColor,
   type QuickTagColor,
 } from '../../../shared/quick-tags'
@@ -18,20 +16,18 @@ import {
 export default function TagInfoBar({
   tag,
   quick_tags,
-  quick_tags_loading,
   on_tag_changed,
   on_quick_tags_change,
   on_tag_deleted,
 }: {
   tag: Tag
   quick_tags: Tag[]
-  quick_tags_loading: boolean
   on_tag_changed: (tag: Tag) => void
   on_quick_tags_change: (tags: Tag[]) => void
   on_tag_deleted: (tag_id: Tag['id']) => void
 }) {
   const [name_draft, setNameDraft] = useState(tag.name)
-  const [saving, setSaving] = useState<'name' | 'color' | 'quick' | 'delete' | null>(null)
+  const [saving, setSaving] = useState<'name' | 'color' | 'delete' | null>(null)
   const [color_open, setColorOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const active_ref = useRef(true)
@@ -50,7 +46,6 @@ export default function TagInfoBar({
   }, [tag.id])
 
   const color = getTagColor(tag.attributes)
-  const is_quick = getQuickTagOrder(tag.attributes) !== null
 
   function update_quick_tags(next_tag: Tag) {
     if (getQuickTagOrder(tag.attributes) === null) {
@@ -128,43 +123,6 @@ export default function TagInfoBar({
       console.error('保存 tag 颜色失败', save_error)
       if (active_ref.current) {
         setError('保存颜色失败')
-      }
-    } finally {
-      if (active_ref.current) {
-        setSaving(null)
-      }
-    }
-  }
-
-  async function toggle_quick() {
-    if (saving !== null || quick_tags_loading) {
-      return
-    }
-    setSaving('quick')
-    setError(null)
-    const was_quick = is_quick
-    const attributes = withQuickTagOrder(
-      tag.attributes,
-      was_quick ? null : nextQuickTagOrder(quick_tags),
-    )
-    try {
-      await requestAction('updateTag', {
-        id: tag.id,
-        data: { attributes },
-      })
-      if (!active_ref.current) {
-        return
-      }
-      const next_tag = { ...tag, attributes }
-      on_tag_changed(next_tag)
-      on_quick_tags_change(sortQuickTags(was_quick
-        ? quick_tags.filter(item => item.id !== tag.id)
-        : [...quick_tags.filter(item => item.id !== tag.id), next_tag],
-      ))
-    } catch (save_error) {
-      console.error('保存快捷 tag 设置失败', save_error)
-      if (active_ref.current) {
-        setError('保存快捷 tag 设置失败')
       }
     } finally {
       if (active_ref.current) {
@@ -256,16 +214,6 @@ export default function TagInfoBar({
           </span>
         </div>
 
-        <label className="tag-manager-quick-field">
-          <input
-            type="checkbox"
-            checked={is_quick}
-            disabled={busy || quick_tags_loading}
-            onChange={() => { void toggle_quick() }}
-          />
-          快捷 tag
-          <span>在右键菜单显示</span>
-        </label>
       </div>
 
       {color_open && (

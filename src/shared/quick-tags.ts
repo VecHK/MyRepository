@@ -80,6 +80,15 @@ export function withTagColor(
   return next
 }
 
+export function renumberQuickTags<T extends Pick<Tag, 'attributes'>>(
+  tags: ReadonlyArray<T>,
+): T[] {
+  return tags.map((tag, index) => ({
+    ...tag,
+    attributes: withQuickTagOrder(tag.attributes, index),
+  }))
+}
+
 export function nextQuickTagOrder(
   quick_tags: ReadonlyArray<Pick<Tag, 'attributes'>>,
 ): number {

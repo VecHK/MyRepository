@@ -6,6 +6,7 @@ import {
   getQuickTagOrder,
   getTagColor,
   nextQuickTagOrder,
+  renumberQuickTags,
   sortQuickTags,
   withQuickTagOrder,
   withTagColor,
@@ -59,6 +60,17 @@ test('next quick tag order is placed after existing quick tags', () => {
     tag(2, 'b', { quick_tag_order: 4 }),
     tag(3, 'ignored'),
   ])).toBe(5)
+})
+
+test('renumberQuickTags rewrites order without mutating the input', () => {
+  const original = [
+    tag(1, 'b', { quick_tag_order: 4, tag_color: 'blue' }),
+    tag(2, 'a', { quick_tag_order: 9 }),
+  ]
+  const renumbered = renumberQuickTags(original)
+  expect(renumbered.map(item => item.attributes.quick_tag_order)).toEqual([0, 1])
+  expect(renumbered[0].attributes.tag_color).toBe('blue')
+  expect(original.map(item => item.attributes.quick_tag_order)).toEqual([4, 9])
 })
 
 test('quick tag color palette has distinct colors', () => {
