@@ -111,7 +111,7 @@ function ListBook({
             download_label={download_label}
             quick_tags={quick_tags}
             item_tags={item.tags}
-            on_toggle_quick_tag={tag => actions.onToggleQuickTag(item, tag)}
+            on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             on_download={() => {
               if (download_label === '下载为tar') {
                 void download_item_as_tar(item)

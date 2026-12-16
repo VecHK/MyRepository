@@ -1,5 +1,6 @@
 import {
   computeMenuPosition,
+  computePopoverPosition,
   type RectLike,
 } from '../../src/web/views/Library/shared/menu-position'
 
@@ -93,4 +94,59 @@ test('clamps and flips a context menu near viewport edges', () => {
     left: 642,
     placement: 'above',
   })
+})
+
+test('places a popover to the left and centers its arrow on the trigger', () => {
+  const trigger = rect(300, 400, 120, 24)
+  const panel = rect(0, 0, 320, 240)
+  expect(computePopoverPosition({ trigger, panel, viewport })).toEqual({
+    top: 192,
+    left: 72,
+    side: 'left',
+    arrow: 120,
+  })
+})
+
+test('flips a popover to the right when the left side has no room', () => {
+  const trigger = rect(300, 100, 120, 24)
+  const panel = rect(0, 0, 320, 240)
+  expect(computePopoverPosition({ trigger, panel, viewport })).toEqual({
+    top: 192,
+    left: 228,
+    side: 'right',
+    arrow: 120,
+  })
+})
+
+test('clamps a popover vertically and keeps its arrow inside the panel', () => {
+  const trigger = rect(10, 400, 120, 24)
+  const panel = rect(0, 0, 320, 240)
+  expect(computePopoverPosition({
+    trigger,
+    panel,
+    viewport: { width: 800, height: 300 },
+  })).toEqual({
+    top: 8,
+    left: 72,
+    side: 'left',
+    arrow: 22,
+  })
+})
+
+test('uses the preferred vertical side and flips it near the viewport edge', () => {
+  const trigger = rect(300, 400, 120, 24)
+  const panel = rect(0, 0, 320, 120)
+  expect(computePopoverPosition({
+    trigger,
+    panel,
+    viewport,
+    preferred_side: 'bottom',
+  })).toMatchObject({ side: 'bottom', top: 332, left: 300, arrow: 160 })
+
+  expect(computePopoverPosition({
+    trigger: rect(550, 400, 120, 24),
+    panel,
+    viewport: { width: 800, height: 600 },
+    preferred_side: 'bottom',
+  })).toMatchObject({ side: 'top', top: 422, left: 300, arrow: 160 })
 })

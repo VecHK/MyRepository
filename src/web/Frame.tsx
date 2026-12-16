@@ -85,7 +85,7 @@ type ItemsViewProps = {
   onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
-  onToggleQuickTag(item: Item, tag: Tag): void | Promise<void>
+  onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
 }
 
 function MainView({
@@ -100,7 +100,7 @@ function MainView({
   onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
-  onToggleQuickTag,
+  onToggleItemTag,
   topbar,
   loading,
 }: ItemsViewProps & {
@@ -205,7 +205,7 @@ function MainView({
               onMarkReaded={onMarkReaded}
               onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
-              onToggleQuickTag={onToggleQuickTag}
+              onToggleItemTag={onToggleItemTag}
               onPrepareItemMenu={prepare_item_menu}
             />
           </div>
@@ -647,7 +647,7 @@ function FrameContent({
     }
   }, [filter_groups])
 
-  const toggleQuickTag = useCallback(async (item: Item, tag: Tag) => {
+  const toggleItemTag = useCallback(async (item: Item, tag: Tag) => {
     const tags = item.tags.includes(tag.id)
       ? item.tags.filter(id => id !== tag.id)
       : [...new Set([...item.tags, tag.id])]
@@ -902,7 +902,7 @@ function FrameContent({
       items={items}
       quick_tags={quick_tags}
       selected={selected_ids}
-      onToggleQuickTag={toggleQuickTag}
+      onToggleItemTag={toggleItemTag}
       onSelect={setSelectedID}
       topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}
       loading={is_loading}

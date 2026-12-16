@@ -23,7 +23,7 @@ export default function Library({
   onMarkReaded,
   onRebuildItemThumb,
   onDeleteItem,
-  onToggleQuickTag,
+  onToggleItemTag,
   onPrepareItemMenu,
 }: {
   items: Item[]
@@ -39,7 +39,7 @@ export default function Library({
   onMarkReaded: (item: Item) => void
   onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
-  onToggleQuickTag: (item: Item, tag: Tag) => void | Promise<void>
+  onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
   const [menu_state, setMenuState] = useState<{
@@ -85,7 +85,7 @@ export default function Library({
       setMenuState(null)
       onDeleteItem(item)
     },
-    onToggleQuickTag,
+    onToggleItemTag,
   }
 
   return (

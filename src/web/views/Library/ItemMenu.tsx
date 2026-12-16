@@ -15,6 +15,7 @@ import { formatItemDate } from './display'
 import type { MenuPoint } from './types'
 import { computeMenuPosition } from './shared/menu-position'
 import QuickTagMenu from './QuickTagMenu'
+import TagAssignPopover from './TagAssignPopover'
 
 type ItemDates = {
   release_date: Date | null
@@ -32,7 +33,7 @@ export default function ItemMenu({
   dates,
   quick_tags,
   item_tags,
-  on_toggle_quick_tag,
+  on_toggle_tag,
   on_download,
   on_rename,
   on_setup_book_texture,
@@ -50,7 +51,7 @@ export default function ItemMenu({
   dates?: ItemDates
   quick_tags: Tag[]
   item_tags: TagID[]
-  on_toggle_quick_tag: (tag: Tag) => void | Promise<void>
+  on_toggle_tag: (tag: Tag) => void | Promise<void>
   on_download: () => void
   on_rename: () => void
   on_setup_book_texture: () => void
@@ -60,6 +61,9 @@ export default function ItemMenu({
   on_close: () => void
 }) {
   const menu_ref = useRef<HTMLDivElement>(null)
+  const tag_picker_ref = useRef<HTMLDivElement>(null)
+  const tag_picker_anchor_ref = useRef<HTMLButtonElement>(null)
+  const [tag_picker_open, setTagPickerOpen] = useState(false)
   const [menu_style, setMenuStyle] = useState<CSSProperties>({
     position: 'absolute',
     top: 0,
@@ -169,14 +173,26 @@ export default function ItemMenu({
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
-      if (!menu_ref.current?.contains(event.target as Node)) {
+      const target = event.target as Node
+      if (tag_picker_ref.current?.contains(target)) {
+        return
+      }
+      if (!menu_ref.current?.contains(target)) {
+        setTagPickerOpen(false)
         on_close()
       }
     }
     function on_key_down(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        on_close()
+      if (event.key !== 'Escape') {
+        return
       }
+      if (tag_picker_open) {
+        event.preventDefault()
+        setTagPickerOpen(false)
+        tag_picker_anchor_ref.current?.focus()
+        return
+      }
+      on_close()
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
     document.addEventListener('keydown', on_key_down)
@@ -184,27 +200,31 @@ export default function ItemMenu({
       document.removeEventListener('pointerdown', on_pointer_down, true)
       document.removeEventListener('keydown', on_key_down)
     }
-  }, [on_close])
+  }, [on_close, tag_picker_open])
 
   return createPortal(
-    <div
-      className="library-item-menu"
-      ref={menu_ref}
-      style={menu_style}
-      role="menu"
-      onPointerDown={event => event.stopPropagation()}
-      onClick={event => event.stopPropagation()}
-      onDoubleClick={event => event.stopPropagation()}
-      onContextMenu={event => {
-        event.preventDefault()
-        event.stopPropagation()
-      }}
-    >
-      <QuickTagMenu
-        quick_tags={quick_tags}
-        item_tags={item_tags}
-        on_toggle_quick_tag={on_toggle_quick_tag}
-      />
+    <>
+      <div
+        className="library-item-menu"
+        ref={menu_ref}
+        style={menu_style}
+        role="menu"
+        onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()}
+        onContextMenu={event => {
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+      >
+        <QuickTagMenu
+          quick_tags={quick_tags}
+          item_tags={item_tags}
+          on_toggle_tag={on_toggle_tag}
+          tag_picker_open={tag_picker_open}
+          tag_picker_anchor_ref={tag_picker_anchor_ref}
+          on_toggle_tag_picker={() => setTagPickerOpen(open => !open)}
+        />
       {
         download_label !== null && (
           <button
@@ -301,7 +321,17 @@ export default function ItemMenu({
           </div>
         )
       }
-    </div>,
+      </div>
+      {tag_picker_open && (
+        <TagAssignPopover
+          anchor_ref={tag_picker_anchor_ref}
+          panel_ref={tag_picker_ref}
+          item_title={item_title}
+          item_tags={item_tags}
+          on_toggle_tag={on_toggle_tag}
+        />
+      )}
+    </>,
     portal_container,
   )
 }

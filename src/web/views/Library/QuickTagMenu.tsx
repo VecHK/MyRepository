@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type RefObject } from 'react'
 
 import type { Tag, TagID } from 'server/core/Tag'
 import {
@@ -9,11 +9,17 @@ import {
 export default function QuickTagMenu({
   quick_tags,
   item_tags,
-  on_toggle_quick_tag,
+  on_toggle_tag,
+  tag_picker_open,
+  tag_picker_anchor_ref,
+  on_toggle_tag_picker,
 }: {
   quick_tags: Tag[]
   item_tags: TagID[]
-  on_toggle_quick_tag: (tag: Tag) => void | Promise<void>
+  on_toggle_tag: (tag: Tag) => void | Promise<void>
+  tag_picker_open: boolean
+  tag_picker_anchor_ref: RefObject<HTMLButtonElement>
+  on_toggle_tag_picker: () => void
 }) {
   const [hovered_tag_id, setHoveredTagId] = useState<TagID | null>(null)
   const [pending_tag_id, setPendingTagId] = useState<TagID | null>(null)
@@ -27,7 +33,7 @@ export default function QuickTagMenu({
     }
     setPendingTagId(tag.id)
     try {
-      await on_toggle_quick_tag(tag)
+      await on_toggle_tag(tag)
     } finally {
       setPendingTagId(null)
     }
@@ -78,7 +84,15 @@ export default function QuickTagMenu({
           </div>
         )
       }
-      <div className="library-quick-tag-label" aria-live="polite">
+      <button
+        type="button"
+        ref={tag_picker_anchor_ref}
+        className="library-quick-tag-label"
+        aria-live="polite"
+        aria-haspopup="dialog"
+        aria-expanded={tag_picker_open}
+        onClick={on_toggle_tag_picker}
+      >
         <svg
           className="library-quick-tag-label-icon"
           aria-hidden="true"
@@ -93,7 +107,7 @@ export default function QuickTagMenu({
           <circle cx="7.5" cy="8.5" r="1.25" />
         </svg>
         <span>{hovered_tag?.name ?? 'Tags...'}</span>
-      </div>
+      </button>
     </div>
   )
 }
