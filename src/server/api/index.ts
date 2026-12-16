@@ -23,7 +23,7 @@ import {
 } from '../utils/generate-book-texture'
 import type { BookCropParams, BookDirection } from '../../shared/book-texture'
 import pathExists, { initDirectorySync, prepareWriteDirectory } from '../utils/directory'
-import { deleteTagAndUpdateItemsOperate } from '../core/Pool'
+import { deleteTagAndUpdateItems } from '../core/Pool'
 
 function backFail(
   ctx: Koa.ParameterizedContext<Koa.DefaultState, Koa.DefaultContext, any>,
@@ -255,7 +255,7 @@ export type ActionPayload<N extends ActionName> = ParamType<ActionRouteTable[N]>
 function TagActionRoute(
   {
     tagpool_op: [ tagPool, tagOp, setTagPool ],
-    itempool_op: [ itemPool, , setItemPool ]
+    itempool_op: [ itemPool, itemOp, setItemPool ]
   }: RepositoryInstance
 ) {
   return {
@@ -264,11 +264,11 @@ function TagActionRoute(
     },
 
     deleteTag(payload: { tag_id: TagID }): { message: 'done' } {
-      deleteTagAndUpdateItemsOperate(
-        payload.tag_id,
-        [ tagPool, setTagPool ],
-        [ itemPool, setItemPool ]
+      const [ next_tag_pool, next_item_pool ] = deleteTagAndUpdateItems(
+        tagPool(), itemPool(), payload.tag_id
       )
+      tagOp(() => next_tag_pool)
+      itemOp(() => next_item_pool)
       return { message: 'done' }
     },
 

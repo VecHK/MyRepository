@@ -250,15 +250,3 @@ export function deleteTagAndUpdateItems(
     getItemPool()
   ]
 }
-
-export function deleteTagAndUpdateItemsOperate(
-  will_delete_tag_id: TagID,
-  [getTagPool, setTagPool]: readonly [() => TagPool, (v: TagPool) => void],
-  [getItemPool, setItemPool]: readonly [() => ItemPool, (v: ItemPool) => void],
-) {
-  const [ new_tag_pool, new_item_pool ] = deleteTagAndUpdateItems(
-    getTagPool(), getItemPool(), will_delete_tag_id
-  )
-  setTagPool(new_tag_pool)
-  setItemPool(new_item_pool)
-}

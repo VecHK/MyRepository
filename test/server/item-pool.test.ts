@@ -8,7 +8,7 @@ import { timeout } from 'vait'
 import { last, partial, range } from 'ramda'
 import { FileID, constructFileID } from '../../src/server/core/File'
 import { ItemOperation, TagOperation, createForm, generateRawItems, initPlainRawItem } from './common'
-import { deleteTagAndUpdateItemsOperate } from '../../src/server/core/Pool'
+import { deleteTagAndUpdateItems } from '../../src/server/core/Pool'
 
 beforeEach(() => {
   // fs.rmSync(config_object.storage_path, { recursive: true, force: true });
@@ -969,14 +969,21 @@ test('updateItem', () => {
 })
 
 test('deleteTagAndUpdateItems', () => {
-  const [itemPool, itemOp, setItemPool] = ItemOperation(
+  const [itemPool, itemOp] = ItemOperation(
     createItemPool(parseRawItems(generateRawItems()))
   )
-  const [tagPool, tagOp, setTagPool] = TagOperation(
+  const [tagPool, tagOp] = TagOperation(
     createTagPool([
       { id: tagID(1), name: 'name', attributes: {} }
     ])
   )
+  function delete_tag_and_update_items(tag_id: TagID) {
+    const [ next_tag_pool, next_item_pool ] = deleteTagAndUpdateItems(
+      tagPool(), itemPool(), tag_id
+    )
+    tagOp(() => next_tag_pool)
+    itemOp(() => next_item_pool)
+  }
 
   {
     const tag = tagOp(newTag, { name: 'hehe', attributes: {} })
@@ -986,11 +993,7 @@ test('deleteTagAndUpdateItems', () => {
       tags: [ tag.id ]
     })
 
-    deleteTagAndUpdateItemsOperate(
-      tag.id,
-      [tagPool, setTagPool],
-      [itemPool, setItemPool]
-    )
+    delete_tag_and_update_items(tag.id)
 
     expect(() => {
       getTag(tagPool(), tag.id)
@@ -1011,37 +1014,25 @@ test('deleteTagAndUpdateItems', () => {
       expect(new_item.tags.length).toBe(2)
       expect(getItem(itemPool(), new_item.id).tags).toEqual([ tagA.id, tagB.id ])
 
-      deleteTagAndUpdateItemsOperate(
-        tagA.id,
-        [tagPool, setTagPool],
-        [itemPool, setItemPool]
-      )
+      delete_tag_and_update_items(tagA.id)
 
       expect(getItem(itemPool(), new_item.id).tags.length).toBe(1)
       expect(getItem(itemPool(), new_item.id).tags).toEqual([ tagB.id ])
 
-      deleteTagAndUpdateItemsOperate(
-        tagB.id,
-        [tagPool, setTagPool],
-        [itemPool, setItemPool]
-      )
+      delete_tag_and_update_items(tagB.id)
       expect(getItem(itemPool(), new_item.id).tags.length).toBe(0)
     }
 
     {
       expect(() => {
         const non_exists = tagID(114141424214)
-        deleteTagAndUpdateItemsOperate(
-          non_exists,
-          [tagPool, setTagPool],
-          [itemPool, setItemPool]
-        )
+        delete_tag_and_update_items(non_exists)
       }).toThrow()
 
       const removed_tag = tagOp(newTag, { name: 'tagA', attributes: {} })
-      deleteTagAndUpdateItemsOperate(removed_tag.id, [tagPool, setTagPool], [itemPool, setItemPool])
+      delete_tag_and_update_items(removed_tag.id)
       expect(() =>
-        deleteTagAndUpdateItemsOperate(removed_tag.id, [tagPool, setTagPool], [itemPool, setItemPool])
+        delete_tag_and_update_items(removed_tag.id)
       ).toThrow()
     }
   }

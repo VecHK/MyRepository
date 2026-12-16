@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { Tag } from 'server/core/Tag'
+import type { Tag, TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../shared/quick-tags'
 
@@ -15,6 +15,7 @@ export function useTagSearchPages() {
   const [reload_key, setReloadKey] = useState(0)
   const request_seq_ref = useRef(0)
   const loading_more_ref = useRef(false)
+  const removed_tag_ids_ref = useRef(new Set<TagID>())
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -26,6 +27,7 @@ export function useTagSearchPages() {
   useEffect(() => {
     const seq = ++request_seq_ref.current
     loading_more_ref.current = false
+    removed_tag_ids_ref.current = new Set()
     setTags([])
     setHasMore(false)
     setLoadingMore(false)
@@ -39,7 +41,7 @@ export function useTagSearchPages() {
       if (seq !== request_seq_ref.current) {
         return
       }
-      setTags(page.tags)
+      setTags(page.tags.filter(tag => !removed_tag_ids_ref.current.has(tag.id)))
       setHasMore(page.has_more)
     }).catch(load_error => {
       console.error('加载 tag 列表失败', load_error)
@@ -72,7 +74,13 @@ export function useTagSearchPages() {
       }
       setTags(prev => {
         const seen = new Set(prev.map(tag => tag.id))
-        return [...prev, ...page.tags.filter(tag => !seen.has(tag.id))]
+        return [
+          ...prev,
+          ...page.tags.filter(tag => (
+            !seen.has(tag.id) &&
+            !removed_tag_ids_ref.current.has(tag.id)
+          )),
+        ]
       })
       setHasMore(page.has_more)
     } catch (load_error) {
@@ -92,6 +100,11 @@ export function useTagSearchPages() {
     setTags(prev => prev.map(tag => tag.id === next_tag.id ? next_tag : tag))
   }, [])
 
+  const remove_tag = useCallback((tag_id: TagID) => {
+    removed_tag_ids_ref.current.add(tag_id)
+    setTags(prev => prev.filter(tag => tag.id !== tag_id))
+  }, [])
+
   const retry = useCallback(() => {
     setReloadKey(key => key + 1)
   }, [])
@@ -106,6 +119,7 @@ export function useTagSearchPages() {
     error,
     load_more,
     replace_tag,
+    remove_tag,
     retry,
   }
 }

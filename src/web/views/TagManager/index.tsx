@@ -585,7 +585,10 @@ export default function TagManagerView({
                       quick_tags={quick_tags}
                       on_tag_changed={on_tag_changed}
                       on_quick_tags_change={on_quick_tags_change}
-                      on_tag_deleted={on_tag_deleted}
+                      on_tag_deleted={tag_id => {
+                        search.remove_tag(tag_id)
+                        on_tag_deleted(tag_id)
+                      }}
                     />
                     <div
                       className="tag-manager-results"
