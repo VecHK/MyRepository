@@ -10,7 +10,7 @@ import {
   get_download_label,
 } from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
-import ReadingStatus from '../shared/ReadingStatus'
+import ItemQuickTags from '../shared/ItemQuickTags'
 import { useBookCover } from '../shared/useBookCover'
 import { useItemInteraction } from '../shared/useItemInteraction'
 import type { LibraryViewProps } from '../types'
@@ -89,7 +89,7 @@ function ListBook({
       <div className="library-list-body">
         <div className="library-list-title">{item.title}</div>
         <div className="library-list-meta">
-          <ReadingStatus item={item} />
+          <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />
           <div className="library-item-actions">
             <ItemMoreButton
               open={menu_open}

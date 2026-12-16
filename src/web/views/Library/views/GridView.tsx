@@ -10,7 +10,7 @@ import {
   get_download_label,
 } from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
-import ReadingStatus from '../shared/ReadingStatus'
+import ItemQuickTags from '../shared/ItemQuickTags'
 import { useBookCover } from '../shared/useBookCover'
 import { useItemInteraction } from '../shared/useItemInteraction'
 import type { LibraryViewProps } from '../types'
@@ -88,7 +88,7 @@ function GridBook({
       </div>
 
       <div className="library-grid-body">
-        <ReadingStatus item={item} />
+        <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />
         <div className="library-item-actions">
           <ItemMoreButton
             ref={more_button_ref}
