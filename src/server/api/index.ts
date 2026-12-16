@@ -13,7 +13,8 @@ import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, del
 import { ItemJSONForm, Item, ItemID, Item_raw } from '../core/Item'
 import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
-import { UpdateTagForm, findNameTable, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
+import { UpdateTagForm, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
+import { compileFilterGroups } from '../core/filter-groups'
 import { generateThumb, getImageDimession } from '../utils/generate-image'
 import {
   generateBookTexture as generateBookTextureAssets,
@@ -357,10 +358,11 @@ function ItemActionRoute(
       ids: ItemID[],
       filter_groups: FilterGroup[]
     }): Item[] {
+      const compiled_groups = compileFilterGroups(filter_groups, tagPool())
       return (
         idList2Items(itemPool(), ids).filter(
-          ( filter_groups.length === 0 ) ?
-          (() => true) : ItemFilterCond(filter_groups)
+          ( compiled_groups.length === 0 ) ?
+          (() => true) : ItemFilterCond(compiled_groups)
         )
       )
     },
@@ -392,37 +394,7 @@ function ItemActionRoute(
       limit: number
       filter_groups: FilterGroup[]
     }) {
-      const prepost_groups = payload.filter_groups.map<FilterGroup>(group => {
-        return {
-          ...group,
-          rules: group.rules.map(rule => {
-            if (rule.name === '__tagname_contains') {
-              return {
-                ...rule,
-                name: '__custom_predicate',
-                input: (rule.input.length === 0) ? (() => false) : (() => {
-                  const searched_tagids = searchTag(tagPool(), rule.input, 0)
-                  return (item: Item) => item.tags.some(
-                    tagid => searched_tagids.includes(tagid)
-                  )
-                })()
-              }
-            } else if (rule.name === '__tagname_equal') {
-              const find_tagname = rule.input
-              const tag_id = findNameTable(tagPool().name_table, find_tagname)
-              return {
-                ...rule,
-                name: '__custom_predicate',
-                input: (tag_id === undefined) ? (() => false) : (
-                  item => item.tags.includes(tag_id)
-                ),
-              }
-            } else {
-              return rule
-            }
-          })
-        }
-      })
+      const prepost_groups = compileFilterGroups(payload.filter_groups, tagPool())
 
       return idList2Items(
         itemPool(),
