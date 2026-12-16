@@ -16,14 +16,22 @@ function HomeRackRows({
   return (
     <div className="home-rack-rows">
       <div className="home-rack-row is-top">
-        {top.map(item => (
-          <HomeRackBook key={item.id} item={item} onOpen={onOpen} />
+        {top.map(placement => (
+          <HomeRackBook
+            key={placement.item.id}
+            placement={placement}
+            onOpen={onOpen}
+          />
         ))}
       </div>
       {bottom.length > 0 && (
         <div className="home-rack-row is-bottom">
-          {bottom.map(item => (
-            <HomeRackBook key={item.id} item={item} onOpen={onOpen} />
+          {bottom.map(placement => (
+            <HomeRackBook
+              key={placement.item.id}
+              placement={placement}
+              onOpen={onOpen}
+            />
           ))}
         </div>
       )}

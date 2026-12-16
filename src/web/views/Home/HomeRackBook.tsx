@@ -1,18 +1,40 @@
-import type { Item } from 'server/core/Item'
-import { useBookCover } from '../Library/shared/useBookCover'
+import type { CSSProperties } from 'react'
+
 import type { CoverClickEvent } from '../Library/types'
+import { useBookCover } from '../Library/shared/useBookCover'
+import type { HomeRackBookPlacement } from './home-rack'
+
+type RackBookStyle = CSSProperties & {
+  '--rack-rotate-y': string
+  '--rack-rotate-z': string
+  '--rack-skew-y': string
+  '--rack-scale': string
+}
 
 export default function HomeRackBook({
-  item,
+  placement,
   onOpen,
 }: {
-  item: Item
-  onOpen: (item: Item, event: CoverClickEvent) => void
+  placement: HomeRackBookPlacement
+  onOpen: (item: HomeRackBookPlacement['item'], event: CoverClickEvent) => void
 }) {
+  const { item } = placement
   const { cover_ref, thumb, thumb_loaded, has_display_cover, get_click_event } = useBookCover(item)
 
+  const style: RackBookStyle = {
+    marginLeft: placement.margin_left,
+    zIndex: placement.z_index,
+    '--rack-rotate-y': `${placement.rotate_y}deg`,
+    '--rack-rotate-z': `${placement.rotate_z}deg`,
+    '--rack-skew-y': `${placement.skew_y}deg`,
+    '--rack-scale': `${placement.scale}`,
+  }
+
   return (
-    <article className="home-rack-book">
+    <article
+      className={`home-rack-book ${placement.is_front_overlap ? 'is-front-overlap' : ''}`}
+      style={style}
+    >
       <div
         className="home-rack-book-cover"
         ref={cover_ref}

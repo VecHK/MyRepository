@@ -321,12 +321,12 @@
   display: flex;
   flex: 0 0 auto;
   align-items: flex-start;
-  gap: 18px;
+  gap: 0;
   min-width: 100vw;
   width: max-content;
   height: var(--home-rack-cover-height);
   position: relative;
-  clip-path: inset(-24px -24px 0 -24px);
+  clip-path: inset(-40px -48px 0 -48px);
 }
 
 .home-rack-row.is-top {
@@ -339,6 +339,7 @@
 }
 
 .home-rack-book {
+  position: relative;
   flex: 0 0 auto;
   width: fit-content;
   min-width: 90px;
@@ -349,8 +350,18 @@
   align-items: flex-end;
   justify-content: center;
   cursor: pointer;
-  transform: perspective(1440px) rotateX(3deg);
+  transform:
+    perspective(1440px)
+    rotateX(3deg)
+    rotateY(var(--rack-rotate-y, 0deg))
+    rotateZ(var(--rack-rotate-z, 0deg))
+    skewY(var(--rack-skew-y, 0deg))
+    scale(var(--rack-scale, 1));
   transform-origin: center bottom;
+}
+
+.home-rack-book.is-front-overlap .home-rack-book-cover img {
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.34);
 }
 
 .home-rack-book-cover img {
