@@ -551,13 +551,24 @@
   position: absolute;
   top: 50%;
   left: 50%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #333;
+  font: inherit;
   font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
   /* 从圆心沿 30° 方向、越过圆点边缘 4px 后开始排文字。 */
   transform: translate(13.4px, calc(-50% + 7.75px)) rotate(30deg);
   transform-origin: left center;
+}
+
+.quick-tag-setting-name:active {
+  cursor: grabbing;
 }
 
 .quick-tag-setting-remove {

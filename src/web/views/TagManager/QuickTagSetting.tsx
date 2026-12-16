@@ -71,7 +71,14 @@ function QuickTagSettingItem({
         {...attributes}
         {...listeners}
       ></button>
-      <span className="quick-tag-setting-name" title={tag.name}>{tag.name}</span>
+      <button
+        type="button"
+        className="quick-tag-setting-name"
+        title={tag.name}
+        aria-label={`拖动快捷 tag ${tag.name} 调整顺序`}
+        {...attributes}
+        {...listeners}
+      >{tag.name}</button>
       <button
         type="button"
         className="quick-tag-setting-remove"
