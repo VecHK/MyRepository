@@ -98,7 +98,6 @@ export default function HomeShelf({
               ? <div className="home-shelf-message">暂无项目</div>
               : (
                 <div className={`home-shelf-scroll-wrap ${overlay !== undefined ? 'has-rack-layers' : ''}`}>
-                  {shelf_board === true && <div className="bookshelf-board" aria-hidden />}
                   <button
                     type="button"
                     className="home-shelf-arrow home-shelf-arrow-left"
@@ -121,6 +120,7 @@ export default function HomeShelf({
                         : render_items(state.items)
                     }
                   </div>
+                  {shelf_board === true && <div className="bookshelf-board" aria-hidden />}
                   <button
                     type="button"
                     className="home-shelf-arrow home-shelf-arrow-right"
