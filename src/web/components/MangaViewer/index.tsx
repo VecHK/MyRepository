@@ -246,6 +246,20 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const preload_ref = useRef<Map<string, HTMLImageElement>>(new Map())
   const closing_ref = useRef(false)
 
+  const ensurePageColorAnalyzed = useCallback((page: ViewerImage) => {
+    if (analyzed_pages_ref.current.has(page.id)) {
+      return
+    }
+    const preload = preload_ref.current.get(page.src)
+    if (
+      preload !== undefined &&
+      preload.complete &&
+      preload.naturalWidth > 0
+    ) {
+      analyzePageColor(page.id, preload)
+    }
+  }, [analyzePageColor])
+
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
     const items = await requestAction('getItems', ids)
     const collected = await concurrentMap<Item, ViewerImage>(10, items, async (item) => {
@@ -640,15 +654,24 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       const cached = preload_ref.current.get(image.src)
       if (cached !== undefined) {
         next_preload.set(image.src, cached)
+        if (cached.complete && cached.naturalWidth > 0) {
+          analyzePageColor(image.id, cached)
+        }
       } else {
         const preload = new Image()
         preload.decoding = 'async'
+        preload.onload = () => {
+          analyzePageColor(image.id, preload)
+        }
         preload.src = image.src
+        if (preload.complete && preload.naturalWidth > 0) {
+          analyzePageColor(image.id, preload)
+        }
         next_preload.set(image.src, preload)
       }
     }
     preload_ref.current = next_preload
-  }, [current_page_index, images, mode])
+  }, [analyzePageColor, current_page_index, images, mode])
 
   useEffect(() => {
     return () => {
@@ -705,6 +728,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       if (effect === 'none') {
         const target_page = images[target.start]
         if (target_page !== undefined) {
+          ensurePageColorAnalyzed(target_page)
           setCurrentPage(target_page.id, true)
         }
         return
@@ -713,6 +737,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       if (!canAnimatePageTurn(active_spread, target, direction)) {
         const target_page = images[target.start]
         if (target_page !== undefined) {
+          ensurePageColorAnalyzed(target_page)
           setCurrentPage(target_page.id, true)
         }
         return
@@ -723,6 +748,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
         to: target,
         effect,
         delta,
+      }
+      const target_page = images[target.start]
+      if (target_page !== undefined) {
+        ensurePageColorAnalyzed(target_page)
       }
       page_turn_ref.current = transition
       setPageTurn(transition)
@@ -743,6 +772,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     active_spread_index,
     current_page_index,
     direction,
+    ensurePageColorAnalyzed,
     images,
     mode,
     page_turn,
