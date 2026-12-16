@@ -47,17 +47,6 @@
   transition: opacity 240ms ease;
 }
 
-.library-list-cover-image.single-item {
-  box-shadow: 0 0 1px rgba(0, 0, 0, 0.6);
-}
-
-.library-list-cover-image.has-children {
-  box-shadow:
-    0 calc(1px + var(--book-depth, 0) * 0.025px)
-      calc(2px + var(--book-depth, 0) * 0.035px)
-      rgba(0, 0, 0, 0.2);
-}
-
 .library-list-cover-placeholder {
   width: 100%;
   height: 100%;

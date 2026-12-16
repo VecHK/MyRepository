@@ -93,20 +93,6 @@
   transition: opacity 240ms ease;
 }
 
-.home-book-cover img.single-item {
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-}
-
-.home-book-cover img.has-children {
-  box-shadow:
-    0 calc(3px + var(--book-depth, 0) * 0.06px)
-      calc(6px + var(--book-depth, 0) * 0.1px)
-      rgba(0, 0, 0, 0.3),
-    0 calc(1px + var(--book-depth, 0) * 0.03px)
-      calc(2px + var(--book-depth, 0) * 0.05px)
-      rgba(0, 0, 0, 0.18);
-}
-
 .home-book-cover-placeholder {
   width: 157px;
   height: 220px;

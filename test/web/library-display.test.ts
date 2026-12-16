@@ -1,7 +1,6 @@
 import { itemID, parseRawItem } from '../../src/server/core/Item'
 import { tagID } from '../../src/server/core/Tag'
 import {
-  getBookDepth,
   getChildrenCount,
   formatItemDate,
   getReadingState,
@@ -49,11 +48,9 @@ test('item dates use a stable YYYY-MM-DD format', () => {
   expect(formatItemDate(null)).toBe('未设置')
 })
 
-test('children count and capped book depth', () => {
+test('children count reads the original child array', () => {
   expect(getChildrenCount(item_with(null))).toBe(0)
   expect(getChildrenCount(item_with([itemID(10), itemID(11)]))).toBe(2)
-  expect(getBookDepth(item_with(Array.from({ length: 80 }, (_, index) => itemID(index + 1))))).toBe(80)
-  expect(getBookDepth(item_with(Array.from({ length: 400 }, (_, index) => itemID(index + 1))))).toBe(300)
 })
 
 test('detects media type tags', () => {

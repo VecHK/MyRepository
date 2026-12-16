@@ -19,10 +19,6 @@ export function getChildrenCount(item: Item): number {
   return Array.isArray(item.original) ? item.original.length : 0
 }
 
-export function getBookDepth(item: Item, max_depth: number = 300): number {
-  return Math.min(getChildrenCount(item), max_depth)
-}
-
 export function formatItemDate(date: Date | null): string {
   return date === null ? '未设置' : date.toISOString().slice(0, 10)
 }

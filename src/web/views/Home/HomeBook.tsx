@@ -1,7 +1,5 @@
-import { type CSSProperties } from 'react'
-
 import type { Item } from 'server/core/Item'
-import { getBookDepth } from '../Library/display'
+import { getBookShadowStyle } from '../Bookshelf/book-shadow'
 import ReadingStatus from '../Library/shared/ReadingStatus'
 import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
@@ -15,13 +13,10 @@ export default function HomeBook({
   onOpen: (item: Item, event: CoverClickEvent) => void
 }) {
   const { cover_ref, thumb, thumb_loaded, has_display_cover, get_click_event } = useBookCover(item)
-  const has_children = Array.isArray(item.original) && item.original.length > 0
+  const shadow_style = getBookShadowStyle(item)
 
   return (
-    <article
-      className="home-book"
-      style={{ '--book-depth': getBookDepth(item) } as CSSProperties}
-    >
+    <article className="home-book">
       <div
         className="home-book-cover"
         ref={cover_ref}
@@ -36,13 +31,21 @@ export default function HomeBook({
         <BookBindingFrame item={item} layout="home">
           {
             !has_display_cover
-              ? <div className="home-book-cover-placeholder book-binding-image" />
+              ? (
+                <div
+                  className="home-book-cover-placeholder book-binding-image"
+                  style={shadow_style}
+                />
+              )
               : (
                 <img
-                  className={`${has_children ? 'has-children' : 'single-item'} book-binding-image`}
+                  className="book-binding-image"
                   alt={item.title}
                   src={thumb}
-                  style={{ opacity: thumb_loaded ? 1 : 0 }}
+                  style={{
+                    opacity: thumb_loaded ? 1 : 0,
+                    ...shadow_style,
+                  }}
                 />
               )
           }

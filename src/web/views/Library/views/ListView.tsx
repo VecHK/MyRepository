@@ -1,7 +1,7 @@
-import { useRef, type CSSProperties } from 'react'
+import { useRef } from 'react'
 
 import type { Item } from 'server/core/Item'
-import { getBookDepth } from '../display'
+import { getBookShadowStyle } from '../../Bookshelf/book-shadow'
 import ItemMenu from '../ItemMenu'
 import BookBindingFrame from '../../Bookshelf/BookBindingFrame'
 import {
@@ -35,6 +35,7 @@ function ListBook({
   const more_button_ref = useRef<HTMLDivElement>(null)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
+  const shadow_style = getBookShadowStyle(item)
   const interaction = useItemInteraction({
     item_id: item.id,
     multi_select,
@@ -52,7 +53,6 @@ function ListBook({
   return (
     <article
       className={`library-list-item ${selected ? 'is-selected' : ''}`}
-      style={{ '--book-depth': getBookDepth(item) } as CSSProperties}
       {...interaction}
     >
       <div
@@ -63,13 +63,21 @@ function ListBook({
         <BookBindingFrame item={item} layout="list">
           {
             !has_display_cover
-              ? <div className="library-list-cover-placeholder book-binding-image" />
+              ? (
+                <div
+                  className="library-list-cover-placeholder book-binding-image"
+                  style={shadow_style}
+                />
+              )
               : (
                 <img
-                  className={`library-list-cover-image book-binding-image ${has_children ? 'has-children' : 'single-item'}`}
+                  className="library-list-cover-image book-binding-image"
                   alt={item.title}
                   src={thumb}
-                  style={{ opacity: thumb_loaded ? 1 : 0 }}
+                  style={{
+                    opacity: thumb_loaded ? 1 : 0,
+                    ...shadow_style,
+                  }}
                 />
               )
           }
