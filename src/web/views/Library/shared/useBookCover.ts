@@ -16,9 +16,10 @@ export function useBookCover(item: Item, prefer_book_front = true) {
     ? useBookFrontCover(item)
     : { url: null, pending: false } satisfies BookFrontCoverState
   const fallback_src = item.cover === null ? undefined : fileId2Url(item.cover)
-  const [fallback_loaded, fallback_thumb] = useQueueload(
+  const [fallback_status, fallback_thumb] = useQueueload(
     shouldUseFallbackCover(front) ? fallback_src : undefined,
   )
+  const fallback_loaded = fallback_status === 'LOADED'
   const thumb = front.url ?? (front.pending ? undefined : fallback_thumb)
   const thumb_loaded = front.url !== null || (
     !front.pending && fallback_loaded
