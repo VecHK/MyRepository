@@ -16,6 +16,7 @@ export default function TagManagerView({
   quick_tags_loading,
   on_select_tag,
   on_quick_tags_change,
+  on_tag_deleted,
   on_results_scroll_bottom,
   children,
 }: {
@@ -24,6 +25,7 @@ export default function TagManagerView({
   quick_tags_loading: boolean
   on_select_tag: (tag_id: TagID) => void
   on_quick_tags_change: (tags: Tag[]) => void
+  on_tag_deleted: (tag_id: TagID) => void
   on_results_scroll_bottom: () => void
   children: ReactNode
 }) {
@@ -176,6 +178,7 @@ export default function TagManagerView({
                     quick_tags_loading={quick_tags_loading}
                     on_tag_changed={on_tag_changed}
                     on_quick_tags_change={on_quick_tags_change}
+                    on_tag_deleted={on_tag_deleted}
                   />
                   <div
                     className="tag-manager-results"

@@ -962,6 +962,10 @@ function FrameContent({
                   quick_tags_loading={quick_tags_loading}
                   on_select_tag={tag_id => navigate(buildTagManagerPath(tag_id))}
                   on_quick_tags_change={setQuickTags}
+                  on_tag_deleted={tag_id => {
+                    setQuickTags(prev => prev.filter(tag => tag.id !== tag_id))
+                    navigate(buildTagManagerPath(), { replace: true })
+                  }}
                   on_results_scroll_bottom={() => scroll_to_bottom_signal.trigger()}
                 >
                   {main_view_node}

@@ -21,15 +21,17 @@ export default function TagInfoBar({
   quick_tags_loading,
   on_tag_changed,
   on_quick_tags_change,
+  on_tag_deleted,
 }: {
   tag: Tag
   quick_tags: Tag[]
   quick_tags_loading: boolean
   on_tag_changed: (tag: Tag) => void
   on_quick_tags_change: (tags: Tag[]) => void
+  on_tag_deleted: (tag_id: Tag['id']) => void
 }) {
   const [name_draft, setNameDraft] = useState(tag.name)
-  const [saving, setSaving] = useState<'name' | 'color' | 'quick' | null>(null)
+  const [saving, setSaving] = useState<'name' | 'color' | 'quick' | 'delete' | null>(null)
   const [color_open, setColorOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const active_ref = useRef(true)
@@ -171,6 +173,36 @@ export default function TagInfoBar({
     }
   }
 
+  async function delete_tag() {
+    if (saving !== null) {
+      return
+    }
+    if (!window.confirm(
+      `确定删除 tag「${tag.name}」吗？该 tag 会从所有 item 上移除，且无法恢复。`,
+    )) {
+      return
+    }
+    setSaving('delete')
+    setError(null)
+    try {
+      await requestAction('deleteTag', { tag_id: tag.id })
+      if (!active_ref.current) {
+        return
+      }
+      on_quick_tags_change(quick_tags.filter(item => item.id !== tag.id))
+      on_tag_deleted(tag.id)
+    } catch (delete_error) {
+      console.error('删除 tag 失败', delete_error)
+      if (active_ref.current) {
+        setError('删除 tag 失败')
+      }
+    } finally {
+      if (active_ref.current) {
+        setSaving(null)
+      }
+    }
+  }
+
   const busy = saving !== null
 
   return (
@@ -197,6 +229,12 @@ export default function TagInfoBar({
           className="tag-manager-name-save"
           disabled={busy || name_draft.trim() === tag.name}
         >保存名称</button>
+        <button
+          type="button"
+          className="tag-manager-name-delete"
+          disabled={busy}
+          onClick={() => { void delete_tag() }}
+        >{saving === 'delete' ? '删除中…' : '删除'}</button>
       </form>
 
       <div className="tag-manager-info-controls">
