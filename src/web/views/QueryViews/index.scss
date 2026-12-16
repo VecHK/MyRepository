@@ -3,10 +3,11 @@
   box-sizing: border-box;
   width: 100%;
   padding: 3px 0 6px;
-  border-top: 1px solid #b8b8b8;
   color: #222;
   font-size: 14px;
   scrollbar-width: thin;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .query-views-section {
