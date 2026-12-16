@@ -155,7 +155,7 @@
   height: 14px;
   flex-shrink: 0;
   box-sizing: border-box;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 50%;
   background: var(--tag-color);
 }
@@ -364,44 +364,16 @@
 
 .tag-manager-color-field {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 8px 9px;
 }
 
-.tag-manager-color-button {
-  width: 23px;
-  height: 23px;
-  flex-shrink: 0;
-  padding: 0;
-  box-sizing: border-box;
-  border: 1px solid rgba(0, 0, 0, 0.2);
-  border-radius: 50%;
-  background: var(--tag-color, transparent);
-  cursor: pointer;
-}
-
-.tag-manager-color-button.is-colorless {
-  border-style: dashed;
-  border-color: #8e8e93;
-  background: transparent;
-}
-
-.tag-manager-color-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.tag-manager-color-label {
-  color: #6e6e73;
-  font-size: 12px;
-}
-
-.tag-manager-color-palette {
+.tag-manager-color-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 9px;
-  margin-top: 10px;
 }
 
 .tag-manager-color-option {
@@ -416,13 +388,8 @@
 }
 
 .tag-manager-color-option.is-none {
-  width: auto;
-  height: 23px;
-  padding: 0 9px;
-  border-radius: 12px;
-  background: #fff;
-  color: #555;
-  font-size: 11px;
+  border: 1.5px dashed #8e8e93;
+  background: transparent;
 }
 
 .tag-manager-color-option.is-selected {
@@ -555,7 +522,7 @@
   flex-shrink: 0;
   padding: 0;
   box-sizing: border-box;
-  border: 2px solid rgba(0, 0, 0, 0.16);
+  border: 2px solid rgba(0, 0, 0, 0.1);
   border-radius: 50%;
   background: var(--tag-color);
   cursor: grab;

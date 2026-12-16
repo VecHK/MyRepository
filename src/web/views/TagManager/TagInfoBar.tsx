@@ -28,7 +28,6 @@ export default function TagInfoBar({
 }) {
   const [name_draft, setNameDraft] = useState(tag.name)
   const [saving, setSaving] = useState<'name' | 'color' | 'delete' | null>(null)
-  const [color_open, setColorOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const active_ref = useRef(true)
 
@@ -41,7 +40,6 @@ export default function TagInfoBar({
 
   useEffect(() => {
     setNameDraft(tag.name)
-    setColorOpen(false)
     setError(null)
   }, [tag.id])
 
@@ -101,7 +99,6 @@ export default function TagInfoBar({
       return
     }
     if (next_color === color) {
-      setColorOpen(false)
       return
     }
     setSaving('color')
@@ -118,7 +115,6 @@ export default function TagInfoBar({
       const next_tag = { ...tag, attributes }
       on_tag_changed(next_tag)
       update_quick_tags(next_tag)
-      setColorOpen(false)
     } catch (save_error) {
       console.error('保存 tag 颜色失败', save_error)
       if (active_ref.current) {
@@ -198,48 +194,32 @@ export default function TagInfoBar({
       <div className="tag-manager-info-controls">
         <div className="tag-manager-color-field">
           <span>颜色</span>
-          <button
-            type="button"
-            className={`tag-manager-color-button ${color === null ? 'is-colorless' : ''}`}
-            style={color === null ? undefined : {
-              '--tag-color': QUICK_TAG_COLOR_HEX[color],
-            } as CSSProperties}
-            aria-label={`tag 颜色：${color === null ? '无色' : QUICK_TAG_COLOR_LABELS[color]}，点击选择颜色`}
-            aria-expanded={color_open}
-            disabled={busy}
-            onClick={() => setColorOpen(open => !open)}
-          ></button>
-          <span className="tag-manager-color-label">
-            {color === null ? '无色' : QUICK_TAG_COLOR_LABELS[color]}
-          </span>
-        </div>
-
-      </div>
-
-      {color_open && (
-        <div className="tag-manager-color-palette" role="group" aria-label="选择 tag 颜色">
-          <button
-            type="button"
-            className={`tag-manager-color-option is-none ${color === null ? 'is-selected' : ''}`}
-            aria-label="设为无色"
-            aria-pressed={color === null}
-            disabled={busy}
-            onClick={() => { void change_color(null) }}
-          >无</button>
-          {QUICK_TAG_COLORS.map(option => (
+          <div className="tag-manager-color-options" role="group" aria-label="tag 颜色">
             <button
               type="button"
-              key={option}
-              className={`tag-manager-color-option ${color === option ? 'is-selected' : ''}`}
-              style={{ '--tag-color': QUICK_TAG_COLOR_HEX[option] } as CSSProperties}
-              aria-label={`设为${QUICK_TAG_COLOR_LABELS[option]}`}
-              aria-pressed={color === option}
+              className={`tag-manager-color-option is-none ${color === null ? 'is-selected' : ''}`}
+              aria-label="设为无色"
+              title="无色"
+              aria-pressed={color === null}
               disabled={busy}
-              onClick={() => { void change_color(option) }}
+              onClick={() => { void change_color(null) }}
             ></button>
-          ))}
+            {QUICK_TAG_COLORS.map(option => (
+              <button
+                type="button"
+                key={option}
+                className={`tag-manager-color-option ${color === option ? 'is-selected' : ''}`}
+                style={{ '--tag-color': QUICK_TAG_COLOR_HEX[option] } as CSSProperties}
+                aria-label={`设为${QUICK_TAG_COLOR_LABELS[option]}`}
+                title={QUICK_TAG_COLOR_LABELS[option]}
+                aria-pressed={color === option}
+                disabled={busy}
+                onClick={() => { void change_color(option) }}
+              ></button>
+            ))}
+          </div>
         </div>
-      )}
+      </div>
 
       {error !== null && (
         <div className="tag-manager-info-error" role="alert">{error}</div>
