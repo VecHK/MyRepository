@@ -88,12 +88,14 @@ export default function QuickTagSetting({
   loading,
   disabled,
   insert_index,
+  limit_reached,
   on_remove,
 }: {
   quick_tags: Tag[]
   loading: boolean
   disabled: boolean
   insert_index: number | null
+  limit_reached: boolean
   on_remove: (tag: Tag) => void
 }) {
   const { setNodeRef } = useDroppable({
@@ -108,44 +110,56 @@ export default function QuickTagSetting({
     over_id === QUICK_TAG_SETTING_DROP_ID ||
     (typeof over_id === 'string' && over_id.startsWith(QUICK_TAG_SORTABLE_PREFIX))
   )
+  const show_over = (
+    !limit_reached &&
+    (insert_index !== null || active_type === 'tag' && over_quick_setting)
+  )
 
   return (
     <section
       ref={setNodeRef}
-      className={`quick-tag-setting ${dragging ? 'is-dragging' : ''} ${(insert_index !== null || active_type === 'tag' && over_quick_setting) ? 'is-over' : ''}`}
+      className={`quick-tag-setting ${dragging ? 'is-dragging' : ''} ${limit_reached ? 'is-limit' : ''} ${show_over ? 'is-over' : ''}`}
       aria-label="快捷 tag 设置"
     >
       <div className="quick-tag-setting-header">
         <span className="quick-tag-setting-title">快捷标签</span>
-        <span className="quick-tag-setting-hint">拖 tag 到这里插入；拖动圆形调整顺序</span>
+        <span className="quick-tag-setting-hint">拖动标签到此处</span>
       </div>
-      <div className="quick-tag-setting-list">
-        {quick_tags.length === 0
-          ? (
-            <div className="quick-tag-setting-empty">
-              {loading ? '加载中…' : '将 tag 拖到这里设为快捷标签'}
-            </div>
-          )
-          : (
-            <SortableContext
-              items={quick_tags.map(tag => quickTagSortableId(tag.id))}
-              strategy={horizontalListSortingStrategy}
-            >
-              {quick_tags.map((tag, index) => (
-                <QuickTagSettingItem
-                  key={tag.id}
-                  tag={tag}
-                  disabled={disabled}
-                  drop_before={insert_index === index}
-                  on_remove={on_remove}
-                />
-              ))}
-              {insert_index === quick_tags.length && (
-                <div className="quick-tag-setting-insert-end" aria-hidden="true" />
+      {limit_reached
+        ? (
+          <div className="quick-tag-setting-limit" role="alert">
+            快捷标签数量超限，不能再添加了
+          </div>
+        )
+        : (
+          <div className="quick-tag-setting-list">
+            {quick_tags.length === 0
+              ? (
+                <div className="quick-tag-setting-empty">
+                  {loading ? '加载中…' : '将 tag 拖到这里设为快捷标签'}
+                </div>
+              )
+              : (
+                <SortableContext
+                  items={quick_tags.map(tag => quickTagSortableId(tag.id))}
+                  strategy={horizontalListSortingStrategy}
+                >
+                  {quick_tags.map((tag, index) => (
+                    <QuickTagSettingItem
+                      key={tag.id}
+                      tag={tag}
+                      disabled={disabled}
+                      drop_before={insert_index === index}
+                      on_remove={on_remove}
+                    />
+                  ))}
+                  {insert_index === quick_tags.length && (
+                    <div className="quick-tag-setting-insert-end" aria-hidden="true" />
+                  )}
+                </SortableContext>
               )}
-            </SortableContext>
-          )}
-      </div>
+          </div>
+        )}
     </section>
   )
 }

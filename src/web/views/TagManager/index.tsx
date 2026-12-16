@@ -22,6 +22,7 @@ import { useTagSearchPages } from 'web/hooks/useTagSearchPages'
 import {
   getQuickTagOrder,
   getTagColor,
+  hasReachedQuickTagLimit,
   QUICK_TAG_COLOR_HEX,
   renumberQuickTags,
   sortQuickTags,
@@ -332,6 +333,13 @@ export default function TagManagerView({
     setQuickTagInsertIndex(next_index)
   }
 
+  function is_quick_tag_add_blocked(tag: Tag): boolean {
+    return (
+      getQuickTagOrder(tag.attributes) === null &&
+      hasReachedQuickTagLimit(quick_tags.length)
+    )
+  }
+
   function on_drag_start(event: DragStartEvent) {
     const data = event.active.data.current as DragTagData | undefined
     if (data === undefined || quick_tags_busy || quick_tags_loading) {
@@ -357,6 +365,10 @@ export default function TagManagerView({
   function on_drag_move(event: DragMoveEvent) {
     const data = event.active.data.current as DragTagData | undefined
     if (data?.type !== 'tag') {
+      return
+    }
+    if (is_quick_tag_add_blocked(data.tag)) {
+      update_quick_tag_insert_index(null)
       return
     }
     const start = drag_pointer_start_ref.current
@@ -411,6 +423,10 @@ export default function TagManagerView({
       setDragQuickTags(null)
       return
     }
+    if (data.type === 'tag' && is_quick_tag_add_blocked(data.tag)) {
+      setDragQuickTags(null)
+      return
+    }
     const over_id = event.over?.id
     const in_quick_area = (
       over_id === QUICK_TAG_SETTING_DROP_ID ||
@@ -456,6 +472,11 @@ export default function TagManagerView({
 
   const displayed_quick_tags = drag_quick_tags ?? quick_tags
   const quick_tag_drag_disabled = quick_tags_busy || quick_tags_loading
+  const quick_tag_limit_reached = (
+    active_drag !== null &&
+    active_drag.type === 'tag' &&
+    is_quick_tag_add_blocked(active_drag.tag)
+  )
 
   return (
     <DndContext
@@ -539,6 +560,7 @@ export default function TagManagerView({
             loading={quick_tags_loading}
             disabled={quick_tag_drag_disabled}
             insert_index={active_drag?.type === 'tag' ? quick_tag_insert_index : null}
+            limit_reached={quick_tag_limit_reached}
             on_remove={tag => { void remove_quick_tag(tag) }}
           />
           {quick_tags_error !== null && (

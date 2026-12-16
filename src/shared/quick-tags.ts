@@ -2,6 +2,7 @@ import type { Attributes } from '../server/core/Attributes'
 import type { Tag } from '../server/core/Tag'
 
 export const QUICK_TAG_SEARCH_PAGE_SIZE = 100
+export const QUICK_TAG_MAX_COUNT = 6
 
 export const QUICK_TAG_ORDER_ATTRIBUTE = 'quick_tag_order'
 export const TAG_COLOR_ATTRIBUTE = 'tag_color'
@@ -44,6 +45,10 @@ export function getQuickTagOrder(attributes: Attributes): number | null {
     Number.isInteger(value) &&
     value >= 0
   ) ? value : null
+}
+
+export function hasReachedQuickTagLimit(count: number): boolean {
+  return count >= QUICK_TAG_MAX_COUNT
 }
 
 export function getTagColor(attributes: Attributes): QuickTagColor | null {

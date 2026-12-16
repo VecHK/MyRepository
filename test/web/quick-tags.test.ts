@@ -1,6 +1,8 @@
 import { constructTag, tagID } from '../../src/server/core/Tag'
 import {
+  hasReachedQuickTagLimit,
   QUICK_TAG_COLORS,
+  QUICK_TAG_MAX_COUNT,
   TAG_COLOR_ATTRIBUTE,
   QUICK_TAG_ORDER_ATTRIBUTE,
   getQuickTagOrder,
@@ -75,4 +77,11 @@ test('renumberQuickTags rewrites order without mutating the input', () => {
 
 test('quick tag color palette has distinct colors', () => {
   expect(new Set(QUICK_TAG_COLORS).size).toBe(QUICK_TAG_COLORS.length)
+})
+
+test('quick tag limit is reached at six tags', () => {
+  expect(QUICK_TAG_MAX_COUNT).toBe(6)
+  expect(hasReachedQuickTagLimit(5)).toBe(false)
+  expect(hasReachedQuickTagLimit(6)).toBe(true)
+  expect(hasReachedQuickTagLimit(7)).toBe(true)
 })
