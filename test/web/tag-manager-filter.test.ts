@@ -1,0 +1,28 @@
+import { tagID } from '../../src/server/core/Tag'
+import { buildTagManagerFilterGroups } from '../../src/web/views/TagManager/filter'
+import { QUERY_VIEW_TAG_NAME } from '../../src/web/views/QueryViews/query-view-data'
+
+test('tag manager filters items by exact tag and excludes query views', () => {
+  const groups = buildTagManagerFilterGroups(tagID(12))
+
+  expect(groups[0]).toEqual({
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'has_tag',
+      input: 12,
+      logic: 'and',
+      invert: false,
+    }],
+  })
+  expect(groups[1]).toMatchObject({
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: '__tagname_contains',
+      input: QUERY_VIEW_TAG_NAME,
+      logic: 'and',
+      invert: true,
+    }],
+  })
+})

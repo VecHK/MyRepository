@@ -1,5 +1,7 @@
 import { itemID } from 'server/core/Item'
 import type { ItemID } from 'server/core/Item'
+import { tagID } from 'server/core/Tag'
+import type { TagID } from 'server/core/Tag'
 import {
   DEFAULT_RANK,
   isRankValue,
@@ -11,6 +13,7 @@ export type AppBaseRoute =
   | { kind: 'viewed' }
   | { kind: 'rank', rank: RankValue }
   | { kind: 'query', view_id: ItemID }
+  | { kind: 'tags', tag_id: TagID | null }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -24,7 +27,7 @@ export type AppRouteParse =
   | { kind: 'invalid-manga', base: AppBaseRoute }
   | { kind: 'invalid' }
 
-function parseItemId(value: string): ItemID | null {
+function parsePositiveId(value: string): number | null {
   if (!/^\d+$/.test(value)) {
     return null
   }
@@ -32,7 +35,17 @@ function parseItemId(value: string): ItemID | null {
   if (!Number.isSafeInteger(id) || id <= 0) {
     return null
   }
-  return itemID(id)
+  return id
+}
+
+function parseItemId(value: string): ItemID | null {
+  const id = parsePositiveId(value)
+  return id === null ? null : itemID(id)
+}
+
+function parseTagId(value: string): TagID | null {
+  const id = parsePositiveId(value)
+  return id === null ? null : tagID(id)
 }
 
 export function getRankFromSearch(search: string): RankValue {
@@ -48,6 +61,10 @@ export function buildQueryViewPath(view_id: ItemID): string {
   return `/query/${view_id}`
 }
 
+export function buildTagManagerPath(tag_id: TagID | null = null): string {
+  return tag_id === null ? '/tags' : `/tags/${tag_id}`
+}
+
 export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'home') {
     return '/home'
@@ -57,6 +74,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   }
   if (base.kind === 'rank') {
     return '/rank'
+  }
+  if (base.kind === 'tags') {
+    return buildTagManagerPath(base.tag_id)
   }
   return buildQueryViewPath(base.view_id)
 }
@@ -80,10 +100,18 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   if (value === '/rank') {
     return { kind: 'rank', rank: getRankFromSearch(search) }
   }
+  if (value === '/tags') {
+    return { kind: 'tags', tag_id: null }
+  }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {
     const view_id = parseItemId(query_match[1])
     return view_id === null ? null : { kind: 'query', view_id }
+  }
+  const tags_match = value.match(/^\/tags\/([^/]+)$/)
+  if (tags_match !== null) {
+    const tag_id = parseTagId(tags_match[1])
+    return tag_id === null ? null : { kind: 'tags', tag_id }
   }
   return null
 }
@@ -99,6 +127,22 @@ export function parseAppRoute(
   }
   if (path === '/query') {
     return { kind: 'query-index' }
+  }
+
+  const tags_manga = path.match(/^\/tags\/([^/]+)\/manga-viewer\/([^/]+)$/)
+  if (tags_manga !== null) {
+    const tag_id = parseTagId(tags_manga[1])
+    if (tag_id === null) {
+      return { kind: 'invalid' }
+    }
+    const base: AppBaseRoute = { kind: 'tags', tag_id }
+    const manga_item_id = parseItemId(tags_manga[2])
+    return manga_item_id === null
+      ? { kind: 'invalid-manga', base }
+      : {
+          kind: 'route',
+          route: { base, manga_item_id },
+        }
   }
 
   const home_manga = path.match(/^\/home\/manga-viewer\/([^/]+)$/)

@@ -15,6 +15,7 @@ import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
 import { UpdateTagForm, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
 import { compileFilterGroups } from '../core/filter-groups'
+import { TAG_SEARCH_PAGE_SIZE, getQuickTagList, searchTagPage as search_tag_page } from '../core/quick-tags'
 import { generateThumb, getImageDimession } from '../utils/generate-image'
 import {
   generateBookTexture as generateBookTextureAssets,
@@ -308,6 +309,21 @@ function TagActionRoute(
 
     searchTag(find_tag_name: string) {
       return idList2Tags(tagPool(), searchTag(tagPool(), find_tag_name))
+    },
+
+    searchTagPage(payload: { query: string, offset: number, limit: number }) {
+      const query = typeof payload?.query === 'string' ? payload.query : ''
+      const offset = (
+        Number.isInteger(payload?.offset) && payload.offset >= 0
+      ) ? payload.offset : 0
+      const limit = (
+        Number.isInteger(payload?.limit) && payload.limit > 0
+      ) ? Math.min(payload.limit, TAG_SEARCH_PAGE_SIZE) : TAG_SEARCH_PAGE_SIZE
+      return search_tag_page(tagPool(), query, offset, limit)
+    },
+
+    getQuickTags() {
+      return getQuickTagList(tagPool())
     },
 
     getServerStatus(): { tag_count: number; item_count: number } {

@@ -18,6 +18,7 @@ import './ListView.scss'
 
 function ListBook({
   item,
+  quick_tags,
   selected,
   multi_select,
   menu_open,
@@ -25,6 +26,7 @@ function ListBook({
   actions,
 }: {
   item: Item
+  quick_tags: LibraryViewProps['quick_tags']
   selected: boolean
   multi_select: boolean
   menu_open: boolean
@@ -107,6 +109,9 @@ function ListBook({
             item_title={item.title}
             has_children={has_children}
             download_label={download_label}
+            quick_tags={quick_tags}
+            item_tags={item.tags}
+            on_toggle_quick_tag={tag => actions.onToggleQuickTag(item, tag)}
             on_download={() => {
               if (download_label === '下载为tar') {
                 void download_item_as_tar(item)
@@ -129,6 +134,7 @@ function ListBook({
 
 export default function ListView({
   items,
+  quick_tags,
   selected_id_list,
   multi_select,
   menu_item_id,
@@ -141,6 +147,7 @@ export default function ListView({
         <ListBook
           key={item.id}
           item={item}
+          quick_tags={quick_tags}
           selected={selected_id_list.includes(item.id)}
           multi_select={multi_select}
           menu_open={menu_item_id === item.id}

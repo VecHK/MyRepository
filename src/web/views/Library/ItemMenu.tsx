@@ -9,10 +9,12 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { ItemID } from 'server/core/Item'
+import type { Tag, TagID } from 'server/core/Tag'
 
 import { formatItemDate } from './display'
 import type { MenuPoint } from './types'
 import { computeMenuPosition } from './shared/menu-position'
+import QuickTagMenu from './QuickTagMenu'
 
 type ItemDates = {
   release_date: Date | null
@@ -28,6 +30,9 @@ export default function ItemMenu({
   has_children,
   download_label,
   dates,
+  quick_tags,
+  item_tags,
+  on_toggle_quick_tag,
   on_download,
   on_rename,
   on_setup_book_texture,
@@ -43,6 +48,9 @@ export default function ItemMenu({
   has_children: boolean
   download_label: string | null
   dates?: ItemDates
+  quick_tags: Tag[]
+  item_tags: TagID[]
+  on_toggle_quick_tag: (tag: Tag) => void | Promise<void>
   on_download: () => void
   on_rename: () => void
   on_setup_book_texture: () => void
@@ -192,6 +200,11 @@ export default function ItemMenu({
         event.stopPropagation()
       }}
     >
+      <QuickTagMenu
+        quick_tags={quick_tags}
+        item_tags={item_tags}
+        on_toggle_quick_tag={on_toggle_quick_tag}
+      />
       {
         download_label !== null && (
           <button

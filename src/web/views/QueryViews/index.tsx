@@ -14,6 +14,7 @@ type Props = {
   on_select_home: () => void
   on_select_viewed: () => void
   on_select_rank: () => void
+  on_select_tags: () => void
   on_add_view: () => void
   on_delete_view: (view: QueryView) => void
 }
@@ -139,6 +140,7 @@ export default function QueryViews({
   on_select_home,
   on_select_viewed,
   on_select_rank,
+  on_select_tags,
   on_add_view,
   on_delete_view,
 }: Props) {
@@ -164,6 +166,12 @@ export default function QueryViews({
           active={active_query.kind === 'rank'}
           deletable={false}
           on_select={on_select_rank}
+        />
+        <QueryViewRow
+          name="标签管理"
+          active={active_query.kind === 'tags'}
+          deletable={false}
+          on_select={on_select_tags}
         />
       </div>
 

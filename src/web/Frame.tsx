@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useStat
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
+import type { Tag, TagID } from '../server/core/Tag'
 import type { FilterGroup } from '../server/core/ItemPool'
 import { fileId2Url, requestAction } from './api/action'
 import SideBarView from './views/sidebar'
@@ -34,11 +35,15 @@ import HomeView from './views/Home'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
 import { useContentPolicy } from './hooks/useContentPolicy'
+import { useQuickTags } from './hooks/useQuickTags'
+import TagManagerView from './views/TagManager'
+import { buildTagManagerFilterGroups } from './views/TagManager/filter'
 import {
   buildBasePath,
   buildMangaViewerPath,
   buildQueryViewPath,
   buildRankSearch,
+  buildTagManagerPath,
   getRankFromSearch,
   parseAppRoute,
   type AppRoute,
@@ -70,6 +75,7 @@ async function rankItems(
 
 type ItemsViewProps = {
   items: Item[]
+  quick_tags: Tag[]
   selected: ItemID[]
   onSelect(ids: ItemID[]): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
@@ -79,10 +85,12 @@ type ItemsViewProps = {
   onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
+  onToggleQuickTag(item: Item, tag: Tag): void | Promise<void>
 }
 
 function MainView({
   items,
+  quick_tags,
   selected,
   onSelect,
   onClickCover,
@@ -92,6 +100,7 @@ function MainView({
   onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
+  onToggleQuickTag,
   topbar,
   loading,
 }: ItemsViewProps & {
@@ -184,6 +193,7 @@ function MainView({
           >
             <Library
               items={items}
+              quick_tags={quick_tags}
               selected_id_list={selected}
               view_id={view_id}
               multi_select={multi_select}
@@ -195,6 +205,7 @@ function MainView({
               onMarkReaded={onMarkReaded}
               onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
+              onToggleQuickTag={onToggleQuickTag}
               onPrepareItemMenu={prepare_item_menu}
             />
           </div>
@@ -254,6 +265,11 @@ function FrameContent({
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const {
+    quick_tags,
+    setQuickTags,
+    quick_tags_loading,
+  } = useQuickTags()
+  const {
     content_policy,
     set_content_policy,
     content_filter,
@@ -278,6 +294,7 @@ function FrameContent({
   ), [views, active_view_id])
   const route_kind = route.base.kind
   const rank_value = route.base.kind === 'rank' ? route.base.rank : null
+  const tag_manager_tag_id = route.base.kind === 'tags' ? route.base.tag_id : null
   const active_query = useMemo<FrameQuery>(() => {
     if (route_kind === 'home') {
       return { kind: 'home' }
@@ -288,8 +305,11 @@ function FrameContent({
     if (route_kind === 'rank' && rank_value !== null) {
       return { kind: 'rank', rank: rank_value }
     }
+    if (route_kind === 'tags') {
+      return { kind: 'tags', tag_id: tag_manager_tag_id }
+    }
     return { kind: 'listing' }
-  }, [rank_value, route_kind])
+  }, [rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
   const manga_detail = useMemo(() => (
     route.manga_item_id === null
@@ -307,10 +327,22 @@ function FrameContent({
     },
     listing_bar,
   ] = useListing({ persist_default: false })
-  const filter_groups = useMemo(
-    () => withContentPolicyFilter(listing_filter_groups, content_filter),
-    [listing_filter_groups, content_filter],
-  )
+  const filter_groups = useMemo(() => {
+    if (route_kind === 'tags') {
+      return tag_manager_tag_id === null
+        ? []
+        : withContentPolicyFilter(
+            buildTagManagerFilterGroups(tag_manager_tag_id),
+            content_filter,
+          )
+    }
+    return withContentPolicyFilter(listing_filter_groups, content_filter)
+  }, [
+    content_filter,
+    listing_filter_groups,
+    route_kind,
+    tag_manager_tag_id,
+  ])
 
   const active_view_ref = useRef(active_view)
   const listing_data_ref = useRef(listing_data)
@@ -409,6 +441,7 @@ function FrameContent({
   const [is_loading, setLoading] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const loading_ref = useRef(false)
+  const listing_request_id_ref = useRef(0)
   const refreshItems = useCallback(() => {
     if (!listing_ready || !content_policy_ready) {
       return
@@ -418,19 +451,27 @@ function FrameContent({
       setLoading(false)
       return
     }
+    if (active_query.kind === 'tags' && active_query.tag_id === null) {
+      loading_ref.current = false
+      setLoading(false)
+      setItems([])
+      return
+    }
     if (loading_ref.current) {
       return
     }
 
+    const request_id = ++listing_request_id_ref.current
     loading_ref.current = true
     setLoading(true)
     if (active_query.kind === 'rank') {
       return rankItems(active_query.rank, content_filter).then((new_raw_items) => {
-        setItems(() => {
-          setLoading(false)
-          loading_ref.current = false
-          return parseRawItems(new_raw_items as any as Item_raw[])
-        })
+        if (request_id !== listing_request_id_ref.current) {
+          return
+        }
+        setItems(parseRawItems(new_raw_items as any as Item_raw[]))
+        setLoading(false)
+        loading_ref.current = false
       })
     } else {
       return requestAction('listingItemAdvanced', {
@@ -440,11 +481,12 @@ function FrameContent({
         desc,
         limit,
       }).then((new_raw_items) => {
-        setItems(() => {
-          setLoading(false)
-          loading_ref.current = false
-          return parseRawItems(new_raw_items as any as Item_raw[])
-        })
+        if (request_id !== listing_request_id_ref.current) {
+          return
+        }
+        setItems(parseRawItems(new_raw_items as any as Item_raw[]))
+        setLoading(false)
+        loading_ref.current = false
       })
     }
   }, [
@@ -461,6 +503,12 @@ function FrameContent({
   const [is_appending, setAppending] = useState(false)
 
   useEffect(() => {
+    listing_request_id_ref.current += 1
+    loading_ref.current = false
+    setAppending(false)
+  }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
+
+  useEffect(() => {
     const id = Date.now()
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
@@ -470,14 +518,19 @@ function FrameContent({
       if (
         active_query.kind === 'rank' ||
         active_query.kind === 'home' ||
-        active_query.kind === 'viewed'
+        active_query.kind === 'viewed' ||
+        (active_query.kind === 'tags' && active_query.tag_id === null)
       ) {
+        return
+      }
+      if (items.length === 0) {
         return
       }
 
       loading_ref.current = true
       setAppending(true)
 
+      const request_id = listing_request_id_ref.current
       const last_item = items[items.length - 1]
 
       requestAction('listingItemAdvanced', {
@@ -487,6 +540,9 @@ function FrameContent({
         desc,
         limit,
       }).then((new_raw_items) => {
+        if (request_id !== listing_request_id_ref.current) {
+          return
+        }
         setItems((prev_items) => {
           setTimeout(() => {
             loading_ref.current = false
@@ -547,6 +603,56 @@ function FrameContent({
       window.alert('标记为已读失败')
     }
   }, [])
+
+  const updateItemsTags = useCallback(async (
+    new_items: Pick<Item, 'id' | 'tags'>[],
+  ) => {
+    const will_update_ids = new_items.map(item => item.id)
+    const will_update_id_set = new Set(will_update_ids)
+    try {
+      for (const item of new_items) {
+        const new_tags = [...new Set(item.tags)]
+        await requestAction('updateItem', {
+          id: item.id,
+          data: { tags: new_tags },
+        })
+      }
+
+      const filtered_items = parseRawItems(
+        await requestAction('filterList', {
+          ids: will_update_ids,
+          filter_groups,
+        }) as any as Item_raw[],
+      )
+      const filtered_item_ids = filtered_items.map(item => item.id)
+      const filtered_item_id_set = new Set(filtered_item_ids)
+
+      setItems(items => {
+        return items
+          .map(item => {
+            const idx = filtered_item_ids.indexOf(item.id)
+            return idx !== -1 ? filtered_items[idx] : item
+          })
+          .filter(item => (
+            !will_update_id_set.has(item.id) ||
+            filtered_item_id_set.has(item.id)
+          ))
+      })
+      setSelectedID(prev => prev.filter(id => (
+        !will_update_id_set.has(id) || filtered_item_id_set.has(id)
+      )))
+    } catch (error) {
+      console.error('更新标签失败', error)
+      window.alert('更新标签失败')
+    }
+  }, [filter_groups])
+
+  const toggleQuickTag = useCallback(async (item: Item, tag: Tag) => {
+    const tags = item.tags.includes(tag.id)
+      ? item.tags.filter(id => id !== tag.id)
+      : [...new Set([...item.tags, tag.id])]
+    await updateItemsTags([{ id: item.id, tags }])
+  }, [updateItemsTags])
 
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
@@ -764,6 +870,16 @@ function FrameContent({
           navigate('/rank')
         }
       }}
+      on_select_tags={() => {
+        if (
+          route.base.kind === 'tags' &&
+          route.base.tag_id === null
+        ) {
+          return
+        }
+        flushViewSave()
+        navigate('/tags')
+      }}
       on_add_view={addQueryView}
       on_delete_view={deleteQueryView}
     />
@@ -781,51 +897,36 @@ function FrameContent({
     />
   ) : undefined
 
+  const main_view_node = (
+    <MainView
+      items={items}
+      quick_tags={quick_tags}
+      selected={selected_ids}
+      onToggleQuickTag={toggleQuickTag}
+      onSelect={setSelectedID}
+      topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}
+      loading={is_loading}
+      onRenameItem={renameItem}
+      onSetupBookTexture={setBookTextureItem}
+      onMarkReaded={markItemReaded}
+      onRebuildItemThumb={rebuildItemThumb}
+      onDeleteItem={deleteItem}
+      onDeleteSelected={deleteSelectedItems}
+      onClickCover={(event, item_id) => {
+        const idx = findListByProperty(items, 'id', item_id)
+        if (idx !== -1) {
+          openItemCover(items[idx], event)
+        }
+      }}
+    />
+  )
+
   return (
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
         query_views={query_views_node}
         selected_items={selected_items}
-        onItemsUpdate={(new_items) => {
-          const will_update_ids = new_items.map(i => i.id)
-          ;(async () => {
-            for (const item of new_items) {
-              const new_tags = [...new Set(item.tags)]
-              console.log('updateItem tag', item.id, new_tags)
-              await requestAction('updateItem', {
-                id: item.id,
-                data: { tags: new_tags }
-              })
-            }
-
-            const filtered_items = parseRawItems(
-              await requestAction('filterList', {
-                ids: will_update_ids,
-                filter_groups,
-              }) as any as Item_raw[]
-            )
-            const filtered_item_ids = filtered_items.map(i => i.id)
-
-            setItems(items => {
-              return items
-                .map(item => {
-                  const idx = filtered_item_ids.indexOf(item.id)
-                  if (idx !== -1) {
-                    return filtered_items[idx]
-                  } else {
-                    return item
-                  }
-                })
-                .filter((item) => {
-                  if (will_update_ids.includes(item.id)) {
-                    return filtered_item_ids.includes(item.id)
-                  } else {
-                    return true
-                  }
-                })
-            })
-          })()
-        }}
+        onItemsUpdate={updateItemsTags}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
         onUpdateTag={() => console.log('onUpdateTag')}
@@ -853,27 +954,20 @@ function FrameContent({
                 content_filter={content_filter}
               />
             )
-            : (
-        <MainView
-          items={items}
-          selected={selected_ids}
-          onSelect={setSelectedID}
-          topbar={rank_query_bar ?? listing_bar}
-          loading={is_loading}
-          onRenameItem={renameItem}
-          onSetupBookTexture={setBookTextureItem}
-          onMarkReaded={markItemReaded}
-          onRebuildItemThumb={rebuildItemThumb}
-          onDeleteItem={deleteItem}
-          onDeleteSelected={deleteSelectedItems}
-          onClickCover={(event, item_id) => {
-            const idx = findListByProperty(items, 'id', item_id)
-            if (idx !== -1) {
-              openItemCover(items[idx], event)
-            }
-          }}
-        />
-          )
+            : active_query.kind === 'tags'
+              ? (
+                <TagManagerView
+                  selected_tag_id={active_query.tag_id}
+                  quick_tags={quick_tags}
+                  quick_tags_loading={quick_tags_loading}
+                  on_select_tag={tag_id => navigate(buildTagManagerPath(tag_id))}
+                  on_quick_tags_change={setQuickTags}
+                  on_results_scroll_bottom={() => scroll_to_bottom_signal.trigger()}
+                >
+                  {main_view_node}
+                </TagManagerView>
+              )
+              : main_view_node
       }
       <PhotoDetail
         detail={image_detail}
@@ -915,6 +1009,7 @@ function FrameContent({
           />
         )
       }
+
     </div>
   )
 }

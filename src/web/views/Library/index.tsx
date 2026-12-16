@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
+import type { Tag } from 'server/core/Tag'
 import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import { LibraryTagContext } from './shared/LibraryTagContext'
@@ -10,6 +11,7 @@ import './index.scss'
 
 export default function Library({
   items,
+  quick_tags,
   selected_id_list,
   view_id,
   multi_select,
@@ -21,9 +23,11 @@ export default function Library({
   onMarkReaded,
   onRebuildItemThumb,
   onDeleteItem,
+  onToggleQuickTag,
   onPrepareItemMenu,
 }: {
   items: Item[]
+  quick_tags: Tag[]
   selected_id_list: ItemID[]
   view_id: LibraryViewId
   multi_select: boolean
@@ -35,6 +39,7 @@ export default function Library({
   onMarkReaded: (item: Item) => void
   onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
+  onToggleQuickTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
   const [menu_state, setMenuState] = useState<{
@@ -80,6 +85,7 @@ export default function Library({
       setMenuState(null)
       onDeleteItem(item)
     },
+    onToggleQuickTag,
   }
 
   return (
@@ -91,6 +97,7 @@ export default function Library({
             <LibraryTagContext.Provider value={tag_info}>
               <ActiveView
                 items={items}
+                quick_tags={quick_tags}
                 selected_id_list={selected_id_list}
                 multi_select={multi_select}
                 menu_item_id={menu_item_id}

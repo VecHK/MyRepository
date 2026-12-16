@@ -272,3 +272,78 @@
     padding-left: 12px;
   }
 }
+
+.library-quick-tags {
+  padding: 7px 10px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.library-quick-tag-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 1px 1px 7px;
+}
+
+.library-item-menu .library-quick-tag-dot {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 50%;
+  background: var(--quick-tag-color);
+  cursor: pointer;
+  text-align: initial;
+}
+
+.library-item-menu .library-quick-tag-dot.is-colorless {
+  border: 1.5px dashed #989da5;
+  background: transparent;
+}
+
+.library-item-menu .library-quick-tag-dot.is-applied {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #1d1d1f;
+}
+
+.library-item-menu .library-quick-tag-dot:hover {
+  background: var(--quick-tag-color);
+  filter: brightness(0.94);
+}
+
+.library-item-menu .library-quick-tag-dot.is-colorless:hover {
+  background: transparent;
+  filter: none;
+}
+
+.library-item-menu .library-quick-tag-dot.is-pending {
+  opacity: 0.55;
+}
+
+.library-item-menu .library-quick-tag-dot:focus-visible {
+  outline: 2px solid #0a84ff;
+  outline-offset: 3px;
+}
+
+.library-quick-tag-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  padding: 4px 1px 0;
+  color: #222;
+  font-size: 14px;
+}
+
+.library-quick-tag-label-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.library-quick-tag-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

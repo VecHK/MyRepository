@@ -1,7 +1,10 @@
 import { itemID } from '../../src/server/core/Item'
+import { tagID } from '../../src/server/core/Tag'
 import {
+  buildBasePath,
   buildMangaViewerPath,
   buildQueryViewPath,
+  buildTagManagerPath,
   getRankFromSearch,
   normalizeRouterBasename,
   parseAppRoute,
@@ -29,6 +32,14 @@ test('parses base routes', () => {
       base: { kind: 'query', view_id: itemID(865) },
       manga_item_id: null,
     },
+  })
+  expect(parseAppRoute('/tags', '')).toEqual({
+    kind: 'route',
+    route: { base: { kind: 'tags', tag_id: null }, manga_item_id: null },
+  })
+  expect(parseAppRoute('/tags/12', '')).toEqual({
+    kind: 'route',
+    route: { base: { kind: 'tags', tag_id: tagID(12) }, manga_item_id: null },
   })
 })
 
@@ -61,6 +72,13 @@ test('parses nested manga viewer routes', () => {
       manga_item_id: itemID(867),
     },
   })
+  expect(parseAppRoute('/tags/12/manga-viewer/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'tags', tag_id: tagID(12) },
+      manga_item_id: itemID(867),
+    },
+  })
 })
 
 test('handles root, query index, trailing slash and invalid routes', () => {
@@ -80,6 +98,12 @@ test('handles root, query index, trailing slash and invalid routes', () => {
     kind: 'invalid-manga',
     base: { kind: 'query', view_id: itemID(865) },
   })
+  expect(parseAppRoute('/tags/not-a-number', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/tags/12/unknown', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/tags/12/manga-viewer/oops', '')).toEqual({
+    kind: 'invalid-manga',
+    base: { kind: 'tags', tag_id: tagID(12) },
+  })
 })
 
 test('builds paths and normalizes rank/base URL', () => {
@@ -89,6 +113,12 @@ test('builds paths and normalizes rank/base URL', () => {
   )
   expect(buildMangaViewerPath('/rank', itemID(867), '?rank=%F0%9F%92%98')).toBe(
     '/rank/manga-viewer/867?rank=%F0%9F%92%98',
+  )
+  expect(buildTagManagerPath()).toBe('/tags')
+  expect(buildTagManagerPath(tagID(12))).toBe('/tags/12')
+  expect(buildBasePath({ kind: 'tags', tag_id: tagID(12) })).toBe('/tags/12')
+  expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
+    '/tags/12/manga-viewer/867',
   )
   expect(getRankFromSearch('')).toBe('💘💘💘')
   expect(getRankFromSearch('?rank=invalid')).toBe('💘💘💘')

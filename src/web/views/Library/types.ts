@@ -1,4 +1,5 @@
 import type { Item, ItemID } from 'server/core/Item'
+import type { Tag } from 'server/core/Tag'
 
 export type CoverClickEvent = {
   from: {
@@ -26,10 +27,12 @@ export type LibraryItemActions = {
   onMarkReaded: (item: Item) => void
   onRebuildThumb: (item: Item) => void
   onDelete: (item: Item) => void
+  onToggleQuickTag: (item: Item, tag: Tag) => void | Promise<void>
 }
 
 export type LibraryViewProps = {
   items: Item[]
+  quick_tags: Tag[]
   selected_id_list: ItemID[]
   multi_select: boolean
   menu_item_id: ItemID | null

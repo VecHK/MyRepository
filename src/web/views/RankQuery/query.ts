@@ -11,6 +11,7 @@ export type FrameQuery =
   | { kind: 'rank', rank: RankValue }
   | { kind: 'home' }
   | { kind: 'viewed' }
+  | { kind: 'tags', tag_id: TagID | null }
 
 export function isRankValue(value: unknown): value is RankValue {
   return (
