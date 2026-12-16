@@ -12,9 +12,29 @@ export const HOME_WANT_READ_SORTS = [
 ] as const
 export type HomeWantReadSort = typeof HOME_WANT_READ_SORTS[number]
 
+export const HOME_WANT_READ_LEVELS = [10, 20, 30, 40, 50] as const
+export type HomeWantReadLevel = typeof HOME_WANT_READ_LEVELS[number]
+
+export const HOME_WANT_READ_TYPES = [
+  'all',
+  'manga',
+  'doujinshi',
+  'artistcg',
+] as const
+export type HomeWantReadType = typeof HOME_WANT_READ_TYPES[number]
+
+export const HOME_WANT_READ_TYPE_LABELS: Record<HomeWantReadType, string> = {
+  all: '不限',
+  manga: '漫画',
+  doujinshi: '同人志',
+  artistcg: 'Artist CG',
+}
+
 export type HomePreferences = {
   period: HomePeriod
   want_read_sort: HomeWantReadSort
+  want_read_level: HomeWantReadLevel | null
+  want_read_type: HomeWantReadType
 }
 
 export const HOME_PREFERENCES_STORAGE_KEY = 'home-preferences'
@@ -23,12 +43,28 @@ const HOME_PREFERENCES_VERSION = 1
 export const DEFAULT_HOME_PREFERENCES: HomePreferences = {
   period: 'week',
   want_read_sort: 'update_date_desc',
+  want_read_level: null,
+  want_read_type: 'all',
 }
 
 function isHomeWantReadSort(value: unknown): value is HomeWantReadSort {
   return (
     typeof value === 'string' &&
     (HOME_WANT_READ_SORTS as ReadonlyArray<string>).includes(value)
+  )
+}
+
+export function isHomeWantReadLevel(value: unknown): value is HomeWantReadLevel {
+  return (
+    typeof value === 'number' &&
+    (HOME_WANT_READ_LEVELS as ReadonlyArray<number>).includes(value)
+  )
+}
+
+export function isHomeWantReadType(value: unknown): value is HomeWantReadType {
+  return (
+    typeof value === 'string' &&
+    (HOME_WANT_READ_TYPES as ReadonlyArray<string>).includes(value)
   )
 }
 
@@ -53,11 +89,19 @@ export function parseHomePreferences(raw: string | null): HomePreferences {
     }
     const period = (data as { period?: unknown }).period
     const sort = (data as { want_read_sort?: unknown }).want_read_sort
+    const level = (data as { want_read_level?: unknown }).want_read_level
+    const type = (data as { want_read_type?: unknown }).want_read_type
     return {
       period: isHomePeriod(period) ? period : DEFAULT_HOME_PREFERENCES.period,
       want_read_sort: isHomeWantReadSort(sort)
         ? sort
         : DEFAULT_HOME_PREFERENCES.want_read_sort,
+      want_read_level: isHomeWantReadLevel(level)
+        ? level
+        : DEFAULT_HOME_PREFERENCES.want_read_level,
+      want_read_type: isHomeWantReadType(type)
+        ? type
+        : DEFAULT_HOME_PREFERENCES.want_read_type,
     }
   } catch {
     return { ...DEFAULT_HOME_PREFERENCES }

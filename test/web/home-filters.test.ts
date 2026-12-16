@@ -1,7 +1,7 @@
 import { tagID } from '../../src/server/core/Tag'
 import {
   HOME_DOUJINSHI_TAG_NAME,
-  HOME_WANT_READ_TAG_NAMES,
+  HOME_WANT_READ_TAG_PREFIX,
   buildDoujinshiFilters,
   buildFeaturedAuthorFilters,
   buildReadedShelfFilters,
@@ -48,16 +48,45 @@ test('readed shelf filters use update date and exact status/Viewed tag', () => {
   ))).toBe(false)
 })
 
-test('want-read filters use tag-name contains for all labels', () => {
+test('want-read filters use the tbr/* tag prefix', () => {
   const groups = buildWantReadFilters()
-  expect(groups[0].logic).toBe('or')
-  expect(groups[0].rules.map(rule => (
-    rule.name === '__tagname_contains' ? rule.input : null
-  ))).toEqual([...HOME_WANT_READ_TAG_NAMES])
-  expect(HOME_WANT_READ_TAG_NAMES).toContain('reading')
+  expect(groups[0]).toEqual({
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: '__tagname_contains',
+      input: HOME_WANT_READ_TAG_PREFIX,
+      logic: 'and',
+      invert: false,
+    }],
+  })
+  expect(HOME_WANT_READ_TAG_PREFIX).toBe('tbr/')
 })
 
-test('want-read filters exclude status/Viewed', () => {
+test('want-read filters can be restricted to a tbr level', () => {
+  const groups = buildWantReadFilters(20)
+  expect(groups[1]).toEqual({
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: '__tagname_equal',
+      input: 'tbr/20',
+      logic: 'and',
+      invert: false,
+    }],
+  })
+  expect(groups[2]).toMatchObject({
+    rules: [{ name: '__tagname_equal', input: 'status/Viewed', invert: true }],
+  })
+
+  const all_levels = buildWantReadFilters()
+  expect(all_levels).toHaveLength(3)
+  expect(all_levels.some(group => group.rules.some(rule => (
+    rule.name === '__tagname_equal' && rule.input.startsWith('tbr/')
+  )))).toBe(false)
+})
+
+test('want-read filters exclude status/Viewed items', () => {
   const groups = buildWantReadFilters()
   expect(groups[1]).toMatchObject({
     logic: 'and',
@@ -67,6 +96,32 @@ test('want-read filters exclude status/Viewed', () => {
       invert: true,
     }],
   })
+})
+
+test('want-read filters can be restricted by type', () => {
+  for (const [type, tag_name] of [
+    ['manga', 'type/manga'],
+    ['doujinshi', 'type/doujinshi'],
+    ['artistcg', 'type/artistcg'],
+  ] as const) {
+    const groups = buildWantReadFilters(null, type)
+    expect(groups[1]).toEqual({
+      invert: false,
+      logic: 'and',
+      rules: [{
+        name: '__tagname_equal',
+        input: tag_name,
+        logic: 'and',
+        invert: false,
+      }],
+    })
+  }
+
+  const unrestricted = buildWantReadFilters(null, 'all')
+  expect(unrestricted.some(group => group.rules.some(rule => (
+    rule.name === '__tagname_equal' &&
+    rule.input.startsWith('type/')
+  )))).toBe(false)
 })
 
 test('featured author filters include every rank', () => {

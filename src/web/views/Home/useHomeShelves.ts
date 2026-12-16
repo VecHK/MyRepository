@@ -13,7 +13,11 @@ import {
   buildWantReadFilters,
   HOME_WANT_READ_SORT_VALUES,
 } from './home-filters'
-import type { HomeWantReadSort } from './home-preferences'
+import type {
+  HomeWantReadLevel,
+  HomeWantReadSort,
+  HomeWantReadType,
+} from './home-preferences'
 
 export type HomeShelfState = {
   items: Item[]
@@ -49,11 +53,15 @@ async function loadListing(
 export function useHomeShelves({
   views,
   want_read_sort,
+  want_read_level,
+  want_read_type,
   refresh_key = 0,
   content_filter,
 }: {
   views: QueryView[]
   want_read_sort: HomeWantReadSort
+  want_read_level: HomeWantReadLevel | null
+  want_read_type: HomeWantReadType
   refresh_key?: number
   content_filter: FilterGroup | null
 }) {
@@ -66,7 +74,10 @@ export function useHomeShelves({
     const sorting = HOME_WANT_READ_SORT_VALUES[want_read_sort]
     setWantRead(prev => ({ ...prev, loading: true, error: null }))
     loadListing(
-      withContentPolicyFilter(buildWantReadFilters(), content_filter),
+      withContentPolicyFilter(
+        buildWantReadFilters(want_read_level, want_read_type),
+        content_filter,
+      ),
       sorting.sort_by,
       sorting.desc,
       30,
@@ -82,7 +93,7 @@ export function useHomeShelves({
     return () => {
       active = false
     }
-  }, [content_filter, want_read_sort, refresh_key])
+  }, [content_filter, want_read_level, want_read_sort, want_read_type, refresh_key])
 
   useEffect(() => {
     let active = true

@@ -5,19 +5,25 @@ import {
   buildQueryViewExclusion,
 } from '../RankQuery/query'
 import type { HomeDateRange } from './home-date-range'
-import type { HomeWantReadSort } from './home-preferences'
+import type {
+  HomeWantReadLevel,
+  HomeWantReadSort,
+  HomeWantReadType,
+} from './home-preferences'
 
 export const READED_REQUIRED_TAG_NAME = 'type/manga'
 export const READED_EXCLUDED_ARCHIVED_TAG_NAME = 'archived'
 export const HOME_DOUJINSHI_TAG_NAME = 'type/doujinshi'
 
-export const HOME_WANT_READ_TAG_NAMES = [
-  'unread',
-  'will read',
-  'must read',
-  'need read',
-  'reading',
-] as const
+export const HOME_WANT_READ_TAG_PREFIX = 'tbr/'
+export const HOME_WANT_READ_TYPE_TAG_NAMES: Record<
+  Exclude<HomeWantReadType, 'all'>,
+  string
+> = {
+  manga: 'type/manga',
+  doujinshi: 'type/doujinshi',
+  artistcg: 'type/artistcg',
+}
 
 export const HOME_WANT_READ_SORT_VALUES: Record<
   HomeWantReadSort,
@@ -74,18 +80,47 @@ export function buildReadedShelfFilters(
   ]
 }
 
-export function buildWantReadFilters(): FilterGroup[] {
-  return [
+export function buildWantReadFilters(
+  want_read_level: HomeWantReadLevel | null = null,
+  want_read_type: HomeWantReadType = 'all',
+): FilterGroup[] {
+  const groups: FilterGroup[] = [
     {
       invert: false,
-      logic: 'or',
-      rules: HOME_WANT_READ_TAG_NAMES.map(name => ({
+      logic: 'and',
+      rules: [{
         name: '__tagname_contains' as const,
-        input: name,
-        logic: 'or' as const,
+        input: HOME_WANT_READ_TAG_PREFIX,
+        logic: 'and' as const,
         invert: false,
-      })),
+      }],
     },
+  ]
+  if (want_read_level !== null) {
+    groups.push({
+      invert: false,
+      logic: 'and',
+      rules: [{
+        name: '__tagname_equal' as const,
+        input: `${HOME_WANT_READ_TAG_PREFIX}${want_read_level}`,
+        logic: 'and' as const,
+        invert: false,
+      }],
+    })
+  }
+  if (want_read_type !== 'all') {
+    groups.push({
+      invert: false,
+      logic: 'and',
+      rules: [{
+        name: '__tagname_equal' as const,
+        input: HOME_WANT_READ_TYPE_TAG_NAMES[want_read_type],
+        logic: 'and' as const,
+        invert: false,
+      }],
+    })
+  }
+  groups.push(
     {
       invert: false,
       logic: 'and',
@@ -97,7 +132,8 @@ export function buildWantReadFilters(): FilterGroup[] {
       }],
     },
     buildQueryViewExclusion(),
-  ]
+  )
+  return groups
 }
 
 export function buildFeaturedAuthorFilters(

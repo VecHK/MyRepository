@@ -59,8 +59,15 @@ export default function ViewedView({
     saveHomePreferences({
       period,
       want_read_sort: initial_preferences.want_read_sort,
+      want_read_level: initial_preferences.want_read_level,
+      want_read_type: initial_preferences.want_read_type,
     })
-  }, [initial_preferences.want_read_sort, period])
+  }, [
+    initial_preferences.want_read_level,
+    initial_preferences.want_read_sort,
+    initial_preferences.want_read_type,
+    period,
+  ])
 
   return (
     <LibraryTagContext.Provider value={tag_info}>

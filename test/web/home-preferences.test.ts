@@ -15,6 +15,8 @@ test('home preferences parse defaults and invalid values', () => {
   }))).toEqual({
     period: 'month',
     want_read_sort: 'release_date_asc',
+    want_read_level: null,
+    want_read_type: 'all',
   })
 })
 
@@ -29,10 +31,14 @@ test('home preferences save and load', () => {
   saveHomePreferences({
     period: 'year',
     want_read_sort: 'release_date_desc',
+    want_read_level: 20,
+    want_read_type: 'manga',
   }, storage)
   expect(loadHomePreferences(storage)).toEqual({
     period: 'year',
     want_read_sort: 'release_date_desc',
+    want_read_level: 20,
+    want_read_type: 'manga',
   })
   expect(stored).toContain('"version":1')
   expect(HOME_PREFERENCES_STORAGE_KEY).toBe('home-preferences')
