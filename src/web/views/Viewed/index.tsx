@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Item } from 'server/core/Item'
+import type { FilterGroup } from 'server/core/ItemPool'
 import BookshelfRow from '../Bookshelf/BookshelfRow'
 import FlyingBook from '../Bookshelf/FlyingBook'
 import HomeRackShelf from '../Home/HomeRackShelf'
@@ -34,10 +35,12 @@ export default function ViewedView({
   onOpenItem,
   onSetupBookTexture,
   refresh_key = 0,
+  content_filter,
 }: {
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   onSetupBookTexture: (item: Item) => void
   refresh_key?: number
+  content_filter: FilterGroup | null
 }) {
   const [initial_preferences] = useState(loadHomePreferences)
   const [period, setPeriod] = useState<HomePeriod>(initial_preferences.period)
@@ -46,7 +49,11 @@ export default function ViewedView({
     event: CoverClickEvent
   } | null>(null)
   const tag_info = useLibraryTagInfo()
-  const { magazine, spine } = useViewedShelves({ period, refresh_key })
+  const { magazine, spine } = useViewedShelves({
+    period,
+    refresh_key,
+    content_filter,
+  })
 
   useEffect(() => {
     saveHomePreferences({

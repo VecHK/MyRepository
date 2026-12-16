@@ -51,6 +51,19 @@
   flex-shrink: 0;
 }
 
+.sidebar-content-policy {
+  flex-shrink: 0;
+  margin-top: auto;
+  padding: 12px 12px 14px 24px;
+  font-size: 14px;
+}
+
+.sidebar-content-policy label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .sidebar-tag-select .select__control {
   max-height: 500px;
   overflow: auto;

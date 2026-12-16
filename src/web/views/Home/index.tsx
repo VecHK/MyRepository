@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import type { Item } from 'server/core/Item'
+import type { FilterGroup } from 'server/core/ItemPool'
 import type { QueryView } from '../QueryViews/query-view-data'
 import { LibraryTagContext } from '../Library/shared/LibraryTagContext'
 import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'
@@ -24,10 +25,12 @@ export default function HomeView({
   query_views,
   onOpenItem,
   refresh_key = 0,
+  content_filter,
 }: {
   query_views: QueryView[]
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   refresh_key?: number
+  content_filter: FilterGroup | null
 }) {
   const [initial_preferences] = useState(loadHomePreferences)
   const [want_read_sort, setWantReadSort] = useState<HomeWantReadSort>(
@@ -42,6 +45,7 @@ export default function HomeView({
     views: query_views,
     want_read_sort,
     refresh_key,
+    content_filter,
   })
 
   useEffect(() => {

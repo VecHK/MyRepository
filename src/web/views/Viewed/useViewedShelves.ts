@@ -4,6 +4,7 @@ import { parseRawItems } from 'server/core/Item'
 import type { Item, Item_raw } from 'server/core/Item'
 import type { FilterGroup } from 'server/core/ItemPool'
 import { requestAction } from 'web/api/action'
+import { withContentPolicyFilter } from 'web/content-policy'
 import type { HomeShelfState } from '../Home/useHomeShelves'
 import { getHomeDateRange, type HomePeriod } from '../Home/home-date-range'
 import {
@@ -43,9 +44,11 @@ async function loadAllViewedItems(filter_groups: FilterGroup[]): Promise<Item[]>
 export function useViewedShelves({
   period,
   refresh_key = 0,
+  content_filter,
 }: {
   period: HomePeriod
   refresh_key?: number
+  content_filter: FilterGroup | null
 }) {
   const [magazine, setMagazine] = useState<HomeShelfState>(loading_state)
   const [spine, setSpine] = useState<HomeShelfState>(loading_state)
@@ -57,8 +60,14 @@ export function useViewedShelves({
     setSpine(prev => ({ ...prev, loading: true, error: null }))
 
     Promise.all([
-      loadAllViewedItems(buildViewedMagazineFilters(range)),
-      loadAllViewedItems(buildViewedSpineFilters(range)),
+      loadAllViewedItems(withContentPolicyFilter(
+        buildViewedMagazineFilters(range),
+        content_filter,
+      )),
+      loadAllViewedItems(withContentPolicyFilter(
+        buildViewedSpineFilters(range),
+        content_filter,
+      )),
     ]).then(([magazine_items, spine_items]) => {
       if (!active) {
         return
@@ -76,7 +85,7 @@ export function useViewedShelves({
     return () => {
       active = false
     }
-  }, [period, refresh_key])
+  }, [content_filter, period, refresh_key])
 
   return { magazine, spine }
 }

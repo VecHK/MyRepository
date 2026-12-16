@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { FileID } from 'server/core/File'
 import type { Item } from 'server/core/Item'
+import type { FilterGroup } from 'server/core/ItemPool'
 import { fileId2Url, requestAction } from 'web/api/action'
+import { withContentPolicyFilter } from 'web/content-policy'
 import { baseURL } from 'web/utils/request'
 import {
   PAGE_DIRECTION_ATTRIBUTE,
@@ -607,10 +609,12 @@ function legacySources(
 
 export default function BookTextureDialog({
   item,
+  content_filter,
   onClose,
   onSaved,
 }: {
   item: Item
+  content_filter: FilterGroup | null
   onClose: () => void
   onSaved: (item: Item) => void
 }) {
@@ -831,7 +835,10 @@ export default function BookTextureDialog({
               after_id,
               desc: false,
               limit: RELATED_PAGE_SIZE,
-              filter_groups: [buildRelatedMangaFilter(tag.id)],
+              filter_groups: withContentPolicyFilter(
+                [buildRelatedMangaFilter(tag.id)],
+                content_filter,
+              ),
             })
 
             if (!Array.isArray(page) || page.length === 0) {

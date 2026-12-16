@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useStat
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseRawItems } from '../server/core/Item'
 import type { Item, ItemID, Item_raw } from '../server/core/Item'
+import type { FilterGroup } from '../server/core/ItemPool'
 import { fileId2Url, requestAction } from './api/action'
 import SideBarView from './views/sidebar'
 import { useListing } from './views/ListingBar'
@@ -31,6 +32,8 @@ import LibraryViewActions from './views/Library/LibraryViewActions'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import ViewedView from './views/Viewed'
+import { withContentPolicyFilter } from './content-policy'
+import { useContentPolicy } from './hooks/useContentPolicy'
 import {
   buildBasePath,
   buildMangaViewerPath,
@@ -41,7 +44,10 @@ import {
   type AppRoute,
 } from './app-routes'
 
-async function rankItems(rank: RankValue) {
+async function rankItems(
+  rank: RankValue,
+  content_filter: FilterGroup | null,
+) {
   const author_tag = await requestAction('getTagIfNoexistsWillCreateIt', 'type/author')
 
   const ranked_items = await requestAction('listingItemAdvanced', {
@@ -52,8 +58,9 @@ async function rankItems(rank: RankValue) {
   })
 
   return requestAction('listingItemAdvanced', {
-    filter_groups: buildRankedMangaFilters(
-      ranked_items.map(item => item.title)
+    filter_groups: withContentPolicyFilter(
+      buildRankedMangaFilters(ranked_items.map(item => item.title)),
+      content_filter,
     ),
     sort_by: 'release_date',
     desc: false,
@@ -246,6 +253,12 @@ function FrameContent({
   const navigate = useNavigate()
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
+  const {
+    content_policy,
+    set_content_policy,
+    content_filter,
+    content_policy_ready,
+  } = useContentPolicy()
 
   const [limit] = useState(50)
 
@@ -288,12 +301,16 @@ function FrameContent({
     {
       sort_by,
       desc,
-      filter_groups,
+      filter_groups: listing_filter_groups,
       listing_data,
       apply_listing_data,
     },
     listing_bar,
   ] = useListing({ persist_default: false })
+  const filter_groups = useMemo(
+    () => withContentPolicyFilter(listing_filter_groups, content_filter),
+    [listing_filter_groups, content_filter],
+  )
 
   const active_view_ref = useRef(active_view)
   const listing_data_ref = useRef(listing_data)
@@ -393,7 +410,7 @@ function FrameContent({
   const [items, setItems] = useState<Item[]>([])
   const loading_ref = useRef(false)
   const refreshItems = useCallback(() => {
-    if (!listing_ready) {
+    if (!listing_ready || !content_policy_ready) {
       return
     }
     if (active_query.kind === 'home' || active_query.kind === 'viewed') {
@@ -408,7 +425,7 @@ function FrameContent({
     loading_ref.current = true
     setLoading(true)
     if (active_query.kind === 'rank') {
-      return rankItems(active_query.rank).then((new_raw_items) => {
+      return rankItems(active_query.rank, content_filter).then((new_raw_items) => {
         setItems(() => {
           setLoading(false)
           loading_ref.current = false
@@ -430,7 +447,16 @@ function FrameContent({
         })
       })
     }
-  }, [active_query, desc, filter_groups, limit, listing_ready, sort_by])
+  }, [
+    active_query,
+    content_filter,
+    content_policy_ready,
+    desc,
+    filter_groups,
+    limit,
+    listing_ready,
+    sort_by,
+  ])
 
   const [is_appending, setAppending] = useState(false)
 
@@ -438,7 +464,7 @@ function FrameContent({
     const id = Date.now()
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
-      if (!listing_ready || loading_ref.current) {
+      if (!listing_ready || !content_policy_ready || loading_ref.current) {
         return
       }
       if (
@@ -476,7 +502,7 @@ function FrameContent({
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, desc, filter_groups, items, limit, listing_ready, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, items, limit, listing_ready, scroll_to_bottom_signal, sort_by])
 
   useEffect(() => {
     if (listing_ready) {
@@ -803,14 +829,19 @@ function FrameContent({
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
         onUpdateTag={() => console.log('onUpdateTag')}
+        content_policy={content_policy}
+        on_content_policy_change={set_content_policy}
       />
       {
-        active_query.kind === 'home'
+        !content_policy_ready
+          ? <Loading />
+          : active_query.kind === 'home'
           ? (
             <HomeView
               query_views={views}
               onOpenItem={openItemCover}
               refresh_key={home_refresh_key}
+              content_filter={content_filter}
             />
           )
           : active_query.kind === 'viewed'
@@ -819,6 +850,7 @@ function FrameContent({
                 onOpenItem={openItemCover}
                 onSetupBookTexture={setBookTextureItem}
                 refresh_key={home_refresh_key}
+                content_filter={content_filter}
               />
             )
             : (
@@ -872,6 +904,7 @@ function FrameContent({
           <BookTextureDialog
             item={book_texture_item}
             onClose={() => setBookTextureItem(null)}
+            content_filter={content_filter}
             onSaved={updated => {
               setItems(prev => prev.map(current => (
                 current.id === updated.id ? updated : current
