@@ -3,6 +3,7 @@ import { useRef, type CSSProperties } from 'react'
 import type { Item } from 'server/core/Item'
 import { getBookDepth } from '../display'
 import ItemMenu from '../ItemMenu'
+import BookBindingFrame from '../../Bookshelf/BookBindingFrame'
 import {
   download_item_as_tar,
   download_single_item,
@@ -60,18 +61,20 @@ function GridBook({
         ref={cover_ref}
         title={item.title}
       >
-        {
-          !has_display_cover
-            ? <div className="library-grid-cover-placeholder" />
-            : (
-              <img
-                className={`library-grid-cover-image ${has_children ? 'has-children' : 'single-item'}`}
-                alt={item.title}
-                src={thumb}
-                style={{ opacity: thumb_loaded ? 1 : 0 }}
-              />
-            )
-        }
+        <BookBindingFrame item={item} layout="grid">
+          {
+            !has_display_cover
+              ? <div className="library-grid-cover-placeholder book-binding-image" />
+              : (
+                <img
+                  className={`library-grid-cover-image book-binding-image ${has_children ? 'has-children' : 'single-item'}`}
+                  alt={item.title}
+                  src={thumb}
+                  style={{ opacity: thumb_loaded ? 1 : 0 }}
+                />
+              )
+          }
+        </BookBindingFrame>
       </div>
 
       <div className="library-grid-body">

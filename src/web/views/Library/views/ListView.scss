@@ -64,6 +64,16 @@
   background: linear-gradient(145deg, #fafafa, #eeeeee);
 }
 
+.library-list-cover .book-binding-frame > .book-binding-image {
+  max-width: 46px;
+  max-height: 64px;
+}
+
+.library-list-cover .book-binding-frame > .library-list-cover-placeholder {
+  width: 46px;
+  height: 64px;
+}
+
 .library-list-body {
   position: relative;
   z-index: 1;

@@ -5,6 +5,7 @@ import { getBookDepth } from '../Library/display'
 import ReadingStatus from '../Library/shared/ReadingStatus'
 import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
+import BookBindingFrame from '../Bookshelf/BookBindingFrame'
 
 export default function HomeBook({
   item,
@@ -32,18 +33,20 @@ export default function HomeBook({
           }
         }}
       >
-        {
-          !has_display_cover
-            ? <div className="home-book-cover-placeholder" />
-            : (
-              <img
-                className={has_children ? 'has-children' : 'single-item'}
-                alt={item.title}
-                src={thumb}
-                style={{ opacity: thumb_loaded ? 1 : 0 }}
-              />
-            )
-        }
+        <BookBindingFrame item={item} layout="home">
+          {
+            !has_display_cover
+              ? <div className="home-book-cover-placeholder book-binding-image" />
+              : (
+                <img
+                  className={`${has_children ? 'has-children' : 'single-item'} book-binding-image`}
+                  alt={item.title}
+                  src={thumb}
+                  style={{ opacity: thumb_loaded ? 1 : 0 }}
+                />
+              )
+          }
+        </BookBindingFrame>
       </div>
       <ReadingStatus item={item} />
     </article>

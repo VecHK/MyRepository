@@ -1,16 +1,16 @@
 import type { Item } from '../../src/server/core/Item'
 import type { TagID } from '../../src/server/core/Tag'
 import {
-  getRackBookBinding,
-  getRackBookCoverSize,
-  getRackBookCurlCorner,
-  getRackBookDirection,
-  getRackBookPageCount,
-  getRackBookStapleCount,
-  getRackBookThickness,
-  isRackBookLandscape,
+  getBookBinding,
+  getBookCoverSize,
+  getBookDirection,
+  getBookPageCount,
+  getBookStapleCount,
+  getBookThickness,
+  isBookBindingEligible,
+  isBookLandscape,
   SPINE_BINDING_MIN_PAGES,
-} from '../../src/web/views/Home/rack-book-binding'
+} from '../../src/web/views/Bookshelf/book-binding'
 
 function makeItem({
   pages = 0,
@@ -61,23 +61,23 @@ function makeTexture(mode: 'no-spine' | 'complete' | 'spine-no-back') {
 }
 
 test('cover dimensions and landscape detection use the displayed cover', () => {
-  expect(getRackBookCoverSize(makeItem({
+  expect(getBookCoverSize(makeItem({
     cover_width: 300,
     cover_height: 422,
   }))).toEqual({ width: 300, height: 422 })
-  expect(isRackBookLandscape(makeItem({
+  expect(isBookLandscape(makeItem({
     cover_width: 600,
     cover_height: 400,
   }))).toBe(true)
-  expect(isRackBookLandscape(makeItem({
+  expect(isBookLandscape(makeItem({
     cover_width: 400,
     cover_height: 600,
   }))).toBe(false)
-  expect(isRackBookLandscape(makeItem({
+  expect(isBookLandscape(makeItem({
     cover_width: 400,
     cover_height: 400,
   }))).toBe(false)
-  expect(isRackBookLandscape(makeItem())).toBe(false)
+  expect(isBookLandscape(makeItem())).toBe(false)
 
   const landscape_thumb = JSON.stringify({
     version: 2,
@@ -103,49 +103,49 @@ test('cover dimensions and landscape detection use the displayed cover', () => {
     cover_height: 300,
     attributes: { book_texture: landscape_thumb },
   })
-  expect(getRackBookCoverSize(item)).toEqual({ width: 300, height: 400 })
-  expect(isRackBookLandscape(item)).toBe(false)
+  expect(getBookCoverSize(item)).toEqual({ width: 300, height: 400 })
+  expect(isBookLandscape(item)).toBe(false)
 })
 
-test('getRackBookPageCount reads the original child array', () => {
-  expect(getRackBookPageCount(makeItem({ pages: 0 }))).toBe(0)
-  expect(getRackBookPageCount(makeItem({ pages: 1 }))).toBe(1)
-  expect(getRackBookPageCount(makeItem({ pages: 16 }))).toBe(16)
-  expect(getRackBookPageCount({
+test('getBookPageCount reads the original child array', () => {
+  expect(getBookPageCount(makeItem({ pages: 0 }))).toBe(0)
+  expect(getBookPageCount(makeItem({ pages: 1 }))).toBe(1)
+  expect(getBookPageCount(makeItem({ pages: 16 }))).toBe(16)
+  expect(getBookPageCount({
     ...makeItem(),
     original: 'single-file.jpg',
   } as unknown as Item)).toBe(0)
 })
 
 test('explicit book texture mode determines binding', () => {
-  expect(getRackBookBinding(makeItem({
+  expect(getBookBinding(makeItem({
     pages: 100,
     attributes: { book_texture: makeTexture('no-spine') },
   }))).toBe('no-spine')
-  expect(getRackBookBinding(makeItem({
+  expect(getBookBinding(makeItem({
     pages: 1,
     attributes: { book_texture: makeTexture('complete') },
   }))).toBe('spine')
-  expect(getRackBookBinding(makeItem({
+  expect(getBookBinding(makeItem({
     pages: 1,
     attributes: { book_texture: makeTexture('spine-no-back') },
   }))).toBe('spine')
 })
 
 test('missing texture uses the page-count binding threshold', () => {
-  expect(getRackBookBinding(makeItem({
+  expect(getBookBinding(makeItem({
     pages: SPINE_BINDING_MIN_PAGES,
   }))).toBe('no-spine')
-  expect(getRackBookBinding(makeItem({
+  expect(getBookBinding(makeItem({
     pages: SPINE_BINDING_MIN_PAGES + 1,
   }))).toBe('spine')
 })
 
 test('binding thickness grows with page count and is clamped', () => {
-  const thin_no_spine = getRackBookThickness(makeItem({ pages: 1 }), 'no-spine')
-  const thick_no_spine = getRackBookThickness(makeItem({ pages: 100 }), 'no-spine')
-  const thin_spine = getRackBookThickness(makeItem({ pages: 1 }), 'spine')
-  const thick_spine = getRackBookThickness(makeItem({ pages: 1000 }), 'spine')
+  const thin_no_spine = getBookThickness(makeItem({ pages: 1 }), 'no-spine')
+  const thick_no_spine = getBookThickness(makeItem({ pages: 100 }), 'no-spine')
+  const thin_spine = getBookThickness(makeItem({ pages: 1 }), 'spine')
+  const thick_spine = getBookThickness(makeItem({ pages: 1000 }), 'spine')
 
   expect(thin_no_spine).toBe(4)
   expect(thick_no_spine).toBe(8)
@@ -160,7 +160,7 @@ test('explicit page direction wins over tags', () => {
     tags: [1],
     attributes: { page_direction: 'ltr' },
   })
-  expect(getRackBookDirection(item, type_names)).toBe('ltr')
+  expect(getBookDirection(item, type_names)).toBe('ltr')
 })
 
 test('missing direction falls back to manga and doujinshi tags', () => {
@@ -170,11 +170,11 @@ test('missing direction falls back to manga and doujinshi tags', () => {
     [3, 'type/imageset'],
   ])
 
-  expect(getRackBookDirection(makeItem({ tags: [1] }), type_names)).toBe('rtl')
-  expect(getRackBookDirection(makeItem({ tags: [2] }), type_names)).toBe('rtl')
-  expect(getRackBookDirection(makeItem({ tags: [3] }), type_names)).toBeNull()
-  expect(getRackBookDirection(makeItem({ tags: [] }), type_names)).toBeNull()
-  expect(getRackBookDirection(makeItem({ tags: [1] }), null)).toBeNull()
+  expect(getBookDirection(makeItem({ tags: [1] }), type_names)).toBe('rtl')
+  expect(getBookDirection(makeItem({ tags: [2] }), type_names)).toBe('rtl')
+  expect(getBookDirection(makeItem({ tags: [3] }), type_names)).toBeNull()
+  expect(getBookDirection(makeItem({ tags: [] }), type_names)).toBeNull()
+  expect(getBookDirection(makeItem({ tags: [1] }), null)).toBeNull()
 })
 
 test('invalid direction value also falls back to tags', () => {
@@ -183,19 +183,22 @@ test('invalid direction value also falls back to tags', () => {
     tags: [1],
     attributes: { page_direction: 'vertical' },
   })
-  expect(getRackBookDirection(item, type_names)).toBe('rtl')
-})
-
-test('page curl corner follows reading direction', () => {
-  expect(getRackBookCurlCorner('rtl')).toBe('top-left')
-  expect(getRackBookCurlCorner('ltr')).toBe('top-right')
-  expect(getRackBookCurlCorner(null)).toBeNull()
+  expect(getBookDirection(item, type_names)).toBe('rtl')
 })
 
 test('only no-spine books with a known direction show two staples', () => {
-  expect(getRackBookStapleCount('no-spine', 'rtl')).toBe(2)
-  expect(getRackBookStapleCount('no-spine', 'ltr')).toBe(2)
-  expect(getRackBookStapleCount('no-spine', null)).toBe(0)
-  expect(getRackBookStapleCount('spine', 'rtl')).toBe(0)
-  expect(getRackBookStapleCount('spine', 'ltr')).toBe(0)
+  expect(getBookStapleCount('no-spine', 'rtl')).toBe(2)
+  expect(getBookStapleCount('no-spine', 'ltr')).toBe(2)
+  expect(getBookStapleCount('no-spine', null)).toBe(0)
+  expect(getBookStapleCount('spine', 'rtl')).toBe(0)
+  expect(getBookStapleCount('spine', 'ltr')).toBe(0)
+})
+
+test('only multi-original book items are eligible for binding visuals', () => {
+  expect(isBookBindingEligible(makeItem({ pages: 0 }))).toBe(false)
+  expect(isBookBindingEligible(makeItem({ pages: 1 }))).toBe(true)
+  expect(isBookBindingEligible({
+    ...makeItem(),
+    original: 'single-file.jpg',
+  } as unknown as Item)).toBe(false)
 })

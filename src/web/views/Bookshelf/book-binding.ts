@@ -5,19 +5,18 @@ import {
   getBookFrontThumb,
   getBookTexture,
   isBookTextureV2,
-} from '../Bookshelf/book-texture'
+} from './book-texture'
 
-export type RackBookBinding = 'spine' | 'no-spine'
-export type RackBookCurlCorner = 'top-left' | 'top-right' | null
-export type RackTagTypeNames = ReadonlyMap<TagID, string> | null
-export type RackBookCoverSize = {
+export type BookBinding = 'spine' | 'no-spine'
+export type BookTagTypeNames = ReadonlyMap<TagID, string> | null
+export type BookCoverSize = {
   width: number
   height: number
 }
 
 export const SPINE_BINDING_MIN_PAGES = 64
-export const RACK_STAPLE_COUNT = 2
-export const RACK_DIRECTION_TAG_NAMES = [
+export const BOOK_STAPLE_COUNT = 2
+export const BOOK_DIRECTION_TAG_NAMES = [
   'type/manga',
   'type/doujinshi',
 ] as const
@@ -31,7 +30,7 @@ const PLACEHOLDER_COVER_SIZE = {
   height: 220,
 } as const
 
-export function getRackBookCoverSize(item: Item): RackBookCoverSize {
+export function getBookCoverSize(item: Item): BookCoverSize {
   const config = getBookTexture(item)
   if (isBookTextureV2(config)) {
     const direction = getPageDirection(item) ?? 'rtl'
@@ -49,39 +48,43 @@ export function getRackBookCoverSize(item: Item): RackBookCoverSize {
   return { ...PLACEHOLDER_COVER_SIZE }
 }
 
-export function isRackBookLandscape(item: Item): boolean {
-  const size = getRackBookCoverSize(item)
+export function isBookLandscape(item: Item): boolean {
+  const size = getBookCoverSize(item)
   return size.width > size.height
 }
 
-export function getRackBookPageCount(item: Item): number {
+export function getBookPageCount(item: Item): number {
   return Array.isArray(item.original) ? item.original.length : 0
 }
 
-export function getRackBookBinding(item: Item): RackBookBinding {
+export function isBookBindingEligible(item: Item): boolean {
+  return Array.isArray(item.original) && item.original.length > 0
+}
+
+export function getBookBinding(item: Item): BookBinding {
   const config = getBookTexture(item)
   if (config !== null) {
     return config.mode === 'no-spine' ? 'no-spine' : 'spine'
   }
-  return getRackBookPageCount(item) > SPINE_BINDING_MIN_PAGES
+  return getBookPageCount(item) > SPINE_BINDING_MIN_PAGES
     ? 'spine'
     : 'no-spine'
 }
 
-export function getRackBookThickness(
+export function getBookThickness(
   item: Item,
-  binding: RackBookBinding = getRackBookBinding(item),
+  binding: BookBinding = getBookBinding(item),
 ): number {
-  const page_count = getRackBookPageCount(item)
+  const page_count = getBookPageCount(item)
   if (binding === 'no-spine') {
     return Math.round(clamp(4 + page_count * 0.04, 4, 8))
   }
   return Math.round(clamp(6 + page_count * 0.05, 6, 18))
 }
 
-export function getRackBookDirection(
+export function getBookDirection(
   item: Item,
-  type_names: RackTagTypeNames,
+  type_names: BookTagTypeNames,
 ): PageDirection | null {
   const explicit = getPageDirection(item)
   if (explicit !== null) {
@@ -92,28 +95,16 @@ export function getRackBookDirection(
   }
   const has_direction_tag = item.tags.some(tag_id => {
     const tag_name = type_names.get(tag_id)
-    return RACK_DIRECTION_TAG_NAMES.some(name => name === tag_name)
+    return BOOK_DIRECTION_TAG_NAMES.some(name => name === tag_name)
   })
   return has_direction_tag ? 'rtl' : null
 }
 
-export function getRackBookCurlCorner(
-  direction: PageDirection | null,
-): RackBookCurlCorner {
-  if (direction === 'rtl') {
-    return 'top-left'
-  }
-  if (direction === 'ltr') {
-    return 'top-right'
-  }
-  return null
-}
-
-export function getRackBookStapleCount(
-  binding: RackBookBinding,
+export function getBookStapleCount(
+  binding: BookBinding,
   direction: PageDirection | null,
 ): number {
   return binding === 'no-spine' && direction !== null
-    ? RACK_STAPLE_COUNT
+    ? BOOK_STAPLE_COUNT
     : 0
 }
