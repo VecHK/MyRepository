@@ -209,6 +209,12 @@
   transform: scaleX(-1);
 }
 
+/* Chrome 会在页面存在 soft-light 混合层时错误计算平铺封面的 backdrop-filter
+   边缘；平铺视图的不平整层改用普通混合，避免污染侧栏的毛玻璃。 */
+.book-binding-frame:not(.is-layout-rack) > .book-binding-uneven {
+  mix-blend-mode: normal;
+}
+
 .book-binding-frame.is-creaseless > .book-binding-impressions {
   background: none;
   box-shadow: none;
