@@ -101,6 +101,7 @@ export default function QuickTagSetting({
     disabled,
   })
   const { active, over } = useDndContext()
+  const dragging = active !== null
   const active_type = active?.data.current?.type
   const over_id = over?.id
   const over_quick_setting = (
@@ -111,7 +112,7 @@ export default function QuickTagSetting({
   return (
     <section
       ref={setNodeRef}
-      className={`quick-tag-setting ${(insert_index !== null || active_type === 'tag' && over_quick_setting) ? 'is-over' : ''}`}
+      className={`quick-tag-setting ${dragging ? 'is-dragging' : ''} ${(insert_index !== null || active_type === 'tag' && over_quick_setting) ? 'is-over' : ''}`}
       aria-label="快捷 tag 设置"
     >
       <div className="quick-tag-setting-header">
