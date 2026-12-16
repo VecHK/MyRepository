@@ -193,7 +193,7 @@
   --home-rack-cover-height: 320px;
   --home-rack-padding-top: 6px;
   --home-rack-padding-bottom: 12px;
-  --home-rack-stand-height: 52px;
+  --home-rack-lip-height: 96px;
 }
 
 .home-shelf-scroll.home-rack-scroll {
@@ -211,16 +211,14 @@
   pointer-events: none;
 }
 
-.home-rack-bg {
+.home-rack-backboard {
   position: absolute;
-  top: calc(
-    var(--home-rack-padding-top) +
-    var(--home-rack-cover-height) * 0.225
-  );
   right: 0;
-  bottom: var(--home-rack-padding-bottom);
   left: var(--side-bar-width);
-  z-index: 0;
+  height: calc(var(--home-rack-cover-height) * 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.1),
+    inset 0 -1px 0 rgba(60, 55, 48, 0.2);
   background:
     linear-gradient(
       90deg,
@@ -235,16 +233,32 @@
       #e9e5de 58%,
       #d6d0c6 100%
     );
-  box-shadow:
-    inset 0 1px 0 rgba(0, 0, 0, 0.1),
-    inset 0 -1px 0 rgba(60, 55, 48, 0.2);
 }
 
-.home-rack-row-stand {
+.home-rack-backboard.is-top {
+  z-index: 0;
+  top: var(--home-rack-padding-top);
+}
+
+.home-rack-backboard.is-bottom {
+  z-index: 3;
+  top: calc(
+    var(--home-rack-padding-top) +
+    var(--home-rack-cover-height) * 0.5
+  );
+}
+
+.home-rack-lip {
   position: absolute;
   right: 0;
   left: var(--side-bar-width);
-  height: var(--home-rack-stand-height);
+  z-index: 2;
+  height: var(--home-rack-lip-height);
+  top: calc(
+    var(--home-rack-padding-top) +
+    var(--home-rack-cover-height) -
+    var(--home-rack-lip-height)
+  );
   border-radius: 2px;
   background:
     linear-gradient(
@@ -264,25 +278,29 @@
   box-shadow:
     inset 0 1px 0 rgba(0, 0, 0, 0.16),
     inset 0 -1px 0 rgba(60, 55, 48, 0.25),
-    0 3px 6px rgba(40, 36, 30, 0.1);
+    0 2px 4px rgba(40, 36, 30, 0.12);
 }
 
-.home-rack-row-stand.is-top {
-  z-index: 2;
-  top: calc(
-    var(--home-rack-padding-top) +
-    var(--home-rack-cover-height) -
-    var(--home-rack-stand-height)
-  );
-}
-
-.home-rack-row-stand.is-bottom {
-  z-index: 4;
+.home-rack-lip.is-bottom {
+  z-index: 5;
   top: calc(
     var(--home-rack-padding-top) +
     var(--home-rack-cover-height) * 1.5 -
-    var(--home-rack-stand-height)
+    var(--home-rack-lip-height)
   );
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(222, 220, 214, 0.22) 38%,
+      rgba(118, 115, 108, 0.3) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(50, 48, 44, 0.28),
+    0 2px 6px rgba(40, 36, 30, 0.15);
+  backdrop-filter: blur(3px) saturate(0.75);
+  -webkit-backdrop-filter: blur(3px) saturate(0.75);
 }
 
 .home-rack-rows {
@@ -310,7 +328,7 @@
 }
 
 .home-rack-row.is-bottom {
-  z-index: 3;
+  z-index: 4;
   margin-top: calc(var(--home-rack-cover-height) * -0.5);
 }
 
@@ -349,14 +367,14 @@
     margin-right: -12px;
   }
 
-  .home-rack-bg,
-  .home-rack-row-stand {
+  .home-rack-backboard,
+  .home-rack-lip {
     right: -12px;
   }
 }
 
 .home-shelf-scroll-wrap.has-rack-layers .home-shelf-arrow {
-  z-index: 5;
+  z-index: 6;
 }
 
 .home-server-status-cards {

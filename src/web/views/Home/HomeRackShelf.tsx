@@ -34,9 +34,12 @@ function HomeRackRows({
 function HomeRackLayers({ has_bottom }: { has_bottom: boolean }) {
   return (
     <div className="home-rack-layers" aria-hidden>
-      <div className="home-rack-bg" />
-      <div className="home-rack-row-stand is-top" />
-      {has_bottom && <div className="home-rack-row-stand is-bottom" />}
+      <div className="home-rack-backboard is-top" />
+      {/* {has_bottom && <div className="home-rack-lip is-top" />} */}
+      {has_bottom && <div className="home-rack-backboard is-bottom" />}
+      {has_bottom
+        ? <div className="home-rack-lip is-bottom" />
+        : <div className="home-rack-lip" />}
     </div>
   )
 }
