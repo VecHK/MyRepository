@@ -8,6 +8,11 @@ import { Sequence } from 'vait/legacy'
 import useSWR from 'swr'
 import { useBookCover } from './Library/shared/useBookCover'
 import './sidebar.scss'
+import pkg from '../../../package.json'
+
+function SideBarLogo() {
+  return <div className="sidebar-logo">MyRepository <span className="logo-version">v{pkg.version}</span></div>
+}
 
 export default function SideBarView(props: {
   selected_items: Item[]
@@ -15,7 +20,6 @@ export default function SideBarView(props: {
 
   // items: Item[]
   onItemsUpdate(items: Item[]): void
-  onClickAllSelect(): void
   onSubmitTags(): void
   onDeleteTags(): void
   onUpdateTag(): void
@@ -23,14 +27,14 @@ export default function SideBarView(props: {
   return (
     <aside className="sidebar-view">
       <div className="sidebar-float">
-          <div className="sidebar-scroll-area">
-            <MultiSelectSideBar
-              selected_items={props.selected_items}
-              onClickAllSelect={props.onClickAllSelect}
-              onItemsUpdate={props.onItemsUpdate}
-            />
-          </div>
-          { props.query_views }
+        <SideBarLogo />
+        {props.selected_items.length > 0 && (
+          <MultiSelectSideBar
+            selected_items={props.selected_items}
+            onItemsUpdate={props.onItemsUpdate}
+          />
+        )}
+        {props.query_views}
       </div>
     </aside>
   )
@@ -70,10 +74,9 @@ function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   })
 }
 
-function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate, onClickAllSelect }: {
+function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItemsUpdate }: {
   selected_items: Item[],
   onItemsUpdate(items: Item[]): void,
-  onClickAllSelect(): void
 }) {
   const [selected_options, setSelectedOptions] = useState<TagOption[]>([])
   const [options, setOptions] = useState<TagOption[]>([])
@@ -150,136 +153,122 @@ function MultiSelectSideBar({ /*items, selected_id_list*/selected_items, onItems
     }
   }
 
+  const has_selection = selected_items.length > 0
+
   return (
-    <div className="sidebar-content">
+    <div className="selected-content">
+      {has_selection && (
+        <>
           <Select
-      // defaultValue={selected_options}
-      maxMenuHeight={400}
-      isDisabled={selected_items.length === 0}
-      value={selected_options}
-      inputValue={input_value}
-      onChange={(new_val, meta) => {
-        console.log('onChange', meta)
-        setInputValue('')
-        if (meta.action === 'remove-value') {
-          setOptions(opts => {
-            console.log(opts.filter(opt => {
-              return opt.value !== meta.removedValue.value
-            }).map(opt => opt.value))
-            return opts.filter(opt => {
-              return opt.value !== meta.removedValue.value
-            })
-          })
-          setSelectedOptions([
-            ...new_val
-          ])
-        } else {
-          setSelectedOptions([
-            ...new_val
-          ])
-        }
-      }}
-      // onInputChange={(newValue) => setInputValue(newValue)}
-      onKeyDown={handleKeyDown}
-      components={{ MultiValue: SidebarMultiValue }}
-      onInputChange={(new_val, action_meta) => {
-        console.log(new_val, action_meta)
-        if (action_meta.action === 'input-change') {
-          setInputValue(new_val)
-          if (new_val.length === 0) {
-            setSugestOptions([])
-          } else {
-            searching(async () => {
-              const tags = await requestAction('searchTag', new_val)
-              console.log(tags)
-              setSugestOptions(() => {
-                return tags.map(tag => {
-                  return {
-                    value: tag.id,
-                    label: tag.name,
-                    color: '#36B37E',
-                    isDisabled: false,
-                    isCommon: true
-                    // isFixed: true,
-                  }
+            // defaultValue={selected_options}
+            maxMenuHeight={400}
+            value={selected_options}
+            inputValue={input_value}
+            onChange={(new_val, meta) => {
+              console.log('onChange', meta)
+              setInputValue('')
+              if (meta.action === 'remove-value') {
+                setOptions(opts => {
+                  console.log(opts.filter(opt => {
+                    return opt.value !== meta.removedValue.value
+                  }).map(opt => opt.value))
+                  return opts.filter(opt => {
+                    return opt.value !== meta.removedValue.value
+                  })
                 })
-                // return [{
-                //   value: 'blue',
-                //   label: 'Blue',
-                //   color: '#0052CC',
-                //   isDisabled: true
-                // }, ...value]
+                setSelectedOptions([
+                  ...new_val
+                ])
+              } else {
+                setSelectedOptions([
+                  ...new_val
+                ])
+              }
+            }}
+            // onInputChange={(newValue) => setInputValue(newValue)}
+            onKeyDown={handleKeyDown}
+            components={{ MultiValue: SidebarMultiValue }}
+            onInputChange={(new_val, action_meta) => {
+              console.log(new_val, action_meta)
+              if (action_meta.action === 'input-change') {
+                setInputValue(new_val)
+                if (new_val.length === 0) {
+                  setSugestOptions([])
+                } else {
+                  searching(async () => {
+                    const tags = await requestAction('searchTag', new_val)
+                    console.log(tags)
+                    setSugestOptions(() => {
+                      return tags.map(tag => {
+                        return {
+                          value: tag.id,
+                          label: tag.name,
+                          color: '#36B37E',
+                          isDisabled: false,
+                          isCommon: true
+                          // isFixed: true,
+                        }
+                      })
+                      // return [{
+                      //   value: 'blue',
+                      //   label: 'Blue',
+                      //   color: '#0052CC',
+                      //   isDisabled: true
+                      // }, ...value]
+                    })
+                  })
+                }
+              }
+            }}
+            isMulti
+            isClearable = {true}
+            name="colors"
+            options={[...options, ...sugest_options]}
+            className="sidebar-tag-select"
+            classNamePrefix="select"
+          />
+          <button onClick={() => {
+            // const selected_items = selected_items.map(item_id => {
+            //   return items[
+            //     items.map(item => item.id).indexOf(item_id)
+            //   ]
+            // })
+
+            const common_tagid_list = selected_options.filter(opt => opt.isCommon).map(opt => opt.value)
+            const no_common_tagid_list = selected_options.filter(opt => !opt.isCommon).map(opt => opt.value)
+
+            const new_items = selected_items.map(item => {
+              // const new_tags = union([...item.tags, ...common_tagid_list])
+              // [...item.tags]
+
+              const private_tagid_list = no_common_tagid_list.filter(nc_tag_id => {
+                return item.tags.includes(nc_tag_id)
               })
+
+              return {
+                ...item,
+                tags: [...new Set([
+                  ...common_tagid_list,
+                  ...private_tagid_list
+                ])]
+              }
             })
-          }
-        }
-      }}
-      isMulti
-      isClearable = {true}
-      name="colors"
-      options={[...options, ...sugest_options]}
-      className="sidebar-tag-select"
-      classNamePrefix="select"
-    />
-    <button onClick={() => {
-      // const selected_items = selected_items.map(item_id => {
-      //   return items[
-      //     items.map(item => item.id).indexOf(item_id)
-      //   ]
-      // })
 
-      const common_tagid_list = selected_options.filter(opt => opt.isCommon).map(opt => opt.value)
-      const no_common_tagid_list = selected_options.filter(opt => !opt.isCommon).map(opt => opt.value)
+            onItemsUpdate(new_items)
 
-      const new_items = selected_items.map(item => {
-        // const new_tags = union([...item.tags, ...common_tagid_list])
-        // [...item.tags]
-
-        const private_tagid_list = no_common_tagid_list.filter(nc_tag_id => {
-          return item.tags.includes(nc_tag_id)
-        })
-
-        return {
-          ...item,
-          tags: [...new Set([
-            ...common_tagid_list,
-            ...private_tagid_list
-          ])]
-        }
-      })
-
-      onItemsUpdate(new_items)
-
-      // console.warn('aaaaaaa', common_tagid_list, no_common_tagid_list)
-      // console.warn('new_items', new_items)
-    }}>apply</button>
-    <button onClick={() => {
-      onClickAllSelect()
-    }}>全选</button>
-    <div>
-      selected_ids: {selected_items.map(i => i.id).join(', ')}
-    </div>
-    <div>
-      select_release_date: { selected_items.map(item => {
-        return item.release_date ? formatDate(item.release_date) : ''
-      }).join(',') }
-    </div>
-    <div>
-      select_create_date: { selected_items.map(item => {
-        return item.create_date ? formatDate(item.create_date) : ''
-      }).join(',') }
-    </div>
-    <div>
-      select_update_date: { selected_items.map(item => {
-        return item.update_date ? formatDate(item.update_date) : ''
-      }).join(',') }
-    </div>
-
-    {selected_items.length ? <h3>parent:</h3> : ''}
-    <div className="sidebar-parent-tags">{[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
-      return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
-    })}</div>
-
+            // console.warn('aaaaaaa', common_tagid_list, no_common_tagid_list)
+            // console.warn('new_items', new_items)
+          }}>apply</button>
+        </>
+      )}
+      {has_selection && (
+        <>
+          <h3>parent:</h3>
+          <div className="sidebar-parent-tags">{[...new Set(selected_items.map(item => item.parent))].map((parent_id) => {
+            return parent_id ? <ParentItem key={`${parent_id}`} item_id={parent_id} /> : null
+          })}</div>
+        </>
+      )}
     </div>
   )
 }
@@ -302,7 +291,6 @@ function ParentItemTag({ tag_id }: { tag_id: TagID }) {
 
   return <span ></span>
 }
-
 
 function SidebarParentCover({ item }: { item: Item }) {
   const { thumb, thumb_loaded, has_display_cover } = useBookCover(item)
@@ -338,9 +326,4 @@ function ParentItem({ item_id }, { item_id: ItemID }) {
   } else {
     return <>empty</>
   }
-}
-
-function formatDate(d: Date | string) {
-  const date = typeof d === 'string' ? new Date(d) : d
-  return date.toISOString().split('T')[0]
 }

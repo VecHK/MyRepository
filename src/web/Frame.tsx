@@ -158,6 +158,7 @@ function MainView({
             multi_select={multi_select}
             on_view_change={setViewId}
             on_toggle_multi_select={toggle_multi_select}
+            on_select_all={() => onSelect(items.map(item => item.id))}
           />
         </div>
       </section>
@@ -798,9 +799,6 @@ function FrameContent({
                 })
             })
           })()
-        }}
-        onClickAllSelect={() => {
-          setSelectedID(() => items.map(item => item.id))
         }}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
