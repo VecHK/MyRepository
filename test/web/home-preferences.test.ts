@@ -37,3 +37,12 @@ test('home preferences save and load', () => {
   expect(stored).toContain('"version":1')
   expect(HOME_PREFERENCES_STORAGE_KEY).toBe('home-preferences')
 })
+
+test('home preferences accept the new three-month and all periods', () => {
+  for (const period of ['quarter', 'all'] as const) {
+    expect(parseHomePreferences(JSON.stringify({
+      version: 1,
+      data: { period, want_read_sort: 'update_date_desc' },
+    })).period).toBe(period)
+  }
+})

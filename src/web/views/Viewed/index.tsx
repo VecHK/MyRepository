@@ -25,7 +25,9 @@ import './index.scss'
 const PERIOD_LABELS: Record<HomePeriod, string> = {
   week: '一周',
   month: '一个月',
+  quarter: '3个月',
   year: '一年',
+  all: '全部',
 }
 
 export default function ViewedView({

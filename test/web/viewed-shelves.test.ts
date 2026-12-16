@@ -84,3 +84,17 @@ test('viewed spine filters match complete or spine-no-back textures', () => {
     }],
   })
 })
+
+test('all period produces an unbounded date range filter', () => {
+  const all_range = { start_date: null, end_date: null }
+  const groups = buildViewedMagazineFilters(all_range)
+  expect(groups[0].rules[0]).toEqual({
+    name: 'date_range',
+    input: {
+      field: 'update_date',
+      ...all_range,
+    },
+    logic: 'and',
+    invert: false,
+  })
+})
