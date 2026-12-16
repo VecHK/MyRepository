@@ -4,6 +4,7 @@ import {
   buildBasePath,
   buildMangaViewerPath,
   buildQueryViewPath,
+  buildRelatedItemsPath,
   buildTagManagerPath,
   getRankFromSearch,
   normalizeRouterBasename,
@@ -13,17 +14,18 @@ import {
 test('parses base routes', () => {
   expect(parseAppRoute('/viewed', '')).toEqual({
     kind: 'route',
-    route: { base: { kind: 'viewed' }, manga_item_id: null },
+    route: { base: { kind: 'viewed' }, manga_item_id: null, related_item_id: null },
   })
   expect(parseAppRoute('/home', '')).toEqual({
     kind: 'route',
-    route: { base: { kind: 'home' }, manga_item_id: null },
+    route: { base: { kind: 'home' }, manga_item_id: null, related_item_id: null },
   })
   expect(parseAppRoute('/rank', '')).toEqual({
     kind: 'route',
     route: {
       base: { kind: 'rank', rank: '💘💘💘' },
       manga_item_id: null,
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/query/865', '')).toEqual({
@@ -31,15 +33,16 @@ test('parses base routes', () => {
     route: {
       base: { kind: 'query', view_id: itemID(865) },
       manga_item_id: null,
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/tags', '')).toEqual({
     kind: 'route',
-    route: { base: { kind: 'tags', tag_id: null }, manga_item_id: null },
+    route: { base: { kind: 'tags', tag_id: null }, manga_item_id: null, related_item_id: null },
   })
   expect(parseAppRoute('/tags/12', '')).toEqual({
     kind: 'route',
-    route: { base: { kind: 'tags', tag_id: tagID(12) }, manga_item_id: null },
+    route: { base: { kind: 'tags', tag_id: tagID(12) }, manga_item_id: null, related_item_id: null },
   })
 })
 
@@ -49,6 +52,7 @@ test('parses nested manga viewer routes', () => {
     route: {
       base: { kind: 'home' },
       manga_item_id: itemID(867),
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/viewed/manga-viewer/867', '')).toEqual({
@@ -56,6 +60,7 @@ test('parses nested manga viewer routes', () => {
     route: {
       base: { kind: 'viewed' },
       manga_item_id: itemID(867),
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/rank/manga-viewer/867', '?rank=%F0%9F%92%98')).toEqual({
@@ -63,6 +68,7 @@ test('parses nested manga viewer routes', () => {
     route: {
       base: { kind: 'rank', rank: '💘' },
       manga_item_id: itemID(867),
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/query/865/manga-viewer/867', '')).toEqual({
@@ -70,6 +76,7 @@ test('parses nested manga viewer routes', () => {
     route: {
       base: { kind: 'query', view_id: itemID(865) },
       manga_item_id: itemID(867),
+      related_item_id: null,
     },
   })
   expect(parseAppRoute('/tags/12/manga-viewer/867', '')).toEqual({
@@ -77,6 +84,7 @@ test('parses nested manga viewer routes', () => {
     route: {
       base: { kind: 'tags', tag_id: tagID(12) },
       manga_item_id: itemID(867),
+      related_item_id: null,
     },
   })
 })
@@ -124,4 +132,81 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(getRankFromSearch('?rank=invalid')).toBe('💘💘💘')
   expect(normalizeRouterBasename('/')).toBe('/')
   expect(normalizeRouterBasename('/app/')).toBe('/app')
+})
+
+
+test('parses related-items overlay routes under every base', () => {
+  expect(parseAppRoute('/home/related-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'home' },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/viewed/related-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'viewed' },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/rank/related-items/867', '?rank=%F0%9F%92%98')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'rank', rank: '💘' },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/query/865/related-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'query', view_id: itemID(865) },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/tags/related-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'tags', tag_id: null },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/tags/12/related-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'tags', tag_id: tagID(12) },
+      manga_item_id: null,
+      related_item_id: itemID(867),
+    },
+  })
+})
+
+test('rejects invalid related-items routes and keeps their base for redirects', () => {
+  expect(parseAppRoute('/query/865/related-items/oops', '')).toEqual({
+    kind: 'invalid-related-items',
+    base: { kind: 'query', view_id: itemID(865) },
+  })
+  expect(parseAppRoute('/query/related-items/867', '')).toEqual({
+    kind: 'invalid',
+  })
+  expect(parseAppRoute('/related-items/867', '')).toEqual({
+    kind: 'invalid',
+  })
+})
+
+test('builds related-items paths and preserves rank search', () => {
+  expect(buildRelatedItemsPath('/query/865', itemID(867))).toBe(
+    '/query/865/related-items/867',
+  )
+  expect(buildRelatedItemsPath('/rank', itemID(867), '?rank=%F0%9F%92%98')).toBe(
+    '/rank/related-items/867?rank=%F0%9F%92%98',
+  )
+  expect(buildRelatedItemsPath('/tags/12', itemID(867))).toBe(
+    '/tags/12/related-items/867',
+  )
 })

@@ -87,6 +87,7 @@ test('shows the media tag first, then falls back to the type tag', () => {
       [tagID(8), 'type/author'],
       [tagID(101), 'type/manga'],
     ]),
+    related_tag_ids: new Set(),
   }
 
   const media_and_type = parseRawItem({

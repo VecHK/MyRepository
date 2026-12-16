@@ -18,6 +18,7 @@ export type AppBaseRoute =
 export type AppRoute = {
   base: AppBaseRoute
   manga_item_id: ItemID | null
+  related_item_id: ItemID | null
 }
 
 export type AppRouteParse =
@@ -25,6 +26,7 @@ export type AppRouteParse =
   | { kind: 'root' }
   | { kind: 'query-index' }
   | { kind: 'invalid-manga', base: AppBaseRoute }
+  | { kind: 'invalid-related-items', base: AppBaseRoute }
   | { kind: 'invalid' }
 
 function parsePositiveId(value: string): number | null {
@@ -90,6 +92,15 @@ export function buildMangaViewerPath(
   return search.length > 0 ? `${path}${search}` : path
 }
 
+export function buildRelatedItemsPath(
+  base_path: string,
+  item_id: ItemID,
+  search = '',
+): string {
+  const path = `${base_path.replace(/\/+$/, '')}/related-items/${item_id}`
+  return search.length > 0 ? `${path}${search}` : path
+}
+
 function parseBase(value: string, search: string): AppBaseRoute | null {
   if (value === '/home') {
     return { kind: 'home' }
@@ -129,6 +140,21 @@ export function parseAppRoute(
     return { kind: 'query-index' }
   }
 
+  const related_match = path.match(/^(.*)\/related-items\/([^/]+)$/)
+  if (related_match !== null) {
+    const base = parseBase(related_match[1], search)
+    if (base === null) {
+      return { kind: 'invalid' }
+    }
+    const related_item_id = parseItemId(related_match[2])
+    return related_item_id === null
+      ? { kind: 'invalid-related-items', base }
+      : {
+          kind: 'route',
+          route: { base, manga_item_id: null, related_item_id },
+        }
+  }
+
   const tags_manga = path.match(/^\/tags\/([^/]+)\/manga-viewer\/([^/]+)$/)
   if (tags_manga !== null) {
     const tag_id = parseTagId(tags_manga[1])
@@ -141,7 +167,7 @@ export function parseAppRoute(
       ? { kind: 'invalid-manga', base }
       : {
           kind: 'route',
-          route: { base, manga_item_id },
+          route: { base, manga_item_id, related_item_id: null },
         }
   }
 
@@ -152,7 +178,7 @@ export function parseAppRoute(
       ? { kind: 'invalid-manga', base: { kind: 'home' } }
       : {
           kind: 'route',
-          route: { base: { kind: 'home' }, manga_item_id },
+          route: { base: { kind: 'home' }, manga_item_id, related_item_id: null },
         }
   }
 
@@ -163,7 +189,7 @@ export function parseAppRoute(
       ? { kind: 'invalid-manga', base: { kind: 'viewed' } }
       : {
           kind: 'route',
-          route: { base: { kind: 'viewed' }, manga_item_id },
+          route: { base: { kind: 'viewed' }, manga_item_id, related_item_id: null },
         }
   }
 
@@ -178,7 +204,7 @@ export function parseAppRoute(
       ? { kind: 'invalid-manga', base }
       : {
           kind: 'route',
-          route: { base, manga_item_id },
+          route: { base, manga_item_id, related_item_id: null },
         }
   }
 
@@ -196,7 +222,7 @@ export function parseAppRoute(
       ? { kind: 'invalid-manga', base }
       : {
           kind: 'route',
-          route: { base, manga_item_id },
+          route: { base, manga_item_id, related_item_id: null },
         }
   }
 
@@ -213,7 +239,7 @@ export function parseAppRoute(
   if (base !== null) {
     return {
       kind: 'route',
-      route: { base, manga_item_id: null },
+      route: { base, manga_item_id: null, related_item_id: null },
     }
   }
 

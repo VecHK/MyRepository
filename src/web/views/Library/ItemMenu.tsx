@@ -33,6 +33,8 @@ export default function ItemMenu({
   dates,
   quick_tags,
   item_tags,
+  has_related_tags,
+  on_open_related_items,
   on_toggle_tag,
   on_download,
   on_rename,
@@ -51,6 +53,8 @@ export default function ItemMenu({
   dates?: ItemDates
   quick_tags: Tag[]
   item_tags: TagID[]
+  has_related_tags: boolean
+  on_open_related_items: () => void
   on_toggle_tag: (tag: Tag) => void | Promise<void>
   on_download: () => void
   on_rename: () => void
@@ -225,6 +229,16 @@ export default function ItemMenu({
           tag_picker_anchor_ref={tag_picker_anchor_ref}
           on_toggle_tag_picker={() => setTagPickerOpen(open => !open)}
         />
+      {has_related_tags && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            on_close()
+            on_open_related_items()
+          }}
+        >查看关联项……</button>
+      )}
       {
         download_label !== null && (
           <button

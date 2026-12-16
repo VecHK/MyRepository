@@ -12,6 +12,9 @@ import {
 import ItemMoreButton from '../shared/ItemMoreButton'
 import ItemQuickTags from '../shared/ItemQuickTags'
 import { useBookCover } from '../shared/useBookCover'
+import { useLibraryTagInfo } from '../shared/LibraryTagContext'
+import { hasRelatedTag } from '../shared/related-items'
+import RelatedItemsLink from '../shared/RelatedItemsLink'
 import { useItemInteraction } from '../shared/useItemInteraction'
 import type { LibraryViewProps } from '../types'
 import './ListView.scss'
@@ -38,6 +41,11 @@ function ListBook({
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
   const shadow_style = getBookShadowStyle(item)
+  const tag_info = useLibraryTagInfo()
+  const has_related_tags = (
+    tag_info !== null &&
+    hasRelatedTag(item.tags, tag_info.related_tag_ids)
+  )
   const interaction = useItemInteraction({
     item_id: item.id,
     multi_select,
@@ -91,7 +99,14 @@ function ListBook({
         <div className="library-list-meta">
           <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />
           <div className="library-item-actions">
+            {has_related_tags && (
+              <RelatedItemsLink
+                item={item}
+                on_open={() => actions.onOpenRelatedItems(item)}
+              />
+            )}
             <ItemMoreButton
+              ref={more_button_ref}
               open={menu_open}
               on_open={() => actions.onOpenMenu(item.id)}
               on_close={actions.onCloseMenu}
@@ -112,6 +127,8 @@ function ListBook({
             quick_tags={quick_tags}
             item_tags={item.tags}
             on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
+            has_related_tags={has_related_tags}
+            on_open_related_items={() => actions.onOpenRelatedItems(item)}
             on_download={() => {
               if (download_label === '下载为tar') {
                 void download_item_as_tar(item)

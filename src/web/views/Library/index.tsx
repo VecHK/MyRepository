@@ -23,6 +23,7 @@ export default function Library({
   onMarkReaded,
   onRebuildItemThumb,
   onDeleteItem,
+  onOpenRelatedItems,
   onToggleItemTag,
   onPrepareItemMenu,
 }: {
@@ -39,6 +40,7 @@ export default function Library({
   onMarkReaded: (item: Item) => void
   onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
+  onOpenRelatedItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
@@ -85,6 +87,7 @@ export default function Library({
       setMenuState(null)
       onDeleteItem(item)
     },
+    onOpenRelatedItems,
     onToggleItemTag,
   }
 

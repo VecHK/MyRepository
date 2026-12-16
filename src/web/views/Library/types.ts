@@ -27,6 +27,7 @@ export type LibraryItemActions = {
   onMarkReaded: (item: Item) => void
   onRebuildThumb: (item: Item) => void
   onDelete: (item: Item) => void
+  onOpenRelatedItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
 }
 

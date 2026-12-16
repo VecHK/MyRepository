@@ -25,6 +25,7 @@ import {
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
+import RelatedItemsOverlay from './views/Library/RelatedItemsOverlay'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
@@ -42,6 +43,7 @@ import {
   buildBasePath,
   buildMangaViewerPath,
   buildQueryViewPath,
+  buildRelatedItemsPath,
   buildRankSearch,
   buildTagManagerPath,
   getRankFromSearch,
@@ -85,6 +87,7 @@ type ItemsViewProps = {
   onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
+  onOpenRelatedItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
 }
 
@@ -100,19 +103,22 @@ function MainView({
   onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
+  onOpenRelatedItems,
   onToggleItemTag,
   topbar,
   loading,
+  library_view_controls,
 }: ItemsViewProps & {
   topbar: ReactNode
   loading: boolean
+  library_view_controls: ReturnType<typeof useLibraryViewControls>
 }) {
   const {
     view_id,
     setViewId,
     multi_select,
     setMultiSelect,
-  } = useLibraryViewControls()
+  } = library_view_controls
 
   function toggle_multi_select() {
     if (multi_select) {
@@ -205,6 +211,7 @@ function MainView({
               onMarkReaded={onMarkReaded}
               onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
+              onOpenRelatedItems={onOpenRelatedItems}
               onToggleItemTag={onToggleItemTag}
               onPrepareItemMenu={prepare_item_menu}
             />
@@ -275,6 +282,7 @@ function FrameContent({
     content_filter,
     content_policy_ready,
   } = useContentPolicy()
+  const library_view_controls = useLibraryViewControls()
 
   const [limit] = useState(50)
 
@@ -316,6 +324,16 @@ function FrameContent({
       ? null
       : { item_id: route.manga_item_id }
   ), [route.manga_item_id])
+  const related_item_id = route.related_item_id
+  const openRelatedItems = useCallback((item: Item) => {
+    navigate(buildRelatedItemsPath(active_base_path, item.id, location.search))
+  }, [active_base_path, location.search, navigate])
+  const closeRelatedItems = useCallback(() => {
+    navigate({
+      pathname: active_base_path,
+      search: location.search,
+    }, { replace: true })
+  }, [active_base_path, location.search, navigate])
 
   const [
     {
@@ -903,6 +921,7 @@ function FrameContent({
       quick_tags={quick_tags}
       selected={selected_ids}
       onToggleItemTag={toggleItemTag}
+      onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
       topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}
       loading={is_loading}
@@ -912,6 +931,7 @@ function FrameContent({
       onRebuildItemThumb={rebuildItemThumb}
       onDeleteItem={deleteItem}
       onDeleteSelected={deleteSelectedItems}
+      library_view_controls={library_view_controls}
       onClickCover={(event, item_id) => {
         const idx = findListByProperty(items, 'id', item_id)
         if (idx !== -1) {
@@ -972,6 +992,26 @@ function FrameContent({
                 </TagManagerView>
               )
               : main_view_node
+      }
+      {
+        related_item_id !== null && (
+          <RelatedItemsOverlay
+            source_item_id={related_item_id}
+            quick_tags={quick_tags}
+            content_filter={content_filter}
+            view_id={library_view_controls.view_id}
+            on_view_change={library_view_controls.setViewId}
+            on_close={closeRelatedItems}
+            on_open_item={openItemCover}
+            on_rename_item={renameItem}
+            on_setup_book_texture={setBookTextureItem}
+            on_mark_readed={markItemReaded}
+            on_rebuild_item_thumb={rebuildItemThumb}
+            on_delete_item={deleteItem}
+            on_toggle_item_tag={toggleItemTag}
+            on_open_related_items={openRelatedItems}
+          />
+        )
       }
       <PhotoDetail
         detail={image_detail}
@@ -1046,7 +1086,10 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
   if (parsed.kind === 'invalid') {
     return <Navigate to="/home" replace />
   }
-  if (parsed.kind === 'invalid-manga') {
+  if (
+    parsed.kind === 'invalid-manga' ||
+    parsed.kind === 'invalid-related-items'
+  ) {
     return (
       <Navigate
         to={{
