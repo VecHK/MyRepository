@@ -317,41 +317,56 @@ export function getItem(pool: ItemPool, id: number): Item {
 function setItemParentDirect(
   pool: ItemPool,
   item_id: ItemID,
-  parent: Item['parent']
+  parent: Item['parent'],
+  update_update_date = true,
 ): ItemPool {
   const prev_item = getMapItem(pool.map, item_id)
-  return changeItem(pool, item_id, { ...prev_item, parent })
+  return changeItem(pool, item_id, { ...prev_item, parent }, update_update_date)
 }
 
 function setItemsParent(
   pool: ItemPool,
   child_item_ids: ItemID[],
-  parent: Item['parent']
+  parent: Item['parent'],
+  update_update_date = true,
 ): ItemPool {
   let latest_pool = pool
   for (const child_item_id of child_item_ids) {
-    latest_pool = setItemParentDirect(latest_pool, child_item_id, parent)
+    latest_pool = setItemParentDirect(
+      latest_pool,
+      child_item_id,
+      parent,
+      update_update_date,
+    )
   }
   return latest_pool
 }
 
-function removeItemsParent(pool: ItemPool, child_item_ids: ItemID[]) {
-  return setItemsParent(pool, child_item_ids, null)
+function removeItemsParent(
+  pool: ItemPool,
+  child_item_ids: ItemID[],
+  update_update_date = true,
+) {
+  return setItemsParent(pool, child_item_ids, null, update_update_date)
 }
 
 function updateItemOriginal(
-  pool: ItemPool, id: ItemID, new_original: Item['original']
+  pool: ItemPool,
+  id: ItemID,
+  new_original: Item['original'],
+  update_update_date = true,
 ): ItemPool {
   const prev_item = getItem(pool, id)
   const prev_original = prev_item.original
 
   if (Array.isArray(prev_original)) {
     const removed_pool = changeItem(
-      removeItemsParent(pool, prev_original),
+      removeItemsParent(pool, prev_original, update_update_date),
       id,
-      { ...prev_item, original: null }
+      { ...prev_item, original: null },
+      update_update_date,
     )
-    return updateItemOriginal(removed_pool, id, new_original)
+    return updateItemOriginal(removed_pool, id, new_original, update_update_date)
   } else {
     const new_item = { ...prev_item, original: new_original }
 
@@ -360,18 +375,24 @@ function updateItemOriginal(
         throw new Error('updateItemOriginal: 子项目不能包括自己')
       } else {
         return changeItem(
-          setItemsParent(pool, new_original, id),
+          setItemsParent(pool, new_original, id, update_update_date),
           id,
-          new_item
+          new_item,
+          update_update_date,
         )
       }
     } else {
-      return changeItem(pool, id, new_item)
+      return changeItem(pool, id, new_item, update_update_date)
     }
   }
 }
 
-function changeItem(pool: ItemPool, will_change_id: ItemID, new_item: Item) {
+function changeItem(
+  pool: ItemPool,
+  will_change_id: ItemID,
+  new_item: Item,
+  update_update_date = true,
+) {
   const found_item = getItemById(pool.map, will_change_id)
   if (found_item === null) {
     throw new Error(`changeItem: Item(id=${will_change_id}) not found`)
@@ -387,12 +408,14 @@ function changeItem(pool: ItemPool, will_change_id: ItemID, new_item: Item) {
       ...pool,
       map: pool.map.set(will_change_id, {
         ...new_item,
-        update_date: now_date,
+        update_date: update_update_date ? now_date : found_item.update_date,
       }),
       multi_original_cache,
       index: {
         ...pool.index,
-        update_date: moveToLast(pool.index.update_date, will_change_id),
+        update_date: update_update_date
+          ? moveToLast(pool.index.update_date, will_change_id)
+          : pool.index.update_date,
         release_date: (!need_update_release_date) ? pool.index.release_date : (
           insertReleaseDateToIndex(
             'release_date',
@@ -407,7 +430,12 @@ function changeItem(pool: ItemPool, will_change_id: ItemID, new_item: Item) {
   }
 }
 
-export function updateItem(pool: ItemPool, id: number, updateForm: Partial<ItemJSONForm>): ItemPool {
+function updateItemInternal(
+  pool: ItemPool,
+  id: number,
+  updateForm: Partial<ItemJSONForm>,
+  update_update_date: boolean,
+): ItemPool {
   if (updateForm.parent !== undefined) {
     throw new Error('updateItem: 不能更改parent字段，修改子item的引用请修改父item中的original')
   }
@@ -418,10 +446,16 @@ export function updateItem(pool: ItemPool, id: number, updateForm: Partial<ItemJ
   } else if (updateForm.original !== undefined) {
     const form = { ...updateForm }
     Reflect.deleteProperty(form, 'original')
-    return updateItem(
-      updateItemOriginal(pool, itemID(id), updateForm.original),
+    return updateItemInternal(
+      updateItemOriginal(
+        pool,
+        itemID(id),
+        updateForm.original,
+        update_update_date,
+      ),
       id,
       form,
+      update_update_date,
     )
   } else {
     const update_form_tags = updateForm.tags
@@ -434,16 +468,37 @@ export function updateItem(pool: ItemPool, id: number, updateForm: Partial<ItemJ
       }
     }
 
-    return changeItem(pool, found_item.id, {
-      ...found_item,
-      ...updateForm,
+    return changeItem(
+      pool,
+      found_item.id,
+      {
+        ...found_item,
+        ...updateForm,
 
-      tags: Array.isArray(update_form_tags) ?
-        unique(update_form_tags) : found_item.tags,
+        tags: Array.isArray(update_form_tags) ?
+          unique(update_form_tags) : found_item.tags,
 
-      release_date: new_release_date,
-    })
+        release_date: new_release_date,
+      },
+      update_update_date,
+    )
   }
+}
+
+export function updateItem(
+  pool: ItemPool,
+  id: number,
+  updateForm: Partial<ItemJSONForm>,
+): ItemPool {
+  return updateItemInternal(pool, id, updateForm, true)
+}
+
+export function updateItemInLock(
+  pool: ItemPool,
+  id: number,
+  updateForm: Partial<ItemJSONForm>,
+): ItemPool {
+  return updateItemInternal(pool, id, updateForm, false)
 }
 
 export function idList2Items(pool: ItemPool, id_list: ItemID[]): Item[] {

@@ -397,6 +397,14 @@ FilterGroup {
 2. 如果新 `original` 是数组，将新子条目的 `parent` 设置为该条目 ID
 3. 禁止子条目列表中含有条目自身
 
+### 5.7.1 批量更新锁
+
+`lock` 保存当前 `ItemPool` 快照。锁定期间仅允许 `updateInLock` 和 `unlock` action：
+
+- `updateInLock` 使用与 `updateItem` 相同的更新逻辑，但不刷新 `update_date`、不移动 `update_date` 索引，也跳过单次 `ApplyItemStorage` 的同步写入；
+- `unlock` 用 `diffItemPoolMap` 对锁定快照与当前 item pool 做一次全量 diff，将 adds/dels/changes 统一提交给 item storage 写入队列，再清除快照并解除锁定；
+- 锁定状态只保存在 `RepositoryInstance` 的内存中，重启后自动解除。
+
 ### 5.8 release_date 索引的二分插入 (insertReleaseDateToIndex)
 
 `src/server/utils/bisection.ts`

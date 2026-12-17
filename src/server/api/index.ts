@@ -9,7 +9,7 @@ import { bodyParser } from '@koa/bodyparser'
 
 import { RepositoryInstance } from '../init/repository'
 
-import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, deleteItem, deleteItemRecursive, getItem, getItemWithChildrenIDs, idList2Items, listingItemAdvanced, listingItemSimple, select, updateItem } from '../core/ItemPool'
+import { FilterGroup, FilterRule, ItemFilterCond, ItemIndexedField, addItem, deleteItem, deleteItemRecursive, getItem, getItemWithChildrenIDs, idList2Items, listingItemAdvanced, listingItemSimple, select, updateItem, updateItemInLock } from '../core/ItemPool'
 import { ItemJSONForm, Item, ItemID, Item_raw } from '../core/Item'
 import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
@@ -222,19 +222,28 @@ export function createApi(
       (typeof ctx.request.body === 'object') &&
       ctx.request.body !== null
     ) {
+      const action_name = ctx.request.body.action
+      if (
+        repo_inst.item_lock_state.item_pool_snapshot !== null &&
+        action_name !== 'updateInLock' &&
+        action_name !== 'unlock'
+      ) {
+        backFail(ctx, 423, 'repository is locked')
+        return
+      }
       const actions = ActionRoute(
         repo_inst,
         // partial(backData, [ctx]),
         // partial(backFail, [ctx])
       )
-      const act = actions[ctx.request.body.action]
+      const act = actions[action_name]
       if (typeof act === 'function') {
         backData(
           ctx,
           await act(ctx.request.body.payload)
         )
       } else {
-        backFail(ctx, 400, `unknown ACTION: ${ctx.request.body.action}`)
+        backFail(ctx, 400, `unknown ACTION: ${action_name}`)
       }
     }
   })
@@ -338,7 +347,8 @@ function TagActionRoute(
 function ItemActionRoute(
   {
     tagpool_op: [ tagPool, tagOp, setTagPool ],
-    itempool_op: [ itemPool, itemOp, setItemPool ]
+    itempool_op: [ itemPool, itemOp, setItemPool, syncFullDiff ],
+    item_lock_state,
   }: RepositoryInstance
 ) {
   return {
@@ -427,6 +437,32 @@ function ItemActionRoute(
 
     updateItem(payload: { id: ItemID, data: Partial<ItemJSONForm> }) {
       itemOp(updateItem, payload.id, payload.data)
+      return { message: 'done' }
+    },
+
+    lock(): { message: 'done' } {
+      if (item_lock_state.item_pool_snapshot !== null) {
+        throw new Error('repository is already locked')
+      }
+      item_lock_state.item_pool_snapshot = itemPool()
+      return { message: 'done' }
+    },
+
+    updateInLock(payload: { id: ItemID, data: Partial<ItemJSONForm> }) {
+      if (item_lock_state.item_pool_snapshot === null) {
+        throw new Error('repository is not locked')
+      }
+      setItemPool(updateItemInLock(itemPool(), payload.id, payload.data))
+      return { message: 'done' }
+    },
+
+    unlock(): { message: 'done' } {
+      const snapshot = item_lock_state.item_pool_snapshot
+      if (snapshot === null) {
+        throw new Error('repository is not locked')
+      }
+      syncFullDiff(snapshot)
+      item_lock_state.item_pool_snapshot = null
       return { message: 'done' }
     },
   }

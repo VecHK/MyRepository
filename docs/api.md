@@ -177,6 +177,35 @@ ItemJSONForm {
 
 ---
 
+### 3.5.1 lock / updateInLock / unlock — 批量更新锁
+
+`lock` 会保存当前 item pool 快照并锁定 repository。锁定期间，除 `updateInLock` 和 `unlock` 外的所有 action 都会返回 `423`（`repository is locked`），读取类 action 也会被拒绝。
+
+`updateInLock` 的 payload 与 `updateItem` 相同，只在内存中更新 item，不执行单次 storage 写入，并保持所有被修改 item 的 `update_date` 及其在 `update_date` 索引中的位置不变。
+
+`unlock` 会对比 `lock` 时的快照与当前 item pool，一次性执行全量 diff 并将新增、修改、删除项目提交到 storage 写入队列，随后解除锁定。
+
+**lock / unlock Payload:** 无
+
+**updateInLock Payload:**
+```json
+{
+  "id": 42,
+  "data": {
+    "tags": [1, 2, 3, 4]
+  }
+}
+```
+
+**Response（三个 action 相同）:**
+```json
+{ "message": "done" }
+```
+
+> 锁是内存状态，不会持久化；进程重启后自动解除。调用 `lock` 后必须确保执行 `unlock`，否则其它 action 会持续被拒绝。
+
+---
+
 ### 3.6 listing — 简单列表
 
 按索引字段排序，配合过滤规则分页获取条目。

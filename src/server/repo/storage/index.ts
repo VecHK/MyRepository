@@ -1,7 +1,7 @@
 import { TagPool, getTag } from '../../core/TagPool'
-import { Item } from '../../core/Item'
+import { Item, ItemID } from '../../core/Item'
 import { ItemPool, getItem } from '../../core/ItemPool'
-import { PoolOperation, diffItemPoolMapFast, diffTagPoolMap } from '../../core/Pool'
+import { PoolOperation, diffItemPoolMap, diffItemPoolMapFast, diffTagPoolMap } from '../../core/Pool'
 import { Tag } from '../../core/Tag'
 import { PoolStorage } from './init/v2'
 
@@ -33,6 +33,42 @@ export function ApplyItemStorage({
     has_failure = new Error(`item storage ${type} failure(id=${id})`, { cause })
   })
 
+  function enqueue_diff(
+    current_item_pool: ItemPool,
+    adds: ItemID[],
+    dels: ItemID[],
+    changes: ItemID[],
+  ) {
+    const adds_key = adds.join('|')
+    const dels_key = dels.join('|')
+    const changes_key = changes.join('|')
+
+    adds.length && log('adds count:', adds.length)
+    dels.length && log('dels count:', dels.length)
+    changes.length && log('changes count:', changes.length)
+
+    if (adds.length) {
+      // console.time(`items(${adds_key}) added.`)
+      adds.map(id => getItem(current_item_pool, id)).forEach(
+        storageQueue.create
+      )
+    }
+
+    if (dels.length) {
+      // console.time(`item(${dels_key}) deleted.`)
+      dels.forEach(
+        storageQueue.delete
+      )
+    }
+
+    if (changes.length) {
+      // console.time(`item(${changes_key}) updated.`)
+      changes.map(id => getItem(current_item_pool, id)).forEach(
+        storageQueue.update
+      )
+    }
+  }
+
   const [itemPool, itemOp, setItemPool] = PoolOperation<ItemPool, Item>(
     item_pool,
     (opfn, prev) => {
@@ -45,37 +81,27 @@ export function ApplyItemStorage({
       const diff = diffItemPoolMapFast(itemPool(), prev)
       slient || console.timeEnd('diffItemPoolMapFast')
 
-      const adds_key = diff.adds.join('|')
-      const dels_key = diff.dels.join('|')
-      const changes_key = diff.changes.join('|')
-
-      diff.adds.length && log('adds count:', diff.adds.length)
-      diff.dels.length && log('dels count:', diff.dels.length)
-      diff.changes.length && log('changes count:', diff.changes.length)
-
-      if (diff.adds.length) {
-        // console.time(`items(${adds_key}) added.`)
-        diff.adds.map(id => getItem(itemPool(), id)).forEach(
-          storageQueue.create
-        )
-      }
-
-      if (diff.dels.length) {
-        // console.time(`item(${dels_key}) deleted.`)
-        diff.dels.forEach(
-          storageQueue.delete
-        )
-      }
-
-      if (diff.changes.length) {
-        // console.time(`item(${changes_key}) updated.`)
-        diff.changes.map(id => getItem(itemPool(), id)).forEach(
-          storageQueue.update
-        )
-      }
+      enqueue_diff(itemPool(), diff.adds, diff.dels, diff.changes)
     }
   )
-  return [itemPool, itemOp, setItemPool] as const
+
+  function sync_full_diff(prev_pool: ItemPool) {
+    if (has_failure) {
+      console.error(has_failure)
+      throw new Error('has failure')
+    }
+
+    const current_pool = itemPool()
+    const diff = diffItemPoolMap(current_pool.map, prev_pool.map)
+    enqueue_diff(
+      current_pool,
+      Array.from(diff.adds.keys()),
+      Array.from(diff.dels.keys()),
+      Array.from(diff.changes.keys()),
+    )
+  }
+
+  return [itemPool, itemOp, setItemPool, sync_full_diff] as const
 }
 
 export function ApplyTagStorage({

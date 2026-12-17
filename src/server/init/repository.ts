@@ -4,12 +4,16 @@ import { Config } from '../config'
 
 import { Item, Item_raw, parseRawItems } from '../core/Item'
 import { Tag } from '../core/Tag'
-import { createItemPool } from '../core/ItemPool'
+import { createItemPool, type ItemPool } from '../core/ItemPool'
 import { createTagPool } from '../core/TagPool'
 import { StorageInst, StorageInstance } from '../repo/storage/init'
 import { ApplyItemStorage, ApplyTagStorage } from '../repo/storage'
 import { PoolStorage } from '../repo/storage/init/v2'
 import { initFilePool } from '../repo/file-pool'
+
+export type ItemLockState = {
+  item_pool_snapshot: ItemPool | null
+}
 
 export type RepositoryInstance = {
   config: Config,
@@ -17,6 +21,7 @@ export type RepositoryInstance = {
   file_pool: Awaited<ReturnType<typeof initFilePool>>,
   itempool_op: ReturnType<typeof ApplyItemStorage>
   tagpool_op: ReturnType<typeof ApplyTagStorage>
+  item_lock_state: ItemLockState
 }
 
 export async function initRepositoryInstance(
@@ -102,5 +107,6 @@ async function createRepositoryInstance({
         slient,
       })
     ),
+    item_lock_state: { item_pool_snapshot: null },
   })
 }
