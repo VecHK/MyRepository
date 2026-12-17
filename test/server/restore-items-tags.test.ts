@@ -2,8 +2,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { vi } from 'vitest'
+
 import { backupItemsAndTags } from '../../src/server/commands/backup-items-tags'
-import { restoreItemsAndTags } from '../../src/server/commands/restore-items-tags'
+import {
+  RESTORE_WRITE_CONCURRENCY,
+  restoreItemsAndTags,
+} from '../../src/server/commands/restore-items-tags'
 import { initPlainRawItem } from './common'
 import { itemID, parseRawItem } from '../../src/server/core/Item'
 import { tagID } from '../../src/server/core/Tag'
@@ -100,6 +105,60 @@ test('expands a backup into a new v2 storage', async () => {
     name: 'type/author',
     attributes: {},
   }])
+})
+
+test('streams 1200 items through the 1000-slot write Conveyor', async () => {
+  const root = await makeRoot('repository-restore-stream-')
+  const backup_path = path.join(root, 'backup')
+  const restore_path = path.join(root, 'restored')
+  await fs.mkdir(backup_path)
+
+  const raw_items = Array.from({ length: 1200 }, (_, index) => (
+    initPlainRawItem(index + 1)
+  ))
+  await fs.writeFile(path.join(backup_path, 'items.json'), JSON.stringify(raw_items))
+  await fs.writeFile(path.join(backup_path, 'tags.json'), '[]')
+  await fs.writeFile(path.join(backup_path, 'version.json'), '2')
+
+  const progress: string[] = []
+  const original_write_file = fs.writeFile.bind(fs)
+  let in_flight = 0
+  let max_in_flight = 0
+  const write_file_spy = vi.spyOn(fs, 'writeFile').mockImplementation(async (...args) => {
+    in_flight += 1
+    max_in_flight = Math.max(max_in_flight, in_flight)
+    try {
+      return await original_write_file(...args)
+    } finally {
+      in_flight -= 1
+    }
+  })
+  let result
+  try {
+    result = await restoreItemsAndTags({
+      backup_path,
+      restore_path,
+      on_progress: message => progress.push(message),
+    })
+  } finally {
+    write_file_spy.mockRestore()
+  }
+
+  expect(max_in_flight).toBeGreaterThan(1)
+  expect(max_in_flight).toBeLessThanOrEqual(RESTORE_WRITE_CONCURRENCY)
+  expect(result.item_count).toBe(1200)
+  expect(progress).toEqual([
+    '📥 读取备份文件...',
+    '✍️ 开始写入恢复数据...',
+    ...Array.from({ length: 12 }, (_, index) => `展开 items (${(index + 1) * 100})`),
+    '展开 items (1200/1200)',
+  ])
+
+  const items = await PoolStorage(restore_path).item.readAll()
+  expect(items).toHaveLength(1200)
+  expect(items.map(item => item.id).sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 1200 }, (_, index) => itemID(index + 1))
+  )
 })
 
 test('restores into an existing empty directory', async () => {

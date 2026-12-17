@@ -1,6 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { Conveyor } from 'vait'
 
 import { checkDirectory, initDirectory } from '../utils/directory'
 import {
@@ -10,9 +11,9 @@ import {
   type VERSIONS,
 } from '../repo/storage/init'
 import { PoolStorage } from '../repo/storage/init/v2'
-import { parseRawItems, type Item, type Item_raw } from '../core/Item'
+import { parseRawItem, type Item, type Item_raw } from '../core/Item'
 import type { Tag } from '../core/Tag'
-import { readJSON } from '../utils/json'
+import { forEachJSONArrayItem, readJSON } from '../utils/json'
 import { processingStatus } from '../utils/cli'
 
 export type RestoreResult = {
@@ -22,22 +23,23 @@ export type RestoreResult = {
   version: VERSIONS
 }
 
+export const RESTORE_WRITE_CONCURRENCY = 500
+
+type RestoreWriteTask =
+  | { kind: 'tag'; tag: Tag }
+  | { kind: 'item'; item: Item }
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function assertRawItems(value: unknown): asserts value is Item_raw[] {
-  if (!Array.isArray(value)) {
-    throw new Error('items.json 必须是数组')
-  }
-  for (const [index, raw_item] of value.entries()) {
-    if (
-      !isRecord(raw_item) ||
-      typeof raw_item.id !== 'number' ||
-      typeof raw_item.title !== 'string'
-    ) {
-      throw new Error(`items.json 第 ${index + 1} 条不是有效的 item`)
-    }
+function assertRawItem(value: unknown, index: number): asserts value is Item_raw {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'number' ||
+    typeof value.title !== 'string'
+  ) {
+    throw new Error(`items.json 第 ${index + 1} 条不是有效的 item`)
   }
 }
 
@@ -56,16 +58,14 @@ function assertTags(value: unknown): asserts value is Tag[] {
   }
 }
 
-function assertValidItemDates(items: Item[]) {
-  for (const [index, item] of items.entries()) {
-    const dates = [
-      item.create_date,
-      item.update_date,
-      ...(item.release_date === null ? [] : [item.release_date]),
-    ]
-    if (dates.some(date => Number.isNaN(date.getTime()))) {
-      throw new Error(`items.json 第 ${index + 1} 条包含无效日期`)
-    }
+function assertValidItemDates(item: Item, index: number) {
+  const dates = [
+    item.create_date,
+    item.update_date,
+    ...(item.release_date === null ? [] : [item.release_date]),
+  ]
+  if (dates.some(date => Number.isNaN(date.getTime()))) {
+    throw new Error(`items.json 第 ${index + 1} 条包含无效日期`)
   }
 }
 
@@ -90,13 +90,12 @@ export async function restoreItemsAndTags(options: {
     throw new Error(`备份路径不存在或不是目录：${backup_path}`)
   }
 
-  const [items_json, tags_json, version_json] = await Promise.all([
-    readJSON<unknown>(path.join(backup_path, 'items.json')),
+  const items_path = path.join(backup_path, 'items.json')
+  const [tags_json, version_json] = await Promise.all([
     readJSON<unknown>(path.join(backup_path, 'tags.json')),
     readJSON<unknown>(path.join(backup_path, 'version.json')),
   ])
 
-  assertRawItems(items_json)
   assertTags(tags_json)
 
   if (version_json !== LATEST_VERSION) {
@@ -105,9 +104,6 @@ export async function restoreItemsAndTags(options: {
     )
   }
   const version = version_json as VERSIONS
-
-  const items = parseRawItems(items_json)
-  assertValidItemDates(items)
 
   const restore_status = await checkDirectory(restore_path)
   if (restore_status === 'is_not_dir') {
@@ -129,6 +125,10 @@ export async function restoreItemsAndTags(options: {
   const staging_path = path.join(temp_root, 'storage')
   let target_removed = false
   let renamed = false
+  let item_count = 0
+  const active_writes = new Set<Promise<void>>()
+  let has_write_error = false
+  let first_write_error: unknown
 
   try {
     await StorageInst(staging_path)
@@ -136,19 +136,97 @@ export async function restoreItemsAndTags(options: {
 
     on_progress?.('✍️ 开始写入恢复数据...')
 
-    for (const [index, tag] of tags_json.entries()) {
-      await pool_storage.tag.driver.create(tag)
-      const count = index + 1
-      if (count === 1 || count % 100 === 0 || count === tags_json.length) {
-        on_progress?.(`展开 tags (${count}/${tags_json.length})`)
+    let written_tag_count = 0
+    let written_item_count = 0
+
+    const conveyor = Conveyor<RestoreWriteTask, void>(async task => {
+      if (task.kind === 'tag') {
+        await pool_storage.tag.driver.create(task.tag)
+      } else {
+        await pool_storage.item.driver.create(task.item)
+      }
+    })
+    conveyor.setCapacity(RESTORE_WRITE_CONCURRENCY)
+
+    const record_write_error = (error: unknown) => {
+      if (!has_write_error) {
+        has_write_error = true
+        first_write_error = error
       }
     }
-    for (const [index, item] of items.entries()) {
-      await pool_storage.item.driver.create(item)
-      const count = index + 1
-      if (count === 1 || count % 100 === 0 || count === items.length) {
-        on_progress?.(`展开 items (${count}/${items.length})`)
+
+    const enqueue_write = (task: RestoreWriteTask) => {
+      const sent = conveyor.send(task)
+      const completion = sent.getResult().then(result => {
+        if (result.scene !== 'done') {
+          record_write_error(result.scene === 'processor_failure'
+            ? result.error
+            : new Error(`restore write task is ${result.scene}`))
+          return
+        }
+
+        if (task.kind === 'tag') {
+          written_tag_count += 1
+          const count = written_tag_count
+          if (count === 1 || count % 100 === 0 || count === tags_json.length) {
+            on_progress?.(`展开 tags (${count}/${tags_json.length})`)
+          }
+        } else {
+          written_item_count += 1
+          const count = written_item_count
+          if (count % 100 === 0) {
+            on_progress?.(`展开 items (${count})`)
+          }
+        }
+      }).catch(error => {
+        record_write_error(error)
+      })
+      active_writes.add(completion)
+      void completion.then(() => {
+        active_writes.delete(completion)
+      })
+    }
+
+    const wait_for_write_slot = async () => {
+      if (has_write_error) {
+        throw first_write_error
       }
+      while (active_writes.size >= RESTORE_WRITE_CONCURRENCY) {
+        await Promise.race(active_writes)
+        if (has_write_error) {
+          throw first_write_error
+        }
+      }
+    }
+
+    for (const tag of tags_json) {
+      await wait_for_write_slot()
+      enqueue_write({ kind: 'tag', tag })
+    }
+
+    item_count = await forEachJSONArrayItem<Item_raw>(
+      items_path,
+      async (raw_item, index) => {
+        assertRawItem(raw_item, index)
+        const item = parseRawItem(raw_item)
+        assertValidItemDates(item, index)
+
+        await wait_for_write_slot()
+        enqueue_write({ kind: 'item', item })
+      },
+    )
+
+    await Promise.all(active_writes)
+    if (has_write_error) {
+      throw first_write_error
+    }
+    if (written_item_count !== item_count) {
+      throw new Error(
+        `恢复未完成：应写入 ${item_count} 个 item，实际成功写入 ${written_item_count} 个`
+      )
+    }
+    if (item_count > 0) {
+      on_progress?.(`展开 items (${item_count}/${item_count})`)
     }
 
     const restored_version = await getStorageVersion(staging_path)
@@ -167,6 +245,7 @@ export async function restoreItemsAndTags(options: {
     renamed = true
     await fs.rm(temp_root, { recursive: true, force: true }).catch(() => undefined)
   } catch (cause) {
+    await Promise.all(active_writes)
     if (target_removed && !renamed) {
       throw new Error(
         `恢复失败，已展开的数据保留在临时目录：${staging_path}`,
@@ -179,7 +258,7 @@ export async function restoreItemsAndTags(options: {
 
   return {
     restore_path,
-    item_count: items.length,
+    item_count,
     tag_count: tags_json.length,
     version,
   }
