@@ -405,6 +405,15 @@
   width: 100%;
 }
 
+.library-fog--waiting {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.library-fog--waiting .library-fog-item {
+  animation: none;
+}
+
 .library-fog--grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
