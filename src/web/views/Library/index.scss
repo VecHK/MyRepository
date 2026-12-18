@@ -41,6 +41,13 @@
   background: rgba(232, 234, 237, 0.82);
 }
 
+.library-multi-select-button:active,
+.library-select-all-button:active,
+.library-refresh-button:active {
+  background: #d3e3fd;
+  color: #0b57d0;
+}
+
 .library-refresh-button {
   display: inline-flex;
   align-items: center;
@@ -103,6 +110,11 @@
   color: #0b57d0;
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
+}
+
+.library-view-mode-button:active {
+  background: #d3e3fd;
+  color: #0b57d0;
 }
 
 .library-view-mode-icon {

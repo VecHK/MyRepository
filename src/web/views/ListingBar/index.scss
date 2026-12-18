@@ -589,35 +589,22 @@
   align-items: center;
   box-sizing: border-box;
   height: 32px;
-  border-radius: 16px;
-  background-color: rgba(241, 243, 244, 0.68);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-}
-
-.listing-option-group:has(> .listing-option.is-open) {
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
-  background-color: #d3e3fd;
-  color: #0b57d0;
-}
-
-.listing-option-group:hover {
-  background-color: rgba(232, 234, 237, 0.82);
 }
 
 .listing-option-group > .listing-option {
+  flex: 0 0 auto;
   height: 32px;
   padding: 0 12px;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
-.listing-option-group > .listing-option:hover {
-  background-color: transparent;
+.listing-option-group > .listing-option:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.listing-option-group > .listing-option:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
 .listing-option-group > .listing-option:focus-visible {
@@ -649,6 +636,12 @@
 
 .listing-option.is-open,
 .listing-option.is-open:hover {
+  border-color: #d3e3fd;
+  background-color: #d3e3fd;
+  color: #0b57d0;
+}
+
+.listing-option:active {
   border-color: #d3e3fd;
   background-color: #d3e3fd;
   color: #0b57d0;
