@@ -23,17 +23,19 @@
   padding: 0 14px;
   border: 0;
   border-radius: 16px;
-  background: #f1f3f4;
+  background: rgba(241, 243, 244, 0.68);
   box-shadow: none;
   color: #3c4043;
   font-size: 14px;
   font-weight: 500;
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   cursor: pointer;
 }
 
 .library-multi-select-button:hover,
 .library-select-all-button:hover {
-  background: #e8eaed;
+  background: rgba(232, 234, 237, 0.82);
 }
 
 .library-multi-select-button.active {
@@ -65,7 +67,9 @@
   padding: 0 14px;
   border: 0;
   border-radius: 16px;
-  background: #f1f3f4;
+  background: rgba(241, 243, 244, 0.68);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   box-shadow: none;
   color: #3c4043;
   font-size: 14px;
@@ -74,7 +78,7 @@
 }
 
 .library-view-mode-button:hover {
-  background: #e8eaed;
+  background: rgba(232, 234, 237, 0.82);
 }
 
 .library-view-mode-button[aria-expanded="true"] {
