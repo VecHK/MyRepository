@@ -224,6 +224,10 @@
   box-shadow: none;
 }
 
+.book-binding-frame.is-creaseless > .book-binding-impressions::after {
+  content: none;
+}
+
 .book-binding-impressions::after {
   content: '';
   position: absolute;
