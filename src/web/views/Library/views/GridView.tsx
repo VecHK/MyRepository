@@ -1,9 +1,10 @@
 import { useRef } from 'react'
 
 import type { Item } from 'server/core/Item'
-import { getBookShadowStyle } from '../../Bookshelf/book-shadow'
 import ItemMenu from '../ItemMenu'
-import BookBindingFrame from '../../Bookshelf/BookBindingFrame'
+import CoverShower from '../cover-shower/CoverShower'
+import type { CoverShowerHandle } from '../cover-shower/CoverShower'
+import { resolveCoverShower } from '../cover-shower/selection'
 import {
   download_item_as_tar,
   download_single_item,
@@ -11,7 +12,6 @@ import {
 } from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
 import ItemQuickTags from '../shared/ItemQuickTags'
-import { useBookCover } from '../shared/useBookCover'
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import RelatedItemsLink from '../shared/RelatedItemsLink'
@@ -36,12 +36,12 @@ function GridBook({
   menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
 }) {
-  const { cover_ref, thumb, thumb_loaded, has_display_cover, get_click_event } = useBookCover(item)
+  const cover_ref = useRef<CoverShowerHandle>(null)
   const more_button_ref = useRef<HTMLDivElement>(null)
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
-  const shadow_style = getBookShadowStyle(item)
   const tag_info = useLibraryTagInfo()
+  const cover_shower_kind = resolveCoverShower(item, tag_info, 'grid')
   const has_related_tags = (
     tag_info !== null &&
     hasRelatedTag(item.tags, tag_info.related_tag_ids)
@@ -51,7 +51,11 @@ function GridBook({
     item_id: item.id,
     multi_select,
     open_item: () => {
-      const event = get_click_event()
+      if (cover_shower_kind === 'gallery') {
+        actions.onOpenGalleryItems(item)
+        return
+      }
+      const event = cover_ref.current?.get_click_event() ?? null
       if (event !== null) {
         actions.onClickCover(event, item.id)
       }
@@ -66,34 +70,12 @@ function GridBook({
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
       {...interaction}
     >
-      <div
-        className="library-grid-cover"
+      <CoverShower
         ref={cover_ref}
-        title={item.title}
-      >
-        <BookBindingFrame item={item} layout="grid">
-          {
-            !has_display_cover
-              ? (
-                <div
-                  className="library-grid-cover-placeholder book-binding-image"
-                  style={shadow_style}
-                />
-              )
-              : (
-                <img
-                  className="library-grid-cover-image book-binding-image"
-                  alt={item.title}
-                  src={thumb}
-                  style={{
-                    opacity: thumb_loaded ? 1 : 0,
-                    ...shadow_style,
-                  }}
-                />
-              )
-          }
-        </BookBindingFrame>
-      </div>
+        item={item}
+        kind={cover_shower_kind}
+        layout="grid"
+      />
 
       <div className="library-grid-body">
         <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />

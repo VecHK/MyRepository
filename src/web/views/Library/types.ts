@@ -28,6 +28,7 @@ export type LibraryItemActions = {
   onRebuildThumb: (item: Item) => void
   onDelete: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
+  onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
 }
 

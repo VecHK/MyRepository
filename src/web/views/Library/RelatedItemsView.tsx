@@ -36,6 +36,7 @@ export default function RelatedItemsView({
   on_delete_item,
   on_toggle_item_tag,
   on_open_related_items,
+  on_open_gallery_items,
   on_selected_items_change,
   update_selected_items_tags_ref,
 }: {
@@ -53,6 +54,7 @@ export default function RelatedItemsView({
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
+  on_open_gallery_items: (item: Item) => void
   on_selected_items_change: (items: Item[]) => void
   update_selected_items_tags_ref: {
     current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
@@ -315,6 +317,7 @@ export default function RelatedItemsView({
           mutate_then_reload(() => on_delete_item(item))
         }}
         onOpenRelatedItems={on_open_related_items}
+        onOpenGalleryItems={on_open_gallery_items}
         onToggleItemTag={(item, tag) => toggle_item_tag(item, tag)}
         onPrepareItemMenu={prepare_item_menu}
       />

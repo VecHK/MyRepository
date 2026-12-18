@@ -24,6 +24,7 @@ export default function Library({
   onRebuildItemThumb,
   onDeleteItem,
   onOpenRelatedItems,
+  onOpenGalleryItems,
   onToggleItemTag,
   onPrepareItemMenu,
 }: {
@@ -41,6 +42,7 @@ export default function Library({
   onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
+  onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
@@ -88,6 +90,7 @@ export default function Library({
       onDeleteItem(item)
     },
     onOpenRelatedItems,
+    onOpenGalleryItems,
     onToggleItemTag,
   }
 

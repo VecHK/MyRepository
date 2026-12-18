@@ -25,6 +25,7 @@ import {
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
+import GalleryItemsView from './views/Library/GalleryItemsView'
 import RelatedItemsView from './views/Library/RelatedItemsView'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
@@ -44,6 +45,7 @@ import TagManagerView from './views/TagManager'
 import { buildTagManagerFilterGroups } from './views/TagManager/filter'
 import {
   buildBasePath,
+  buildGalleryItemsPath,
   buildMangaViewerPath,
   buildQueryViewPath,
   buildRelatedItemsPath,
@@ -91,6 +93,7 @@ type ItemsViewProps = {
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
   onOpenRelatedItems(item: Item): void
+  onOpenGalleryItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
 }
 
@@ -107,6 +110,7 @@ function MainView({
   onDeleteItem,
   onDeleteSelected,
   onOpenRelatedItems,
+  onOpenGalleryItems,
   onToggleItemTag,
   topbar,
   loading,
@@ -234,6 +238,7 @@ function MainView({
               onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
               onOpenRelatedItems={onOpenRelatedItems}
+              onOpenGalleryItems={onOpenGalleryItems}
               onToggleItemTag={onToggleItemTag}
               onPrepareItemMenu={prepare_item_menu}
             />
@@ -293,8 +298,8 @@ function FrameContent({
   const navigate = useNavigate()
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
-  const [related_selected_items, setRelatedSelectedItems] = useState<Item[]>([])
-  const related_selected_items_update_ref = useRef<
+  const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
+  const subview_selected_items_update_ref = useRef<
     ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
   >(null)
   const {
@@ -351,9 +356,10 @@ function FrameContent({
       : { item_id: route.manga_item_id }
   ), [route.manga_item_id])
   const related_item_id = route.related_item_id
+  const gallery_item_id = route.gallery_item_id ?? null
   useEffect(() => {
-    setRelatedSelectedItems([])
-  }, [related_item_id])
+    setSubviewSelectedItems([])
+  }, [gallery_item_id, related_item_id])
   const openRelatedItems = useCallback((item: Item) => {
     navigate(buildRelatedItemsPath(active_base_path, item.id, location.search), {
       state: { from_related_items: true },
@@ -362,6 +368,22 @@ function FrameContent({
   const closeRelatedItems = useCallback(() => {
     const state = location.state as { from_related_items?: unknown } | null
     if (state?.from_related_items === true) {
+      navigate(-1)
+      return
+    }
+    navigate({
+      pathname: active_base_path,
+      search: location.search,
+    })
+  }, [active_base_path, location.search, location.state, navigate])
+  const openGalleryItems = useCallback((item: Item) => {
+    navigate(buildGalleryItemsPath(active_base_path, item.id, location.search), {
+      state: { from_gallery_items: true },
+    })
+  }, [active_base_path, location.search, navigate])
+  const closeGalleryItems = useCallback(() => {
+    const state = location.state as { from_gallery_items?: unknown } | null
+    if (state?.from_gallery_items === true) {
       navigate(-1)
       return
     }
@@ -488,7 +510,7 @@ function FrameContent({
 
   useEffect(() => {
     setSelectedID([])
-  }, [active_query, active_view_id, desc, filter_groups, limit, related_item_id, sort_by])
+  }, [active_query, active_view_id, desc, gallery_item_id, filter_groups, limit, related_item_id, sort_by])
 
   const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
 
@@ -500,7 +522,7 @@ function FrameContent({
     if (!listing_ready || !content_policy_ready) {
       return
     }
-    if (related_item_id !== null) {
+    if (related_item_id !== null || gallery_item_id !== null) {
       loading_ref.current = false
       setLoading(false)
       return
@@ -554,6 +576,7 @@ function FrameContent({
     content_policy_ready,
     desc,
     filter_groups,
+    gallery_item_id,
     limit,
     listing_ready,
     related_item_id,
@@ -575,7 +598,7 @@ function FrameContent({
       if (!listing_ready || !content_policy_ready || loading_ref.current) {
         return
       }
-      if (related_item_id !== null) {
+      if (related_item_id !== null || gallery_item_id !== null) {
         return
       }
       if (
@@ -621,7 +644,7 @@ function FrameContent({
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, content_policy_ready, desc, filter_groups, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
 
   useEffect(() => {
     if (listing_ready) {
@@ -720,15 +743,15 @@ function FrameContent({
   const updateSidebarItems = useCallback((
     new_items: Pick<Item, 'id' | 'tags'>[],
   ) => {
-    if (related_item_id !== null) {
-      const update = related_selected_items_update_ref.current
+    if (related_item_id !== null || gallery_item_id !== null) {
+      const update = subview_selected_items_update_ref.current
       if (update !== null) {
         return update(new_items)
       }
       return
     }
     return updateItemsTags(new_items)
-  }, [related_item_id, updateItemsTags])
+  }, [gallery_item_id, related_item_id, updateItemsTags])
 
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
@@ -866,7 +889,8 @@ function FrameContent({
     if (
       view_id === active_view_id &&
       active_query.kind === 'listing' &&
-      related_item_id === null
+      related_item_id === null &&
+      gallery_item_id === null
     ) {
       return
     }
@@ -936,13 +960,21 @@ function FrameContent({
         navigate('/home')
       }}
       on_select_viewed={() => {
-        if (active_query.kind !== 'viewed' || related_item_id !== null) {
+        if (
+          active_query.kind !== 'viewed' ||
+          related_item_id !== null ||
+          gallery_item_id !== null
+        ) {
           flushViewSave()
           navigate('/viewed')
         }
       }}
       on_select_rank={() => {
-        if (active_query.kind !== 'rank' || related_item_id !== null) {
+        if (
+          active_query.kind !== 'rank' ||
+          related_item_id !== null ||
+          gallery_item_id !== null
+        ) {
           flushViewSave()
           navigate('/rank')
         }
@@ -951,7 +983,8 @@ function FrameContent({
         if (
           route.base.kind === 'tags' &&
           route.base.tag_id === null &&
-          related_item_id === null
+          related_item_id === null &&
+          gallery_item_id === null
         ) {
           return
         }
@@ -993,6 +1026,7 @@ function FrameContent({
       onDeleteSelected={deleteSelectedItems}
       library_view_controls={library_view_controls}
       on_refresh={refreshItems}
+      onOpenGalleryItems={openGalleryItems}
       onClickCover={(event, item_id) => {
         const idx = findListByProperty(items, 'id', item_id)
         if (idx !== -1) {
@@ -1006,7 +1040,11 @@ function FrameContent({
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
         query_views={query_views_node}
-        selected_items={related_item_id !== null ? related_selected_items : selected_items}
+        selected_items={
+          related_item_id !== null || gallery_item_id !== null
+            ? subview_selected_items
+            : selected_items
+        }
         onItemsUpdate={updateSidebarItems}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
@@ -1034,8 +1072,30 @@ function FrameContent({
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
-                on_selected_items_change={setRelatedSelectedItems}
-                update_selected_items_tags_ref={related_selected_items_update_ref}
+                on_open_gallery_items={openGalleryItems}
+                on_selected_items_change={setSubviewSelectedItems}
+                update_selected_items_tags_ref={subview_selected_items_update_ref}
+              />
+            )
+          : gallery_item_id !== null
+            ? (
+              <GalleryItemsView
+                source_item_id={gallery_item_id}
+                quick_tags={quick_tags}
+                view_id={library_view_controls.view_id}
+                on_view_change={library_view_controls.setViewId}
+                on_back={closeGalleryItems}
+                on_open_item={openItemCover}
+                on_rename_item={renameItem}
+                on_setup_book_texture={setBookTextureItem}
+                on_mark_readed={markItemReaded}
+                on_rebuild_item_thumb={rebuildItemThumb}
+                on_delete_item={deleteItem}
+                on_toggle_item_tag={toggleItemTag}
+                on_open_related_items={openRelatedItems}
+                on_open_gallery_items={openGalleryItems}
+                on_selected_items_change={setSubviewSelectedItems}
+                update_selected_items_tags_ref={subview_selected_items_update_ref}
               />
             )
           : active_query.kind === 'home'
@@ -1150,7 +1210,8 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
   }
   if (
     parsed.kind === 'invalid-manga' ||
-    parsed.kind === 'invalid-related-items'
+    parsed.kind === 'invalid-related-items' ||
+    parsed.kind === 'invalid-gallery-items'
   ) {
     return (
       <Navigate

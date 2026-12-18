@@ -19,6 +19,7 @@ export type AppRoute = {
   base: AppBaseRoute
   manga_item_id: ItemID | null
   related_item_id: ItemID | null
+  gallery_item_id?: ItemID | null
 }
 
 export type AppRouteParse =
@@ -27,6 +28,7 @@ export type AppRouteParse =
   | { kind: 'query-index' }
   | { kind: 'invalid-manga', base: AppBaseRoute }
   | { kind: 'invalid-related-items', base: AppBaseRoute }
+  | { kind: 'invalid-gallery-items', base: AppBaseRoute }
   | { kind: 'invalid' }
 
 function parsePositiveId(value: string): number | null {
@@ -101,6 +103,15 @@ export function buildRelatedItemsPath(
   return search.length > 0 ? `${path}${search}` : path
 }
 
+export function buildGalleryItemsPath(
+  base_path: string,
+  item_id: ItemID,
+  search = '',
+): string {
+  const path = `${base_path.replace(/\/+$/, '')}/gallery-items/${item_id}`
+  return search.length > 0 ? `${path}${search}` : path
+}
+
 function parseBase(value: string, search: string): AppBaseRoute | null {
   if (value === '/home') {
     return { kind: 'home' }
@@ -138,6 +149,26 @@ export function parseAppRoute(
   }
   if (path === '/query') {
     return { kind: 'query-index' }
+  }
+
+  const gallery_items_match = path.match(/^(.*)\/gallery-items\/([^/]+)$/)
+  if (gallery_items_match !== null) {
+    const base = parseBase(gallery_items_match[1], search)
+    if (base === null) {
+      return { kind: 'invalid' }
+    }
+    const gallery_item_id = parseItemId(gallery_items_match[2])
+    return gallery_item_id === null
+      ? { kind: 'invalid-gallery-items', base }
+      : {
+          kind: 'route',
+          route: {
+            base,
+            manga_item_id: null,
+            related_item_id: null,
+            gallery_item_id,
+          },
+        }
   }
 
   const related_match = path.match(/^(.*)\/related-items\/([^/]+)$/)

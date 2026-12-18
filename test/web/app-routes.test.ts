@@ -2,6 +2,7 @@ import { itemID } from '../../src/server/core/Item'
 import { tagID } from '../../src/server/core/Tag'
 import {
   buildBasePath,
+  buildGalleryItemsPath,
   buildMangaViewerPath,
   buildQueryViewPath,
   buildRelatedItemsPath,
@@ -208,5 +209,69 @@ test('builds related-items paths and preserves rank search', () => {
   )
   expect(buildRelatedItemsPath('/tags/12', itemID(867))).toBe(
     '/tags/12/related-items/867',
+  )
+})
+
+test('parses gallery-items routes under each base', () => {
+  expect(parseAppRoute('/home/gallery-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'home' },
+      manga_item_id: null,
+      related_item_id: null,
+      gallery_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/rank/gallery-items/867', '?rank=%F0%9F%92%98')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'rank', rank: '💘' },
+      manga_item_id: null,
+      related_item_id: null,
+      gallery_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/query/865/gallery-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'query', view_id: itemID(865) },
+      manga_item_id: null,
+      related_item_id: null,
+      gallery_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/tags/12/gallery-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'tags', tag_id: tagID(12) },
+      manga_item_id: null,
+      related_item_id: null,
+      gallery_item_id: itemID(867),
+    },
+  })
+})
+
+test('rejects invalid gallery-items routes and preserves their base', () => {
+  expect(parseAppRoute('/query/865/gallery-items/oops', '')).toEqual({
+    kind: 'invalid-gallery-items',
+    base: { kind: 'query', view_id: itemID(865) },
+  })
+  expect(parseAppRoute('/query/gallery-items/867', '')).toEqual({
+    kind: 'invalid',
+  })
+  expect(parseAppRoute('/gallery-items/867', '')).toEqual({
+    kind: 'invalid',
+  })
+})
+
+test('builds gallery-items paths and preserves rank search', () => {
+  expect(buildGalleryItemsPath('/query/865', itemID(867))).toBe(
+    '/query/865/gallery-items/867',
+  )
+  expect(buildGalleryItemsPath('/rank', itemID(867), '?rank=%F0%9F%92%98')).toBe(
+    '/rank/gallery-items/867?rank=%F0%9F%92%98',
+  )
+  expect(buildGalleryItemsPath('/tags/12', itemID(867))).toBe(
+    '/tags/12/gallery-items/867',
   )
 })

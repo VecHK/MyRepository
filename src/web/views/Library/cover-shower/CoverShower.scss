@@ -1,0 +1,99 @@
+.cover-shower-unknown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #fafafa, #eeeeee);
+  color: #747474;
+  text-align: center;
+}
+
+.cover-shower-unknown {
+  gap: 6px;
+  padding: 12px;
+}
+
+.cover-shower-unknown-label {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.cover-shower-unknown-title {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cover-shower-unknown--list {
+  align-self: center;
+  width: 46px;
+  height: 46px;
+  aspect-ratio: auto;
+  padding: 3px;
+  border-radius: 4px;
+}
+
+.cover-shower-unknown--list {
+  gap: 1px;
+}
+
+.cover-shower-unknown--list .cover-shower-unknown-label {
+  font-size: 7px;
+}
+
+.cover-shower-unknown--list .cover-shower-unknown-title {
+  font-size: 7px;
+  line-height: 1.2;
+}
+
+.cover-shower-picture {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  padding: 10px 10px 0;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 1px;
+  background: #fff;
+}
+
+.cover-shower-picture-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+}
+
+.cover-shower-picture-caption {
+  overflow: hidden;
+  padding: 8px 0 10px;
+  color: #222;
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-shower-picture--list {
+  align-self: center;
+  width: 46px;
+  height: 64px;
+  padding: 2px;
+}
+
+.cover-shower-picture--list .cover-shower-picture-image {
+  width: 100%;
+  height: 100%;
+}
