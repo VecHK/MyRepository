@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useState } from 'react'
 
 import { parseRawItems } from 'server/core/Item'
 import type { Item, ItemID, Item_raw } from 'server/core/Item'
@@ -21,13 +20,13 @@ import {
 
 const RELATED_ITEMS_PAGE_SIZE = 100
 
-export default function RelatedItemsOverlay({
+export default function RelatedItemsView({
   source_item_id,
   quick_tags,
   content_filter,
   view_id,
   on_view_change,
-  on_close,
+  on_back,
   on_open_item,
   on_rename_item,
   on_setup_book_texture,
@@ -42,7 +41,7 @@ export default function RelatedItemsOverlay({
   content_filter: FilterGroup | null
   view_id: LibraryViewId
   on_view_change: (view_id: LibraryViewId) => void
-  on_close: () => void
+  on_back: () => void
   on_open_item: (item: Item, event: CoverClickEvent) => void
   on_rename_item: (item: Item) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
@@ -53,8 +52,6 @@ export default function RelatedItemsOverlay({
   on_open_related_items: (item: Item) => void
 }) {
   const tag_info = useLibraryTagInfo()
-  const title_id = useId()
-  const close_ref = useRef<HTMLButtonElement>(null)
   const [source_item, setSourceItem] = useState<Item | null>(null)
   const [related_tag_ids, setRelatedTagIds] = useState<TagID[]>([])
   const [items, setItems] = useState<Item[]>([])
@@ -146,35 +143,6 @@ export default function RelatedItemsOverlay({
     tag_info,
   ])
 
-  useEffect(() => {
-    close_ref.current?.focus({ preventScroll: true })
-    const previous_overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previous_overflow
-    }
-  }, [])
-
-  useEffect(() => {
-    function on_key_down(event: KeyboardEvent) {
-      if (event.key !== 'Escape') {
-        return
-      }
-      if (
-        document.querySelector('.library-item-menu') !== null ||
-        document.querySelector('.library-view-menu') !== null
-      ) {
-        return
-      }
-      event.preventDefault()
-      on_close()
-    }
-    document.addEventListener('keydown', on_key_down)
-    return () => {
-      document.removeEventListener('keydown', on_key_down)
-    }
-  }, [on_close])
-
   function reload() {
     setReloadKey(key => key + 1)
   }
@@ -217,98 +185,70 @@ export default function RelatedItemsOverlay({
   }
 
   const title_text = source_item === null
-    ? '关联项'
-    : `“${source_item.title}”的关联项`
+    ? '关联项目'
+    : `${source_item.title}的关联项目`
 
-  return createPortal(
-    <div
-      className="related-items-backdrop"
-      role="presentation"
-      onClick={event => {
-        if (event.target === event.currentTarget) {
-          on_close()
-        }
-      }}
-    >
-      <section
-        className="related-items-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={title_id}
-      >
-        <header className="related-items-header">
-          <div className="related-items-heading">
-            <h2 id={title_id}>{title_text}</h2>
-            <span className="related-items-count">
-              {loading
-                ? '加载中…'
-                : `${items.length} 个项目`}
-            </span>
+  return (
+    <main className="main-view related-items-view">
+      <section className="main-top-bar">
+        <div className="main-top-bar-content">
+          <div className="main-top-bar-left related-items-topbar">
+            <button
+              type="button"
+              className="related-items-back"
+              onClick={on_back}
+            >返回</button>
+            <h1 className="related-items-title">{title_text}</h1>
           </div>
-          <div className="related-items-header-actions">
+          <div className="library-view-actions">
             <ViewModeMenu
               views={LIBRARY_VIEWS}
               active_id={view_id}
               on_change={on_view_change}
             />
-            <button
-              ref={close_ref}
-              type="button"
-              className="related-items-close"
-              aria-label="关闭关联项"
-              onClick={on_close}
-            >×</button>
           </div>
-        </header>
-        <div
-          className="related-items-body"
-          onPointerDown={event => event.stopPropagation()}
-          onContextMenu={event => {
-            event.preventDefault()
-            event.stopPropagation()
-          }}
-        >
-          {loading
-            ? <div className="related-items-message">加载中…</div>
-            : error !== null
-              ? (
-                <div className="related-items-message is-error" role="alert">
-                  <span>{error}</span>
-                  <button type="button" onClick={reload}>重试</button>
-                </div>
-              )
-              : related_tag_ids.length === 0
-                ? <div className="related-items-message">这个项目没有关联 tag</div>
-                : items.length === 0
-                  ? <div className="related-items-message">没有关联项</div>
-                  : (
-                    <Library
-                      items={items}
-                      quick_tags={quick_tags}
-                      selected_id_list={selected_id_list}
-                      view_id={view_id}
-                      multi_select={false}
-                      onClickCover={(event, item_id) => {
-                        const item = items.find(current => current.id === item_id)
-                        if (item !== undefined) {
-                          on_open_item(item, event)
-                        }
-                      }}
-                      onSelectOnly={item_id => setSelectedIdList([item_id])}
-                      onToggleSelect={toggle_item_selection}
-                      onRenameItem={item => mutate_then_reload(() => on_rename_item(item))}
-                      onSetupBookTexture={on_setup_book_texture}
-                      onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
-                      onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}
-                      onDeleteItem={item => mutate_then_reload(() => on_delete_item(item))}
-                      onOpenRelatedItems={on_open_related_items}
-                      onToggleItemTag={(item, tag) => toggle_item_tag(item, tag)}
-                      onPrepareItemMenu={prepare_item_menu}
-                    />
-                  )}
         </div>
       </section>
-    </div>,
-    document.body,
+      <div className="items-view">
+        {loading
+          ? <div className="related-items-message">加载中…</div>
+          : error !== null
+            ? (
+              <div className="related-items-message is-error" role="alert">
+                <span>{error}</span>
+                <button type="button" onClick={reload}>重试</button>
+              </div>
+            )
+            : related_tag_ids.length === 0
+              ? <div className="related-items-message">这个项目没有关联 tag</div>
+              : items.length === 0
+                ? <div className="related-items-message">没有关联项</div>
+                : (
+                  <Library
+                    items={items}
+                    quick_tags={quick_tags}
+                    selected_id_list={selected_id_list}
+                    view_id={view_id}
+                    multi_select={false}
+                    onClickCover={(event, item_id) => {
+                      const item = items.find(current => current.id === item_id)
+                      if (item !== undefined) {
+                        on_open_item(item, event)
+                      }
+                    }}
+                    onSelectOnly={item_id => setSelectedIdList([item_id])}
+                    onToggleSelect={toggle_item_selection}
+                    onRenameItem={item => mutate_then_reload(() => on_rename_item(item))}
+                    onSetupBookTexture={on_setup_book_texture}
+                    onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
+                    onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}
+                    onDeleteItem={item => mutate_then_reload(() => on_delete_item(item))}
+                    onOpenRelatedItems={on_open_related_items}
+                    onToggleItemTag={(item, tag) => toggle_item_tag(item, tag)}
+                    onPrepareItemMenu={prepare_item_menu}
+                  />
+                )}
+      </div>
+    </main>
   )
 }

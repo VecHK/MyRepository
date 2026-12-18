@@ -156,7 +156,7 @@ export default function QueryViews({
           on_select={on_select_home}
         />
         <QueryViewRow
-          name="已读"
+          name="待读&已读"
           active={active_query.kind === 'viewed'}
           deletable={false}
           on_select={on_select_viewed}

@@ -8,6 +8,15 @@ import { withContentPolicyFilter } from 'web/content-policy'
 import type { HomeShelfState } from '../Home/useHomeShelves'
 import { getHomeDateRange, type HomePeriod } from '../Home/home-date-range'
 import {
+  buildWantReadFilters,
+  HOME_WANT_READ_SORT_VALUES,
+} from '../Home/home-filters'
+import type {
+  HomeWantReadLevel,
+  HomeWantReadSort,
+  HomeWantReadType,
+} from '../Home/home-preferences'
+import {
   buildViewedMagazineFilters,
   buildViewedSpineFilters,
 } from './viewed-filters'
@@ -41,17 +50,63 @@ async function loadAllViewedItems(filter_groups: FilterGroup[]): Promise<Item[]>
   return items
 }
 
+async function loadWantReadItems(
+  filter_groups: FilterGroup[],
+  sort_by: 'update_date' | 'release_date' | 'create_date',
+  desc: boolean,
+): Promise<Item[]> {
+  const raw_items = await requestAction('listingItemAdvanced', {
+    filter_groups,
+    sort_by,
+    desc,
+    limit: 30,
+  })
+  return parseRawItems(raw_items as unknown as Item_raw[])
+}
+
 export function useViewedShelves({
   period,
+  want_read_sort,
+  want_read_level,
+  want_read_type,
   refresh_key = 0,
   content_filter,
 }: {
   period: HomePeriod
+  want_read_sort: HomeWantReadSort
+  want_read_level: HomeWantReadLevel | null
+  want_read_type: HomeWantReadType
   refresh_key?: number
   content_filter: FilterGroup | null
 }) {
+  const [want_read, setWantRead] = useState<HomeShelfState>(loading_state)
   const [magazine, setMagazine] = useState<HomeShelfState>(loading_state)
   const [spine, setSpine] = useState<HomeShelfState>(loading_state)
+
+  useEffect(() => {
+    let active = true
+    const sorting = HOME_WANT_READ_SORT_VALUES[want_read_sort]
+    setWantRead(prev => ({ ...prev, loading: true, error: null }))
+    loadWantReadItems(
+      withContentPolicyFilter(
+        buildWantReadFilters(want_read_level, want_read_type),
+        content_filter,
+      ),
+      sorting.sort_by,
+      sorting.desc,
+    ).then(items => {
+      if (active) {
+        setWantRead({ items, loading: false, error: null })
+      }
+    }).catch(error => {
+      if (active) {
+        setWantRead(prev => ({ ...prev, loading: false, error }))
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [content_filter, want_read_level, want_read_sort, want_read_type, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -87,5 +142,5 @@ export function useViewedShelves({
     }
   }, [content_filter, period, refresh_key])
 
-  return { magazine, spine }
+  return { want_read, magazine, spine }
 }

@@ -8,16 +8,7 @@ import { withContentPolicyFilter } from 'web/content-policy'
 import { buildServerFilterGroups } from '../ListingBar/filter-data'
 import type { QueryView } from '../QueryViews/query-view-data'
 import { buildRankedMangaFilters, buildQueryViewExclusion } from '../RankQuery/query'
-import {
-  buildFeaturedAuthorFilters,
-  buildWantReadFilters,
-  HOME_WANT_READ_SORT_VALUES,
-} from './home-filters'
-import type {
-  HomeWantReadLevel,
-  HomeWantReadSort,
-  HomeWantReadType,
-} from './home-preferences'
+import { buildFeaturedAuthorFilters } from './home-filters'
 
 export type HomeShelfState = {
   items: Item[]
@@ -52,48 +43,15 @@ async function loadListing(
 
 export function useHomeShelves({
   views,
-  want_read_sort,
-  want_read_level,
-  want_read_type,
   refresh_key = 0,
   content_filter,
 }: {
   views: QueryView[]
-  want_read_sort: HomeWantReadSort
-  want_read_level: HomeWantReadLevel | null
-  want_read_type: HomeWantReadType
   refresh_key?: number
   content_filter: FilterGroup | null
 }) {
-  const [want_read, setWantRead] = useState<HomeShelfState>(loading_state)
   const [featured, setFeatured] = useState<HomeShelfState>(loading_state)
   const [custom, setCustom] = useState<HomeCustomShelfState[]>([])
-
-  useEffect(() => {
-    let active = true
-    const sorting = HOME_WANT_READ_SORT_VALUES[want_read_sort]
-    setWantRead(prev => ({ ...prev, loading: true, error: null }))
-    loadListing(
-      withContentPolicyFilter(
-        buildWantReadFilters(want_read_level, want_read_type),
-        content_filter,
-      ),
-      sorting.sort_by,
-      sorting.desc,
-      30,
-    ).then(items => {
-      if (active) {
-        setWantRead({ items, loading: false, error: null })
-      }
-    }).catch(error => {
-      if (active) {
-        setWantRead(prev => ({ ...prev, loading: false, error }))
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [content_filter, want_read_level, want_read_sort, want_read_type, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -185,7 +143,6 @@ export function useHomeShelves({
   }, [content_filter, views, refresh_key])
 
   return {
-    want_read,
     featured,
     custom,
   }

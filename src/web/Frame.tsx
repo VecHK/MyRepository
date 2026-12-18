@@ -25,7 +25,7 @@ import {
 } from './views/RankQuery/query'
 import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
-import RelatedItemsOverlay from './views/Library/RelatedItemsOverlay'
+import RelatedItemsView from './views/Library/RelatedItemsView'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
@@ -326,14 +326,21 @@ function FrameContent({
   ), [route.manga_item_id])
   const related_item_id = route.related_item_id
   const openRelatedItems = useCallback((item: Item) => {
-    navigate(buildRelatedItemsPath(active_base_path, item.id, location.search))
+    navigate(buildRelatedItemsPath(active_base_path, item.id, location.search), {
+      state: { from_related_items: true },
+    })
   }, [active_base_path, location.search, navigate])
   const closeRelatedItems = useCallback(() => {
+    const state = location.state as { from_related_items?: unknown } | null
+    if (state?.from_related_items === true) {
+      navigate(-1)
+      return
+    }
     navigate({
       pathname: active_base_path,
       search: location.search,
-    }, { replace: true })
-  }, [active_base_path, location.search, navigate])
+    })
+  }, [active_base_path, location.search, location.state, navigate])
 
   const [
     {
@@ -452,7 +459,7 @@ function FrameContent({
 
   useEffect(() => {
     setSelectedID([])
-  }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
+  }, [active_query, active_view_id, desc, filter_groups, limit, related_item_id, sort_by])
 
   const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
 
@@ -462,6 +469,11 @@ function FrameContent({
   const listing_request_id_ref = useRef(0)
   const refreshItems = useCallback(() => {
     if (!listing_ready || !content_policy_ready) {
+      return
+    }
+    if (related_item_id !== null) {
+      loading_ref.current = false
+      setLoading(false)
       return
     }
     if (active_query.kind === 'home' || active_query.kind === 'viewed') {
@@ -515,6 +527,7 @@ function FrameContent({
     filter_groups,
     limit,
     listing_ready,
+    related_item_id,
     sort_by,
   ])
 
@@ -531,6 +544,9 @@ function FrameContent({
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
       if (!listing_ready || !content_policy_ready || loading_ref.current) {
+        return
+      }
+      if (related_item_id !== null) {
         return
       }
       if (
@@ -576,7 +592,7 @@ function FrameContent({
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, content_policy_ready, desc, filter_groups, items, limit, listing_ready, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
 
   useEffect(() => {
     if (listing_ready) {
@@ -807,7 +823,8 @@ function FrameContent({
   function selectQueryView(view_id: ItemID) {
     if (
       view_id === active_view_id &&
-      active_query.kind === 'listing'
+      active_query.kind === 'listing' &&
+      related_item_id === null
     ) {
       return
     }
@@ -877,13 +894,13 @@ function FrameContent({
         navigate('/home')
       }}
       on_select_viewed={() => {
-        if (active_query.kind !== 'viewed') {
+        if (active_query.kind !== 'viewed' || related_item_id !== null) {
           flushViewSave()
           navigate('/viewed')
         }
       }}
       on_select_rank={() => {
-        if (active_query.kind !== 'rank') {
+        if (active_query.kind !== 'rank' || related_item_id !== null) {
           flushViewSave()
           navigate('/rank')
         }
@@ -891,7 +908,8 @@ function FrameContent({
       on_select_tags={() => {
         if (
           route.base.kind === 'tags' &&
-          route.base.tag_id === null
+          route.base.tag_id === null &&
+          related_item_id === null
         ) {
           return
         }
@@ -956,6 +974,25 @@ function FrameContent({
       {
         !content_policy_ready
           ? <Loading />
+          : related_item_id !== null
+            ? (
+              <RelatedItemsView
+                source_item_id={related_item_id}
+                quick_tags={quick_tags}
+                content_filter={content_filter}
+                view_id={library_view_controls.view_id}
+                on_view_change={library_view_controls.setViewId}
+                on_back={closeRelatedItems}
+                on_open_item={openItemCover}
+                on_rename_item={renameItem}
+                on_setup_book_texture={setBookTextureItem}
+                on_mark_readed={markItemReaded}
+                on_rebuild_item_thumb={rebuildItemThumb}
+                on_delete_item={deleteItem}
+                on_toggle_item_tag={toggleItemTag}
+                on_open_related_items={openRelatedItems}
+              />
+            )
           : active_query.kind === 'home'
           ? (
             <HomeView
@@ -992,26 +1029,6 @@ function FrameContent({
                 </TagManagerView>
               )
               : main_view_node
-      }
-      {
-        related_item_id !== null && (
-          <RelatedItemsOverlay
-            source_item_id={related_item_id}
-            quick_tags={quick_tags}
-            content_filter={content_filter}
-            view_id={library_view_controls.view_id}
-            on_view_change={library_view_controls.setViewId}
-            on_close={closeRelatedItems}
-            on_open_item={openItemCover}
-            on_rename_item={renameItem}
-            on_setup_book_texture={setBookTextureItem}
-            on_mark_readed={markItemReaded}
-            on_rebuild_item_thumb={rebuildItemThumb}
-            on_delete_item={deleteItem}
-            on_toggle_item_tag={toggleItemTag}
-            on_open_related_items={openRelatedItems}
-          />
-        )
       }
       <PhotoDetail
         detail={image_detail}
