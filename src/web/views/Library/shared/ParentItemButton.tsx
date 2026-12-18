@@ -20,11 +20,52 @@ import {
   TagStickerIcon,
 } from '../../sidebar-tag-sticker'
 import { useLibraryTagInfo } from './LibraryTagContext'
-import { computePopoverPosition } from './menu-position'
+import { computePopoverPosition, type PopoverPosition } from './menu-position'
 
 type ParentInfo = {
   item: Item
   tags: Tag[]
+}
+
+const ARROW_WIDTH = 16
+const ARROW_HEIGHT = 9
+
+function ParentTooltipArrow({
+  side,
+  at,
+}: {
+  side: PopoverPosition['side']
+  at: number
+}) {
+  const vertical = side === 'top' || side === 'bottom'
+  const rotate = { bottom: 0, top: 180, right: -90, left: 90 }[side]
+  const out = `${-(ARROW_HEIGHT / 2 - 1)}px`
+  const beyond = `calc(100% + ${ARROW_HEIGHT / 2 - 1}px)`
+  const along = `clamp(${14 + ARROW_WIDTH / 2}px, ${at}px, calc(100% - ${14 + ARROW_WIDTH / 2}px))`
+
+  return (
+    <svg
+      aria-hidden="true"
+      width={ARROW_WIDTH}
+      height={ARROW_HEIGHT}
+      viewBox={`0 0 ${ARROW_WIDTH} ${ARROW_HEIGHT}`}
+      className="library-parent-tooltip-arrow"
+      style={{
+        left: vertical ? along : side === 'right' ? out : beyond,
+        top: vertical ? (side === 'bottom' ? out : beyond) : along,
+        transform: `translate(-50%, -50%) rotate(${rotate}deg)`,
+      }}
+    >
+      <path
+        d={`M0 ${ARROW_HEIGHT} L${ARROW_WIDTH / 2} 1 L${ARROW_WIDTH} ${ARROW_HEIGHT} Z`}
+        className="library-parent-tooltip-arrow-fill"
+      />
+      <path
+        d={`M0 ${ARROW_HEIGHT - 1} L${ARROW_WIDTH / 2} 1 L${ARROW_WIDTH} ${ARROW_HEIGHT - 1}`}
+        className="library-parent-tooltip-arrow-stroke"
+      />
+    </svg>
+  )
 }
 
 export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
@@ -35,10 +76,7 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const [parent_info, setParentInfo] = useState<ParentInfo | null>(null)
-  const [placement, setPlacement] = useState<{
-    top: number
-    left: number
-  } | null>(null)
+  const [placement, setPlacement] = useState<PopoverPosition | null>(null)
   const tag_info = useLibraryTagInfo()
   const parent_cover_kind = parent_info === null
     ? null
@@ -134,8 +172,10 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
         current !== null
         && current.top === next.top
         && current.left === next.left
+        && current.side === next.side
+        && current.arrow === next.arrow
           ? current
-          : { top: next.top, left: next.left }
+          : next
       ))
     }
     update_position()
@@ -196,6 +236,13 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
           role="tooltip"
           style={tooltip_style}
         >
+          {placement !== null && (
+            <ParentTooltipArrow
+              side={placement.side}
+              at={placement.arrow}
+            />
+          )}
+          <div className="library-parent-tooltip-scroll">
           {loading && (
             <div className="library-parent-tooltip-message">正在加载父项目…</div>
           )}
@@ -244,6 +291,7 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
               </div>
             </>
           )}
+          </div>
         </div>,
         document.body,
       )}

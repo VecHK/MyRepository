@@ -12,6 +12,11 @@ body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating 
   pointer-events: none;
 }
 
+body:has(.library-parent-tooltip) .sidebar-selection-floating {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 
 .library-view-actions {
   display: flex;
@@ -612,9 +617,6 @@ body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating 
   z-index: 960;
   box-sizing: border-box;
   width: min(720px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
-  overflow-y: auto;
-  padding: 18px 20px 20px;
   border: 1px solid #c9c9cf;
   border-radius: 14px;
   background: #fff;
@@ -622,6 +624,33 @@ body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating 
     0 16px 36px rgba(0, 0, 0, 0.22),
     0 3px 8px rgba(0, 0, 0, 0.12);
   color: #222;
+}
+
+.library-parent-tooltip-scroll {
+  max-height: calc(100vh - 18px);
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  border-radius: inherit;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.library-parent-tooltip-arrow {
+  position: absolute;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.library-parent-tooltip-arrow-fill {
+  fill: #fff;
+}
+
+.library-parent-tooltip-arrow-stroke {
+  fill: none;
+  stroke: #c9c9cf;
+  stroke-width: 1;
+  stroke-linejoin: round;
 }
 
 .library-parent-tooltip-label {
