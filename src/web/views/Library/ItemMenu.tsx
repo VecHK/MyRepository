@@ -34,6 +34,7 @@ export default function ItemMenu({
   quick_tags,
   item_tags,
   has_related_tags,
+  on_open,
   on_open_related_items,
   on_toggle_tag,
   on_download,
@@ -55,6 +56,7 @@ export default function ItemMenu({
   quick_tags: Tag[]
   item_tags: TagID[]
   has_related_tags: boolean
+  on_open: () => void
   on_open_related_items: () => void
   on_toggle_tag: (tag: Tag) => void | Promise<void>
   on_download: () => void
@@ -69,6 +71,7 @@ export default function ItemMenu({
   const menu_ref = useRef<HTMLDivElement>(null)
   const pointer_started_in_menu_ref = useRef(false)
   const pressed_action_ref = useRef<HTMLElement | null>(null)
+  const pointer_type_ref = useRef<string>('mouse')
   const menu_opened_at_ref = useRef(Date.now())
   const previous_point_ref = useRef(point)
   if (previous_point_ref.current !== point) {
@@ -248,8 +251,28 @@ export default function ItemMenu({
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
+      pointer_type_ref.current = event.pointerType
+      const target = event.target as Node
+      // 触控不能在这里立刻关闭：pointerup/click 会命中刚被菜单露出的标签浮层。
+      // 等 click 完成后再关闭，项目自身的点击处理可以换成新项目的菜单。
+      if (event.pointerType === 'touch') {
+        return
+      }
+      if (!menu_ref.current?.contains(target)) {
+        on_close?.()
+      }
+    }
+    function on_click(event: MouseEvent) {
+      if (pointer_type_ref.current !== 'touch') {
+        return
+      }
       const target = event.target as Node
       if (!menu_ref.current?.contains(target)) {
+        on_close?.()
+      }
+    }
+    function on_pointer_cancel(event: PointerEvent) {
+      if (event.pointerType === 'touch') {
         on_close?.()
       }
     }
@@ -259,9 +282,13 @@ export default function ItemMenu({
       }
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
+    document.addEventListener('click', on_click, true)
+    document.addEventListener('pointercancel', on_pointer_cancel, true)
     document.addEventListener('keydown', on_key_down)
     return () => {
       document.removeEventListener('pointerdown', on_pointer_down, true)
+      document.removeEventListener('click', on_click, true)
+      document.removeEventListener('pointercancel', on_pointer_cancel, true)
       document.removeEventListener('keydown', on_key_down)
     }
   }, [on_close])
@@ -273,6 +300,14 @@ export default function ItemMenu({
           item_tags={item_tags}
           on_toggle_tag={on_toggle_tag}
         />
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          on_close?.()
+          on_open()
+        }}
+      >打开</button>
       {has_related_tags && (
         <button
           type="button"

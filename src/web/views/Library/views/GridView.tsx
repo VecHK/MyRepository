@@ -50,19 +50,21 @@ function GridBook({
     hasRelatedTag(item.tags, tag_info.related_tag_ids)
   )
 
+  function open_item() {
+    if (cover_shower_kind === 'gallery') {
+      actions.onOpenGalleryItems(item)
+      return
+    }
+    const event = cover_ref.current?.get_click_event() ?? null
+    if (event !== null) {
+      actions.onClickCover(event, item.id)
+    }
+  }
+
   const interaction = useItemInteraction({
     item_id: item.id,
     multi_select,
-    open_item: () => {
-      if (cover_shower_kind === 'gallery') {
-        actions.onOpenGalleryItems(item)
-        return
-      }
-      const event = cover_ref.current?.get_click_event() ?? null
-      if (event !== null) {
-        actions.onClickCover(event, item.id)
-      }
-    },
+    open_item,
     on_select_only: actions.onSelectOnly,
     on_toggle_select: actions.onToggleSelect,
     on_open_context_menu: point => actions.onOpenMenu(item.id, point),
@@ -118,6 +120,7 @@ function GridBook({
             item_tags={item.tags}
             on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             has_related_tags={has_related_tags}
+            on_open={open_item}
             on_open_related_items={() => actions.onOpenRelatedItems(item)}
             on_download={() => {
               if (download_label === '下载为tar') {

@@ -180,6 +180,7 @@ export default function CoverFlowView({
           dates={active_item}
           quick_tags={quick_tags}
           item_tags={active_item.tags}
+          on_open={open_active}
           has_related_tags={has_related_tags}
           on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
           on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
