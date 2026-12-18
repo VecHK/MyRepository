@@ -288,6 +288,38 @@
   height: 16px;
 }
 
+.library-parent-item-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #777;
+  cursor: pointer;
+}
+
+.library-parent-item-button:hover,
+.library-parent-item-button:focus-visible,
+.library-parent-item-button[aria-expanded="true"] {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.library-parent-item-button:focus-visible {
+  outline: 1px solid #0a84ff;
+  outline-offset: 1px;
+}
+
+.library-parent-item-button-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
 .library-more.icon-wrapper {
   position: relative;
   display: inline-flex;
@@ -607,6 +639,88 @@
     0 3px 8px rgba(0, 0, 0, 0.12);
   color: #222;
   outline: none;
+}
+
+.library-parent-tooltip {
+  position: fixed;
+  z-index: 960;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border: 1px solid #c9c9cf;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.22),
+    0 3px 8px rgba(0, 0, 0, 0.12);
+  color: #222;
+}
+
+.library-parent-tooltip-label {
+  margin-bottom: 7px;
+  color: #77757a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.library-parent-tooltip-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.library-parent-tooltip-cover {
+  width: 72px;
+  max-height: 110px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  object-fit: contain;
+  background: #f1f3f4;
+}
+
+.library-parent-tooltip-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.library-parent-tooltip-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.library-parent-tooltip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.library-parent-tooltip-tag {
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #f1f3f4;
+  color: #3c4043;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.library-parent-tooltip-message {
+  color: #77757a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.library-parent-tooltip-message.is-error {
+  color: #b3261e;
 }
 
 .library-tag-assign-title {

@@ -11,6 +11,7 @@ import {
   get_download_label,
 } from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
+import ParentItemButton from '../shared/ParentItemButton'
 import ItemQuickTags from '../shared/ItemQuickTags'
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
@@ -90,6 +91,9 @@ function GridBook({
               item={item}
               on_open={() => actions.onOpenRelatedItems(item)}
             />
+          )}
+          {item.parent !== null && (
+            <ParentItemButton parent_id={item.parent} />
           )}
           <ItemMoreButton
             ref={more_button_ref}

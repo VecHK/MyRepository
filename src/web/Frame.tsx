@@ -310,7 +310,7 @@ function FrameContent({
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
   const subview_selected_items_update_ref = useRef<
-    ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
+    ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
   const {
     quick_tags,
@@ -729,7 +729,7 @@ function FrameContent({
 
   const updateItemsTags = useCallback(async (
     new_items: Pick<Item, 'id' | 'tags'>[],
-  ) => {
+  ): Promise<boolean> => {
     const will_update_ids = new_items.map(item => item.id)
     const will_update_id_set = new Set(will_update_ids)
     try {
@@ -764,9 +764,11 @@ function FrameContent({
       setSelectedID(prev => prev.filter(id => (
         !will_update_id_set.has(id) || filtered_item_id_set.has(id)
       )))
+      return true
     } catch (error) {
       console.error('更新标签失败', error)
       window.alert('更新标签失败')
+      return false
     }
   }, [filter_groups])
 
@@ -785,7 +787,7 @@ function FrameContent({
       if (update !== null) {
         return update(new_items)
       }
-      return
+      return Promise.resolve(false)
     }
     return updateItemsTags(new_items)
   }, [gallery_item_id, related_item_id, updateItemsTags])

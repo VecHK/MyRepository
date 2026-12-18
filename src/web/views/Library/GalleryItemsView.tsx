@@ -46,7 +46,7 @@ export default function GalleryItemsView({
   on_open_gallery_items: (item: Item) => void
   on_selected_items_change: (items: Item[]) => void
   update_selected_items_tags_ref: {
-    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
+    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   }
 }) {
   const [source_item, setSourceItem] = useState<Item | null>(null)
@@ -133,7 +133,7 @@ export default function GalleryItemsView({
 
   async function update_selected_items_tags(
     new_items: Pick<Item, 'id' | 'tags'>[],
-  ) {
+  ): Promise<boolean> {
     try {
       for (const item of new_items) {
         await requestAction('updateItem', {
@@ -144,7 +144,7 @@ export default function GalleryItemsView({
     } catch (update_error) {
       console.error('更新标签失败', update_error)
       window.alert('更新标签失败')
-      return
+      return false
     }
     const next_tags_by_id = new Map(new_items.map(item => [
       item.id,
@@ -154,6 +154,7 @@ export default function GalleryItemsView({
       const next_tags = next_tags_by_id.get(item.id)
       return next_tags === undefined ? item : { ...item, tags: next_tags }
     }))
+    return true
   }
 
   useEffect(() => {

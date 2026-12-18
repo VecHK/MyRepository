@@ -57,7 +57,7 @@ export default function RelatedItemsView({
   on_open_gallery_items: (item: Item) => void
   on_selected_items_change: (items: Item[]) => void
   update_selected_items_tags_ref: {
-    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
+    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   }
 }) {
   const tag_info = useLibraryTagInfo()
@@ -211,7 +211,7 @@ export default function RelatedItemsView({
 
   async function update_selected_items_tags(
     new_items: Pick<Item, 'id' | 'tags'>[],
-  ) {
+  ): Promise<boolean> {
     try {
       for (const item of new_items) {
         await requestAction('updateItem', {
@@ -222,7 +222,7 @@ export default function RelatedItemsView({
     } catch (error) {
       console.error('更新标签失败', error)
       window.alert('更新标签失败')
-      return
+      return false
     }
 
     const next_tags_by_id = new Map(new_items.map(item => [
@@ -243,7 +243,7 @@ export default function RelatedItemsView({
         setSourceItem({ ...source_item, tags: next_tags })
         if (!same_related_tags) {
           reload()
-          return
+          return true
         }
       }
     }
@@ -258,6 +258,7 @@ export default function RelatedItemsView({
       }
       return [{ ...item, tags: next_tags }]
     }))
+    return true
   }
 
   useEffect(() => {
