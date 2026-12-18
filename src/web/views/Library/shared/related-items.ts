@@ -1,5 +1,11 @@
+import type { Item } from 'server/core/Item'
 import type { FilterGroup } from 'server/core/ItemPool'
 import type { TagID } from 'server/core/Tag'
+
+export type RelatedItemGroup = {
+  tag_id: TagID
+  items: Item[]
+}
 
 export function getItemRelatedTagIds(
   item_tags: ReadonlyArray<TagID>,
@@ -32,4 +38,14 @@ export function buildRelatedItemsFilterGroups(
       invert: false,
     })),
   }]
+}
+
+export function groupRelatedItemsByTag(
+  items: ReadonlyArray<Item>,
+  related_tag_ids: ReadonlyArray<TagID>,
+): RelatedItemGroup[] {
+  return related_tag_ids.map(tag_id => ({
+    tag_id,
+    items: items.filter(item => item.tags.includes(tag_id)),
+  }))
 }

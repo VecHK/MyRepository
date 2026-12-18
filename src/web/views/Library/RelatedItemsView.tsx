@@ -16,6 +16,7 @@ import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import {
   buildRelatedItemsFilterGroups,
   getItemRelatedTagIds,
+  groupRelatedItemsByTag,
 } from './shared/related-items'
 
 const RELATED_ITEMS_PAGE_SIZE = 100
@@ -159,6 +160,18 @@ export default function RelatedItemsView({
       ? item.tags.filter(tag_id => tag_id !== tag.id)
       : [...new Set([...item.tags, tag.id])]
     await on_toggle_item_tag(item, tag)
+    if (item.id === source_item_id) {
+      if (tag_info?.related_tag_ids.has(tag.id)) {
+        reload()
+        return
+      }
+      setSourceItem(current => (
+        current !== null && current.id === item.id
+          ? { ...current, tags: next_tags }
+          : current
+      ))
+      return
+    }
     setItems(current_items => current_items.flatMap(current => {
       if (current.id !== item.id) {
         return [current]
@@ -168,6 +181,13 @@ export default function RelatedItemsView({
       }
       return [{ ...current, tags: next_tags }]
     }))
+  }
+
+  function delete_source_then_back(item: Item) {
+    void Promise.resolve(on_delete_item(item)).then(
+      on_back,
+      mutation_error => console.error('关联项操作失败', mutation_error),
+    )
   }
 
   function prepare_item_menu(item_id: ItemID) {
@@ -184,9 +204,44 @@ export default function RelatedItemsView({
     ))
   }
 
+  function render_library(library_items: Item[], is_source: boolean) {
+    return (
+      <Library
+        items={library_items}
+        quick_tags={quick_tags}
+        selected_id_list={selected_id_list}
+        view_id={view_id}
+        multi_select={false}
+        onClickCover={(event, item_id) => {
+          const item = library_items.find(current => current.id === item_id)
+          if (item !== undefined) {
+            on_open_item(item, event)
+          }
+        }}
+        onSelectOnly={item_id => setSelectedIdList([item_id])}
+        onToggleSelect={toggle_item_selection}
+        onRenameItem={item => mutate_then_reload(() => on_rename_item(item))}
+        onSetupBookTexture={on_setup_book_texture}
+        onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
+        onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}
+        onDeleteItem={item => {
+          if (is_source) {
+            delete_source_then_back(item)
+            return
+          }
+          mutate_then_reload(() => on_delete_item(item))
+        }}
+        onOpenRelatedItems={on_open_related_items}
+        onToggleItemTag={(item, tag) => toggle_item_tag(item, tag)}
+        onPrepareItemMenu={prepare_item_menu}
+      />
+    )
+  }
+
   const title_text = source_item === null
     ? '关联项目'
     : `${source_item.title}的关联项目`
+  const related_groups = groupRelatedItemsByTag(items, related_tag_ids)
 
   return (
     <main className="main-view related-items-view">
@@ -219,34 +274,60 @@ export default function RelatedItemsView({
                 <button type="button" onClick={reload}>重试</button>
               </div>
             )
-            : related_tag_ids.length === 0
-              ? <div className="related-items-message">这个项目没有关联 tag</div>
-              : items.length === 0
-                ? <div className="related-items-message">没有关联项</div>
-                : (
-                  <Library
-                    items={items}
-                    quick_tags={quick_tags}
-                    selected_id_list={selected_id_list}
-                    view_id={view_id}
-                    multi_select={false}
-                    onClickCover={(event, item_id) => {
-                      const item = items.find(current => current.id === item_id)
-                      if (item !== undefined) {
-                        on_open_item(item, event)
-                      }
-                    }}
-                    onSelectOnly={item_id => setSelectedIdList([item_id])}
-                    onToggleSelect={toggle_item_selection}
-                    onRenameItem={item => mutate_then_reload(() => on_rename_item(item))}
-                    onSetupBookTexture={on_setup_book_texture}
-                    onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
-                    onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}
-                    onDeleteItem={item => mutate_then_reload(() => on_delete_item(item))}
-                    onOpenRelatedItems={on_open_related_items}
-                    onToggleItemTag={(item, tag) => toggle_item_tag(item, tag)}
-                    onPrepareItemMenu={prepare_item_menu}
-                  />
+            : source_item === null
+              ? <div className="related-items-message">没有找到项目</div>
+              : (
+                  <div className="related-items-sections">
+                    <section
+                      className="related-items-section related-items-original"
+                      aria-labelledby="related-items-original-title"
+                    >
+                      <header className="related-items-section-header">
+                        <h2
+                          id="related-items-original-title"
+                          className="related-items-section-title"
+                        >原 Item</h2>
+                      </header>
+                      {render_library([source_item], true)}
+                    </section>
+                    {related_groups.length === 0
+                      ? (
+                        <div className="related-items-message related-items-no-groups">
+                          这个项目没有关联 tag
+                        </div>
+                      )
+                      : related_groups.map(group => {
+                        const tag_name = (
+                          tag_info?.related_tag_names.get(group.tag_id) ??
+                          `sys/related/${group.tag_id}`
+                        )
+                        return (
+                          <section
+                            key={group.tag_id}
+                            className="related-items-section related-items-group"
+                            aria-labelledby={`related-items-tag-${group.tag_id}`}
+                          >
+                            <header className="related-items-section-header">
+                              <h2
+                                id={`related-items-tag-${group.tag_id}`}
+                                className="related-items-section-title related-items-tag-name"
+                                title={tag_name}
+                              >{tag_name}</h2>
+                              <span className="related-items-section-count">
+                                {group.items.length} 个项目
+                              </span>
+                            </header>
+                            {group.items.length === 0
+                              ? (
+                                <div className="related-items-section-empty">
+                                  这个分组暂无其他项目
+                                </div>
+                              )
+                              : render_library(group.items, false)}
+                          </section>
+                        )
+                      })}
+                  </div>
                 )}
       </div>
     </main>

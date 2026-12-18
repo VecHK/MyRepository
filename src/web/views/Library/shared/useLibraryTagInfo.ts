@@ -18,12 +18,13 @@ export type LibraryTagInfo = {
   type_names: ReadonlyMap<TagID, string>
   media_names: ReadonlyMap<TagID, string>
   related_tag_ids: ReadonlySet<TagID>
+  related_tag_names: ReadonlyMap<TagID, string>
 }
 
 let tag_info_promise: Promise<LibraryTagInfo | null> | null = null
 
-async function load_related_tag_ids(): Promise<ReadonlySet<TagID>> {
-  const related_tag_ids = new Set<TagID>()
+async function load_related_tag_names(): Promise<ReadonlyMap<TagID, string>> {
+  const related_tag_names = new Map<TagID, string>()
   let offset = 0
 
   while (true) {
@@ -34,7 +35,7 @@ async function load_related_tag_ids(): Promise<ReadonlySet<TagID>> {
     })
     for (const tag of page.tags) {
       if (isRelatedTagName(tag.name)) {
-        related_tag_ids.add(tag.id)
+        related_tag_names.set(tag.id, tag.name)
       }
     }
     if (!page.has_more || page.tags.length === 0) {
@@ -43,7 +44,7 @@ async function load_related_tag_ids(): Promise<ReadonlySet<TagID>> {
     offset += page.tags.length
   }
 
-  return related_tag_ids
+  return related_tag_names
 }
 
 function load_library_tag_info(): Promise<LibraryTagInfo | null> {
@@ -51,9 +52,9 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
     tag_info_promise = Promise.all([
       requestAction('searchTag', 'type/'),
       requestAction('searchTag', 'media/'),
-      load_related_tag_ids().catch(() => new Set<TagID>()),
+      load_related_tag_names().catch(() => new Map<TagID, string>()),
     ])
-      .then(([type_tags, media_tags, related_tag_ids]) => {
+      .then(([type_tags, media_tags, related_tag_names]) => {
         const allowed_names = new Set<string>(MEDIA_TYPE_TAG_NAMES)
         return {
           allowed_type_ids: new Set(
@@ -67,7 +68,8 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
           media_names: new Map(
             media_tags.map(tag => [tag.id, tag.name]),
           ),
-          related_tag_ids,
+          related_tag_ids: new Set(related_tag_names.keys()),
+          related_tag_names,
         } satisfies LibraryTagInfo
       })
       .catch(() => {
