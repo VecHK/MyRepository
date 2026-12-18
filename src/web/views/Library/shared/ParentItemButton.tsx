@@ -12,27 +12,19 @@ import type { Item, ItemID } from 'server/core/Item'
 import type { Tag } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 
+import CoverShower from '../cover-shower/CoverShower'
+import { resolveCoverShower } from '../cover-shower/selection'
+import {
+  getTagStickerTilt,
+  getTagStickerTone,
+  TagStickerIcon,
+} from '../../sidebar-tag-sticker'
+import { useLibraryTagInfo } from './LibraryTagContext'
 import { computePopoverPosition } from './menu-position'
-import { useBookCover } from './useBookCover'
 
 type ParentInfo = {
   item: Item
   tags: Tag[]
-}
-
-function ParentCover({ item }: { item: Item }) {
-  const { thumb, thumb_loaded, has_display_cover } = useBookCover(item)
-  if (!has_display_cover) {
-    return null
-  }
-  return (
-    <img
-      src={thumb}
-      className="library-parent-tooltip-cover"
-      alt=""
-      style={{ opacity: thumb_loaded ? 1 : 0 }}
-    />
-  )
 }
 
 export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
@@ -47,6 +39,12 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
     top: number
     left: number
   } | null>(null)
+  const tag_info = useLibraryTagInfo()
+  const parent_cover_kind = parent_info === null
+    ? null
+    : tag_info === null
+      ? 'common'
+      : resolveCoverShower(parent_info.item, tag_info, 'grid')
 
   useEffect(() => {
     if (!open || parent_info !== null) {
@@ -210,7 +208,15 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
             <>
               <div className="library-parent-tooltip-label">父项目</div>
               <div className="library-parent-tooltip-body">
-                <ParentCover item={parent_info.item} />
+                <div className="library-parent-tooltip-cover">
+                  {parent_cover_kind !== null && (
+                    <CoverShower
+                      item={parent_info.item}
+                      kind={parent_cover_kind}
+                      layout="grid"
+                    />
+                  )}
+                </div>
                 <div className="library-parent-tooltip-info">
                   <h2 className="library-parent-tooltip-title">
                     {parent_info.item.title}
@@ -220,9 +226,16 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
                       {parent_info.tags.map(tag => (
                         <span
                           key={tag.id}
-                          className="library-parent-tooltip-tag"
+                          className="sidebar-tag-sticker library-parent-tooltip-tag"
+                          data-tone={getTagStickerTone(tag)}
+                          style={{
+                            '--tag-tilt': `${getTagStickerTilt(tag.id)}deg`,
+                          } as CSSProperties}
                         >
-                          {tag.name}
+                          <span className="sidebar-tag-sticker-copy">
+                            <TagStickerIcon className="sidebar-tag-sticker-icon" />
+                            <span className="sidebar-tag-sticker-label">{tag.name}</span>
+                          </span>
                         </span>
                       ))}
                     </div>
