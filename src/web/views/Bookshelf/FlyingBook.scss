@@ -250,3 +250,21 @@
   height: 100%;
   background: linear-gradient(145deg, #eee9e1, #d9cfc2);
 }
+
+.coverflow-flying-book {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.coverflow-flying-book-overlay.flying-book-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.coverflow-flying-book-overlay.is-settled .flying-book-floor-shadow {
+  transform: translate(-50%, 32px) scaleX(1);
+}

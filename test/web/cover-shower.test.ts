@@ -2,6 +2,7 @@ import { itemID, parseRawItem } from '../../src/server/core/Item'
 import { tagID } from '../../src/server/core/Tag'
 import {
   COVER_SHOWER_LAYOUTS,
+  getCoverflowGalleryChildIds,
   resolveCoverShower,
 } from '../../src/web/views/Library/cover-shower/selection'
 import type { LibraryTagInfo } from '../../src/web/views/Library/shared/useLibraryTagInfo'
@@ -70,4 +71,24 @@ test('a shower that does not support the current layout falls back to common', (
     'grid',
     { ...COVER_SHOWER_LAYOUTS, gallery: ['grid'] },
   )).toBe('gallery')
+})
+
+test('CoverFlow uses the larger book, stapled book, and gallery presentations', () => {
+  expect(resolveCoverShower(item_with_tags([1]), tag_info, 'coverflow')).toBe('book3d')
+  expect(resolveCoverShower(item_with_tags([2]), tag_info, 'coverflow')).toBe('book')
+  expect(resolveCoverShower(item_with_tags([3]), tag_info, 'coverflow')).toBe('gallery')
+  expect(resolveCoverShower(item_with_tags([11]), tag_info, 'coverflow')).toBe('gallery')
+  expect(resolveCoverShower(item_with_tags([12]), tag_info, 'coverflow')).toBe('picture')
+  expect(resolveCoverShower(item_with_tags([1, 11]), tag_info, 'coverflow')).toBe('book3d')
+})
+
+test('CoverFlow gallery previews keep at most the first nine child ids', () => {
+  const item = parseRawItem({
+    ...initPlainRawItem(1),
+    original: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(itemID),
+  })
+  expect(getCoverflowGalleryChildIds(item)).toEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map(itemID),
+  )
+  expect(getCoverflowGalleryChildIds(item_with_tags([]))).toEqual([])
 })

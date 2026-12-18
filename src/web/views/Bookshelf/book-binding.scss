@@ -30,6 +30,10 @@
   --book-binding-scale: 0.3;
 }
 
+.book-binding-frame.is-layout-coverflow {
+  --book-binding-scale: 1.15;
+}
+
 .book-binding-frame > .book-binding-image {
   position: relative;
   z-index: 1;

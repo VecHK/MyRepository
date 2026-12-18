@@ -50,3 +50,18 @@ test('geometry stays finite when the source rect is empty', () => {
   expect(Number.isFinite(geometry.targetTop)).toBe(true)
   expect(geometry.targetThickness).toBeGreaterThan(0)
 })
+
+test('an inline preview can supply its own target height', () => {
+  const geometry = getFlyingBookGeometry({
+    from: { top: 0, left: 0, width: 24, height: 400 },
+    viewportWidth: 800,
+    viewportHeight: 520,
+    faceRatio: 0.68,
+    direction: 'rtl',
+    targetHeight: 400,
+  })
+
+  expect(geometry.targetHeight).toBe(400)
+  expect(geometry.targetThickness).toBe(24)
+  expect(geometry.scale).toBe(1)
+})

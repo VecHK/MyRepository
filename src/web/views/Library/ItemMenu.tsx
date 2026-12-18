@@ -25,7 +25,7 @@ type ItemDates = {
 
 export default function ItemMenu({
   anchor_ref,
-  point,
+  point = null,
   item_id,
   item_title,
   has_children,
@@ -43,9 +43,10 @@ export default function ItemMenu({
   on_rebuild_thumb,
   on_delete,
   on_close,
+  variant = 'popup',
 }: {
-  anchor_ref: RefObject<HTMLElement>
-  point: MenuPoint | null
+  anchor_ref?: RefObject<HTMLElement>
+  point?: MenuPoint | null
   item_id: ItemID
   item_title: string
   has_children: boolean
@@ -62,7 +63,8 @@ export default function ItemMenu({
   on_mark_readed: () => void
   on_rebuild_thumb: () => void
   on_delete: () => void
-  on_close: () => void
+  on_close?: () => void
+  variant?: 'popup' | 'sidebar'
 }) {
   const menu_ref = useRef<HTMLDivElement>(null)
   const tag_picker_ref = useRef<HTMLDivElement>(null)
@@ -75,12 +77,15 @@ export default function ItemMenu({
     visibility: 'hidden',
   })
   const portal_container = (
-    anchor_ref.current?.closest('.items-view') ??
+    anchor_ref?.current?.closest('.items-view') ??
     document.body
   ) as HTMLElement
 
   useLayoutEffect(() => {
-    const anchor = anchor_ref.current
+    if (variant === 'sidebar') {
+      return
+    }
+    const anchor = anchor_ref?.current
     const menu = menu_ref.current
     if (menu === null) {
       return
@@ -140,7 +145,7 @@ export default function ItemMenu({
       window.removeEventListener('resize', update_position)
       observer?.disconnect()
     }
-  }, [anchor_ref, point, portal_container])
+  }, [anchor_ref, point, portal_container, variant])
 
   useLayoutEffect(() => {
     if (point === null) {
@@ -183,7 +188,7 @@ export default function ItemMenu({
       }
       if (!menu_ref.current?.contains(target)) {
         setTagPickerOpen(false)
-        on_close()
+        on_close?.()
       }
     }
     function on_key_down(event: KeyboardEvent) {
@@ -196,7 +201,7 @@ export default function ItemMenu({
         tag_picker_anchor_ref.current?.focus()
         return
       }
-      on_close()
+      on_close?.()
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
     document.addEventListener('keydown', on_key_down)
@@ -206,21 +211,8 @@ export default function ItemMenu({
     }
   }, [on_close, tag_picker_open])
 
-  return createPortal(
+  const menu_content = (
     <>
-      <div
-        className="library-item-menu"
-        ref={menu_ref}
-        style={menu_style}
-        role="menu"
-        onPointerDown={event => event.stopPropagation()}
-        onClick={event => event.stopPropagation()}
-        onDoubleClick={event => event.stopPropagation()}
-        onContextMenu={event => {
-          event.preventDefault()
-          event.stopPropagation()
-        }}
-      >
         <QuickTagMenu
           quick_tags={quick_tags}
           item_tags={item_tags}
@@ -234,7 +226,7 @@ export default function ItemMenu({
           type="button"
           role="menuitem"
           onClick={() => {
-            on_close()
+            on_close?.()
             on_open_related_items()
           }}
         >查看关联项……</button>
@@ -245,7 +237,7 @@ export default function ItemMenu({
             type="button"
             role="menuitem"
             onClick={() => {
-              on_close()
+              on_close?.()
               on_download()
             }}
           >{download_label}</button>
@@ -255,7 +247,7 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          on_close()
+          on_close?.()
           on_rename()
         }}
       >重新命名…</button>
@@ -263,7 +255,7 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          on_close()
+          on_close?.()
           void navigator.clipboard
             ?.writeText(String(item_id))
             .catch(() => undefined)
@@ -273,7 +265,7 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          on_close()
+          on_close?.()
           on_setup_book_texture()
         }}
       >设定图书贴图</button>
@@ -281,7 +273,7 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          on_close()
+          on_close?.()
           on_mark_readed()
         }}
       >标记为已读</button>
@@ -289,7 +281,7 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={() => {
-          on_close()
+          on_close?.()
           on_rebuild_thumb()
         }}
       >重建缩略图</button>
@@ -304,7 +296,7 @@ export default function ItemMenu({
           if (!window.confirm(message)) {
             return
           }
-          on_close()
+          on_close?.()
           on_delete()
         }}
       >删除</button>
@@ -335,16 +327,58 @@ export default function ItemMenu({
           </div>
         )
       }
+    </>
+  )
+
+  const tag_picker_node = tag_picker_open && (
+    <TagAssignPopover
+      anchor_ref={tag_picker_anchor_ref}
+      panel_ref={tag_picker_ref}
+      item_title={item_title}
+      item_tags={item_tags}
+      on_toggle_tag={on_toggle_tag}
+    />
+  )
+
+  if (variant === 'sidebar') {
+    return (
+      <div
+        className="library-item-menu coverflow-sidebar-menu"
+        ref={menu_ref}
+        role="menu"
+        aria-label="当前项目操作"
+        onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()}
+        onContextMenu={event => {
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+      >
+        {menu_content}
+        {tag_picker_node}
       </div>
-      {tag_picker_open && (
-        <TagAssignPopover
-          anchor_ref={tag_picker_anchor_ref}
-          panel_ref={tag_picker_ref}
-          item_title={item_title}
-          item_tags={item_tags}
-          on_toggle_tag={on_toggle_tag}
-        />
-      )}
+    )
+  }
+
+  return createPortal(
+    <>
+      <div
+        className="library-item-menu"
+        ref={menu_ref}
+        style={menu_style}
+        role="menu"
+        onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()}
+        onContextMenu={event => {
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+      >
+        {menu_content}
+      </div>
+      {tag_picker_node}
     </>,
     portal_container,
   )

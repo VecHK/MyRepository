@@ -15,7 +15,7 @@ type BindingFrameStyle = CSSProperties & {
   '--book-binding-uneven-filter': string
 }
 
-export type BookBindingLayout = 'rack' | 'home' | 'grid' | 'list'
+export type BookBindingLayout = 'rack' | 'home' | 'grid' | 'list' | 'coverflow'
 
 export default function BookBindingFrame({
   item,
@@ -55,7 +55,7 @@ export default function BookBindingFrame({
     ? getBookStapleCount(binding, direction)
     : 0
   const is_stapled_cover = show_details && binding === 'no-spine'
-  const filter_scale = layout === 'rack'
+  const filter_scale = layout === 'rack' || layout === 'coverflow'
     ? 4
     : layout === 'home' || layout === 'grid'
       ? 3

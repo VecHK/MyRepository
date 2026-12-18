@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -43,6 +44,138 @@ function configFaceRatio(
   return (config.face_width * config.image_width) / config.image_height
 }
 
+type FlyingBookSceneProps = {
+  item: Item
+  geometry: ReturnType<typeof getFlyingBookGeometry>
+  settled: boolean
+  spine_font_size: number
+  thumb_blob_url: string
+  on_activate?: (event: CoverClickEvent) => void
+}
+
+function FlyingBookScene({
+  item,
+  geometry,
+  settled,
+  spine_font_size,
+  thumb_blob_url,
+  on_activate,
+}: FlyingBookSceneProps) {
+  const config = getBookTexture(item)
+  const direction = getPageDirection(item) ?? 'rtl'
+  const { faces, loading } = useBookFaces(item, config, direction)
+  const front_ref = useRef<HTMLDivElement>(null)
+  const has_texture = config !== null
+  const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
+  const spine = faces?.spine
+  const back = faces?.back
+  const style = {
+    left: `${geometry.targetLeft}px`,
+    top: `${geometry.targetTop}px`,
+    '--fly-thickness': `${geometry.targetThickness}px`,
+    '--fly-depth': `${geometry.targetDepth}px`,
+    '--fly-height': `${geometry.targetHeight}px`,
+    '--fly-angle': `${geometry.angle}deg`,
+    '--book-spine-font-size': `${spine_font_size}px`,
+    transform: settled
+      ? 'translate(0, 0) scale(1)'
+      : `translate(${geometry.startX}px, ${geometry.startY}px) scale(${geometry.scale})`,
+  } as CSSProperties
+
+  function activate() {
+    if (on_activate === undefined) {
+      return
+    }
+    const front_element = front_ref.current
+    if (front_element === null) {
+      return
+    }
+    const rect = front_element.getBoundingClientRect()
+    on_activate({
+      from: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      },
+      thumbBlobUrl: thumb_blob_url,
+    })
+  }
+
+  return (
+    <div className="flying-book-stage">
+      <div
+        className="flying-book-pos"
+        style={style}
+        onClick={on_activate === undefined ? undefined : event => {
+          event.stopPropagation()
+          activate()
+        }}
+      >
+        <div className="flying-book-float">
+          <div className="flying-book-spin">
+            <div className="flying-book-rotor">
+              <div className="flying-face flying-spine-face">
+                {
+                  !has_texture
+                    ? <MissingTextureSpine title={item.title} />
+                    : spine === null || spine === undefined
+                      ? <SyntheticSpine title={item.title} />
+                      : <div
+                          className="flying-face-texture"
+                          style={{ backgroundImage: `url("${spine}")` }}
+                        />
+                }
+              </div>
+
+              <div
+                ref={front_ref}
+                className="flying-face flying-front-face"
+              >
+                {
+                  !has_texture
+                    ? <MissingTextureFront title={item.title} />
+                    : loading
+                      ? <div className="flying-face-loading" />
+                      : front === null
+                        ? <FallbackFront item={item} />
+                        : <div
+                          className="flying-face-texture"
+                          style={{ backgroundImage: `url("${front}")` }}
+                        />
+                }
+              </div>
+
+              <div className="flying-face flying-back-face">
+                {
+                  back === null || back === undefined
+                    ? <FallbackBack />
+                    : <div
+                        className="flying-face-texture"
+                        style={{ backgroundImage: `url("${back}")` }}
+                      />
+                }
+              </div>
+
+              <div className="flying-pages flying-pages-top" />
+              <div className="flying-pages flying-pages-bottom" />
+              <div className="flying-pages flying-pages-fore-edge" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        className="flying-book-floor-shadow"
+        style={{
+          left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
+          top: `${geometry.targetTop + geometry.targetHeight - 4}px`,
+          width: `${geometry.targetDepth * 0.78}px`,
+        }}
+      />
+    </div>
+  )
+}
+
 export default function FlyingBook({
   item,
   event,
@@ -56,8 +189,6 @@ export default function FlyingBook({
 }) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
-  const { faces, loading } = useBookFaces(item, config, direction)
-  const front_ref = useRef<HTMLDivElement>(null)
   const [settled, setSettled] = useState(false)
   const [spinning, setSpinning] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -68,26 +199,9 @@ export default function FlyingBook({
     faceRatio: configFaceRatio(config, direction),
     direction,
   })
-  const has_texture = config !== null
-  const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
-  const spine = faces?.spine
-  const back = faces?.back
-
   const spine_font_size = event.from.height > 0
     ? 12 * geometry.targetHeight / event.from.height
     : 12
-  const style = {
-    left: `${geometry.targetLeft}px`,
-    top: `${geometry.targetTop}px`,
-    '--fly-thickness': `${geometry.targetThickness}px`,
-    '--fly-depth': `${geometry.targetDepth}px`,
-    '--fly-height': `${geometry.targetHeight}px`,
-    '--fly-angle': `${geometry.angle}deg`,
-    '--book-spine-font-size': `${spine_font_size}px`,
-    transform: settled
-      ? 'translate(0, 0) scale(1)'
-      : `translate(${geometry.startX}px, ${geometry.startY}px) scale(${geometry.scale})`,
-  } as CSSProperties
 
   useDisableScroll(true)
 
@@ -129,26 +243,6 @@ export default function FlyingBook({
     }, 560)
   }
 
-  function open_book() {
-    if (closing) {
-      return
-    }
-    const front = front_ref.current
-    if (front === null) {
-      return
-    }
-    const rect = front.getBoundingClientRect()
-    onOpen(item, {
-      from: {
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      },
-      thumbBlobUrl: event.thumbBlobUrl,
-    })
-  }
-
   return (
     <div
       className={`flying-book-overlay is-${direction} ${settled ? 'is-settled' : ''} ${spinning ? 'is-spinning' : ''} ${closing ? 'is-closing' : ''}`}
@@ -158,76 +252,112 @@ export default function FlyingBook({
       onClick={close}
     >
       <div className="flying-book-mask" />
-      <div className="flying-book-stage">
+      <FlyingBookScene
+        item={item}
+        geometry={geometry}
+        settled={settled}
+        spine_font_size={spine_font_size}
+        thumb_blob_url={event.thumbBlobUrl}
+        on_activate={next_event => {
+          if (!closing) {
+            onOpen(item, next_event)
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+function previewThickness(
+  item: Item,
+  config: BookTextureConfig | null,
+  direction: 'rtl' | 'ltr',
+  target_height: number,
+): number {
+  const spine = isBookTextureV2(config)
+    ? getBookFaces(config, direction).spine
+    : null
+  const spine_ratio = spine === null ? 0.07 : spine.width / spine.height
+  const min_thickness = config?.mode === 'no-spine' ? 52 : 12
+  const thickness_at_480 = Math.min(
+    80,
+    Math.max(min_thickness, Math.round(spine_ratio * 480)),
+  )
+  return Math.max(1, thickness_at_480 * target_height / 480)
+}
+
+export function FlyingBookPreview({ item }: { item: Item }) {
+  const root_ref = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const root = root_ref.current
+    if (root === null) {
+      return
+    }
+    const measure = () => {
+      const rect = root.getBoundingClientRect()
+      setSize(current => (
+        current !== null
+        && Math.abs(current.width - rect.width) < 0.5
+        && Math.abs(current.height - rect.height) < 0.5
+          ? current
+          : { width: rect.width, height: rect.height }
+      ))
+    }
+    measure()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure)
+      observer.observe(root)
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+
+  const config = getBookTexture(item)
+  const direction = getPageDirection(item) ?? 'rtl'
+  const face_ratio = configFaceRatio(config, direction)
+  const target_height = size === null
+    ? 0
+    : Math.max(220, Math.min(620, size.height * 0.8))
+  const target_thickness = size === null
+    ? 24
+    : previewThickness(item, config, direction, target_height)
+  const geometry = size === null
+    ? null
+    : getFlyingBookGeometry({
+        from: {
+          top: 0,
+          left: 0,
+          width: target_thickness,
+          height: target_height,
+        },
+        viewportWidth: size.width,
+        viewportHeight: size.height,
+        faceRatio: face_ratio,
+        direction,
+        targetHeight: target_height,
+      })
+
+  return (
+    <div ref={root_ref} className="coverflow-flying-book">
+      {geometry !== null && (
         <div
-          className="flying-book-pos"
-          style={style}
-          onClick={click_event => {
-            click_event.stopPropagation()
-            open_book()
-          }}
+          className={`flying-book-overlay coverflow-flying-book-overlay is-${direction} is-settled is-spinning`}
         >
-          <div className="flying-book-float">
-            <div className="flying-book-spin">
-              <div className="flying-book-rotor">
-              <div className="flying-face flying-spine-face">
-                {
-                  !has_texture
-                    ? <MissingTextureSpine title={item.title} />
-                    : spine === null
-                      ? <SyntheticSpine title={item.title} />
-                      : <div
-                          className="flying-face-texture"
-                          style={{ backgroundImage: `url("${spine}")` }}
-                        />
-                }
-              </div>
-
-              <div
-                ref={front_ref}
-                className="flying-face flying-front-face"
-              >
-                {
-                  !has_texture
-                    ? <MissingTextureFront title={item.title} />
-                    : loading
-                      ? <div className="flying-face-loading" />
-                      : front === null
-                        ? <FallbackFront item={item} />
-                        : <div
-                          className="flying-face-texture"
-                          style={{ backgroundImage: `url("${front}")` }}
-                        />
-                }
-              </div>
-
-              <div className="flying-face flying-back-face">
-                {
-                  back === null
-                    ? <FallbackBack />
-                    : <div
-                        className="flying-face-texture"
-                        style={{ backgroundImage: `url("${back}")` }}
-                      />
-                }
-              </div>
-
-                <div className="flying-pages flying-pages-top" />
-                <div className="flying-pages flying-pages-bottom" />
-                <div className="flying-pages flying-pages-fore-edge" />
-              </div>
-            </div>
-          </div>
+          <FlyingBookScene
+            item={item}
+            geometry={geometry}
+            settled
+            spine_font_size={12 * target_height / 480}
+            thumb_blob_url=""
+          />
         </div>
-        <div
-          className="flying-book-floor-shadow"
-          style={{
-            left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
-            top: `${geometry.targetTop + geometry.targetHeight - 4}px`,
-            width: `${geometry.targetDepth * 0.78}px`,
-          }}
-        />
-      </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,182 @@
+import { useEffect, useRef } from 'react'
+
+import type { Item, ItemID } from 'server/core/Item'
+
+import { getBookTexture } from '../../Bookshelf/book-texture'
+import { resolveCoverShower } from '../cover-shower/selection'
+import CoverShower from '../cover-shower/CoverShower'
+import type { CoverShowerHandle } from '../cover-shower/CoverShower'
+import ItemMenu from '../ItemMenu'
+import {
+  download_item_as_tar,
+  download_single_item,
+  get_download_label,
+} from '../shared/download'
+import { useLibraryTagInfo } from '../shared/LibraryTagContext'
+import { hasRelatedTag } from '../shared/related-items'
+import type { LibraryViewProps } from '../types'
+import './CoverFlowView.scss'
+
+function findActiveItem(items: Item[], selected: ItemID[]): Item | null {
+  for (let index = selected.length - 1; index >= 0; index -= 1) {
+    const item = items.find(candidate => candidate.id === selected[index])
+    if (item !== undefined) {
+      return item
+    }
+  }
+  return items[0] ?? null
+}
+
+export default function CoverFlowView({
+  items,
+  quick_tags,
+  selected_id_list,
+  multi_select,
+  actions,
+}: LibraryViewProps) {
+  const tag_info = useLibraryTagInfo()
+  const strip_ref = useRef<HTMLDivElement>(null)
+  const preview_ref = useRef<CoverShowerHandle>(null)
+  const active_item = findActiveItem(items, selected_id_list)
+  const active_kind = (
+    active_item !== null && tag_info !== null
+      ? resolveCoverShower(active_item, tag_info, 'coverflow')
+      : null
+  )
+
+  useEffect(() => {
+    if (active_item === null) {
+      return
+    }
+    const strip = strip_ref.current
+    const thumbnail = strip?.querySelector<HTMLElement>(
+      `[data-coverflow-item="${active_item.id}"]`,
+    )
+    thumbnail?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [active_item?.id])
+
+  if (tag_info === null || active_item === null || active_kind === null) {
+    return <></>
+  }
+
+  const has_children = (
+    Array.isArray(active_item.original) && active_item.original.length > 0
+  )
+  const download_label = get_download_label(active_item)
+  const has_related_tags = hasRelatedTag(
+    active_item.tags,
+    tag_info.related_tag_ids,
+  )
+  const selected_set = new Set(selected_id_list)
+
+  const open_active = () => {
+    if (active_kind === 'gallery') {
+      actions.onOpenGalleryItems(active_item)
+      return
+    }
+    if (active_kind === 'book3d' && getBookTexture(active_item) === null) {
+      actions.onSetupBookTexture(active_item)
+      return
+    }
+    const event = preview_ref.current?.get_click_event() ?? null
+    if (event !== null) {
+      actions.onClickCover(event, active_item.id)
+    }
+  }
+
+  return (
+    <div className="coverflow-view">
+      <section className="coverflow-stage" aria-label="项目大预览">
+        <div
+          className="coverflow-preview"
+          role="button"
+          tabIndex={0}
+          onClick={open_active}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              open_active()
+            }
+          }}
+        >
+          <CoverShower
+            key={active_item.id}
+            ref={preview_ref}
+            item={active_item}
+            kind={active_kind}
+            layout="coverflow"
+          />
+        </div>
+      </section>
+
+      <div className="coverflow-strip-shell">
+        <div
+          ref={strip_ref}
+          className="coverflow-strip"
+          role="group"
+          aria-label="项目缩略条"
+        >
+          {items.map(item => {
+            const kind = resolveCoverShower(item, tag_info, 'list')
+            const selected = selected_set.has(item.id)
+            const active = item.id === active_item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={[
+                  'coverflow-strip-item',
+                  selected ? 'is-selected' : '',
+                  active ? 'is-active' : '',
+                ].filter(Boolean).join(' ')}
+                data-coverflow-item={item.id}
+                aria-label={`预览 ${item.title}`}
+                aria-pressed={selected}
+                aria-current={active ? 'true' : undefined}
+                onClick={() => {
+                  if (multi_select) {
+                    actions.onToggleSelect(item.id)
+                  } else {
+                    actions.onSelectOnly(item.id)
+                  }
+                }}
+              >
+                <CoverShower item={item} kind={kind} layout="list" />
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <aside className="coverflow-sidebar" aria-label="当前项目">
+        <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
+        <ItemMenu
+          key={active_item.id}
+          variant="sidebar"
+          item_id={active_item.id}
+          item_title={active_item.title}
+          has_children={has_children}
+          download_label={download_label}
+          dates={active_item}
+          quick_tags={quick_tags}
+          item_tags={active_item.tags}
+          has_related_tags={has_related_tags}
+          on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
+          on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
+          on_download={() => {
+            if (download_label === '下载为tar') {
+              void download_item_as_tar(active_item)
+            } else {
+              download_single_item(active_item)
+            }
+          }}
+          on_rename={() => actions.onRename(active_item)}
+          on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
+          on_mark_readed={() => actions.onMarkReaded(active_item)}
+          on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
+          on_delete={() => actions.onDelete(active_item)}
+        />
+      </aside>
+    </div>
+  )
+}

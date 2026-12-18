@@ -1,9 +1,9 @@
-import type { Item } from 'server/core/Item'
+import type { Item, ItemID } from 'server/core/Item'
 
 import type { LibraryTagInfo } from '../shared/useLibraryTagInfo'
 
-export type CoverShowerKind = 'book' | 'gallery' | 'picture' | 'common'
-export type CoverShowerLayout = 'grid' | 'list'
+export type CoverShowerKind = 'book' | 'book3d' | 'gallery' | 'picture' | 'common'
+export type CoverShowerLayout = 'grid' | 'list' | 'coverflow'
 
 export const BOOK_COVER_TYPE_TAG_NAMES = [
   'type/artistcg',
@@ -12,11 +12,14 @@ export const BOOK_COVER_TYPE_TAG_NAMES = [
 ] as const
 
 export const COVER_SHOWER_LAYOUTS = {
-  common: ['grid', 'list'],
-  book: ['grid', 'list'],
-  gallery: ['grid', 'list'],
-  picture: ['grid', 'list'],
+  common: ['grid', 'list', 'coverflow'],
+  book: ['grid', 'list', 'coverflow'],
+  book3d: ['coverflow'],
+  gallery: ['grid', 'list', 'coverflow'],
+  picture: ['grid', 'list', 'coverflow'],
 } as const satisfies Record<CoverShowerKind, readonly CoverShowerLayout[]>
+
+export const COVERFLOW_GALLERY_PREVIEW_COUNT = 9
 
 function has_tag_name(
   item: Item,
@@ -45,12 +48,36 @@ export function getCoverShowerCandidate(
   return 'common'
 }
 
+function getCoverFlowKind(
+  item: Item,
+  tag_info: LibraryTagInfo,
+): CoverShowerKind {
+  if (has_tag_name(item, tag_info.type_names, ['type/manga'])) {
+    return 'book3d'
+  }
+  if (has_tag_name(item, tag_info.type_names, ['type/doujinshi'])) {
+    return 'book'
+  }
+  if (has_tag_name(item, tag_info.type_names, ['type/artistcg'])) {
+    return 'gallery'
+  }
+  return getCoverShowerCandidate(item, tag_info)
+}
+
 export function resolveCoverShower(
   item: Item,
   tag_info: LibraryTagInfo,
   layout: CoverShowerLayout,
   supported_layouts: Record<CoverShowerKind, readonly CoverShowerLayout[]> = COVER_SHOWER_LAYOUTS,
 ): CoverShowerKind {
-  const candidate = getCoverShowerCandidate(item, tag_info)
+  const candidate = layout === 'coverflow'
+    ? getCoverFlowKind(item, tag_info)
+    : getCoverShowerCandidate(item, tag_info)
   return supported_layouts[candidate].includes(layout) ? candidate : 'common'
+}
+
+export function getCoverflowGalleryChildIds(item: Item): ItemID[] {
+  return Array.isArray(item.original)
+    ? item.original.slice(0, COVERFLOW_GALLERY_PREVIEW_COUNT)
+    : []
 }

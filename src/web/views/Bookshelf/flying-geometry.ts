@@ -29,14 +29,17 @@ export function getFlyingBookGeometry({
   viewportHeight,
   faceRatio,
   direction,
+  targetHeight: requested_target_height,
 }: {
   from: FlyingBookRect
   viewportWidth: number
   viewportHeight: number
   faceRatio: number
   direction: BookDirection
+  targetHeight?: number
 }): FlyingBookGeometry {
-  const targetHeight = clamp(viewportHeight * 0.66, 360, 620)
+  const targetHeight = requested_target_height ??
+    clamp(viewportHeight * 0.66, 360, 620)
   const scale = Math.max(0.01, from.height / targetHeight)
   const targetThickness = Math.max(1, from.width / scale)
   const targetDepth = Math.max(80, targetHeight * faceRatio)

@@ -97,3 +97,133 @@
   width: 100%;
   height: 100%;
 }
+
+.library-coverflow-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.library-coverflow-cover-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.cover-shower-unknown--coverflow {
+  width: min(100%, 48vh);
+  max-height: 100%;
+  gap: 12px;
+  padding: 24px;
+}
+
+.cover-shower-unknown--coverflow .cover-shower-unknown-label {
+  font-size: 26px;
+}
+
+.cover-shower-unknown--coverflow .cover-shower-unknown-title {
+  font-size: 16px;
+  -webkit-line-clamp: 3;
+}
+
+.cover-shower--book.cover-shower--coverflow .book-binding-frame {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.cover-shower--book.cover-shower--coverflow .book-binding-frame > .library-coverflow-cover-image {
+  height: min(58vh, 560px);
+  width: auto;
+  max-width: 100%;
+}
+
+.library-coverflow-cover-placeholder {
+  width: min(55vw, 380px);
+  max-height: 100%;
+  aspect-ratio: 5 / 7;
+  background: linear-gradient(145deg, #fafafa, #eeeeee);
+}
+
+.cover-shower--book3d {
+  height: 100%;
+}
+
+.coverflow-picture {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.coverflow-picture-backdrop,
+.coverflow-picture-image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.coverflow-picture-backdrop {
+  opacity: 0.25;
+  filter: blur(18px);
+}
+
+.coverflow-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(100%, 58vh);
+  max-height: 100%;
+  aspect-ratio: 1;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.coverflow-gallery-thumb,
+.coverflow-gallery-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  border-radius: 5px;
+  object-fit: cover;
+  background: linear-gradient(145deg, #fafafa, #eeeeee);
+}
+
+.coverflow-gallery-thumb {
+  display: block;
+}
+
+.coverflow-gallery-tile {
+  padding: 4px;
+  overflow: hidden;
+  color: #777;
+  font-size: 10px;
+  text-align: center;
+}
+
+.coverflow-gallery-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
