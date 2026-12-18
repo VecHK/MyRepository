@@ -16,15 +16,45 @@ export default function ViewModeMenu({
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
+  const pressed_item_ref = useRef<HTMLElement | null>(null)
+  const pointer_was_open_ref = useRef(false)
 
   useEffect(() => {
     if (!open) {
       return
     }
     function on_pointer_down(event: PointerEvent) {
+      if (event.button === 0) {
+        const target = event.target instanceof Element
+          ? event.target.closest<HTMLElement>('[role="menuitemradio"]')
+          : null
+        pressed_item_ref.current = (
+          target !== null && root_ref.current?.contains(target)
+            ? target
+            : null
+        )
+      }
       if (!root_ref.current?.contains(event.target as Node)) {
         setOpen(false)
       }
+    }
+    function on_pointer_up(event: PointerEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[role="menuitemradio"]')
+        : null
+      if (target === null || !root_ref.current?.contains(target)) {
+        pressed_item_ref.current = null
+        return
+      }
+      const pressed_item = pressed_item_ref.current
+      pressed_item_ref.current = null
+      if (pressed_item === target) {
+        return
+      }
+      target.click()
     }
     function on_key_down(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -32,9 +62,11 @@ export default function ViewModeMenu({
       }
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
+    window.addEventListener('pointerup', on_pointer_up, true)
     document.addEventListener('keydown', on_key_down)
     return () => {
       document.removeEventListener('pointerdown', on_pointer_down, true)
+      window.removeEventListener('pointerup', on_pointer_up, true)
       document.removeEventListener('keydown', on_key_down)
     }
   }, [open])
@@ -55,7 +87,25 @@ export default function ViewModeMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`当前视图：${active_view.label}，切换视图`}
-        onClick={() => setOpen(value => !value)}
+        onPointerDown={event => {
+          if (event.button !== 0) {
+            return
+          }
+          pointer_was_open_ref.current = open
+          pressed_item_ref.current = null
+          if (!open) {
+            setOpen(true)
+          }
+        }}
+        onClick={event => {
+          if (event.detail === 0) {
+            setOpen(value => !value)
+            return
+          }
+          if (pointer_was_open_ref.current) {
+            setOpen(false)
+          }
+        }}
       >
         <ActiveIcon className="library-view-mode-icon" />
       </button>

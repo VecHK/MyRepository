@@ -16,15 +16,17 @@ type ListingOptionProps = {
   children: ReactNode;
   className?: string;
   onClick: React.DOMAttributes<HTMLDivElement>['onClick']
+  onPointerDown?: React.DOMAttributes<HTMLDivElement>['onPointerDown']
 }
 
 const ListingOption = forwardRef<HTMLDivElement, ListingOptionProps>
-(({ onClick, children, className = 'listing-option-filter' }, ref) => {
+(({ onClick, onPointerDown, children, className = 'listing-option-filter' }, ref) => {
   return (
     <div
       ref={ref}
       className={['listing-option', className].filter(Boolean).join(' ')}
       onClick={onClick}
+      onPointerDown={onPointerDown}
     >{ children }</div>
   )
 })
@@ -85,6 +87,8 @@ export function ListingOptionModal({
 }) {
   const el_ref = useRef<HTMLDivElement>(null)
   const modal_ref = useRef<HTMLDivElement>(null)
+  const opened_by_pointer_ref = useRef(false)
+  const pressed_item_ref = useRef<HTMLElement | null>(null)
   const [modal_info, setModalInfo] = useState<ModalInfo>({
     open: false, x: 0, y: 0,
   })
@@ -112,26 +116,87 @@ export function ListingOptionModal({
     }
   }, [modal_info.open, modal_info.x])
 
+  useEffect(() => {
+    if (!modal_info.open) {
+      return
+    }
+    function find_select_item(target: EventTarget | null): HTMLElement | null {
+      if (!(target instanceof Element)) {
+        return null
+      }
+      const item = target.closest<HTMLElement>('.float-modal-select-item')
+      return item !== null && modal_ref.current?.contains(item) ? item : null
+    }
+    function on_pointer_down(event: PointerEvent) {
+      if (event.button === 0) {
+        pressed_item_ref.current = find_select_item(event.target)
+      }
+    }
+    function on_pointer_up(event: PointerEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const target = find_select_item(event.target)
+      if (target === null) {
+        pressed_item_ref.current = null
+        return
+      }
+      const pressed_item = pressed_item_ref.current
+      pressed_item_ref.current = null
+      if (pressed_item === target) {
+        return
+      }
+      target.click()
+    }
+    window.addEventListener('pointerdown', on_pointer_down, true)
+    window.addEventListener('pointerup', on_pointer_up, true)
+    return () => {
+      window.removeEventListener('pointerdown', on_pointer_down, true)
+      window.removeEventListener('pointerup', on_pointer_up, true)
+    }
+  }, [modal_info.open])
+
+  function open_modal() {
+    const el = el_ref.current
+    if (el === null) {
+      return
+    }
+    click_another_area.trigger()
+    const rect = el.getBoundingClientRect()
+    setModalInfo((prev) => ({
+      ...prev,
+      open: true,
+      x: rect.x,
+      y: rect.y + rect.height,
+    }))
+  }
+
   return (
     <>
       <ListingOption
         ref={el_ref}
         className={[className, modal_info.open ? 'is-open' : ''].filter(Boolean).join(' ')}
+        onPointerDown={(event) => {
+          pressed_item_ref.current = null
+          if (event.button !== 0 || modal_info.open) {
+            opened_by_pointer_ref.current = false
+            return
+          }
+          opened_by_pointer_ref.current = true
+          open_modal()
+        }}
         onClick={(ev) => {
           const el = el_ref.current
           console.log('ListingOptionModal onClick', el)
           if (el) {
             ev.stopPropagation()
             ev.preventDefault()
+            if (opened_by_pointer_ref.current && ev.detail !== 0) {
+              opened_by_pointer_ref.current = false
+              return
+            }
             if (!modal_info.open) {
-              click_another_area.trigger()
-              const rect = el.getBoundingClientRect()
-              setModalInfo((prev) => ({
-                ...prev,
-                open: true,
-                x: rect.x,
-                y: rect.y + rect.height,
-              }))
+              open_modal()
             }
           }
         }}
