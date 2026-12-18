@@ -69,6 +69,7 @@ function ListBook({
   return (
     <article
       className={`library-list-item ${selected ? 'is-selected' : ''}`}
+      data-library-item-id={item.id}
       {...interaction}
     >
       {cover_shower_kind !== null && (

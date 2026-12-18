@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { parseRawItems } from 'server/core/Item'
+import { parseRawItem, parseRawItems } from 'server/core/Item'
 import type { Item, ItemID, Item_raw } from 'server/core/Item'
 import type { FilterGroup } from 'server/core/ItemPool'
 import type { Tag, TagID } from 'server/core/Tag'
@@ -85,7 +85,9 @@ export default function RelatedItemsView({
 
     async function load() {
       try {
-        const source = await requestAction('getItem', { item_id: source_item_id })
+        const source = parseRawItem(
+          await requestAction('getItem', { item_id: source_item_id }) as unknown as Item_raw,
+        )
         if (!active) {
           return
         }

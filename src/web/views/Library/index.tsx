@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
 import type { Tag } from 'server/core/Tag'
 import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
+import { useLibraryArrowNavigation } from './shared/useLibraryArrowNavigation'
 import { LibraryTagContext } from './shared/LibraryTagContext'
 import type { CoverClickEvent, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
@@ -47,6 +48,7 @@ export default function Library({
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
 }) {
+  const root_ref = useRef<HTMLDivElement>(null)
   const [menu_state, setMenuState] = useState<{
     item_id: ItemID
     point: MenuPoint | null
@@ -54,6 +56,11 @@ export default function Library({
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
+  useLibraryArrowNavigation({
+    root_ref,
+    selected_id_list,
+    on_select_only: onSelectOnly,
+  })
 
   const active_view = (
     LIBRARY_VIEWS.find(view => view.id === view_id) ??
@@ -97,6 +104,7 @@ export default function Library({
 
   return (
     <div
+      ref={root_ref}
       className={`library-view ${active_view.id === 'coverflow' ? 'library-view--coverflow' : ''}`.trim()}
     >
       {

@@ -129,6 +129,7 @@ export default function CoverFlowView({
                   selected ? 'is-selected' : '',
                   active ? 'is-active' : '',
                 ].filter(Boolean).join(' ')}
+                data-library-item-id={item.id}
                 data-coverflow-item={item.id}
                 aria-label={`预览 ${item.title}`}
                 aria-pressed={selected}
