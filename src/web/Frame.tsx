@@ -203,11 +203,13 @@ function MainView({
                 : topbar
             }
           </div>
-          <LibraryViewActions
-            multi_select={multi_select}
-            on_toggle_multi_select={toggle_multi_select}
-            on_select_all={() => onSelect(items.map(item => item.id))}
-          />
+          {view_id !== 'coverflow' && (
+            <LibraryViewActions
+              multi_select={multi_select}
+              on_toggle_multi_select={toggle_multi_select}
+              on_select_all={() => onSelect(items.map(item => item.id))}
+            />
+          )}
         </div>
       </section>
       {
