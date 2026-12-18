@@ -124,8 +124,10 @@ export function SelectedItemsTagEditor({
   const [is_searching, setIsSearching] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
   const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
+  const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
   const [anchor_position, setAnchorPosition] = useState<{
+    selection_key: string
     top: number
     left: number
   } | null>(null)
@@ -138,6 +140,10 @@ export function SelectedItemsTagEditor({
   const editor_ref = useRef<HTMLDivElement>(null)
   const flight_ref = useRef<Animation | null>(null)
   const last_animated_click_seq_ref = useRef<number | null>(null)
+  const last_ready_count_ref = useRef(0)
+  const last_ready_selection_key_ref = useRef<string | null>(null)
+  const copy_request_id_ref = useRef(0)
+  const copy_tooltip_timer_ref = useRef<number | null>(null)
 
   const refreshTag = useCallback(function refreshTag() {
     const request_id = ++refresh_request_id_ref.current
@@ -190,7 +196,6 @@ export function SelectedItemsTagEditor({
 
   useLayoutEffect(() => {
     if (!is_ready || !should_anchor_single) {
-      setAnchorPosition(null)
       return
     }
     const editor = editor_ref.current
@@ -251,9 +256,12 @@ export function SelectedItemsTagEditor({
       const top = visible_top + position.top
       const left = visible_left + position.left
       setAnchorPosition(current => (
-        current !== null && current.top === top && current.left === left
+        current !== null
+        && current.selection_key === selection_key
+        && current.top === top
+        && current.left === left
           ? current
-          : { top, left }
+          : { selection_key, top, left }
       ))
     }
 
@@ -271,32 +279,92 @@ export function SelectedItemsTagEditor({
       window.removeEventListener('scroll', update_anchor_position, true)
       observer?.disconnect()
     }
-  }, [is_ready, selected_items, should_anchor_single, view_id])
+  }, [is_ready, selected_items, selection_key, should_anchor_single, view_id])
 
   useLayoutEffect(() => {
-    if (!is_ready || selection_click === null) {
+    if (!is_ready) {
       return
     }
-    if (selection_click.seq === last_animated_click_seq_ref.current) {
+    if (
+      should_anchor_single
+      && (
+        anchor_position === null
+        || anchor_position.selection_key !== selection_key
+      )
+    ) {
       return
     }
-    if (should_anchor_single && anchor_position === null) {
+
+    const previous_count = last_ready_count_ref.current
+    const count = selected_items.length
+    last_ready_count_ref.current = count
+    last_ready_selection_key_ref.current = selection_key
+
+    const click = selection_click
+    if (click === null || click.seq === last_animated_click_seq_ref.current) {
       return
     }
+    last_animated_click_seq_ref.current = click.seq
+
     const editor = editor_ref.current
     if (editor === null) {
       return
     }
-    last_animated_click_seq_ref.current = selection_click.seq
     flight_ref.current?.cancel()
     flight_ref.current = null
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       return
     }
+
     const rect = editor.getBoundingClientRect()
-    const offset_x = selection_click.x - (rect.left + rect.width / 2)
-    const offset_y = selection_click.y - (rect.top + rect.height / 2)
+    const center_x = rect.left + rect.width / 2
+    const center_y = rect.top + rect.height / 2
     const base_transform = should_anchor_single ? '' : 'translateX(-50%) '
+
+    const should_slide = (
+      (previous_count === 1 && count === 2)
+      || (previous_count === 2 && count === 1)
+    )
+    if (should_slide) {
+      const previous_center = click.previous_editor_center
+      if (previous_center === null) {
+        return
+      }
+      const slide_base = base_transform.trim()
+      const slide_start = [
+        `translate(${previous_center.x - center_x}px, ${previous_center.y - center_y}px)`,
+        slide_base,
+      ].filter(Boolean).join(' ')
+      const slide_end = slide_base === '' ? 'translate(0px, 0px)' : slide_base
+      flight_ref.current = editor.animate(
+        [
+          {
+            opacity: 1,
+            transform: slide_start,
+          },
+          {
+            opacity: 1,
+            transform: slide_end,
+          },
+        ],
+        {
+          duration: 240,
+          easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)',
+        },
+      )
+      return
+    }
+
+    const should_fly = (
+      (previous_count === 0 && count === 1)
+      || (previous_count === 1 && count === 1)
+    )
+    if (!should_fly) {
+      return
+    }
+
+    const offset_x = click.x - center_x
+    const offset_y = click.y - center_y
     flight_ref.current = editor.animate(
       [
         {
@@ -313,7 +381,7 @@ export function SelectedItemsTagEditor({
         easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
       },
     )
-  }, [anchor_position, is_ready, selected_items, selection_click, should_anchor_single])
+  }, [anchor_position, is_ready, selected_items, selection_click, selection_key, should_anchor_single])
 
   useEffect(() => {
     if (!adding) {
@@ -390,6 +458,14 @@ export function SelectedItemsTagEditor({
       document.removeEventListener('pointerdown', on_pointer_down, true)
     }
   }, [adding])
+
+  useEffect(() => () => {
+    copy_request_id_ref.current += 1
+    if (copy_tooltip_timer_ref.current !== null) {
+      window.clearTimeout(copy_tooltip_timer_ref.current)
+      copy_tooltip_timer_ref.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!adding) {
@@ -513,6 +589,27 @@ export function SelectedItemsTagEditor({
     void apply_options(selected_options.filter(option => option.value !== tag_id))
   }
 
+  async function copy_tag_name(tag_id: TagID, label: string) {
+    const request_id = ++copy_request_id_ref.current
+    try {
+      await navigator.clipboard.writeText(label)
+    } catch (error) {
+      console.error('复制标签名失败', error)
+      return
+    }
+    if (request_id !== copy_request_id_ref.current) {
+      return
+    }
+    setCopiedTagId(tag_id)
+    if (copy_tooltip_timer_ref.current !== null) {
+      window.clearTimeout(copy_tooltip_timer_ref.current)
+    }
+    copy_tooltip_timer_ref.current = window.setTimeout(() => {
+      setCopiedTagId(null)
+      copy_tooltip_timer_ref.current = null
+    }, 1500)
+  }
+
   function toggle_add_menu() {
     if (applying_ref.current) {
       return
@@ -549,16 +646,26 @@ export function SelectedItemsTagEditor({
   }
 
   const has_selection = selected_items.length > 0
+  const displayed_count = is_ready ? selected_items.length : last_ready_count_ref.current
+  const displayed_selection_key = is_ready
+    ? selection_key
+    : last_ready_selection_key_ref.current
 
-  if (!is_ready || !has_selection) {
+  if (!has_selection || displayed_count === 0) {
     return null
   }
 
-  const anchored = selected_items.length === 1
+  const anchored = displayed_count === 1
+  const visible_anchor = (
+    anchor_position !== null
+    && anchor_position.selection_key === displayed_selection_key
+      ? anchor_position
+      : null
+  )
   const wrapper_style: CSSProperties | undefined = anchored
-    ? anchor_position === null
+    ? visible_anchor === null
       ? { visibility: 'hidden' }
-      : { top: anchor_position.top, left: anchor_position.left }
+      : { top: visible_anchor.top, left: visible_anchor.left }
     : undefined
 
   return (
@@ -569,17 +676,6 @@ export function SelectedItemsTagEditor({
       style={wrapper_style}
     >
       <div className="selected-content">
-          <div className="sidebar-selection-header">
-            <span className="sidebar-selection-title">
-              <TagStickerIcon className="sidebar-selection-title-icon" />
-              编辑标签
-            </span>
-            {is_applying && (
-              <span className="sidebar-selection-status" aria-live="polite">
-                保存中…
-              </span>
-            )}
-          </div>
           <div
             ref={add_region_ref}
             className="sidebar-tag-stickers"
@@ -598,8 +694,16 @@ export function SelectedItemsTagEditor({
                   '--tag-tilt': `${getTagStickerTilt(option.value)}deg`,
                 } as CSSProperties}
               >
-                <TagStickerIcon className="sidebar-tag-sticker-icon" />
-                <span className="sidebar-tag-sticker-label">{option.label}</span>
+                <button
+                  type="button"
+                  className="sidebar-tag-sticker-copy"
+                  aria-label={`复制标签名 ${option.label}`}
+                  title="点击复制标签名"
+                  onClick={() => { void copy_tag_name(option.value, option.label) }}
+                >
+                  <TagStickerIcon className="sidebar-tag-sticker-icon" />
+                  <span className="sidebar-tag-sticker-label">{option.label}</span>
+                </button>
                 <button
                   type="button"
                   className="sidebar-tag-sticker-remove"
@@ -619,6 +723,11 @@ export function SelectedItemsTagEditor({
                     <path d="m4 4 8 8M12 4l-8 8" />
                   </svg>
                 </button>
+                {copied_tag_id === option.value && (
+                  <span className="sidebar-tag-sticker-copied" role="status">
+                    已复制
+                  </span>
+                )}
               </span>
             ))}
             <button

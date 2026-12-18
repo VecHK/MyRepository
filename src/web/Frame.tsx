@@ -320,12 +320,18 @@ function FrameContent({
     x: number,
     y: number,
   ) => {
+    const editor = document.querySelector<HTMLElement>('.sidebar-selection-floating')
+    const rect = editor?.getBoundingClientRect()
     selection_click_seq_ref.current += 1
     setSelectionClick({
       item_id,
       x,
       y,
       seq: selection_click_seq_ref.current,
+      previous_editor_center: rect === undefined ? null : {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      },
     })
   }, [])
   const subview_selected_items_update_ref = useRef<

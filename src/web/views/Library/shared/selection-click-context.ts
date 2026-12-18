@@ -7,6 +7,7 @@ export type SelectionClickPoint = {
   x: number
   y: number
   seq: number
+  previous_editor_center: { x: number; y: number } | null
 }
 
 export type SelectionClickReporter = (
