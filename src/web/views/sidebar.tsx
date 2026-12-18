@@ -124,6 +124,7 @@ export function SelectedItemsTagEditor({
   const [is_searching, setIsSearching] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
   const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
+  const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
   const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
   const [anchor_position, setAnchorPosition] = useState<{
@@ -137,6 +138,7 @@ export function SelectedItemsTagEditor({
   const add_region_ref = useRef<HTMLDivElement>(null)
   const add_input_ref = useRef<HTMLInputElement>(null)
   const add_popover_ref = useRef<HTMLDivElement>(null)
+  const sticker_list_ref = useRef<HTMLDivElement>(null)
   const editor_ref = useRef<HTMLDivElement>(null)
   const flight_ref = useRef<Animation | null>(null)
   const last_animated_click_seq_ref = useRef<number | null>(null)
@@ -384,11 +386,11 @@ export function SelectedItemsTagEditor({
   }, [anchor_position, is_ready, selected_items, selection_click, selection_key, should_anchor_single])
 
   useEffect(() => {
-    if (!adding) {
+    if (!adding || add_popover_placement === null) {
       return
     }
     add_input_ref.current?.focus({ preventScroll: true })
-  }, [adding])
+  }, [adding, add_popover_placement])
 
   useLayoutEffect(() => {
     if (!adding) {
@@ -651,6 +653,54 @@ export function SelectedItemsTagEditor({
     ? selection_key
     : last_ready_selection_key_ref.current
 
+  useLayoutEffect(() => {
+    const list = sticker_list_ref.current
+    if (list === null) {
+      return
+    }
+    const list_element = list
+    function measure_sticker_rows() {
+      const items = Array.from(list_element.children).filter((child): child is HTMLElement => (
+        child instanceof HTMLElement
+        && (
+          child.classList.contains('sidebar-tag-sticker')
+          || child.classList.contains('sidebar-tag-add-trigger')
+        )
+      ))
+      const row_bottoms = new Map<number, number>()
+      for (const item of items) {
+        const row_top = Math.round(item.offsetTop)
+        row_bottoms.set(
+          row_top,
+          Math.max(row_bottoms.get(row_top) ?? 0, item.offsetTop + item.offsetHeight),
+        )
+      }
+      const bottoms = [...row_bottoms.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, bottom]) => bottom)
+      if (bottoms.length <= 5) {
+        setStickerScrollHeight(null)
+        return
+      }
+      const padding_bottom = Number.parseFloat(
+        window.getComputedStyle(list_element).paddingBottom,
+      ) || 0
+      setStickerScrollHeight(Math.ceil(bottoms[4] + padding_bottom))
+    }
+
+    measure_sticker_rows()
+    window.addEventListener('resize', measure_sticker_rows)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure_sticker_rows)
+      observer.observe(list_element)
+    }
+    return () => {
+      window.removeEventListener('resize', measure_sticker_rows)
+      observer?.disconnect()
+    }
+  }, [adding, displayed_count, selected_options, view_id])
+
   if (!has_selection || displayed_count === 0) {
     return null
   }
@@ -675,10 +725,13 @@ export function SelectedItemsTagEditor({
       aria-label="已选项目的标签"
       style={wrapper_style}
     >
-      <div className="selected-content">
+      <div ref={add_region_ref} className="selected-content">
           <div
-            ref={add_region_ref}
-            className="sidebar-tag-stickers"
+            ref={sticker_list_ref}
+            className={`sidebar-tag-stickers${sticker_scroll_height === null ? '' : ' is-scrolling'}`}
+            style={sticker_scroll_height === null ? undefined : {
+              maxHeight: `${sticker_scroll_height}px`,
+            }}
             role="group"
             aria-label="已选标签"
           >
@@ -743,7 +796,8 @@ export function SelectedItemsTagEditor({
               </svg>
               添加标签
             </button>
-            {adding && (
+          </div>
+          {adding && (
               <div
                 ref={add_popover_ref}
                 className={[
@@ -815,7 +869,6 @@ export function SelectedItemsTagEditor({
                 </div>
               </div>
             )}
-          </div>
       </div>
     </div>
   )
