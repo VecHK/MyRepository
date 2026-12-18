@@ -3,7 +3,7 @@
   grid-template-columns: minmax(0, 1fr) 280px;
   grid-template-rows: minmax(0, 1fr) auto;
   box-sizing: border-box;
-  height: calc(100vh - var(--top-bar-height) - 80px);
+  height: calc(100vh - var(--top-bar-height) - var(--safe-area-top) - var(--safe-area-bottom));
   min-height: 600px;
   column-gap: 16px;
 }

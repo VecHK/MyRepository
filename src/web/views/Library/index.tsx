@@ -96,7 +96,9 @@ export default function Library({
   }
 
   return (
-    <div className="library-view">
+    <div
+      className={`library-view ${active_view.id === 'coverflow' ? 'library-view--coverflow' : ''}`.trim()}
+    >
       {
         items.length === 0
           ? <div className="library-empty">暂无项目</div>
