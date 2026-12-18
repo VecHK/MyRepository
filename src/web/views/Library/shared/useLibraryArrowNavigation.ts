@@ -213,6 +213,15 @@ export function useLibraryArrowNavigation({
           break
         }
       }
+      if (current_index === null) {
+        // CoverFlow shows its first item as active before anything is selected.
+        const active_index = candidates.findIndex(
+          candidate => candidate.element.getAttribute('aria-current') === 'true',
+        )
+        if (active_index !== -1) {
+          current_index = active_index
+        }
+      }
 
       const target_index = findNextLibraryArrowItemIndex(
         candidates.map(candidate => candidate.rect),
