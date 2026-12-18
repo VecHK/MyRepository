@@ -286,6 +286,8 @@ function previewThickness(
   return Math.max(1, thickness_at_480 * target_height / 480)
 }
 
+const COVERFLOW_BOOK_ANGLE = 45
+
 export function FlyingBookPreview({ item }: { item: Item }) {
   const root_ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
@@ -321,6 +323,7 @@ export function FlyingBookPreview({ item }: { item: Item }) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
   const face_ratio = configFaceRatio(config, direction)
+  const angle = COVERFLOW_BOOK_ANGLE
   const target_height = size === null
     ? 0
     : Math.max(220, Math.min(620, size.height * 0.8))
@@ -341,8 +344,8 @@ export function FlyingBookPreview({ item }: { item: Item }) {
         faceRatio: face_ratio,
         direction,
         targetHeight: target_height,
+        angle,
       })
-
   return (
     <div ref={root_ref} className="coverflow-flying-book">
       {geometry !== null && (

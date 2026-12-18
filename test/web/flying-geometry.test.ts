@@ -65,3 +65,16 @@ test('an inline preview can supply its own target height', () => {
   expect(geometry.targetThickness).toBe(24)
   expect(geometry.scale).toBe(1)
 })
+
+test('an inline preview can supply a 45 degree book angle', () => {
+  const geometry = getFlyingBookGeometry({
+    from: { top: 0, left: 0, width: 24, height: 400 },
+    viewportWidth: 800,
+    viewportHeight: 520,
+    faceRatio: 0.68,
+    direction: 'rtl',
+    angle: 45,
+  })
+
+  expect(geometry.angle).toBe(45)
+})

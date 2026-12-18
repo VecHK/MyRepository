@@ -263,8 +263,9 @@
   position: absolute;
   inset: 0;
   z-index: 0;
+  overflow: visible;
 }
 
 .coverflow-flying-book-overlay.is-settled .flying-book-floor-shadow {
-  transform: translate(-50%, 32px) scaleX(1);
+  transform: translate(-50%, 96px) scaleX(1);
 }
