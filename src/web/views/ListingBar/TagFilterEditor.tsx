@@ -5,6 +5,7 @@ import type { Tag } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 
 import { getTagColor, QUICK_TAG_COLOR_HEX } from '../../../shared/quick-tags'
+import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import type { TagOption } from '../sidebar'
 import {
   TAG_FILTER_OPERATORS,
@@ -62,16 +63,80 @@ function TagFilterMenu<T extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const root_ref = useRef<HTMLDivElement>(null)
+  const pressed_option_ref = useRef<HTMLElement | null>(null)
+  const pointer_was_open_ref = useRef(false)
+  const pointer_start_ref = useRef<{
+    x: number
+    y: number
+    started_at: number
+  } | null>(null)
+  const pointer_moved_ref = useRef(false)
 
   useEffect(() => {
     if (!open) {
       return
     }
     function on_pointer_down(event: PointerEvent) {
+      if (event.button === 0) {
+        pointer_was_open_ref.current = true
+        pointer_start_ref.current = {
+          x: event.clientX,
+          y: event.clientY,
+          started_at: Date.now(),
+        }
+        pointer_moved_ref.current = false
+        const option = event.target instanceof Element
+          ? event.target.closest<HTMLElement>('[role="option"]')
+          : null
+        pressed_option_ref.current = (
+          option !== null && root_ref.current?.contains(option)
+            ? option
+            : null
+        )
+      }
       if (root_ref.current?.contains(event.target as Node)) {
         return
       }
       setOpen(false)
+    }
+    function on_pointer_up(event: PointerEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[role="option"]')
+        : null
+      if (target === null || !root_ref.current?.contains(target)) {
+        pressed_option_ref.current = null
+        const start = pointer_start_ref.current
+        const drag = start !== null && isMenuDragGesture(
+          start.started_at,
+          pointer_moved_ref.current,
+        )
+        if (pointer_was_open_ref.current || drag) {
+          setOpen(false)
+        }
+        pointer_start_ref.current = null
+        pointer_moved_ref.current = false
+        return
+      }
+      const pressed_option = pressed_option_ref.current
+      pressed_option_ref.current = null
+      pointer_start_ref.current = null
+      pointer_moved_ref.current = false
+      if (pressed_option === target) {
+        return
+      }
+      target.click()
+    }
+    function on_pointer_move(event: PointerEvent) {
+      const start = pointer_start_ref.current
+      if (
+        start !== null
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MENU_PRESS_DRAG_MOVE_PX
+      ) {
+        pointer_moved_ref.current = true
+      }
     }
     function on_key_down(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -79,9 +144,13 @@ function TagFilterMenu<T extends string>({
       }
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
+    window.addEventListener('pointerup', on_pointer_up, true)
+    window.addEventListener('pointermove', on_pointer_move, true)
     document.addEventListener('keydown', on_key_down)
     return () => {
       document.removeEventListener('pointerdown', on_pointer_down, true)
+      window.removeEventListener('pointerup', on_pointer_up, true)
+      window.removeEventListener('pointermove', on_pointer_move, true)
       document.removeEventListener('keydown', on_key_down)
     }
   }, [open])
@@ -103,7 +172,31 @@ function TagFilterMenu<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen(current_open => !current_open)}
+        onPointerDown={event => {
+          if (event.button !== 0) {
+            return
+          }
+          pointer_was_open_ref.current = open
+          pressed_option_ref.current = null
+          pointer_start_ref.current = {
+            x: event.clientX,
+            y: event.clientY,
+            started_at: Date.now(),
+          }
+          pointer_moved_ref.current = false
+          if (!open) {
+            setOpen(true)
+          }
+        }}
+        onClick={event => {
+          if (event.detail === 0) {
+            setOpen(current_open => !current_open)
+            return
+          }
+          if (pointer_was_open_ref.current) {
+            setOpen(false)
+          }
+        }}
       >
         {current.label}
         <span className="tag-filter-menu-caret" aria-hidden="true">⌄</span>
