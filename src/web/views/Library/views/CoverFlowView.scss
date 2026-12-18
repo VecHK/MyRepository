@@ -118,6 +118,11 @@
   overflow-wrap: anywhere;
 }
 
+.coverflow-tag-editor-slot {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+
 .coverflow-sidebar-menu.library-item-menu {
   position: static;
   width: 100%;

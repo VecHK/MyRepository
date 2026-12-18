@@ -2,9 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 
 import type { Tag } from 'server/core/Tag'
-import { requestAction } from 'web/api/action'
+import TagSearchPicker from '../../components/TagSearchPicker'
 
-import { getTagColor, QUICK_TAG_COLOR_HEX } from '../../../shared/quick-tags'
+import { getTagColor, QUICK_TAG_COLOR_HEX, QUICK_TAG_COLORS } from '../../../shared/quick-tags'
+import {
+  getTagStickerTilt,
+  getTagStickerTone,
+  TagStickerIcon,
+  type TagStickerTone,
+} from '../sidebar-tag-sticker'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import type { TagOption } from '../sidebar'
 import {
@@ -45,7 +51,15 @@ function tag_to_option(tag: Tag): TagOption {
     value: tag.id,
     label: tag.name,
     color: color === null ? '#8e8e93' : QUICK_TAG_COLOR_HEX[color],
+    tone: getTagStickerTone(tag),
   }
+}
+
+function get_option_tone(option: TagOption): TagStickerTone {
+  if (option.tone !== undefined) {
+    return option.tone
+  }
+  return QUICK_TAG_COLORS.find(color => QUICK_TAG_COLOR_HEX[color] === option.color) ?? 'none'
 }
 
 function TagFilterMenu<T extends string>({
@@ -231,33 +245,6 @@ function TagFilterPicker({
   selected_options: TagOption[]
   onSelectedChange(selected_options: TagOption[]): void
 }) {
-  const [query, setQuery] = useState('')
-  const [options, setOptions] = useState<TagOption[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    const timer = window.setTimeout(() => {
-      requestAction('searchTag', query).then(tags => {
-        if (active) {
-          setOptions(tags.map(tag_to_option))
-          setLoading(false)
-        }
-      }).catch(error => {
-        console.error('搜索标签失败', error)
-        if (active) {
-          setOptions([])
-          setLoading(false)
-        }
-      })
-    }, query === '' ? 0 : 150)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [query])
-
   function toggle_option(option: TagOption) {
     const selected = selected_options.some(current => current.value === option.value)
     if (selected) {
@@ -274,50 +261,41 @@ function TagFilterPicker({
           {selected_options.map(option => (
             <span
               key={option.value}
-              className="tag-filter-selected-chip"
-              style={{ '--tag-option-color': option.color } as CSSProperties}
+              className="sidebar-tag-sticker tag-filter-selected-chip"
+              data-tone={get_option_tone(option)}
+              style={{
+                '--tag-tilt': `${getTagStickerTilt(option.value)}deg`,
+              } as CSSProperties}
             >
-              {option.label}
+              <TagStickerIcon className="sidebar-tag-sticker-icon" />
+              <span className="sidebar-tag-sticker-label">{option.label}</span>
               <button
                 type="button"
-                className="tag-filter-selected-remove"
+                className="sidebar-tag-sticker-remove"
                 aria-label={`移除标签 ${option.label}`}
                 onClick={() => toggle_option(option)}
-              >×</button>
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                >
+                  <path d="m4 4 8 8M12 4l-8 8" />
+                </svg>
+              </button>
             </span>
           ))}
         </div>
       )}
-      <input
-        className="tag-filter-search"
-        type="search"
-        value={query}
+      <TagSearchPicker
+        selected_tag_ids={selected_options.map(option => option.value)}
+        on_pick={tag => toggle_option(tag_to_option(tag))}
         placeholder="请选择一个或多个标签"
-        aria-label="搜索标签"
-        onChange={event => setQuery(event.currentTarget.value)}
+        aria_label="搜索标签"
       />
-      <div className="tag-filter-option-list">
-        {loading
-          ? <div className="tag-filter-option-message">加载中…</div>
-          : options.length === 0
-            ? <div className="tag-filter-option-message">没有找到标签</div>
-            : options.map(option => {
-              const checked = selected_options.some(current => current.value === option.value)
-              return (
-                <label key={option.value} className="tag-filter-option">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggle_option(option)}
-                  />
-                  <span
-                    className="tag-filter-option-chip"
-                    style={{ '--tag-option-color': option.color } as CSSProperties}
-                  >{option.label}</span>
-                </label>
-              )
-            })}
-      </div>
     </div>
   )
 }

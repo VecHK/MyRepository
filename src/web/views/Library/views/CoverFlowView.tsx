@@ -1,4 +1,4 @@
-import { useEffect, useRef, type UIEvent } from 'react'
+import { useContext, useEffect, useRef, type UIEvent } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
 
@@ -15,6 +15,7 @@ import {
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import type { LibraryViewProps } from '../types'
+import { CoverFlowTagEditorContext } from '../coverflow-tag-editor-context'
 import './CoverFlowView.scss'
 
 function findActiveItem(items: Item[], selected: ItemID[]): Item | null {
@@ -36,6 +37,7 @@ export default function CoverFlowView({
   actions,
 }: LibraryViewProps) {
   const tag_info = useLibraryTagInfo()
+  const coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
   const strip_ref = useRef<HTMLDivElement>(null)
   const preview_ref = useRef<CoverShowerHandle>(null)
   const active_item = findActiveItem(items, selected_id_list)
@@ -163,6 +165,11 @@ export default function CoverFlowView({
 
       <aside className="coverflow-sidebar" aria-label="当前项目">
         <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
+        {coverflow_tag_editor !== null && (
+          <div className="coverflow-tag-editor-slot">
+            {coverflow_tag_editor}
+          </div>
+        )}
         <ItemMenu
           key={active_item.id}
           variant="sidebar"

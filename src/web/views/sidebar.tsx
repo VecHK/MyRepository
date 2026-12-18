@@ -2,7 +2,6 @@ import { tagID } from 'server/core/Tag'
 import type { Tag, TagID } from 'server/core/Tag'
 import type { Item } from '../../server/core/Item'
 import {
-  KeyboardEventHandler,
   ReactNode,
   useCallback,
   useEffect,
@@ -12,6 +11,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { requestAction } from 'web/api/action'
+import TagSearchPicker from '../components/TagSearchPicker'
 import { getTagColor, QUICK_TAG_COLOR_HEX } from '../../shared/quick-tags'
 import {
   CONTENT_POLICY_LABELS,
@@ -78,6 +78,7 @@ export type TagOption = Readonly< {
   value: TagID
   label: string
   color: string
+  tone?: TagStickerTone
   isCommon?: boolean
   isFixed?: boolean
   isDisabled?: boolean
@@ -118,10 +119,7 @@ export function SelectedItemsTagEditor({
 }) {
   const selection_key = selected_items.map(item => item.id).join(',')
   const [selected_options, setSelectedOptions] = useState<SidebarTagOption[]>([])
-  const [input_value, setInputValue] = useState('')
-  const [sugest_options, setSugestOptions] = useState<SidebarTagOption[]>([])
   const [adding, setAdding] = useState(false)
-  const [is_searching, setIsSearching] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
   const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
   const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
@@ -134,9 +132,7 @@ export function SelectedItemsTagEditor({
   } | null>(null)
   const applying_ref = useRef(false)
   const refresh_request_id_ref = useRef(0)
-  const search_request_id_ref = useRef(0)
   const add_region_ref = useRef<HTMLDivElement>(null)
-  const add_input_ref = useRef<HTMLInputElement>(null)
   const add_popover_ref = useRef<HTMLDivElement>(null)
   const sticker_list_ref = useRef<HTMLDivElement>(null)
   const editor_ref = useRef<HTMLDivElement>(null)
@@ -175,14 +171,11 @@ export function SelectedItemsTagEditor({
         setSelectedOptions(tags.map(tag => (
           to_sidebar_option(tag, tagIsCommon(tag.id, selected_items))
         )))
-        setSugestOptions(() => [])
-        setInputValue('')
         setReadySelectionKey(selection_key)
       } catch (error) {
         console.error('加载标签失败', error)
         if (request_id === refresh_request_id_ref.current) {
           setSelectedOptions([])
-          setSugestOptions([])
           setReadySelectionKey(selection_key)
         }
       }
@@ -194,7 +187,8 @@ export function SelectedItemsTagEditor({
   }, [refreshTag])
 
   const is_ready = ready_selection_key === selection_key
-  const should_anchor_single = selected_items.length === 1
+  const is_coverflow = view_id === 'coverflow'
+  const should_anchor_single = !is_coverflow && selected_items.length === 1
 
   useLayoutEffect(() => {
     if (!is_ready || !should_anchor_single) {
@@ -285,6 +279,11 @@ export function SelectedItemsTagEditor({
 
   useLayoutEffect(() => {
     if (!is_ready) {
+      return
+    }
+    if (is_coverflow) {
+      last_ready_count_ref.current = selected_items.length
+      last_ready_selection_key_ref.current = selection_key
       return
     }
     if (
@@ -383,14 +382,7 @@ export function SelectedItemsTagEditor({
         easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
       },
     )
-  }, [anchor_position, is_ready, selected_items, selection_click, selection_key, should_anchor_single])
-
-  useEffect(() => {
-    if (!adding || add_popover_placement === null) {
-      return
-    }
-    add_input_ref.current?.focus({ preventScroll: true })
-  }, [adding, add_popover_placement])
+  }, [anchor_position, is_coverflow, is_ready, selected_items, selection_click, selection_key, should_anchor_single])
 
   useLayoutEffect(() => {
     if (!adding) {
@@ -417,7 +409,9 @@ export function SelectedItemsTagEditor({
         0,
       )
       const visible_bottom = Math.min(view_rect?.bottom ?? window.innerHeight, window.innerHeight)
-      const region_rect = region.getBoundingClientRect()
+      const region_rect = (
+        sticker_list_ref.current ?? region
+      ).getBoundingClientRect()
       const popover_height = popover.offsetHeight
       const above_space = region_rect.top - visible_top
       const below_space = visible_bottom - region_rect.bottom
@@ -469,49 +463,9 @@ export function SelectedItemsTagEditor({
     }
   }, [])
 
-  useEffect(() => {
-    if (!adding) {
-      setIsSearching(false)
-      return
-    }
-    const request_id = ++search_request_id_ref.current
-    let cancelled = false
-    const query = input_value.trim()
-    setIsSearching(true)
-
-    const timer = window.setTimeout(() => {
-      requestAction('searchTag', query).then(tags => {
-        if (cancelled || request_id !== search_request_id_ref.current) {
-          return
-        }
-        setSugestOptions(
-          tags
-            .filter(tag => !selected_options.some(option => option.value === tag.id))
-            .map(tag => to_sidebar_option(tag, true)),
-        )
-        setIsSearching(false)
-      }).catch(error => {
-        console.error('搜索标签失败', error)
-        if (!cancelled && request_id === search_request_id_ref.current) {
-          setSugestOptions([])
-          setIsSearching(false)
-        }
-      })
-    }, query.length === 0 ? 0 : 150)
-
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [adding, input_value, selected_options])
-
   function close_add_menu() {
-    search_request_id_ref.current += 1
     setAdding(false)
     setAddPopoverPlacement(null)
-    setInputValue('')
-    setSugestOptions([])
-    setIsSearching(false)
   }
 
   async function apply_options(next_options: SidebarTagOption[]) {
@@ -624,29 +578,6 @@ export function SelectedItemsTagEditor({
     }
   }
 
-  const handle_input_key_down: KeyboardEventHandler<HTMLInputElement> = (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      close_add_menu()
-      return
-    }
-    if (event.key !== 'Enter') {
-      return
-    }
-    event.preventDefault()
-    if (applying_ref.current || is_searching) {
-      return
-    }
-    if (sugest_options.length > 0) {
-      add_option(sugest_options[0])
-      return
-    }
-    const tag_name = input_value.trim()
-    if (tag_name.length > 0) {
-      void create_tag_and_apply(tag_name)
-    }
-  }
-
   const has_selection = selected_items.length > 0
   const displayed_count = is_ready ? selected_items.length : last_ready_count_ref.current
   const displayed_selection_key = is_ready
@@ -705,7 +636,7 @@ export function SelectedItemsTagEditor({
     return null
   }
 
-  const anchored = displayed_count === 1
+  const anchored = !is_coverflow && displayed_count === 1
   const visible_anchor = (
     anchor_position !== null
     && anchor_position.selection_key === displayed_selection_key
@@ -721,7 +652,7 @@ export function SelectedItemsTagEditor({
   return (
     <div
       ref={editor_ref}
-      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}`}
+      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}${is_coverflow ? ' is-coverflow' : ''}`}
       aria-label="已选项目的标签"
       style={wrapper_style}
     >
@@ -811,62 +742,16 @@ export function SelectedItemsTagEditor({
                 role="dialog"
                 aria-label="添加标签"
               >
-                <div className="sidebar-tag-add-search">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  >
-                    <circle cx="10.5" cy="10.5" r="6.5" />
-                    <path d="m15.5 15.5 4.3 4.3" />
-                  </svg>
-                  <input
-                    ref={add_input_ref}
-                    value={input_value}
-                    placeholder="搜索或输入新标签…"
-                    aria-label="搜索或创建标签"
-                    onChange={event => {
-                      setInputValue(event.currentTarget.value)
-                      setSugestOptions([])
-                    }}
-                    onKeyDown={handle_input_key_down}
-                  />
-                </div>
-                <div className="sidebar-tag-add-results">
-                  {is_searching
-                    ? (
-                      <div className="sidebar-tag-add-message">搜索中…</div>
-                    )
-                    : sugest_options.length === 0
-                      ? (
-                        <div className="sidebar-tag-add-message">
-                          {input_value.trim().length > 0
-                            ? '没有找到标签，按 Enter 创建'
-                            : '输入标签名以搜索或创建'}
-                        </div>
-                      )
-                      : sugest_options.map(option => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className="sidebar-tag-add-option"
-                          onClick={() => add_option(option)}
-                        >
-                          <span
-                            className="sidebar-tag-add-option-icon"
-                            data-tone={option.tone}
-                          >
-                            <TagStickerIcon />
-                          </span>
-                          <span className="sidebar-tag-add-option-label">
-                            {option.label}
-                          </span>
-                        </button>
-                      ))}
-                </div>
+                <TagSearchPicker
+                  selected_tag_ids={selected_options.map(option => option.value)}
+                  exclude_selected
+                  auto_focus={add_popover_placement !== null}
+                  placeholder="搜索或输入新标签…"
+                  aria_label="搜索或创建标签"
+                  on_pick={tag => add_option(to_sidebar_option(tag, true))}
+                  on_create={tag_name => { void create_tag_and_apply(tag_name) }}
+                  on_escape={close_add_menu}
+                />
               </div>
             )}
       </div>

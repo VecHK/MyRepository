@@ -27,6 +27,7 @@ import type { QueryView } from './views/QueryViews/query-view-data'
 import Library from './views/Library'
 import GalleryItemsView from './views/Library/GalleryItemsView'
 import RelatedItemsView from './views/Library/RelatedItemsView'
+import { CoverFlowTagEditorContext } from './views/Library/coverflow-tag-editor-context'
 import { getSelectedRootItems, hasChildItems } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
@@ -831,6 +832,20 @@ function FrameContent({
     return updateItemsTags(new_items)
   }, [gallery_item_id, related_item_id, updateItemsTags])
 
+  const coverflow_tag_editor = (
+    active_selected_items.length > 0
+    && library_view_controls.view_id === 'coverflow'
+  )
+    ? (
+      <SelectedItemsTagEditor
+        selected_items={active_selected_items}
+        onItemsUpdate={updateSidebarItems}
+        view_id="coverflow"
+        selection_click={null}
+      />
+    )
+    : null
+
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
     if (Array.isArray(item.original)) {
@@ -1117,6 +1132,7 @@ function FrameContent({
 
   return (
     <SelectionClickContext.Provider value={report_selection_click}>
+      <CoverFlowTagEditorContext.Provider value={coverflow_tag_editor}>
       <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
         query_views={query_views_node}
@@ -1262,7 +1278,8 @@ function FrameContent({
         )
       }
 
-    </div>
+      </div>
+      </CoverFlowTagEditorContext.Provider>
     </SelectionClickContext.Provider>
   )
 }
