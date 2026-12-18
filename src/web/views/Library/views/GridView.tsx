@@ -41,7 +41,9 @@ function GridBook({
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
   const tag_info = useLibraryTagInfo()
-  const cover_shower_kind = resolveCoverShower(item, tag_info, 'grid')
+  const cover_shower_kind = tag_info === null
+    ? null
+    : resolveCoverShower(item, tag_info, 'grid')
   const has_related_tags = (
     tag_info !== null &&
     hasRelatedTag(item.tags, tag_info.related_tag_ids)
@@ -70,12 +72,14 @@ function GridBook({
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
       {...interaction}
     >
-      <CoverShower
-        ref={cover_ref}
-        item={item}
-        kind={cover_shower_kind}
-        layout="grid"
-      />
+      {cover_shower_kind !== null && (
+        <CoverShower
+          ref={cover_ref}
+          item={item}
+          kind={cover_shower_kind}
+          layout="grid"
+        />
+      )}
 
       <div className="library-grid-body">
         <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />

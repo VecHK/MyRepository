@@ -31,11 +31,8 @@ function has_tag_name(
 
 export function getCoverShowerCandidate(
   item: Item,
-  tag_info: LibraryTagInfo | null,
+  tag_info: LibraryTagInfo,
 ): CoverShowerKind {
-  if (tag_info === null) {
-    return 'common'
-  }
   if (has_tag_name(item, tag_info.type_names, BOOK_COVER_TYPE_TAG_NAMES)) {
     return 'book'
   }
@@ -50,7 +47,7 @@ export function getCoverShowerCandidate(
 
 export function resolveCoverShower(
   item: Item,
-  tag_info: LibraryTagInfo | null,
+  tag_info: LibraryTagInfo,
   layout: CoverShowerLayout,
   supported_layouts: Record<CoverShowerKind, readonly CoverShowerLayout[]> = COVER_SHOWER_LAYOUTS,
 ): CoverShowerKind {

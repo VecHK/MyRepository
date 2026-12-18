@@ -53,7 +53,6 @@ test('a recognized type tag takes priority over a media tag', () => {
 test('unknown types and tagless items fall back to common', () => {
   expect(resolveCoverShower(item_with_tags([4]), tag_info, 'grid')).toBe('common')
   expect(resolveCoverShower(item_with_tags([]), tag_info, 'list')).toBe('common')
-  expect(resolveCoverShower(item_with_tags([1]), null, 'grid')).toBe('common')
 })
 
 test('a shower that does not support the current layout falls back to common', () => {

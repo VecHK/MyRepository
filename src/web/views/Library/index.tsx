@@ -7,6 +7,7 @@ import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import { LibraryTagContext } from './shared/LibraryTagContext'
 import type { CoverClickEvent, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
+import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import './index.scss'
 
 export default function Library({
@@ -99,6 +100,8 @@ export default function Library({
       {
         items.length === 0
           ? <div className="library-empty">暂无项目</div>
+          : tag_info === null
+            ? <LibraryFogPlaceholder count={items.length} view_id={active_view.id} />
           : (
             <LibraryTagContext.Provider value={tag_info}>
               <ActiveView

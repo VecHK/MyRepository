@@ -41,7 +41,9 @@ function ListBook({
   const download_label = get_download_label(item)
   const has_children = Array.isArray(item.original) && item.original.length > 0
   const tag_info = useLibraryTagInfo()
-  const cover_shower_kind = resolveCoverShower(item, tag_info, 'list')
+  const cover_shower_kind = tag_info === null
+    ? null
+    : resolveCoverShower(item, tag_info, 'list')
   const has_related_tags = (
     tag_info !== null &&
     hasRelatedTag(item.tags, tag_info.related_tag_ids)
@@ -69,12 +71,14 @@ function ListBook({
       className={`library-list-item ${selected ? 'is-selected' : ''}`}
       {...interaction}
     >
-      <CoverShower
-        ref={cover_ref}
-        item={item}
-        kind={cover_shower_kind}
-        layout="list"
-      />
+      {cover_shower_kind !== null && (
+        <CoverShower
+          ref={cover_ref}
+          item={item}
+          kind={cover_shower_kind}
+          layout="list"
+        />
+      )}
 
       <div className="library-list-body">
         <div className="library-list-title">{item.title}</div>

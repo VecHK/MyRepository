@@ -400,6 +400,77 @@
   text-align: center;
 }
 
+.library-fog {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.library-fog--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 30px 22px;
+  padding: 8px;
+}
+
+.library-fog--grid .library-fog-item {
+  aspect-ratio: 5 / 7;
+}
+
+.library-fog--list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.library-fog--list .library-fog-item {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 80px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.library-fog-item {
+  border-radius: 8px;
+  background:
+    radial-gradient(ellipse at 32% 30%, rgba(226, 230, 237, 0.75), rgba(226, 230, 237, 0) 58%),
+    radial-gradient(ellipse at 68% 62%, rgba(218, 223, 231, 0.7), rgba(218, 223, 231, 0) 62%),
+    radial-gradient(ellipse at 48% 82%, rgba(232, 235, 241, 0.6), rgba(232, 235, 241, 0) 66%);
+  filter: blur(12px);
+  animation: library-fog-breathe 2.2s ease-in-out infinite alternate;
+}
+
+.library-fog--list .library-fog-item {
+  border-radius: 0;
+  background:
+    radial-gradient(ellipse at 18% 48%, rgba(226, 230, 237, 0.85), rgba(226, 230, 237, 0) 46%),
+    radial-gradient(ellipse at 58% 54%, rgba(222, 227, 234, 0.55), rgba(222, 227, 234, 0) 52%);
+  filter: blur(10px);
+}
+
+@keyframes library-fog-breathe {
+  from {
+    opacity: 0.55;
+  }
+
+  to {
+    opacity: 0.95;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-fog-item {
+    animation: none;
+    opacity: 0.75;
+  }
+}
+
+@media (max-width: 700px) {
+  .library-fog--grid {
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 24px 14px;
+  }
+}
+
 @media (max-width: 700px) {
   .library-view {
     padding-right: 12px;

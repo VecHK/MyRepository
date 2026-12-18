@@ -22,6 +22,7 @@ export type LibraryTagInfo = {
 }
 
 let tag_info_promise: Promise<LibraryTagInfo | null> | null = null
+let cached_tag_info: LibraryTagInfo | null = null
 
 async function load_related_tag_names(): Promise<ReadonlyMap<TagID, string>> {
   const related_tag_names = new Map<TagID, string>()
@@ -56,7 +57,7 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
     ])
       .then(([type_tags, media_tags, related_tag_names]) => {
         const allowed_names = new Set<string>(MEDIA_TYPE_TAG_NAMES)
-        return {
+        const info = {
           allowed_type_ids: new Set(
             type_tags
               .filter(tag => allowed_names.has(tag.name))
@@ -71,6 +72,8 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
           related_tag_ids: new Set(related_tag_names.keys()),
           related_tag_names,
         } satisfies LibraryTagInfo
+        cached_tag_info = info
+        return info
       })
       .catch(() => {
         tag_info_promise = null
@@ -81,9 +84,12 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
 }
 
 export function useLibraryTagInfo(): LibraryTagInfo | null {
-  const [tag_info, setTagInfo] = useState<LibraryTagInfo | null>(null)
+  const [tag_info, setTagInfo] = useState<LibraryTagInfo | null>(cached_tag_info)
 
   useEffect(() => {
+    if (tag_info !== null) {
+      return
+    }
     let active = true
     void load_library_tag_info().then(info => {
       if (active) {
@@ -93,7 +99,7 @@ export function useLibraryTagInfo(): LibraryTagInfo | null {
     return () => {
       active = false
     }
-  }, [])
+  }, [tag_info])
 
   return tag_info
 }
