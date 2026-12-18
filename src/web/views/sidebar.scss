@@ -58,13 +58,17 @@
   flex-shrink: 0;
   margin-top: auto;
   padding: 12px 12px 14px 24px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .sidebar-content-policy label {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.sidebar-content-policy select {
+  font-size: inherit;
 }
 
 .sidebar-tag-select .select__control {
