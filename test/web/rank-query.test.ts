@@ -1,4 +1,5 @@
 import { tagID } from '../../src/server/core/Tag'
+import { QUERY_VIEW_TAG_NAME } from '../../src/web/views/QueryViews/query-view-data'
 import {
   DEFAULT_RANK,
   RANK_VALUES,
@@ -29,7 +30,7 @@ test('rank author filters use the selected exact rank', () => {
   })
   expect(groups[1].rules[0]).toMatchObject({
     name: '__tagname_contains',
-    input: 'type/repository_tab',
+    input: QUERY_VIEW_TAG_NAME,
     invert: true,
   })
 })
@@ -55,7 +56,7 @@ test('ranked manga filters include ranked author tags', () => {
   })
   expect(groups[3].rules[0]).toMatchObject({
     name: '__tagname_contains',
-    input: 'type/repository_tab',
+    input: QUERY_VIEW_TAG_NAME,
     invert: true,
   })
 })

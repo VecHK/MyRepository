@@ -1,24 +1,36 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { parseRawItem, parseRawItems } from 'server/core/Item'
 import type { ItemID, Item_raw } from 'server/core/Item'
 import { requestAction } from 'web/api/action'
+import type { LibraryViewId } from '../Library/display'
+import { DEFAULT_LIBRARY_VIEW_ID } from '../Library/view-registry'
 import {
   getListingPreference,
   type ListingData,
 } from '../ListingBar/listing-data'
 import {
   QUERY_VIEW_TAG_NAME,
+  QUERY_VIEW_VIEW_MODE_ATTRIBUTE,
   getNextQueryViewIndex,
   parseQueryView,
   serializeQueryViewListing,
   sortQueryViews,
+  withQueryViewAttributes,
   type QueryView,
 } from './query-view-data'
 
 export function useQueryViews() {
   const [views, setViews] = useState<QueryView[]>([])
   const [loading, setLoading] = useState(true)
+  const views_ref = useRef<QueryView[]>(views)
+  views_ref.current = views
+  const view_write_queue_ref = useRef(new Map<ItemID, Promise<void>>())
+
+  const replaceViews = useCallback((next_views: QueryView[]) => {
+    views_ref.current = next_views
+    setViews(next_views)
+  }, [])
 
   const createView = useCallback(async (
     name: string,
@@ -35,6 +47,7 @@ export function useQueryViews() {
       attributes: {
         listing: serializeQueryViewListing(listing),
         index,
+        [QUERY_VIEW_VIEW_MODE_ATTRIBUTE]: DEFAULT_LIBRARY_VIEW_ID,
       },
       cover: null,
       original: null,
@@ -58,7 +71,7 @@ export function useQueryViews() {
           getListingPreference(),
           0,
         )
-        setViews([default_view])
+        replaceViews([default_view])
         return
       }
 
@@ -90,18 +103,46 @@ export function useQueryViews() {
         loaded_views = [default_view]
       }
 
-      setViews(loaded_views)
+      replaceViews(loaded_views)
     } catch (error) {
       console.warn('加载查询视图失败', error)
-      setViews([])
+      replaceViews([])
     } finally {
       setLoading(false)
     }
-  }, [createView])
+  }, [createView, replaceViews])
 
   useEffect(() => {
     loadViews()
   }, [loadViews])
+
+  const writeViewAttributes = useCallback((
+    view_id: ItemID,
+    make_next_view: (view: QueryView) => QueryView | null,
+  ): Promise<void> => {
+    const previous = view_write_queue_ref.current.get(view_id) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(async () => {
+      const view = views_ref.current.find(item => item.id === view_id)
+      if (view === undefined) {
+        return
+      }
+      const next_view = make_next_view(view)
+      if (next_view === null) {
+        return
+      }
+      await requestAction('updateItem', {
+        id: view_id,
+        data: { attributes: next_view.attributes },
+      })
+      replaceViews(views_ref.current.map(item => (
+        item.id === view_id
+          ? withQueryViewAttributes(item, next_view.attributes)
+          : item
+      )))
+    })
+    view_write_queue_ref.current.set(view_id, next.catch(() => undefined))
+    return next
+  }, [replaceViews])
 
   const addView = useCallback(async (
     name: string,
@@ -110,30 +151,35 @@ export function useQueryViews() {
     const view = await createView(
       name,
       listing,
-      getNextQueryViewIndex(views),
+      getNextQueryViewIndex(views_ref.current),
     )
-    setViews(prev => sortQueryViews([...prev, view]))
+    replaceViews(sortQueryViews([...views_ref.current, view]))
     return view
-  }, [createView, views])
+  }, [createView, replaceViews])
 
   const updateViewListing = useCallback(async (
     view: QueryView,
     listing: ListingData,
   ) => {
-    const attributes = {
-      ...view.attributes,
+    await writeViewAttributes(view.id, current => withQueryViewAttributes(current, {
+      ...current.attributes,
       listing: serializeQueryViewListing(listing),
-    }
-    await requestAction('updateItem', {
-      id: view.id,
-      data: { attributes },
-    })
-    setViews(prev => prev.map(item => (
-      item.id === view.id
-        ? { ...item, attributes, listing }
-        : item
-    )))
-  }, [])
+    }))
+  }, [writeViewAttributes])
+
+  const updateViewMode = useCallback(async (
+    view_id: ItemID,
+    view_mode: LibraryViewId,
+  ) => {
+    await writeViewAttributes(view_id, current => (
+      current.view_mode === view_mode
+        ? null
+        : withQueryViewAttributes(current, {
+            ...current.attributes,
+            [QUERY_VIEW_VIEW_MODE_ATTRIBUTE]: view_mode,
+          })
+    ))
+  }, [writeViewAttributes])
 
   const deleteView = useCallback(async (
     view_id: ItemID,
@@ -141,21 +187,22 @@ export function useQueryViews() {
   ): Promise<QueryView[]> => {
     await requestAction('deleteItem', view_id)
 
-    let remaining = views.filter(view => view.id !== view_id)
+    let remaining = views_ref.current.filter(view => view.id !== view_id)
     if (remaining.length === 0) {
       const default_view = await createView('默认', fallback_listing, 0)
       remaining = [default_view]
     }
     remaining = sortQueryViews(remaining)
-    setViews(remaining)
+    replaceViews(remaining)
     return remaining
-  }, [createView, views])
+  }, [createView, replaceViews])
 
   return {
     views,
     loading,
     addView,
     updateViewListing,
+    updateViewMode,
     deleteView,
   }
 }

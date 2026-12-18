@@ -6,9 +6,7 @@ import {
   getReadingState,
   getUnreadTagLabel,
   hasMediaTypeTag,
-  loadLibraryViewId,
   parseLibraryViewId,
-  saveLibraryViewId,
 } from '../../src/web/views/Library/display'
 import type { LibraryTagInfo } from '../../src/web/views/Library/shared/useLibraryTagInfo'
 import { initPlainRawItem } from '../server/common'
@@ -119,17 +117,4 @@ test('view id defaults to the fallback and ignores invalid values', () => {
   expect(parseLibraryViewId(null, valid_ids, 'grid')).toBe('grid')
   expect(parseLibraryViewId('list', valid_ids, 'grid')).toBe('list')
   expect(parseLibraryViewId('table', valid_ids, 'grid')).toBe('grid')
-})
-
-test('view id can be loaded and saved', () => {
-  const valid_ids = ['grid', 'list']
-  const storage = {
-    value: null as string | null,
-    getItem() { return this.value },
-    setItem(_key: string, value: string) { this.value = value },
-  }
-
-  expect(loadLibraryViewId(valid_ids, 'grid', storage)).toBe('grid')
-  saveLibraryViewId('list', storage)
-  expect(loadLibraryViewId(valid_ids, 'grid', storage)).toBe('list')
 })

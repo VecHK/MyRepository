@@ -34,7 +34,12 @@ import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-textu
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import ViewModeMenu from './views/Library/ViewModeMenu'
 import { RefreshIcon } from './views/Library/shared/ViewIcons'
-import { LIBRARY_VIEWS } from './views/Library/view-registry'
+import { parseLibraryViewId, type LibraryViewId } from './views/Library/display'
+import {
+  DEFAULT_LIBRARY_VIEW_ID,
+  LIBRARY_VIEWS,
+  LIBRARY_VIEW_IDS,
+} from './views/Library/view-registry'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import ViewedView from './views/Viewed'
@@ -315,8 +320,6 @@ function FrameContent({
     content_filter,
     content_policy_ready,
   } = useContentPolicy()
-  const library_view_controls = useLibraryViewControls()
-
   const [limit] = useState(50)
 
   const {
@@ -324,6 +327,7 @@ function FrameContent({
     loading: query_views_loading,
     addView,
     updateViewListing,
+    updateViewMode,
     deleteView,
   } = query_views
 
@@ -352,6 +356,34 @@ function FrameContent({
     return { kind: 'listing' }
   }, [rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
+  const is_query_tab_page = (
+    active_view !== undefined
+    && route.related_item_id === null
+    && (route.gallery_item_id ?? null) === null
+    && route.manga_item_id === null
+  )
+  const transient_view_controls = useLibraryViewControls(location.pathname)
+  const query_tab_view_id = is_query_tab_page
+    ? parseLibraryViewId(
+        active_view.view_mode,
+        LIBRARY_VIEW_IDS,
+        DEFAULT_LIBRARY_VIEW_ID,
+      )
+    : null
+  const set_library_view_id = (next_view_id: LibraryViewId) => {
+    if (is_query_tab_page) {
+      void updateViewMode(active_view.id, next_view_id).catch(error => {
+        console.warn('保存查询视图模式失败', error)
+      })
+      return
+    }
+    transient_view_controls.setViewId(next_view_id)
+  }
+  const library_view_controls = {
+    ...transient_view_controls,
+    view_id: query_tab_view_id ?? transient_view_controls.view_id,
+    setViewId: set_library_view_id,
+  }
   const manga_detail = useMemo(() => (
     route.manga_item_id === null
       ? null

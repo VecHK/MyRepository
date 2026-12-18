@@ -13,8 +13,6 @@ export type ReadingState =
 
 export type LibraryViewId = string
 
-export const LIBRARY_VIEW_MODE_STORAGE_KEY = 'library-view-mode'
-
 export function getChildrenCount(item: Item): number {
   return Array.isArray(item.original) ? item.original.length : 0
 }
@@ -89,31 +87,4 @@ export function parseLibraryViewId(
     typeof value === 'string' &&
     valid_ids.includes(value)
   ) ? value : fallback
-}
-
-export function loadLibraryViewId(
-  valid_ids: readonly LibraryViewId[],
-  fallback: LibraryViewId,
-  storage: Pick<Storage, 'getItem'> = window.localStorage,
-): LibraryViewId {
-  try {
-    return parseLibraryViewId(
-      storage.getItem(LIBRARY_VIEW_MODE_STORAGE_KEY),
-      valid_ids,
-      fallback,
-    )
-  } catch {
-    return fallback
-  }
-}
-
-export function saveLibraryViewId(
-  view_id: LibraryViewId,
-  storage: Pick<Storage, 'setItem'> = window.localStorage,
-): void {
-  try {
-    storage.setItem(LIBRARY_VIEW_MODE_STORAGE_KEY, view_id)
-  } catch {
-    // localStorage 不可用时只保留本次会话状态
-  }
 }

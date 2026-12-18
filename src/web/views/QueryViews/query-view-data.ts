@@ -1,4 +1,5 @@
 import type { Item, ItemID } from 'server/core/Item'
+import type { LibraryViewId } from '../Library/display'
 import {
   parseListingAttribute,
   serializeListingAttribute,
@@ -6,14 +7,25 @@ import {
 } from '../ListingBar/listing-data'
 
 // 持久化 tag 名称保持兼容；UI 与前端模型统一称为 query view。
-export const QUERY_VIEW_TAG_NAME = 'type/repository_tab'
+export const QUERY_VIEW_TAG_NAME = 'sys/repository_query'
+export const QUERY_VIEW_VIEW_MODE_ATTRIBUTE = 'view_mode'
 
 export type QueryView = {
   id: ItemID
   name: string
   index: number
   listing: ListingData
+  view_mode: LibraryViewId | null
   attributes: Item['attributes']
+}
+
+export function parseQueryViewViewMode(
+  attributes: Item['attributes'],
+): LibraryViewId | null {
+  const raw_view_mode = attributes[QUERY_VIEW_VIEW_MODE_ATTRIBUTE]
+  return typeof raw_view_mode === 'string'
+    ? raw_view_mode as LibraryViewId
+    : null
 }
 
 export function parseQueryView(item: Item): QueryView {
@@ -28,7 +40,20 @@ export function parseQueryView(item: Item): QueryView {
     name: item.title,
     index,
     listing: parseListingAttribute(item.attributes.listing),
+    view_mode: parseQueryViewViewMode(item.attributes),
     attributes: item.attributes,
+  }
+}
+
+export function withQueryViewAttributes(
+  view: QueryView,
+  attributes: Item['attributes'],
+): QueryView {
+  return {
+    ...view,
+    attributes,
+    listing: parseListingAttribute(attributes.listing),
+    view_mode: parseQueryViewViewMode(attributes),
   }
 }
 
