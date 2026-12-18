@@ -1,5 +1,6 @@
 .app {
   --side-bar-width: 300px;
+  --top-bar-height: 56px;
 }
 
 .frame {
@@ -34,7 +35,8 @@
   flex-wrap: wrap;
   gap: 10px;
   box-sizing: border-box;
-  padding: 4px 20px 2px;
+  min-height: var(--top-bar-height);
+  padding: 0 20px;
 }
 
 .main-top-bar-left {
