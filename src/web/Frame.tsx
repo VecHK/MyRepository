@@ -271,6 +271,10 @@ function FrameContent({
   const navigate = useNavigate()
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
+  const [related_selected_items, setRelatedSelectedItems] = useState<Item[]>([])
+  const related_selected_items_update_ref = useRef<
+    ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
+  >(null)
   const {
     quick_tags,
     setQuickTags,
@@ -325,6 +329,9 @@ function FrameContent({
       : { item_id: route.manga_item_id }
   ), [route.manga_item_id])
   const related_item_id = route.related_item_id
+  useEffect(() => {
+    setRelatedSelectedItems([])
+  }, [related_item_id])
   const openRelatedItems = useCallback((item: Item) => {
     navigate(buildRelatedItemsPath(active_base_path, item.id, location.search), {
       state: { from_related_items: true },
@@ -688,6 +695,19 @@ function FrameContent({
     await updateItemsTags([{ id: item.id, tags }])
   }, [updateItemsTags])
 
+  const updateSidebarItems = useCallback((
+    new_items: Pick<Item, 'id' | 'tags'>[],
+  ) => {
+    if (related_item_id !== null) {
+      const update = related_selected_items_update_ref.current
+      if (update !== null) {
+        return update(new_items)
+      }
+      return
+    }
+    return updateItemsTags(new_items)
+  }, [related_item_id, updateItemsTags])
+
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
     if (Array.isArray(item.original)) {
@@ -963,8 +983,8 @@ function FrameContent({
     <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
         query_views={query_views_node}
-        selected_items={selected_items}
-        onItemsUpdate={updateItemsTags}
+        selected_items={related_item_id !== null ? related_selected_items : selected_items}
+        onItemsUpdate={updateSidebarItems}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
         onUpdateTag={() => console.log('onUpdateTag')}
@@ -991,6 +1011,8 @@ function FrameContent({
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
+                on_selected_items_change={setRelatedSelectedItems}
+                update_selected_items_tags_ref={related_selected_items_update_ref}
               />
             )
           : active_query.kind === 'home'

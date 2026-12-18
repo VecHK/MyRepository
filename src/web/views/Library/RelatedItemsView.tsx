@@ -36,6 +36,8 @@ export default function RelatedItemsView({
   on_delete_item,
   on_toggle_item_tag,
   on_open_related_items,
+  on_selected_items_change,
+  update_selected_items_tags_ref,
 }: {
   source_item_id: ItemID
   quick_tags: Tag[]
@@ -51,6 +53,10 @@ export default function RelatedItemsView({
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
+  on_selected_items_change: (items: Item[]) => void
+  update_selected_items_tags_ref: {
+    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<void>) | null
+  }
 }) {
   const tag_info = useLibraryTagInfo()
   const [source_item, setSourceItem] = useState<Item | null>(null)
@@ -144,6 +150,22 @@ export default function RelatedItemsView({
     tag_info,
   ])
 
+  useEffect(() => {
+    const selected_items = [
+      ...(source_item !== null && selected_id_list.includes(source_item.id)
+        ? [source_item]
+        : []),
+      ...items.filter(item => selected_id_list.includes(item.id)),
+    ]
+    on_selected_items_change(selected_items)
+  }, [items, on_selected_items_change, selected_id_list, source_item])
+
+  useEffect(() => {
+    return () => {
+      on_selected_items_change([])
+    }
+  }, [on_selected_items_change])
+
   function reload() {
     setReloadKey(key => key + 1)
   }
@@ -182,6 +204,67 @@ export default function RelatedItemsView({
       return [{ ...current, tags: next_tags }]
     }))
   }
+
+  async function update_selected_items_tags(
+    new_items: Pick<Item, 'id' | 'tags'>[],
+  ) {
+    try {
+      for (const item of new_items) {
+        await requestAction('updateItem', {
+          id: item.id,
+          data: { tags: [...new Set(item.tags)] },
+        })
+      }
+    } catch (error) {
+      console.error('更新标签失败', error)
+      window.alert('更新标签失败')
+      return
+    }
+
+    const next_tags_by_id = new Map(new_items.map(item => [
+      item.id,
+      [...new Set(item.tags)],
+    ]))
+    if (source_item !== null) {
+      const next_tags = next_tags_by_id.get(source_item.id)
+      if (next_tags !== undefined) {
+        const next_related_tag_ids = getItemRelatedTagIds(
+          next_tags,
+          tag_info?.related_tag_ids ?? new Set<TagID>(),
+        )
+        const same_related_tags = (
+          next_related_tag_ids.length === related_tag_ids.length &&
+          next_related_tag_ids.every(tag_id => related_tag_ids.includes(tag_id))
+        )
+        setSourceItem({ ...source_item, tags: next_tags })
+        if (!same_related_tags) {
+          reload()
+          return
+        }
+      }
+    }
+
+    setItems(current_items => current_items.flatMap(item => {
+      const next_tags = next_tags_by_id.get(item.id)
+      if (next_tags === undefined) {
+        return [item]
+      }
+      if (!next_tags.some(tag_id => related_tag_ids.includes(tag_id))) {
+        return []
+      }
+      return [{ ...item, tags: next_tags }]
+    }))
+  }
+
+  useEffect(() => {
+    update_selected_items_tags_ref.current = update_selected_items_tags
+  })
+
+  useEffect(() => {
+    return () => {
+      update_selected_items_tags_ref.current = null
+    }
+  }, [update_selected_items_tags_ref])
 
   function delete_source_then_back(item: Item) {
     void Promise.resolve(on_delete_item(item)).then(
