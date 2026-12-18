@@ -577,9 +577,11 @@
 }
 
 .listing-option.is-open {
-  border-bottom-color: transparent;
+  border-color: #d3e3fd;
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
+  background-color: #d3e3fd;
+  color: #0b57d0;
 }
 
 .listing-option-group {
@@ -596,6 +598,8 @@
 .listing-option-group:has(> .listing-option.is-open) {
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
+  background-color: #d3e3fd;
+  color: #0b57d0;
 }
 
 .listing-option-group:hover {
@@ -641,6 +645,13 @@
 
 .listing-option-add:hover {
   background-color: rgba(241, 243, 244, 0.82);
+}
+
+.listing-option.is-open,
+.listing-option.is-open:hover {
+  border-color: #d3e3fd;
+  background-color: #d3e3fd;
+  color: #0b57d0;
 }
 
 .filter-rule-error {

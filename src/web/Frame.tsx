@@ -31,6 +31,9 @@ import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shar
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
 import LibraryViewActions from './views/Library/LibraryViewActions'
+import ViewModeMenu from './views/Library/ViewModeMenu'
+import { RefreshIcon } from './views/Library/shared/ViewIcons'
+import { LIBRARY_VIEWS } from './views/Library/view-registry'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import ViewedView from './views/Viewed'
@@ -157,6 +160,25 @@ function MainView({
     <main className="main-view">
       <section className="main-top-bar">
         <div className="main-top-bar-content">
+          {!multi_select && (
+            <div className="main-top-bar-leading-actions">
+              <ViewModeMenu
+                views={LIBRARY_VIEWS}
+                active_id={view_id}
+                on_change={setViewId}
+                menu_align="start"
+              />
+              <button
+                type="button"
+                className="library-refresh-button"
+                aria-label="刷新"
+                title="刷新"
+                onClick={on_refresh}
+              >
+                <RefreshIcon className="library-refresh-icon" />
+              </button>
+            </div>
+          )}
           <div className="main-top-bar-left">
             {
               multi_select
@@ -178,12 +200,9 @@ function MainView({
             }
           </div>
           <LibraryViewActions
-            view_id={view_id}
             multi_select={multi_select}
-            on_view_change={setViewId}
             on_toggle_multi_select={toggle_multi_select}
             on_select_all={() => onSelect(items.map(item => item.id))}
-            on_refresh={on_refresh}
           />
         </div>
       </section>

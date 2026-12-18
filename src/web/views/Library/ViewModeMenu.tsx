@@ -7,10 +7,12 @@ export default function ViewModeMenu({
   views,
   active_id,
   on_change,
+  menu_align = 'end',
 }: {
   views: ReadonlyArray<LibraryViewDefinition>
   active_id: LibraryViewId
   on_change: (view_id: LibraryViewId) => void
+  menu_align?: 'start' | 'end'
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -60,7 +62,10 @@ export default function ViewModeMenu({
 
       {
         open && (
-          <div className="library-view-menu" role="menu">
+          <div
+            className={`library-view-menu library-view-menu-align-${menu_align}`}
+            role="menu"
+          >
             {views.map(view => {
               const Icon = view.Icon
               return (

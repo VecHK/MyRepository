@@ -52,6 +52,13 @@
   overscroll-behavior-x: contain;
 }
 
+.main-top-bar-leading-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
 .main-top-bar-left::-webkit-scrollbar {
   height: 4px;
 }

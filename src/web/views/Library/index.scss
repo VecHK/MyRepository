@@ -41,6 +41,20 @@
   background: rgba(232, 234, 237, 0.82);
 }
 
+.library-refresh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  padding: 0;
+}
+
+.library-refresh-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
 .library-multi-select-button.active {
   color: white;
   background: linear-gradient(
@@ -87,6 +101,8 @@
 .library-view-mode-button[aria-expanded="true"] {
   background: #d3e3fd;
   color: #0b57d0;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
 .library-view-mode-icon {
@@ -112,6 +128,13 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.library-view-menu-align-start {
+  right: auto;
+  left: 0;
+  top: 100%;
+  border-top-left-radius: 0;
 }
 
 .library-view-menu button {
