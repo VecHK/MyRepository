@@ -1,11 +1,13 @@
 import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { ListingOptionModal, OptionNode, optionNode } from '.'
+import AttributeObjectFilterEditor, {
+  describeAttributeObjectFilter,
+} from './AttributeObjectFilterEditor'
 import TagFilterEditor, { describeTagFilter } from './TagFilterEditor'
 import {
   CHILD_COUNT_OPERATORS,
   buildServerFilterGroups,
-  parseAttributeMatcher,
   parseChildCountValue,
   type ClientFilterRule,
   type ClientFilterRuleType,
@@ -380,12 +382,10 @@ export default function useFilterOption(init: {
       ))
     } else if (rule.type === 'attribute_object_match') {
       const { input, invert } = getClientFilterValue(value_table, rule)
-      const parsed = parseAttributeMatcher(input.match)
-      const invalid_attr_name = input.attr_name.trim() === ''
-      const invalid_match = input.match.trim() !== '' && parsed === null
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`属性对象${invert ? '不' : ''}匹配：${input.attr_name || '...'} ${input.match}`}
+          modalClassName="attribute-object-popup"
+          children={describeAttributeObjectFilter(input, invert)}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -395,45 +395,13 @@ export default function useFilterOption(init: {
               }}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
-                <div>
-                  <div>
-                    属性名
-                    <TitleFilterInput
-                      input={input.attr_name}
-                      onInputChange={attr_name => {
-                        updateValue(rule, {
-                          input: { ...input, attr_name },
-                        })
-                      }}
-                    />
-                  </div>
-                  <div>
-                    匹配对象
-                    <textarea
-                      value={input.match}
-                      placeholder={'{"foo": 9, "bar": "x", "flag": true, "baz": null}'}
-                      onChange={event => {
-                        updateValue(rule, {
-                          input: {
-                            ...input,
-                            match: event.target.value,
-                          },
-                        })
-                      }}
-                    />
-                  </div>
-                  {invalid_attr_name && (
-                    <div className="filter-rule-error">请输入属性名</div>
-                  )}
-                  {invalid_match && (
-                    <div className="filter-rule-error">
-                      请输入非空 JSON 对象；值只能是 string、number、boolean、null 或嵌套对象
-                    </div>
-                  )}
-                  {input.match.trim() === '' && (
-                    <div className="filter-rule-error">请输入匹配对象</div>
-                  )}
-                </div>
+                <AttributeObjectFilterEditor
+                  attr_name={input.attr_name}
+                  match={input.match}
+                  onChange={patch => updateValue(rule, {
+                    input: { ...input, ...patch },
+                  })}
+                />
               }
             />
           )}
