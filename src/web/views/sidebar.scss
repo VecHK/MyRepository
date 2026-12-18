@@ -106,11 +106,6 @@
   width: 100%;
 }
 
-.sidebar-selection-floating.is-anchored .selected-content {
-  box-sizing: border-box;
-  padding: 10px;
-}
-
 .sidebar-tag-stickers {
   position: relative;
   display: flex;
@@ -119,6 +114,10 @@
   gap: 10px 8px;
   box-sizing: border-box;
   padding: 9px 8px;
+}
+
+.sidebar-selection-floating.is-anchored .sidebar-tag-stickers {
+  padding: 19px 18px;
 }
 
 .sidebar-tag-stickers.is-scrolling {
@@ -445,13 +444,11 @@
 
 .sidebar-selection-floating.is-anchored .sidebar-tag-add-popover {
   right: 10px;
-  bottom: calc(100% + 2px);
   left: 10px;
 }
 
-.sidebar-selection-floating.is-anchored .sidebar-tag-add-popover.is-below {
-  top: calc(100% + 2px);
-  bottom: auto;
+.sidebar-selection-floating.is-anchored .sidebar-tag-add-popover:not(.is-below) {
+  bottom: calc(100% + 2px);
 }
 
 .sidebar-tag-add-popover.is-measuring {
