@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type UIEvent } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
 
@@ -32,6 +32,7 @@ export default function CoverFlowView({
   quick_tags,
   selected_id_list,
   multi_select,
+  onReachEnd,
   actions,
 }: LibraryViewProps) {
   const tag_info = useLibraryTagInfo()
@@ -68,6 +69,16 @@ export default function CoverFlowView({
     tag_info.related_tag_ids,
   )
   const selected_set = new Set(selected_id_list)
+
+  function on_strip_scroll(event: UIEvent<HTMLDivElement>) {
+    const strip = event.currentTarget
+    const is_near_end = (
+      strip.scrollLeft + strip.clientWidth * 2 >= strip.scrollWidth
+    )
+    if (is_near_end) {
+      onReachEnd?.()
+    }
+  }
 
   const open_active = () => {
     if (active_kind === 'gallery') {
@@ -115,6 +126,7 @@ export default function CoverFlowView({
           className="coverflow-strip"
           role="group"
           aria-label="项目缩略条"
+          onScroll={on_strip_scroll}
         >
           {items.map(item => {
             const kind = resolveCoverShower(item, tag_info, 'list')

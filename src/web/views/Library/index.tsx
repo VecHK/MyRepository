@@ -29,6 +29,7 @@ export default function Library({
   onOpenGalleryItems,
   onToggleItemTag,
   onPrepareItemMenu,
+  onReachEnd,
 }: {
   items: Item[]
   quick_tags: Tag[]
@@ -47,6 +48,7 @@ export default function Library({
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
+  onReachEnd?: () => void
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
   const [menu_state, setMenuState] = useState<{
@@ -121,6 +123,7 @@ export default function Library({
                 multi_select={multi_select}
                 menu_item_id={menu_item_id}
                 menu_point={menu_point}
+                onReachEnd={onReachEnd}
                 actions={actions}
               />
             </LibraryTagContext.Provider>

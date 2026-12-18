@@ -39,5 +39,6 @@ export type LibraryViewProps = {
   multi_select: boolean
   menu_item_id: ItemID | null
   menu_point: MenuPoint | null
+  onReachEnd?: () => void
   actions: LibraryItemActions
 }

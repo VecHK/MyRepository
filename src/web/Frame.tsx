@@ -100,6 +100,7 @@ type ItemsViewProps = {
   onOpenRelatedItems(item: Item): void
   onOpenGalleryItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
+  onReachEnd(): void
 }
 
 function MainView({
@@ -117,6 +118,7 @@ function MainView({
   onOpenRelatedItems,
   onOpenGalleryItems,
   onToggleItemTag,
+  onReachEnd,
   topbar,
   loading,
   library_view_controls,
@@ -247,6 +249,7 @@ function MainView({
               onOpenRelatedItems={onOpenRelatedItems}
               onOpenGalleryItems={onOpenGalleryItems}
               onToggleItemTag={onToggleItemTag}
+              onReachEnd={onReachEnd}
               onPrepareItemMenu={prepare_item_menu}
             />
           </div>
@@ -1048,6 +1051,7 @@ function FrameContent({
       quick_tags={quick_tags}
       selected={selected_ids}
       onToggleItemTag={toggleItemTag}
+      onReachEnd={() => scroll_to_bottom_signal.trigger()}
       onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
       topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}
