@@ -32,7 +32,7 @@
 .main-top-bar-content {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px;
   box-sizing: border-box;
   min-height: var(--top-bar-height);
@@ -40,14 +40,35 @@
 }
 
 .main-top-bar-left {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 4px;
+  margin-block: -4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.main-top-bar-left::-webkit-scrollbar {
+  height: 4px;
+}
+
+.main-top-bar-left::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.main-top-bar-left::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.22);
 }
 
 .main-top-bar-selection-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
 }
 

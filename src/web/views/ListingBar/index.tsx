@@ -1,4 +1,4 @@
-import React, { ReactNode, RefObject, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { ReactNode, RefObject, forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './index.scss'
 import type { ItemIndexedField } from 'server/core/ItemPool'
@@ -35,10 +35,11 @@ type FloatModalProps = {
   y: number,
   children: ReactNode
   className?: string
+  elementRef?: RefObject<HTMLDivElement>
   onClickOutter(): void
 }
 const click_another_area = Signal()
-function FloatModal({ open, onClickOutter, x, y, children, className }: FloatModalProps) {
+function FloatModal({ open, onClickOutter, x, y, children, className, elementRef }: FloatModalProps) {
   useEffect(() => {
     if (open) {
       const handler = (ev: MouseEvent) => {
@@ -59,6 +60,7 @@ function FloatModal({ open, onClickOutter, x, y, children, className }: FloatMod
 
   return (
     <div
+      ref={elementRef}
       className={['float-modal', className].filter(Boolean).join(' ')}
       style={{
         display: open ? 'block' : 'none',
@@ -82,6 +84,7 @@ export function ListingOptionModal({
   className?: string
 }) {
   const el_ref = useRef<HTMLDivElement>(null)
+  const modal_ref = useRef<HTMLDivElement>(null)
   const [modal_info, setModalInfo] = useState<ModalInfo>({
     open: false, x: 0, y: 0,
   })
@@ -91,6 +94,23 @@ export function ListingOptionModal({
       ...new_info,
     }))
   }
+
+  useLayoutEffect(() => {
+    if (!modal_info.open) {
+      return
+    }
+    const modal = modal_ref.current
+    if (modal === null) {
+      return
+    }
+    const overflow = modal.getBoundingClientRect().right - (window.innerWidth - 8)
+    if (overflow > 0) {
+      setModalInfo(prev => ({
+        ...prev,
+        x: Math.max(8, prev.x - overflow),
+      }))
+    }
+  }, [modal_info.open, modal_info.x])
 
   return (
     <>
@@ -122,6 +142,7 @@ export function ListingOptionModal({
         <FloatModal
           {...modal_info}
           className={modalClassName}
+          elementRef={modal_ref}
           onClickOutter={() => refreshModalInfo({ open: false })}
         >
           {renderModal(refreshModalInfo)}

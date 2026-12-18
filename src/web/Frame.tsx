@@ -108,10 +108,12 @@ function MainView({
   topbar,
   loading,
   library_view_controls,
+  on_refresh,
 }: ItemsViewProps & {
   topbar: ReactNode
   loading: boolean
   library_view_controls: ReturnType<typeof useLibraryViewControls>
+  on_refresh: () => void
 }) {
   const {
     view_id,
@@ -181,6 +183,7 @@ function MainView({
             on_view_change={setViewId}
             on_toggle_multi_select={toggle_multi_select}
             on_select_all={() => onSelect(items.map(item => item.id))}
+            on_refresh={on_refresh}
           />
         </div>
       </section>
@@ -970,6 +973,7 @@ function FrameContent({
       onDeleteItem={deleteItem}
       onDeleteSelected={deleteSelectedItems}
       library_view_controls={library_view_controls}
+      on_refresh={refreshItems}
       onClickCover={(event, item_id) => {
         const idx = findListByProperty(items, 'id', item_id)
         if (idx !== -1) {

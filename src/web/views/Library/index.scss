@@ -12,13 +12,15 @@
 
 .library-multi-select-button:focus-visible,
 .library-select-all-button:focus-visible,
+.library-refresh-button:focus-visible,
 .library-view-mode-button:focus-visible {
   outline: 2px solid #0b57d0;
   outline-offset: 2px;
 }
 
 .library-multi-select-button,
-.library-select-all-button {
+.library-select-all-button,
+.library-refresh-button {
   height: 32px;
   padding: 0 14px;
   border: 0;
@@ -34,7 +36,8 @@
 }
 
 .library-multi-select-button:hover,
-.library-select-all-button:hover {
+.library-select-all-button:hover,
+.library-refresh-button:hover {
   background: rgba(232, 234, 237, 0.82);
 }
 
