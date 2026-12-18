@@ -8,9 +8,9 @@ import { fileId2Url, requestAction } from './api/action'
 import SideBarView from './views/sidebar'
 import { useListing } from './views/ListingBar'
 import { AppContext } from './App'
-import Loading from './components/Loading'
+import Spinner from './components/Spinner'
 import type { CoverClickEvent } from './views/Library/types'
-import PhotoDetail, { Detail } from './components/Detail'
+import PhotoDetail, { prepareDetail, Detail } from './components/Detail'
 import { findListByProperty } from './utils/common'
 import MangaViewer from './components/MangaViewer'
 import QueryViews from './views/QueryViews'
@@ -211,7 +211,7 @@ function MainView({
         </div>
       </section>
       {
-        loading ? <Loading /> : (
+        loading ? <Spinner /> : (
           <div
             className="items-view"
             onClick={event => {
@@ -776,13 +776,13 @@ function FrameContent({
     } else if (!Array.isArray(item.original) && item.original) {
       requestAction('imageDimession', item.original).then(dim => {
         if (dim.height && dim.width) {
-          setImageDetail({
+          setImageDetail(prepareDetail({
             from,
             thumb: thumbBlobUrl,
             src: fileId2Url(item.original as NonNullable<typeof item.original>),
             height: dim.height,
             width: dim.width,
-          })
+          }))
         } else {
           alert('获取图片长宽失败')
         }
@@ -1054,7 +1054,7 @@ function FrameContent({
       />
       {
         !content_policy_ready
-          ? <Loading />
+          ? <Spinner />
           : related_item_id !== null
             ? (
               <RelatedItemsView
@@ -1253,7 +1253,7 @@ export default function Frame() {
   if (query_views.loading) {
     return (
       <div className="route-loading">
-        <Loading />
+        <Spinner />
       </div>
     )
   }

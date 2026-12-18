@@ -133,7 +133,10 @@ const CoverShower = forwardRef<CoverShowerHandle, CoverShowerProps>(
         if (cover === null) {
           return null
         }
-        const rect = cover.getBoundingClientRect()
+        const picture = kind === 'picture'
+          ? cover.querySelector<HTMLElement>('.cover-shower-picture-image')
+          : null
+        const rect = (picture ?? cover).getBoundingClientRect()
         return {
           from: {
             height: rect.height,
