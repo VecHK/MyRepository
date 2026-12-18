@@ -313,10 +313,10 @@ export default function TagFilterEditor({
         <button
           type="button"
           className="tag-filter-remove"
-          aria-label="删除标签筛选"
-          title="删除标签筛选"
+          aria-label="移除标签筛选"
+          title="移除标签筛选"
           onClick={onClickRemove}
-        >删除</button>
+        >移除</button>
       </div>
       <div className="tag-filter-description">
         {describeTagFilterCondition(quantifier, operator)}

@@ -68,38 +68,6 @@ export default function useFilterOption(init: {
         invert: false,
       }
     }) },
-    { text: '是最上层项目', init: () => ({
-      id: Date.now(),
-      type: 'top_parent',
-      init_value: {
-        input: null,
-        logic: 'and',
-        invert: false,
-      }
-    }) },
-    { text: '发布时间为空', init: () => ({
-      id: Date.now(),
-      type: 'empty_release_date',
-      init_value: {
-        input: null,
-        logic: 'and',
-        invert: false,
-      }
-    }) },
-    {
-      text: '属性键值相等', init: () => ({
-        id: Date.now(),
-        type: 'attribute_equal',
-        init_value: {
-          input: {
-            name: '',
-            value: '',
-          },
-          logic: 'and',
-          invert: false
-        }
-      })
-    },
     {
       text: '属性存在', init: () => ({
         id: Date.now(),
@@ -112,16 +80,16 @@ export default function useFilterOption(init: {
       })
     },
     {
-      text: '子item数量', init: () => ({
+      text: '属性键值相等', init: () => ({
         id: Date.now(),
-        type: 'child_count',
+        type: 'attribute_equal',
         init_value: {
           input: {
-            operator: '=',
+            name: '',
             value: '',
           },
           logic: 'and',
-          invert: false,
+          invert: false
         }
       })
     },
@@ -153,7 +121,39 @@ export default function useFilterOption(init: {
           invert: false,
         }
       })
-    }
+    },
+    { text: '发布时间为空', init: () => ({
+      id: Date.now(),
+      type: 'empty_release_date',
+      init_value: {
+        input: null,
+        logic: 'and',
+        invert: false,
+      }
+    }) },
+    { text: '是最上层项目', init: () => ({
+      id: Date.now(),
+      type: 'top_parent',
+      init_value: {
+        input: null,
+        logic: 'and',
+        invert: false,
+      }
+    }) },
+    {
+      text: '子Item数量', init: () => ({
+        id: Date.now(),
+        type: 'child_count',
+        init_value: {
+          input: {
+            operator: '=',
+            value: '',
+          },
+          logic: 'and',
+          invert: false,
+        }
+      })
+    },
   ]
 
   const server_filter_groups = useMemo<FilterGroup[]>(() => {
@@ -326,7 +326,7 @@ export default function useFilterOption(init: {
       const invalid_value = parseChildCountValue(input.value) === null
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`子item数量${invert ? '不' : ''}满足 ${input.operator} ${input.value || '...'}`}
+          children={`子Item数量${invert ? '不' : ''}满足 ${input.operator} ${input.value || '...'}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -607,9 +607,9 @@ function FilterRuleModal({ invert, onInvertChange, onClickRemove, node }: {
         <button
           type="button"
           className="filter-rule-remove"
-          aria-label="删除筛选"
+          aria-label="移除筛选"
           onClick={onClickRemove}
-        >删除</button>
+        >移除</button>
       </div>
       <div className="filter-rule-modal-fields">{ node }</div>
     </div>
