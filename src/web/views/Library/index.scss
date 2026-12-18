@@ -7,6 +7,11 @@
   padding-bottom: 0;
 }
 
+body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 
 .library-view-actions {
   display: flex;

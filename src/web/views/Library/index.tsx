@@ -108,6 +108,7 @@ export default function Library({
     <div
       ref={root_ref}
       className={`library-view ${active_view.id === 'coverflow' ? 'library-view--coverflow' : ''}`.trim()}
+      data-item-menu-open={menu_state !== null ? 'true' : undefined}
     >
       {
         items.length === 0
