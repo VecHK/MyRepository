@@ -10,6 +10,7 @@ import {
   type ListingData,
 } from './listing-data'
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
+import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,
@@ -88,7 +89,14 @@ export function ListingOptionModal({
   const el_ref = useRef<HTMLDivElement>(null)
   const modal_ref = useRef<HTMLDivElement>(null)
   const opened_by_pointer_ref = useRef(false)
+  const pointer_was_open_ref = useRef(false)
   const pressed_item_ref = useRef<HTMLElement | null>(null)
+  const pointer_start_ref = useRef<{
+    x: number
+    y: number
+    started_at: number
+  } | null>(null)
+  const pointer_moved_ref = useRef(false)
   const [modal_info, setModalInfo] = useState<ModalInfo>({
     open: false, x: 0, y: 0,
   })
@@ -129,6 +137,13 @@ export function ListingOptionModal({
     }
     function on_pointer_down(event: PointerEvent) {
       if (event.button === 0) {
+        pointer_was_open_ref.current = true
+        pointer_start_ref.current = {
+          x: event.clientX,
+          y: event.clientY,
+          started_at: Date.now(),
+        }
+        pointer_moved_ref.current = false
         pressed_item_ref.current = find_select_item(event.target)
       }
     }
@@ -138,21 +153,48 @@ export function ListingOptionModal({
       }
       const target = find_select_item(event.target)
       if (target === null) {
+        const start = pointer_start_ref.current
+        const drag = start !== null && isMenuDragGesture(
+          start.started_at,
+          pointer_moved_ref.current,
+        )
+        if (
+          modal_ref.current?.querySelector('.float-modal-select-item') !== null
+          && (pointer_was_open_ref.current || drag)
+        ) {
+          opened_by_pointer_ref.current = true
+          setModalInfo(prev => ({ ...prev, open: false }))
+        }
         pressed_item_ref.current = null
+        pointer_start_ref.current = null
+        pointer_moved_ref.current = false
         return
       }
       const pressed_item = pressed_item_ref.current
       pressed_item_ref.current = null
+      pointer_start_ref.current = null
+      pointer_moved_ref.current = false
       if (pressed_item === target) {
         return
       }
       target.click()
     }
+    function on_pointer_move(event: PointerEvent) {
+      const start = pointer_start_ref.current
+      if (
+        start !== null
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MENU_PRESS_DRAG_MOVE_PX
+      ) {
+        pointer_moved_ref.current = true
+      }
+    }
     window.addEventListener('pointerdown', on_pointer_down, true)
     window.addEventListener('pointerup', on_pointer_up, true)
+    window.addEventListener('pointermove', on_pointer_move, true)
     return () => {
       window.removeEventListener('pointerdown', on_pointer_down, true)
       window.removeEventListener('pointerup', on_pointer_up, true)
+      window.removeEventListener('pointermove', on_pointer_move, true)
     }
   }, [modal_info.open])
 
@@ -177,13 +219,21 @@ export function ListingOptionModal({
         ref={el_ref}
         className={[className, modal_info.open ? 'is-open' : ''].filter(Boolean).join(' ')}
         onPointerDown={(event) => {
-          pressed_item_ref.current = null
-          if (event.button !== 0 || modal_info.open) {
-            opened_by_pointer_ref.current = false
+          if (event.button !== 0) {
             return
           }
+          pointer_was_open_ref.current = modal_info.open
+          pressed_item_ref.current = null
+          pointer_start_ref.current = {
+            x: event.clientX,
+            y: event.clientY,
+            started_at: Date.now(),
+          }
+          pointer_moved_ref.current = false
           opened_by_pointer_ref.current = true
-          open_modal()
+          if (!modal_info.open) {
+            open_modal()
+          }
         }}
         onClick={(ev) => {
           const el = el_ref.current
@@ -191,9 +241,13 @@ export function ListingOptionModal({
           if (el) {
             ev.stopPropagation()
             ev.preventDefault()
-            if (opened_by_pointer_ref.current && ev.detail !== 0) {
+            if (ev.detail === 0) {
               opened_by_pointer_ref.current = false
-              return
+            } else {
+              if (opened_by_pointer_ref.current) {
+                opened_by_pointer_ref.current = false
+                return
+              }
             }
             if (!modal_info.open) {
               open_modal()

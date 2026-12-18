@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { LibraryViewId } from './display'
+import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import type { LibraryViewDefinition } from './view-registry'
 
 export default function ViewModeMenu({
@@ -18,6 +19,12 @@ export default function ViewModeMenu({
   const [open, setOpen] = useState(false)
   const pressed_item_ref = useRef<HTMLElement | null>(null)
   const pointer_was_open_ref = useRef(false)
+  const pointer_start_ref = useRef<{
+    x: number
+    y: number
+    started_at: number
+  } | null>(null)
+  const pointer_moved_ref = useRef(false)
 
   useEffect(() => {
     if (!open) {
@@ -25,6 +32,13 @@ export default function ViewModeMenu({
     }
     function on_pointer_down(event: PointerEvent) {
       if (event.button === 0) {
+        pointer_was_open_ref.current = true
+        pointer_start_ref.current = {
+          x: event.clientX,
+          y: event.clientY,
+          started_at: Date.now(),
+        }
+        pointer_moved_ref.current = false
         const target = event.target instanceof Element
           ? event.target.closest<HTMLElement>('[role="menuitemradio"]')
           : null
@@ -47,14 +61,35 @@ export default function ViewModeMenu({
         : null
       if (target === null || !root_ref.current?.contains(target)) {
         pressed_item_ref.current = null
+        const start = pointer_start_ref.current
+        const drag = start !== null && isMenuDragGesture(
+          start.started_at,
+          pointer_moved_ref.current,
+        )
+        if (pointer_was_open_ref.current || drag) {
+          setOpen(false)
+        }
+        pointer_start_ref.current = null
+        pointer_moved_ref.current = false
         return
       }
       const pressed_item = pressed_item_ref.current
       pressed_item_ref.current = null
+      pointer_start_ref.current = null
+      pointer_moved_ref.current = false
       if (pressed_item === target) {
         return
       }
       target.click()
+    }
+    function on_pointer_move(event: PointerEvent) {
+      const start = pointer_start_ref.current
+      if (
+        start !== null
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MENU_PRESS_DRAG_MOVE_PX
+      ) {
+        pointer_moved_ref.current = true
+      }
     }
     function on_key_down(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -63,10 +98,12 @@ export default function ViewModeMenu({
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
     window.addEventListener('pointerup', on_pointer_up, true)
+    window.addEventListener('pointermove', on_pointer_move, true)
     document.addEventListener('keydown', on_key_down)
     return () => {
       document.removeEventListener('pointerdown', on_pointer_down, true)
       window.removeEventListener('pointerup', on_pointer_up, true)
+      window.removeEventListener('pointermove', on_pointer_move, true)
       document.removeEventListener('keydown', on_key_down)
     }
   }, [open])
@@ -93,6 +130,12 @@ export default function ViewModeMenu({
           }
           pointer_was_open_ref.current = open
           pressed_item_ref.current = null
+          pointer_start_ref.current = {
+            x: event.clientX,
+            y: event.clientY,
+            started_at: Date.now(),
+          }
+          pointer_moved_ref.current = false
           if (!open) {
             setOpen(true)
           }

@@ -13,6 +13,7 @@ import type { Tag, TagID } from 'server/core/Tag'
 
 import { formatItemDate } from './display'
 import type { MenuPoint } from './types'
+import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import { computeMenuPosition } from './shared/menu-position'
 import QuickTagMenu from './QuickTagMenu'
 import TagAssignPopover from './TagAssignPopover'
@@ -69,6 +70,14 @@ export default function ItemMenu({
   const menu_ref = useRef<HTMLDivElement>(null)
   const tag_picker_ref = useRef<HTMLDivElement>(null)
   const tag_picker_anchor_ref = useRef<HTMLButtonElement>(null)
+  const pointer_started_in_menu_ref = useRef(false)
+  const pressed_action_ref = useRef<HTMLElement | null>(null)
+  const menu_opened_at_ref = useRef(Date.now())
+  const previous_point_ref = useRef(point)
+  if (previous_point_ref.current !== point) {
+    previous_point_ref.current = point
+    menu_opened_at_ref.current = Date.now()
+  }
   const [tag_picker_open, setTagPickerOpen] = useState(false)
   const [menu_style, setMenuStyle] = useState<CSSProperties>({
     position: 'absolute',
@@ -151,7 +160,7 @@ export default function ItemMenu({
     if (point === null) {
       return
     }
-
+    const menu_point = point
     function cleanup() {
       window.removeEventListener('pointerup', on_pointer_up, true)
       window.removeEventListener('pointercancel', on_pointer_cancel, true)
@@ -167,6 +176,14 @@ export default function ItemMenu({
       ) as HTMLButtonElement | null
       if (action !== null && menu_ref.current?.contains(action)) {
         action.click()
+      } else if (isMenuDragGesture(
+        menu_opened_at_ref.current,
+        Math.hypot(
+          event.clientX - menu_point.x,
+          event.clientY - menu_point.y,
+        ) > MENU_PRESS_DRAG_MOVE_PX,
+      )) {
+        on_close?.()
       }
       cleanup()
     }
@@ -178,7 +195,65 @@ export default function ItemMenu({
     window.addEventListener('pointerup', on_pointer_up, true)
     window.addEventListener('pointercancel', on_pointer_cancel, true)
     return cleanup
-  }, [point])
+  }, [on_close, point])
+
+  useEffect(() => {
+    if (variant === 'sidebar') {
+      return
+    }
+    function menu_action_from(target: EventTarget | null): HTMLElement | null {
+      if (!(target instanceof Element)) {
+        return null
+      }
+      const action = target.closest<HTMLElement>('.library-item-menu button')
+      return action !== null && menu_ref.current?.contains(action)
+        ? action
+        : null
+    }
+    function on_pointer_down(event: PointerEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const target = event.target
+      if (tag_picker_ref.current?.contains(target as Node)) {
+        pointer_started_in_menu_ref.current = false
+        pressed_action_ref.current = null
+        return
+      }
+      const in_menu = menu_ref.current?.contains(target as Node) ?? false
+      pointer_started_in_menu_ref.current = in_menu
+      pressed_action_ref.current = in_menu
+        ? menu_action_from(target)
+        : null
+    }
+    function on_pointer_up(event: PointerEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const action = menu_action_from(event.target)
+      if (action !== null) {
+        const pressed_action = pressed_action_ref.current
+        pressed_action_ref.current = null
+        pointer_started_in_menu_ref.current = false
+        if (pressed_action !== action) {
+          action.click()
+        }
+        return
+      }
+      const started_in_menu = pointer_started_in_menu_ref.current
+      pressed_action_ref.current = null
+      pointer_started_in_menu_ref.current = false
+      if (started_in_menu) {
+        on_close?.()
+      }
+    }
+    window.addEventListener('pointerdown', on_pointer_down, true)
+    window.addEventListener('pointerup', on_pointer_up, true)
+    return () => {
+      window.removeEventListener('pointerdown', on_pointer_down, true)
+      window.removeEventListener('pointerup', on_pointer_up, true)
+    }
+  }, [on_close, variant])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
