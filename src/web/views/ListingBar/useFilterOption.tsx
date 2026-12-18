@@ -4,6 +4,7 @@ import { ListingOptionModal, OptionNode, optionNode } from '.'
 import AttributeObjectFilterEditor, {
   describeAttributeObjectFilter,
 } from './AttributeObjectFilterEditor'
+import { dateTimeLocalToIso, isoToDateTimeLocal } from './date-time-local'
 import TagFilterEditor, { describeTagFilter } from './TagFilterEditor'
 import {
   CHILD_COUNT_OPERATORS,
@@ -416,9 +417,11 @@ export default function useFilterOption(init: {
       }
       const invalid_start = input.start_date !== '' && Number.isNaN(Date.parse(input.start_date))
       const invalid_end = input.end_date !== '' && Number.isNaN(Date.parse(input.end_date))
+      const start_label = isoToDateTimeLocal(input.start_date) || '...'
+      const end_label = isoToDateTimeLocal(input.end_date) || '...'
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`${invert ? '不在' : '在'}${field_labels[input.field]}范围内：${input.start_date || '...'} ~ ${input.end_date || '...'}`}
+          children={`${invert ? '不在' : '在'}${field_labels[input.field]}范围内：${start_label} ~ ${end_label}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -429,8 +432,8 @@ export default function useFilterOption(init: {
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <div>
-                  <div>
-                    字段
+                  <label className="filter-rule-field">
+                    <span>字段</span>
                     <select
                       value={input.field}
                       onChange={event => {
@@ -446,27 +449,43 @@ export default function useFilterOption(init: {
                         <option key={value} value={value}>{label}</option>
                       ))}
                     </select>
-                  </div>
-                  <div>
-                    start_date
-                    <TitleFilterInput
-                      input={input.start_date}
-                      onInputChange={(start_date) => {
-                        updateValue(rule, { input: { ...input, start_date } })
+                  </label>
+                  <label className="filter-rule-field">
+                    <span>开始时间</span>
+                    <input
+                      type="datetime-local"
+                      value={isoToDateTimeLocal(input.start_date)}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            start_date: dateTimeLocalToIso(event.currentTarget.value),
+                          },
+                        })
                       }}
                     />
-                    {invalid_start && <div className="filter-rule-error">请输入 ISO JSON 时间</div>}
-                  </div>
-                  <div>
-                    end_date
-                    <TitleFilterInput
-                      input={input.end_date}
-                      onInputChange={(end_date) => {
-                        updateValue(rule, { input: { ...input, end_date } })
+                    {invalid_start && (
+                      <span className="filter-rule-error">时间格式无效</span>
+                    )}
+                  </label>
+                  <label className="filter-rule-field">
+                    <span>结束时间</span>
+                    <input
+                      type="datetime-local"
+                      value={isoToDateTimeLocal(input.end_date)}
+                      onChange={event => {
+                        updateValue(rule, {
+                          input: {
+                            ...input,
+                            end_date: dateTimeLocalToIso(event.currentTarget.value),
+                          },
+                        })
                       }}
                     />
-                    {invalid_end && <div className="filter-rule-error">请输入 ISO JSON 时间</div>}
-                  </div>
+                    {invalid_end && (
+                      <span className="filter-rule-error">时间格式无效</span>
+                    )}
+                  </label>
                 </div>
               }
             />
