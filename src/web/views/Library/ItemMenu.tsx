@@ -16,7 +16,6 @@ import type { MenuPoint } from './types'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import { computeMenuPosition } from './shared/menu-position'
 import QuickTagMenu from './QuickTagMenu'
-import TagAssignPopover from './TagAssignPopover'
 
 type ItemDates = {
   release_date: Date | null
@@ -68,8 +67,6 @@ export default function ItemMenu({
   variant?: 'popup' | 'sidebar'
 }) {
   const menu_ref = useRef<HTMLDivElement>(null)
-  const tag_picker_ref = useRef<HTMLDivElement>(null)
-  const tag_picker_anchor_ref = useRef<HTMLButtonElement>(null)
   const pointer_started_in_menu_ref = useRef(false)
   const pressed_action_ref = useRef<HTMLElement | null>(null)
   const menu_opened_at_ref = useRef(Date.now())
@@ -78,7 +75,6 @@ export default function ItemMenu({
     previous_point_ref.current = point
     menu_opened_at_ref.current = Date.now()
   }
-  const [tag_picker_open, setTagPickerOpen] = useState(false)
   const [menu_style, setMenuStyle] = useState<CSSProperties>({
     position: 'absolute',
     top: 0,
@@ -215,11 +211,6 @@ export default function ItemMenu({
         return
       }
       const target = event.target
-      if (tag_picker_ref.current?.contains(target as Node)) {
-        pointer_started_in_menu_ref.current = false
-        pressed_action_ref.current = null
-        return
-      }
       const in_menu = menu_ref.current?.contains(target as Node) ?? false
       pointer_started_in_menu_ref.current = in_menu
       pressed_action_ref.current = in_menu
@@ -258,25 +249,14 @@ export default function ItemMenu({
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
       const target = event.target as Node
-      if (tag_picker_ref.current?.contains(target)) {
-        return
-      }
       if (!menu_ref.current?.contains(target)) {
-        setTagPickerOpen(false)
         on_close?.()
       }
     }
     function on_key_down(event: KeyboardEvent) {
-      if (event.key !== 'Escape') {
-        return
+      if (event.key === 'Escape') {
+        on_close?.()
       }
-      if (tag_picker_open) {
-        event.preventDefault()
-        setTagPickerOpen(false)
-        tag_picker_anchor_ref.current?.focus()
-        return
-      }
-      on_close?.()
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
     document.addEventListener('keydown', on_key_down)
@@ -284,7 +264,7 @@ export default function ItemMenu({
       document.removeEventListener('pointerdown', on_pointer_down, true)
       document.removeEventListener('keydown', on_key_down)
     }
-  }, [on_close, tag_picker_open])
+  }, [on_close])
 
   const menu_content = (
     <>
@@ -292,9 +272,6 @@ export default function ItemMenu({
           quick_tags={quick_tags}
           item_tags={item_tags}
           on_toggle_tag={on_toggle_tag}
-          tag_picker_open={tag_picker_open}
-          tag_picker_anchor_ref={tag_picker_anchor_ref}
-          on_toggle_tag_picker={() => setTagPickerOpen(open => !open)}
         />
       {has_related_tags && (
         <button
@@ -405,16 +382,6 @@ export default function ItemMenu({
     </>
   )
 
-  const tag_picker_node = tag_picker_open && (
-    <TagAssignPopover
-      anchor_ref={tag_picker_anchor_ref}
-      panel_ref={tag_picker_ref}
-      item_title={item_title}
-      item_tags={item_tags}
-      on_toggle_tag={on_toggle_tag}
-    />
-  )
-
   if (variant === 'sidebar') {
     return (
       <div
@@ -431,7 +398,6 @@ export default function ItemMenu({
         }}
       >
         {menu_content}
-        {tag_picker_node}
       </div>
     )
   }
@@ -453,7 +419,6 @@ export default function ItemMenu({
       >
         {menu_content}
       </div>
-      {tag_picker_node}
     </>,
     portal_container,
   )
