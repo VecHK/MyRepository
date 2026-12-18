@@ -13,15 +13,16 @@ import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,
   children: ReactNode;
+  className?: string;
   onClick: React.DOMAttributes<HTMLDivElement>['onClick']
 }
 
 const ListingOption = forwardRef<HTMLDivElement, ListingOptionProps>
-(({ onClick, children }, ref) => {
+(({ onClick, children, className = 'listing-option-filter' }, ref) => {
   return (
     <div
       ref={ref}
-      className="listing-option"
+      className={['listing-option', className].filter(Boolean).join(' ')}
       onClick={onClick}
     >{ children }</div>
   )
@@ -32,10 +33,11 @@ type FloatModalProps = {
   x: number,
   y: number,
   children: ReactNode
+  className?: string
   onClickOutter(): void
 }
 const click_another_area = Signal()
-function FloatModal({ open, onClickOutter, x, y, children }: FloatModalProps) {
+function FloatModal({ open, onClickOutter, x, y, children, className }: FloatModalProps) {
   useEffect(() => {
     if (open) {
       const handler = (ev: MouseEvent) => {
@@ -56,7 +58,7 @@ function FloatModal({ open, onClickOutter, x, y, children }: FloatModalProps) {
 
   return (
     <div
-      className="float-modal"
+      className={['float-modal', className].filter(Boolean).join(' ')}
       style={{
         display: open ? 'block' : 'none',
         left: `${x}px`,
@@ -69,10 +71,14 @@ function FloatModal({ open, onClickOutter, x, y, children }: FloatModalProps) {
 type ModalInfo = Omit<FloatModalProps, 'children' | 'onClickOutter'>
 export function ListingOptionModal({
   children,
-  renderModal
+  renderModal,
+  modalClassName,
+  className = 'listing-option-filter',
 }: {
   children: ReactNode
   renderModal: (refreshModalInfo: (s: Partial<ModalInfo>) => void) => ReactNode
+  modalClassName?: string
+  className?: string
 }) {
   const el_ref = useRef<HTMLDivElement>(null)
   const [modal_info, setModalInfo] = useState<ModalInfo>({
@@ -88,6 +94,7 @@ export function ListingOptionModal({
   return (
     <ListingOption
       ref={el_ref}
+      className={className}
       onClick={(ev) => {
         const el = el_ref.current
         console.log('ListingOptionModal onClick', el)
@@ -110,6 +117,7 @@ export function ListingOptionModal({
       {children}
       <FloatModal
         {...modal_info}
+        className={modalClassName}
         onClickOutter={() => refreshModalInfo({ open: false })}
       >
         {renderModal(refreshModalInfo)}
@@ -162,6 +170,7 @@ function useSotyBy(init_sory_by: ItemIndexedField) {
     optionNode(
       1,
       <ListingOptionModal
+        className="listing-option-tool"
         renderModal={(setModal) => (
           <>
             {__preset_sort_list.map(({ text, sort }) => {
@@ -193,8 +202,11 @@ function useDesc(init_desc: boolean) {
     setDesc,
     optionNode(
       2,
-      <ListingOption onClick={() => setDesc(!desc)}>
-        { desc ? '⬇️倒序': '⬆️正序' }
+      <ListingOption
+        className="listing-option-tool"
+        onClick={() => setDesc(!desc)}
+      >
+        { desc ? '倒序': '正序' }
       </ListingOption>,
     )
   ] as const
@@ -266,11 +278,19 @@ export function useListing(options: {
     },
   ], [server_filter_groups])
 
+  const listing_sort_node = optionNode(
+    1,
+    <div className="listing-option-group">
+      {desc_option_node[1]}
+      <span className="listing-option-divider" aria-hidden="true">|</span>
+      {sort_option_node[1]}
+    </div>,
+  )
+
   const listing_bar = (
     <ListingBar
       option_nodes={[
-        desc_option_node,
-        sort_option_node,
+        listing_sort_node,
         ...filter_option_nodes,
         add_filter_node,
       ]}

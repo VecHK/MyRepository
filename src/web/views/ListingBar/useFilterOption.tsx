@@ -1,8 +1,7 @@
-import type { Tag, TagID } from '../../../server/core/Tag'
 import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
-import { TagOption } from '../sidebar'
 import { ListingOptionModal, OptionNode, optionNode } from '.'
+import TagFilterEditor, { describeTagFilter } from './TagFilterEditor'
 import {
   CHILD_COUNT_OPERATORS,
   buildServerFilterGroups,
@@ -11,12 +10,9 @@ import {
   type ClientFilterRule,
   type ClientFilterRuleType,
   type ClientFilterValue,
-  type ClientFilterValueInput,
   type ClientFilterValues,
   getClientFilterValue,
   type ClientFilterValueTable,
-  type DefineClientFilterRule,
-  type DefineClientFilterValue,
 } from './filter-data'
 
 export type { ClientFilterRule, ClientFilterValueTable } from './filter-data'
@@ -49,13 +45,15 @@ export default function useFilterOption(init: {
         invert: false,
       }
     }) },
-    { text: '含有标签', init: () => ({
+    { text: '标签', init: () => ({
       id: Date.now(),
       type: 'has_tag',
       init_value: {
         input: [],
         logic: 'and',
         invert: false,
+        quantifier: 'any',
+        operator: 'is',
       }
     }) },
     { text: '标签名匹配', init: () => ({
@@ -161,16 +159,16 @@ export default function useFilterOption(init: {
 
   function updateValue<
     T extends ClientFilterRuleType,
-    I extends ClientFilterValueInput<T>,
   >(
-    rule: DefineClientFilterRule<T, I>,
-    new_value: Partial<DefineClientFilterValue<I>>,
+    rule: Extract<ClientFilterRule, { type: T }>,
+    new_value: Partial<ClientFilterValue<T>>,
   ) {
+    const current = getClientFilterValue(value_table, rule) as ClientFilterValues
     setValueTable({
       ...value_table,
       [rule.id]: {
-        ...getClientFilterValue(value_table, rule),
-        ...new_value as ClientFilterValues,
+        ...current,
+        ...new_value as unknown as ClientFilterValues,
       }
     })
   }
@@ -187,7 +185,7 @@ export default function useFilterOption(init: {
       return (
         optionNode(rule.id, (
           <ListingOptionModal
-            children={`标题含有：${input}`}
+            children={`标题${invert ? '不' : ''}含有：${input}`}
             renderModal={(setModal) => (
               <FilterRuleModal
                 invert={invert}
@@ -210,27 +208,19 @@ export default function useFilterOption(init: {
         ))
       )
     } else if (rule.type === 'has_tag') {
-      const { invert, input: selected_options } = getClientFilterValue(value_table, rule)
+      const value = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`🏷️ ${invert ? '不' : '包'}含标签：${selected_options.map(tag => tag.label).join('、')}`}
+          modalClassName="tag-filter-popup"
+          children={describeTagFilter(value)}
           renderModal={(setModal) => (
-            <FilterRuleModal
-              invert={invert}
+            <TagFilterEditor
+              value={value}
+              onChange={new_value => updateValue(rule, new_value)}
               onClickRemove={() => {
                 removeClientRule(rule.id)
                 setModal({ open: false })
               }}
-              onInvertChange={invert => updateValue(rule, { invert })}
-              node={
-                <TagFilterInput
-                  selected_options={selected_options}
-                  // selected_tagids={tags.map(tag => tag.id)}
-                  onSelectedChange={(input) => {
-                    updateValue(rule, { input })
-                  }}
-                />
-              }
             />
           )}
         />
@@ -333,7 +323,7 @@ export default function useFilterOption(init: {
       const invalid_value = parseChildCountValue(input.value) === null
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`子item数量 ${input.operator} ${input.value || '...'}`}
+          children={`子item数量${invert ? '不' : ''}满足 ${input.operator} ${input.value || '...'}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -395,7 +385,7 @@ export default function useFilterOption(init: {
       const invalid_match = input.match.trim() !== '' && parsed === null
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`属性对象匹配：${input.attr_name || '...'} ${input.match}`}
+          children={`属性对象${invert ? '不' : ''}匹配：${input.attr_name || '...'} ${input.match}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -460,7 +450,7 @@ export default function useFilterOption(init: {
       const invalid_end = input.end_date !== '' && Number.isNaN(Date.parse(input.end_date))
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`${field_labels[input.field]}范围：${input.start_date || '...'} ~ ${input.end_date || '...'}`}
+          children={`${invert ? '不在' : '在'}${field_labels[input.field]}范围内：${input.start_date || '...'} ~ ${input.end_date || '...'}`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -519,7 +509,7 @@ export default function useFilterOption(init: {
       const { input, invert } = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={'🟰 属性键值相等'}
+          children={`属性键值${invert ? '不' : ''}相等`}
           renderModal={(setModal) => (
             <FilterRuleModal
               invert={invert}
@@ -573,19 +563,27 @@ export default function useFilterOption(init: {
       optionNode(
         500,
         <ListingOptionModal
-          renderModal={() => (
-            <>
+          className="listing-option-add"
+          renderModal={setModal => (
+            <div className="filter-preset-menu" role="menu">
               {preset_filter_rules.map(({text, init}) => {
                 return (
-                  <div key={`preset-rule-${text}`} onClick={() => {
-                    const new_rule = init()
-                    setClientFilterRules(rules => [...rules, new_rule])
-                  }}>{ text }</div>
+                  <button
+                    key={`preset-rule-${text}`}
+                    type="button"
+                    role="menuitem"
+                    className="float-modal-select-item"
+                    onClick={() => {
+                      const new_rule = init()
+                      setClientFilterRules(rules => [...rules, new_rule])
+                      setModal({ open: false })
+                    }}
+                  >{ text }</button>
                 )
               })}
-            </>
+            </div>
           )}
-        >➕添加筛选</ListingOptionModal>
+        >+ 添加筛选</ListingOptionModal>
       )
     ),
     server_filter_groups,
@@ -602,9 +600,12 @@ function FilterRuleModal({ invert, onInvertChange, onClickRemove, node }: {
   node: ReactNode
 }) {
   return (
-    <div className="filter-rule-modal">
+    <div
+      className="filter-rule-modal"
+      onClick={event => event.stopPropagation()}
+    >
       <div className="filter-rule-modal-head">
-        <label onClick={() => onInvertChange(!invert)}>
+        <label className="filter-rule-invert">
           <input
             type="checkbox"
             checked={invert}
@@ -616,9 +617,14 @@ function FilterRuleModal({ invert, onInvertChange, onClickRemove, node }: {
           反转
         </label>
 
-        <div onClick={onClickRemove}>🚮移除</div>
+        <button
+          type="button"
+          className="filter-rule-remove"
+          aria-label="删除筛选"
+          onClick={onClickRemove}
+        >删除</button>
       </div>
-      { node }
+      <div className="filter-rule-modal-fields">{ node }</div>
     </div>
   )
 }
@@ -633,79 +639,5 @@ function TitleFilterInput({
         onInputChange(ev.currentTarget.value)
       }} />
     </>
-  )
-}
-
-import Select from 'react-select'
-import { requestAction } from 'web/api/action'
-import { Sequence } from 'vait/legacy'
-
-const searching = Sequence()
-
-function TagFilterInput({ selected_options, onSelectedChange }: {
-  selected_options: TagOption[];
-  onSelectedChange(selected_options: TagOption[]): void
-}) {
-  const [preset_tags, setPresetTags] = useState<Tag[]>([])
-  const options = useMemo<TagOption[]>(() => {
-    return preset_tags.map(tag => {
-      return {
-        value: tag.id,
-        label: tag.name,
-        color: '#36B37E',
-        isDisabled: false,
-      }
-    })
-  }, [preset_tags])
-
-  console.log('selected_options', selected_options)
-
-  return (
-    <div className="tag-rule-row" style={{
-      display: 'flex',
-      width: '100%',
-      alignItems: 'center',
-      justifyContent: 'left',
-    }}>
-      <Select
-        options={options}
-        styles={{
-          container: base => ({ ...base, flexGrow: 2 })
-        }}
-        value={selected_options}
-        onChange={(new_selected) => {
-          onSelectedChange([...new_selected])
-        }}
-        // styles={{
-        //   multiValue: (base, option) => {
-        //     const data = option.data
-        //     // const a = option.selectOption
-        //     // const val = option
-        //     return {
-        //       ...base,
-        //       border: `2px dotted ${data.color}`,
-        //     }
-        //   },
-        // }}
-        onInputChange={(new_val, action_meta) => {
-          console.log(new_val, action_meta)
-          if (action_meta.action === 'input-change') {
-            if (new_val.length === 0) {
-              setPresetTags([])
-            } else {
-              searching(async () => {
-                const tags = await requestAction('searchTag', new_val)
-                console.log(tags)
-                setPresetTags(tags)
-              })
-            }
-          }
-        }}
-        isMulti
-        name="colors"
-        className="basic-multi-select"
-        classNamePrefix="select"
-      />
-    </div>
   )
 }

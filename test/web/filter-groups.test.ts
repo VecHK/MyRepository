@@ -1,9 +1,13 @@
+import { tagID } from '../../src/server/core/Tag'
 import {
   buildServerFilterGroups,
+  getTagFilterSettings,
   parseAttributeMatcher,
   parseChildCountValue,
   type ClientFilterRule,
   type ClientFilterValueTable,
+  type TagFilterOperator,
+  type TagFilterQuantifier,
 } from '../../src/web/views/ListingBar/filter-data'
 
 test('buildServerFilterGroups maps date_range null bounds', () => {
@@ -60,6 +64,101 @@ test('buildServerFilterGroups maps attribute_exists and skips empty names', () =
   }, [rule])[0].rules[0]).toMatchObject({
     name: 'attribute_exists',
     input: 'last_read_position',
+  })
+})
+
+const has_tag_rule: ClientFilterRule = {
+  id: 1,
+  type: 'has_tag',
+  init_value: {
+    input: [],
+    logic: 'and',
+    invert: false,
+    quantifier: 'any',
+    operator: 'is',
+  },
+}
+
+function tag_option(id: number) {
+  return {
+    value: tagID(id),
+    label: `tag/${id}`,
+    color: '#36B37E',
+  }
+}
+
+function build_tag_rules(
+  quantifier: TagFilterQuantifier,
+  operator: TagFilterOperator,
+  input = [tag_option(9), tag_option(13)],
+) {
+  return buildServerFilterGroups({
+    1: {
+      input,
+      logic: 'and',
+      invert: false,
+      quantifier,
+      operator,
+    },
+  }, [has_tag_rule])[0].rules
+}
+
+test('buildServerFilterGroups maps tag quantifier and operator combinations', () => {
+  const cases = [
+    ['any', 'is', 'or', false],
+    ['any', 'is_not', 'and', true],
+    ['every', 'is', 'and', false],
+    ['every', 'is_not', 'or', true],
+    ['none', 'is', 'and', true],
+    ['none', 'is_not', 'or', false],
+  ] as const
+
+  for (const [quantifier, operator, logic, invert] of cases) {
+    expect(build_tag_rules(quantifier, operator)).toEqual([
+      { name: 'has_tag', input: tagID(9), logic, invert },
+      { name: 'has_tag', input: tagID(13), logic, invert },
+    ])
+  }
+})
+
+test('buildServerFilterGroups maps tag empty operators without a selection', () => {
+  expect(build_tag_rules('any', 'is_empty', [])).toEqual([{
+    name: 'empty_tag',
+    input: null,
+    logic: 'and',
+    invert: false,
+  }])
+  expect(build_tag_rules('any', 'is_not_empty', [])).toEqual([{
+    name: 'empty_tag',
+    input: null,
+    logic: 'and',
+    invert: true,
+  }])
+  expect(build_tag_rules('any', 'is', [])).toEqual([])
+})
+
+test('getTagFilterSettings migrates legacy has_tag values', () => {
+  const legacy = (logic: 'and' | 'or', invert: boolean) => ({
+    input: [tag_option(9)],
+    logic,
+    invert,
+  })
+
+  expect(getTagFilterSettings(legacy('and', false))).toEqual({
+    quantifier: 'every',
+    operator: 'is',
+  })
+  expect(getTagFilterSettings(legacy('and', true))).toEqual({
+    quantifier: 'none',
+    operator: 'is',
+  })
+  expect(getTagFilterSettings(legacy('or', false))).toEqual({
+    quantifier: 'any',
+    operator: 'is',
+  })
+  expect(getTagFilterSettings(legacy('or', true))).toEqual({
+    quantifier: 'every',
+    operator: 'is_not',
   })
 })
 

@@ -8,20 +8,40 @@ import type {
   ItemDateField,
 } from '../../../server/core/ItemPool'
 
-type DefineClientFilterValue<Input> = {
+type DefineClientFilterValue<Input, Extra extends object = {}> = {
   invert: boolean
   logic: FilterRuleLogic
   input: Input
-}
+} & Extra
 
-type DefineClientFilterRule<Type, Input> = {
+type DefineClientFilterRule<Type, Input, Extra extends object = {}> = {
   id: number
   type: Type
-  init_value: DefineClientFilterValue<Input>
+  init_value: DefineClientFilterValue<Input, Extra>
+}
+
+export const TAG_FILTER_QUANTIFIERS = ['any', 'none', 'every'] as const
+export type TagFilterQuantifier = typeof TAG_FILTER_QUANTIFIERS[number]
+export type TagFilterOperator =
+  | 'is'
+  | 'is_not'
+  | 'is_empty'
+  | 'is_not_empty'
+
+export const TAG_FILTER_OPERATORS: ReadonlyArray<TagFilterOperator> = [
+  'is',
+  'is_not',
+  'is_empty',
+  'is_not_empty',
+]
+
+type TagFilterExtras = {
+  quantifier?: TagFilterQuantifier
+  operator?: TagFilterOperator
 }
 
 export type ClientFilterRule =
-  DefineClientFilterRule<'has_tag', TagOption[]> |
+  DefineClientFilterRule<'has_tag', TagOption[], TagFilterExtras> |
   DefineClientFilterRule<'title', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
@@ -63,15 +83,14 @@ export type ClientFilterValues = ClientFilterValue<keyof ClientFilterValueMap>
 
 export function getClientFilterValue<
   T extends ClientFilterRuleType,
-  I extends ClientFilterValueInput<T>,
 >(
   value_table: ClientFilterValueTable,
-  rule: DefineClientFilterRule<T, I>,
-) {
+  rule: Extract<ClientFilterRule, { type: T }>,
+): ClientFilterValue<T> {
   if (Reflect.has(value_table, rule.id)) {
-    return value_table[rule.id] as DefineClientFilterValue<I>
+    return value_table[rule.id] as ClientFilterValue<T>
   } else {
-    return rule.init_value
+    return rule.init_value as ClientFilterValue<T>
   }
 }
 
@@ -84,6 +103,71 @@ export const CHILD_COUNT_OPERATORS: ReadonlyArray<ChildCountOperator> = [
   '>',
   '>=',
 ]
+
+export type TagFilterSettings = {
+  quantifier: TagFilterQuantifier
+  operator: TagFilterOperator
+}
+
+export function isTagFilterQuantifier(
+  value: unknown,
+): value is TagFilterQuantifier {
+  return (TAG_FILTER_QUANTIFIERS as ReadonlyArray<unknown>).includes(value)
+}
+
+export function isTagFilterOperator(
+  value: unknown,
+): value is TagFilterOperator {
+  return (TAG_FILTER_OPERATORS as ReadonlyArray<unknown>).includes(value)
+}
+
+export function getTagFilterSettings(value: {
+  quantifier?: TagFilterQuantifier
+  operator?: TagFilterOperator
+  logic: FilterRuleLogic
+  invert: boolean
+}): TagFilterSettings {
+  if (
+    isTagFilterQuantifier(value.quantifier) &&
+    isTagFilterOperator(value.operator)
+  ) {
+    return {
+      quantifier: value.quantifier,
+      operator: value.operator,
+    }
+  }
+
+  // 旧版 has_tag 只能通过 logic + invert 表达这些组合。
+  if (value.logic === 'or') {
+    return value.invert
+      ? { quantifier: 'every', operator: 'is_not' }
+      : { quantifier: 'any', operator: 'is' }
+  }
+  return value.invert
+    ? { quantifier: 'none', operator: 'is' }
+    : { quantifier: 'every', operator: 'is' }
+}
+
+export function getTagFilterRuleShape(
+  quantifier: TagFilterQuantifier,
+  operator: Exclude<TagFilterOperator, 'is_empty' | 'is_not_empty'>,
+): { logic: FilterRuleLogic; invert: boolean } {
+  // 每个 has_tag 规则沿用同一个 logic/invert，组合出对应的集合语义。
+  const negative = operator === 'is_not'
+  if (quantifier === 'any') {
+    return negative
+      ? { logic: 'and', invert: true }
+      : { logic: 'or', invert: false }
+  }
+  if (quantifier === 'none') {
+    return negative
+      ? { logic: 'or', invert: false }
+      : { logic: 'and', invert: true }
+  }
+  return negative
+    ? { logic: 'or', invert: true }
+    : { logic: 'and', invert: false }
+}
 
 export function parseChildCountValue(value: string): number | null {
   const trimmed = value.trim()
@@ -169,12 +253,28 @@ export function buildServerFilterGroups(
       return { type: 'simple', rules: [{ name: 'title', ...value }] }
     }
     if (rule.type === 'has_tag') {
+      const { quantifier, operator } = getTagFilterSettings(value)
+      if (operator === 'is_empty' || operator === 'is_not_empty') {
+        return {
+          type: 'simple',
+          rules: [{
+            name: 'empty_tag',
+            input: null,
+            logic: 'and',
+            invert: operator === 'is_not_empty',
+          }],
+        }
+      }
+      if (value.input.length === 0) {
+        return { type: 'simple', rules: [] }
+      }
+      const shape = getTagFilterRuleShape(quantifier, operator)
       return {
         type: 'simple',
         rules: value.input.map((tag: TagOption) => ({
-          ...value,
           name: 'has_tag',
           input: tag.value,
+          ...shape,
         })),
       }
     }
