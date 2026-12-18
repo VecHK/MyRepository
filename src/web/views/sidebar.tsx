@@ -6,6 +6,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -18,6 +19,9 @@ import {
   type ContentPolicy,
 } from 'web/content-policy'
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
+import type { LibraryViewId } from './Library/display'
+import { computePopoverPosition } from './Library/shared/menu-position'
+import type { SelectionClickPoint } from './Library/shared/selection-click-context'
 import {
   getTagStickerTilt,
   getTagStickerTone,
@@ -32,11 +36,8 @@ function SideBarLogo() {
 }
 
 export default function SideBarView(props: {
-  selected_items: Item[]
   query_views?: ReactNode
 
-  // items: Item[]
-  onItemsUpdate(items: Pick<Item, 'id' | 'tags'>[]): Promise<boolean>
   onSubmitTags(): void
   onDeleteTags(): void
   onUpdateTag(): void
@@ -44,8 +45,7 @@ export default function SideBarView(props: {
   on_content_policy_change(policy: ContentPolicy): void
 }) {
   return (
-    <>
-      <aside className="sidebar-view">
+    <aside className="sidebar-view">
         <div className="sidebar-float">
           <SideBarLogo />
           {props.query_views}
@@ -71,18 +71,6 @@ export default function SideBarView(props: {
           </div>
         </div>
       </aside>
-      {props.selected_items.length > 0 && (
-        <div
-          className="sidebar-selection-floating"
-          aria-label="已选项目的标签"
-        >
-          <MultiSelectSideBar
-            selected_items={props.selected_items}
-            onItemsUpdate={props.onItemsUpdate}
-          />
-        </div>
-      )}
-    </>
   )
 }
 
@@ -117,21 +105,39 @@ function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   })
 }
 
-function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
+export function SelectedItemsTagEditor({
+  selected_items,
+  onItemsUpdate,
+  view_id,
+  selection_click,
+}: {
   selected_items: Item[],
   onItemsUpdate(items: Pick<Item, 'id' | 'tags'>[]): Promise<boolean>,
+  view_id: LibraryViewId,
+  selection_click: SelectionClickPoint | null,
 }) {
+  const selection_key = selected_items.map(item => item.id).join(',')
   const [selected_options, setSelectedOptions] = useState<SidebarTagOption[]>([])
   const [input_value, setInputValue] = useState('')
   const [sugest_options, setSugestOptions] = useState<SidebarTagOption[]>([])
   const [adding, setAdding] = useState(false)
   const [is_searching, setIsSearching] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
+  const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
+  const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
+  const [anchor_position, setAnchorPosition] = useState<{
+    top: number
+    left: number
+  } | null>(null)
   const applying_ref = useRef(false)
   const refresh_request_id_ref = useRef(0)
   const search_request_id_ref = useRef(0)
   const add_region_ref = useRef<HTMLDivElement>(null)
   const add_input_ref = useRef<HTMLInputElement>(null)
+  const add_popover_ref = useRef<HTMLDivElement>(null)
+  const editor_ref = useRef<HTMLDivElement>(null)
+  const flight_ref = useRef<Animation | null>(null)
+  const last_animated_click_seq_ref = useRef<number | null>(null)
 
   const refreshTag = useCallback(function refreshTag() {
     const request_id = ++refresh_request_id_ref.current
@@ -163,21 +169,210 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
         )))
         setSugestOptions(() => [])
         setInputValue('')
+        setReadySelectionKey(selection_key)
       } catch (error) {
         console.error('加载标签失败', error)
+        if (request_id === refresh_request_id_ref.current) {
+          setSelectedOptions([])
+          setSugestOptions([])
+          setReadySelectionKey(selection_key)
+        }
       }
     })()
-  }, [selected_items])
+  }, [selected_items, selection_key])
 
   useEffect(() => {
     refreshTag()
   }, [refreshTag])
+
+  const is_ready = ready_selection_key === selection_key
+  const should_anchor_single = selected_items.length === 1
+
+  useLayoutEffect(() => {
+    if (!is_ready || !should_anchor_single) {
+      setAnchorPosition(null)
+      return
+    }
+    const editor = editor_ref.current
+    const anchor = document.querySelector<HTMLElement>(
+      `.library-view [data-library-item-id="${selected_items[0].id}"]`,
+    )
+    if (editor === null || anchor === null) {
+      setAnchorPosition(null)
+      return
+    }
+    const anchor_element = anchor
+
+    function update_anchor_position() {
+      if (editor === null) {
+        return
+      }
+      const view_rect = anchor_element.closest('.items-view')?.getBoundingClientRect()
+      const top_bar_rect = anchor_element
+        .closest('.main-view')
+        ?.querySelector<HTMLElement>('.main-top-bar')
+        ?.getBoundingClientRect()
+      const visible_top = Math.max(
+        view_rect?.top ?? 0,
+        top_bar_rect?.bottom ?? 0,
+        0,
+      )
+      const visible_left = Math.max(view_rect?.left ?? 0, 0)
+      const visible_right = Math.min(view_rect?.right ?? window.innerWidth, window.innerWidth)
+      const visible_bottom = Math.min(view_rect?.bottom ?? window.innerHeight, window.innerHeight)
+      const trigger_rect = anchor_element.getBoundingClientRect()
+      const panel_width = editor.offsetWidth
+      const panel_height = editor.offsetHeight
+      const position = computePopoverPosition({
+        trigger: {
+          top: trigger_rect.top - visible_top,
+          bottom: trigger_rect.bottom - visible_top,
+          left: trigger_rect.left - visible_left,
+          right: trigger_rect.right - visible_left,
+          width: trigger_rect.width,
+          height: trigger_rect.height,
+        },
+        panel: {
+          top: 0,
+          bottom: panel_height,
+          left: 0,
+          right: panel_width,
+          width: panel_width,
+          height: panel_height,
+        },
+        viewport: {
+          width: Math.max(0, visible_right - visible_left),
+          height: Math.max(0, visible_bottom - visible_top),
+        },
+        preferred_side: view_id === 'list' ? 'bottom' : 'right',
+        margin: 10,
+        gap: 12,
+      })
+      const top = visible_top + position.top
+      const left = visible_left + position.left
+      setAnchorPosition(current => (
+        current !== null && current.top === top && current.left === left
+          ? current
+          : { top, left }
+      ))
+    }
+
+    update_anchor_position()
+    window.addEventListener('resize', update_anchor_position)
+    window.addEventListener('scroll', update_anchor_position, true)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_anchor_position)
+      observer.observe(editor)
+      observer.observe(anchor_element)
+    }
+    return () => {
+      window.removeEventListener('resize', update_anchor_position)
+      window.removeEventListener('scroll', update_anchor_position, true)
+      observer?.disconnect()
+    }
+  }, [is_ready, selected_items, should_anchor_single, view_id])
+
+  useLayoutEffect(() => {
+    if (!is_ready || selection_click === null) {
+      return
+    }
+    if (selection_click.seq === last_animated_click_seq_ref.current) {
+      return
+    }
+    if (should_anchor_single && anchor_position === null) {
+      return
+    }
+    const editor = editor_ref.current
+    if (editor === null) {
+      return
+    }
+    last_animated_click_seq_ref.current = selection_click.seq
+    flight_ref.current?.cancel()
+    flight_ref.current = null
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return
+    }
+    const rect = editor.getBoundingClientRect()
+    const offset_x = selection_click.x - (rect.left + rect.width / 2)
+    const offset_y = selection_click.y - (rect.top + rect.height / 2)
+    const base_transform = should_anchor_single ? '' : 'translateX(-50%) '
+    flight_ref.current = editor.animate(
+      [
+        {
+          opacity: 0,
+          transform: `translate(${offset_x}px, ${offset_y}px) ${base_transform}scale(0.32)`,
+        },
+        {
+          opacity: 1,
+          transform: `${base_transform}scale(1)`,
+        },
+      ],
+      {
+        duration: 260,
+        easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
+      },
+    )
+  }, [anchor_position, is_ready, selected_items, selection_click, should_anchor_single])
 
   useEffect(() => {
     if (!adding) {
       return
     }
     add_input_ref.current?.focus({ preventScroll: true })
+  }, [adding])
+
+  useLayoutEffect(() => {
+    if (!adding) {
+      setAddPopoverPlacement(null)
+      return
+    }
+    const region = add_region_ref.current
+    const popover = add_popover_ref.current
+    if (region === null || popover === null) {
+      return
+    }
+    function update_add_popover_placement() {
+      if (region === null || popover === null) {
+        return
+      }
+      const view_rect = region.closest('.items-view')?.getBoundingClientRect()
+      const top_bar_rect = region
+        .closest('.main-view')
+        ?.querySelector<HTMLElement>('.main-top-bar')
+        ?.getBoundingClientRect()
+      const visible_top = Math.max(
+        view_rect?.top ?? 0,
+        top_bar_rect?.bottom ?? 0,
+        0,
+      )
+      const visible_bottom = Math.min(view_rect?.bottom ?? window.innerHeight, window.innerHeight)
+      const region_rect = region.getBoundingClientRect()
+      const popover_height = popover.offsetHeight
+      const above_space = region_rect.top - visible_top
+      const below_space = visible_bottom - region_rect.bottom
+      const placement = (
+        above_space >= popover_height + 12
+          ? 'above'
+          : below_space >= popover_height + 12
+            ? 'below'
+            : above_space >= below_space ? 'above' : 'below'
+      ) as 'above' | 'below'
+      setAddPopoverPlacement(current => current === placement ? current : placement)
+    }
+    update_add_popover_placement()
+    window.addEventListener('resize', update_add_popover_placement)
+    window.addEventListener('scroll', update_add_popover_placement, true)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_add_popover_placement)
+      observer.observe(popover)
+    }
+    return () => {
+      window.removeEventListener('resize', update_add_popover_placement)
+      window.removeEventListener('scroll', update_add_popover_placement, true)
+      observer?.disconnect()
+    }
   }, [adding])
 
   useEffect(() => {
@@ -235,6 +430,7 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
   function close_add_menu() {
     search_request_id_ref.current += 1
     setAdding(false)
+    setAddPopoverPlacement(null)
     setInputValue('')
     setSugestOptions([])
     setIsSearching(false)
@@ -317,13 +513,6 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
     void apply_options(selected_options.filter(option => option.value !== tag_id))
   }
 
-  function clear_options() {
-    if (applying_ref.current || selected_options.length === 0) {
-      return
-    }
-    void apply_options([])
-  }
-
   function toggle_add_menu() {
     if (applying_ref.current) {
       return
@@ -331,6 +520,7 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
     if (adding) {
       close_add_menu()
     } else {
+      setAddPopoverPlacement(null)
       setAdding(true)
     }
   }
@@ -360,31 +550,35 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
 
   const has_selection = selected_items.length > 0
 
+  if (!is_ready || !has_selection) {
+    return null
+  }
+
+  const anchored = selected_items.length === 1
+  const wrapper_style: CSSProperties | undefined = anchored
+    ? anchor_position === null
+      ? { visibility: 'hidden' }
+      : { top: anchor_position.top, left: anchor_position.left }
+    : undefined
+
   return (
-    <div className="selected-content">
-      {has_selection && (
-        <>
+    <div
+      ref={editor_ref}
+      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}`}
+      aria-label="已选项目的标签"
+      style={wrapper_style}
+    >
+      <div className="selected-content">
           <div className="sidebar-selection-header">
             <span className="sidebar-selection-title">
               <TagStickerIcon className="sidebar-selection-title-icon" />
               编辑标签
             </span>
-            <div className="sidebar-selection-actions">
-              <span
-                className="sidebar-selection-status"
-                aria-live="polite"
-              >
-                {is_applying ? '保存中…' : `已选 ${selected_items.length} 项`}
+            {is_applying && (
+              <span className="sidebar-selection-status" aria-live="polite">
+                保存中…
               </span>
-              {selected_options.length > 0 && (
-                <button
-                  type="button"
-                  className="sidebar-selection-clear"
-                  disabled={is_applying}
-                  onClick={clear_options}
-                >清空</button>
-              )}
-            </div>
+            )}
           </div>
           <div
             ref={add_region_ref}
@@ -442,7 +636,15 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
             </button>
             {adding && (
               <div
-                className="sidebar-tag-add-popover"
+                ref={add_popover_ref}
+                className={[
+                  'sidebar-tag-add-popover',
+                  add_popover_placement === null
+                    ? 'is-measuring'
+                    : add_popover_placement === 'below'
+                      ? 'is-below'
+                      : '',
+                ].filter(Boolean).join(' ')}
                 role="dialog"
                 aria-label="添加标签"
               >
@@ -505,8 +707,7 @@ function MultiSelectSideBar({ selected_items, onItemsUpdate }: {
               </div>
             )}
           </div>
-        </>
-      )}
+      </div>
     </div>
   )
 }

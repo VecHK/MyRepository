@@ -3,6 +3,7 @@ import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { ItemID } from 'server/core/Item'
 
 import type { MenuPoint } from '../types'
+import { useSelectionClickReporter } from './selection-click-context'
 
 export function useItemInteraction({
   item_id,
@@ -20,6 +21,13 @@ export function useItemInteraction({
   on_open_context_menu: (point: MenuPoint) => void
 }) {
   const pointer_type_ref = useRef<string>('mouse')
+  const report_selection_click = useSelectionClickReporter()
+
+  function report_selection_point(event: ReactMouseEvent<HTMLElement>) {
+    if (event.detail > 0) {
+      report_selection_click?.(item_id, event.clientX, event.clientY)
+    }
+  }
 
   function on_pointer_down(event: React.PointerEvent<HTMLElement>) {
     pointer_type_ref.current = event.pointerType
@@ -39,6 +47,7 @@ export function useItemInteraction({
   function on_click(event: ReactMouseEvent<HTMLElement>) {
     if (pointer_type_ref.current === 'touch') {
       if (multi_select) {
+        report_selection_point(event)
         on_toggle_select(item_id)
       } else {
         open_item()
@@ -47,8 +56,10 @@ export function useItemInteraction({
     }
 
     if (event.metaKey || event.ctrlKey || multi_select) {
+      report_selection_point(event)
       on_toggle_select(item_id)
     } else {
+      report_selection_point(event)
       on_select_only(item_id)
     }
   }
