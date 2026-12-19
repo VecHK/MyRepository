@@ -295,13 +295,17 @@ export default function ItemMenu({
     }
   }, [on_close])
 
+  const quick_tag_menu = (
+    <QuickTagMenu
+      quick_tags={quick_tags}
+      item_tags={item_tags}
+      on_toggle_tag={on_toggle_tag}
+    />
+  )
+
   const menu_content = (
     <>
-        <QuickTagMenu
-          quick_tags={quick_tags}
-          item_tags={item_tags}
-          on_toggle_tag={on_toggle_tag}
-        />
+      {variant !== 'sidebar' && quick_tag_menu}
       <button
         type="button"
         role="menuitem"
@@ -416,6 +420,7 @@ export default function ItemMenu({
           </div>
         )
       }
+      {variant === 'sidebar' && quick_tag_menu}
     </>
   )
 

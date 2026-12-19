@@ -167,11 +167,6 @@ export default function CoverFlowView({
       {!preview_mode && (
         <aside className="coverflow-sidebar" aria-label="当前项目">
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
-          {coverflow_tag_editor !== null && (
-            <div className="coverflow-tag-editor-slot">
-              {coverflow_tag_editor}
-            </div>
-          )}
           <ItemMenu
             key={active_item.id}
             variant="sidebar"
@@ -199,6 +194,11 @@ export default function CoverFlowView({
             on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
             on_delete={() => actions.onDelete(active_item)}
           />
+          {coverflow_tag_editor !== null && (
+            <div className="coverflow-tag-editor-slot">
+              {coverflow_tag_editor}
+            </div>
+          )}
         </aside>
       )}
     </div>

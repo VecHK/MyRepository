@@ -858,6 +858,7 @@ function FrameContent({
         onItemsUpdate={updateSidebarItems}
         view_id="coverflow"
         selection_click={null}
+        embedded
       />
     )
     : null
