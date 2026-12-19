@@ -15,6 +15,10 @@ import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
 import { UpdateTagForm, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
 import { compileFilterGroups } from '../core/filter-groups'
+import {
+  bulk_transform_would_change,
+  type BulkTagStep,
+} from '../../shared/bulk-transform-steps'
 import { TAG_SEARCH_PAGE_SIZE, getQuickTagList, searchTagPage as search_tag_page } from '../core/quick-tags'
 import { generateThumb, getImageDimession } from '../utils/generate-image'
 import {
@@ -226,7 +230,8 @@ export function createApi(
       if (
         repo_inst.item_lock_state.item_pool_snapshot !== null &&
         action_name !== 'updateInLock' &&
-        action_name !== 'unlock'
+        action_name !== 'unlock' &&
+        action_name !== 'getItems'
       ) {
         backFail(ctx, 423, 'repository is locked')
         return
@@ -432,6 +437,30 @@ function ItemActionRoute(
           Boolean(payload.desc),
           prepost_groups
         )
+      )
+    },
+
+    listingItemAdvancedIds(payload: {
+      sort_by?: ItemIndexedField
+      after_id?: ItemID
+      desc?: boolean
+      limit: number
+      filter_groups: FilterGroup[]
+      steps?: BulkTagStep[]
+    }) {
+      const prepost_groups = compileFilterGroups(payload.filter_groups, tagPool())
+      const steps = payload.steps
+
+      return listingItemAdvanced(
+        itemPool(),
+        payload.sort_by ? payload.sort_by : 'id',
+        payload.after_id,
+        payload.limit,
+        Boolean(payload.desc),
+        prepost_groups,
+        steps === undefined
+          ? undefined
+          : (item: Item) => bulk_transform_would_change(item.tags, steps),
       )
     },
 

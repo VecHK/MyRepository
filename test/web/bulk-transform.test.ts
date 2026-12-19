@@ -8,6 +8,7 @@ import {
   get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
+  run_bulk_transform_ids,
   validate_bulk_steps,
   type BulkTagStep,
 } from '../../src/web/views/BulkTransform/bulk-transform'
@@ -567,4 +568,132 @@ test('status label shows RELOCKING only while waiting to re-lock', () => {
   expect(get_bulk_transform_status_label(true, null)).toBe('PROCESSING')
   expect(get_bulk_transform_status_label(true, 'updating')).toBe('PROCESSING')
   expect(get_bulk_transform_status_label(true, 'waiting')).toBe('RELOCKING')
+})
+
+test('id runner loads planned IDs in chunks while locked and keeps match totals', async () => {
+  const items = Array.from(
+    { length: 5 },
+    (_, index) => make_item(index + 1, [tag_a.id]),
+  )
+  const loaded_chunks: number[][] = []
+  const events: string[] = []
+  let locked = false
+  const result = await run_bulk_transform_ids({
+    ids: [1, 2, 3, 4, 5],
+    total: 8,
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
+    load_items: async (ids) => {
+      loaded_chunks.push([...ids])
+      expect(locked).toBe(true)
+      return items.filter(item => ids.includes(item.id))
+    },
+    request: async (action) => {
+      events.push(action)
+      if (action === 'lock') {
+        locked = true
+      } else if (action === 'unlock') {
+        locked = false
+      }
+    },
+    wait: async () => undefined,
+    should_stop: () => false,
+    chunk_size: 2,
+    concurrency: 2,
+  })
+
+  expect(loaded_chunks).toEqual([[1, 2], [3, 4], [5]])
+  expect(events).toEqual([
+    'lock',
+    'updateInLock', 'updateInLock',
+    'updateInLock', 'updateInLock',
+    'updateInLock',
+    'unlock',
+  ])
+  expect(result).toMatchObject({
+    total: 8,
+    planned: 5,
+    skipped: 3,
+    processed: 5,
+    updated: 5,
+    failed: 0,
+    stopped: false,
+  })
+})
+
+test('id runner stops without loading the next chunk after an in-flight batch', async () => {
+  const items = Array.from(
+    { length: 5 },
+    (_, index) => make_item(index + 1, [tag_a.id]),
+  )
+  const loaded_chunks: number[][] = []
+  let stop = false
+  let update_calls = 0
+
+  const result = await run_bulk_transform_ids({
+    ids: [1, 2, 3, 4, 5],
+    total: 5,
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
+    load_items: async (ids) => {
+      loaded_chunks.push([...ids])
+      return items.filter(item => ids.includes(item.id))
+    },
+    request: async (action) => {
+      if (action === 'updateInLock') {
+        update_calls += 1
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+    },
+    wait: async () => undefined,
+    should_stop: () => stop,
+    on_progress: (progress) => {
+      if (progress.processed >= 2) {
+        stop = true
+      }
+    },
+    chunk_size: 2,
+    concurrency: 2,
+  })
+
+  expect(loaded_chunks).toEqual([[1, 2]])
+  expect(result.stopped).toBe(true)
+  expect(result.processed).toBe(2)
+  expect(result.updated).toBe(2)
+  expect(update_calls).toBe(2)
+})
+
+test('id runner honors unlock_every across chunk boundaries', async () => {
+  const items = Array.from(
+    { length: 5 },
+    (_, index) => make_item(index + 1, [tag_a.id]),
+  )
+  let locked = false
+  let updates_in_lock = 0
+  const updates_per_lock: number[] = []
+
+  const result = await run_bulk_transform_ids({
+    ids: [1, 2, 3, 4, 5],
+    total: 5,
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
+    load_items: async ids => items.filter(item => ids.includes(item.id)),
+    request: async (action) => {
+      if (action === 'lock') {
+        locked = true
+      } else if (action === 'unlock') {
+        locked = false
+        updates_per_lock.push(updates_in_lock)
+        updates_in_lock = 0
+      } else {
+        expect(locked).toBe(true)
+        updates_in_lock += 1
+      }
+    },
+    wait: async () => undefined,
+    should_stop: () => false,
+    unlock_every: 2,
+    chunk_size: 2,
+  })
+
+  expect(updates_per_lock).toEqual([2, 2, 1])
+  expect(result.relocks).toBe(2)
+  expect(result.updated).toBe(5)
 })

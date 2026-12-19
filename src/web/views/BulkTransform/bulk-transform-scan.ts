@@ -1,0 +1,63 @@
+import { parseRawItems } from 'server/core/Item'
+import type { Item, ItemID, Item_raw } from 'server/core/Item'
+import type { FilterGroup } from 'server/core/ItemPool'
+import type { BulkTagStep } from '../../../shared/bulk-transform-steps'
+import { requestAction } from 'web/api/action'
+
+export const BULK_TRANSFORM_SCAN_PAGE_SIZE = 1000
+export const BULK_TRANSFORM_PREVIEW_LIMIT = 100
+
+export async function scan_bulk_transform_ids({
+  filter_groups,
+  steps,
+  is_cancelled,
+  on_progress,
+}: {
+  filter_groups: readonly FilterGroup[]
+  steps?: readonly BulkTagStep[]
+  is_cancelled: () => boolean
+  on_progress?: (seen_count: number) => void
+}): Promise<ItemID[]> {
+  const ids: ItemID[] = []
+  let after_id: ItemID | undefined
+
+  while (!is_cancelled()) {
+    const page = await requestAction('listingItemAdvancedIds', {
+      sort_by: 'id',
+      desc: false,
+      limit: BULK_TRANSFORM_SCAN_PAGE_SIZE,
+      filter_groups: [...filter_groups],
+      ...(steps === undefined ? {} : { steps: [...steps] }),
+      ...(after_id === undefined ? {} : { after_id }),
+    })
+    if (is_cancelled()) {
+      break
+    }
+
+    ids.push(...page)
+    on_progress?.(ids.length)
+
+    if (page.length < BULK_TRANSFORM_SCAN_PAGE_SIZE) {
+      break
+    }
+    const next_after_id = page[page.length - 1]
+    if (next_after_id === after_id) {
+      throw new Error('批量转换查询分页没有前进')
+    }
+    after_id = next_after_id
+  }
+
+  return ids
+}
+
+export async function load_bulk_transform_preview(
+  filter_groups: readonly FilterGroup[],
+): Promise<Item[]> {
+  const raw_items = await requestAction('listingItemAdvanced', {
+    sort_by: 'id',
+    desc: false,
+    limit: BULK_TRANSFORM_PREVIEW_LIMIT,
+    filter_groups: [...filter_groups],
+  })
+  return parseRawItems(raw_items as unknown as Item_raw[])
+}

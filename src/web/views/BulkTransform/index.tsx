@@ -22,15 +22,17 @@ import {
   describe_bulk_step,
   format_bulk_replace_missing_source_behavior,
   get_bulk_transform_status_label,
-  plan_bulk_transform,
-  run_bulk_transform,
+  run_bulk_transform_ids,
   validate_bulk_steps,
   type BulkReplaceMissingSourceBehavior,
   type BulkTagStep,
   type BulkTransformProgress,
   type BulkTransformResult,
 } from './bulk-transform'
-import { load_bulk_transform_items } from './load-bulk-transform-items'
+import {
+  load_bulk_transform_preview,
+  scan_bulk_transform_ids,
+} from './bulk-transform-scan'
 import './index.scss'
 
 type BulkStepDraft =
@@ -303,10 +305,15 @@ export default function BulkTransformView({
   ), [server_filter_groups])
   const has_filter = server_filter_groups.some(group => group.rules.length > 0)
 
-  const [candidates, setCandidates] = useState<Item[]>([])
+  const [match_count, set_match_count] = useState(0)
   const [matches_loading, setMatches_loading] = useState(false)
   const [matches_error, setMatches_error] = useState<string | null>(null)
+  const [planned_count, set_planned_count] = useState<number | null>(null)
+  const [plan_loading, set_plan_loading] = useState(false)
+  const [plan_error, set_plan_error] = useState<string | null>(null)
+  const planned_ids_ref = useRef<ItemID[]>([])
   const [reload_key, setReload_key] = useState(0)
+  const [preview_items, set_preview_items] = useState<Item[]>([])
   const [preview_selected_ids, set_preview_selected_ids] = useState<ItemID[]>([])
   const [preview_view_id, set_preview_view_id] = useState<LibraryViewId>('list')
   const [preview_multi_select, set_preview_multi_select] = useState(false)
@@ -315,31 +322,52 @@ export default function BulkTransformView({
     let cancelled = false
 
     if (!has_filter) {
-      setCandidates([])
+      set_match_count(0)
       setMatches_loading(false)
       setMatches_error(null)
+      set_preview_items([])
       return
     }
 
-    setCandidates([])
+    set_match_count(0)
     setMatches_loading(true)
     setMatches_error(null)
+    set_preview_items([])
     const timer = window.setTimeout(() => {
-      void load_bulk_transform_items(candidate_filter_groups, () => cancelled)
+      void scan_bulk_transform_ids({
+        filter_groups: candidate_filter_groups,
+        is_cancelled: () => cancelled,
+        on_progress: (count) => {
+          if (!cancelled) {
+            set_match_count(count)
+          }
+        },
+      }).then(ids => {
+        if (cancelled) {
+          return
+        }
+        set_match_count(ids.length)
+        setMatches_loading(false)
+      }).catch(error => {
+        if (cancelled) {
+          return
+        }
+        console.error('加载批量转换匹配项失败', error)
+        setMatches_error(error_message(error))
+        setMatches_loading(false)
+      })
+      void load_bulk_transform_preview(candidate_filter_groups)
         .then(items => {
           if (cancelled) {
             return
           }
-          setCandidates(items)
-          setMatches_loading(false)
+          set_preview_items(items)
         })
         .catch(error => {
           if (cancelled) {
             return
           }
-          console.error('加载批量转换匹配项失败', error)
-          setMatches_error(error_message(error))
-          setMatches_loading(false)
+          console.error('加载批量转换预览项失败', error)
         })
     }, 250)
 
@@ -350,25 +378,22 @@ export default function BulkTransformView({
   }, [candidate_filter_groups, has_filter, reload_key])
 
   useEffect(() => {
-    if (matches_loading) {
-      return
-    }
-    const valid_ids = new Set(candidates.map(item => item.id))
+    const valid_ids = new Set(preview_items.map(item => item.id))
     set_preview_selected_ids(current => {
       const next = current.filter(item_id => valid_ids.has(item_id))
       return next.length === current.length ? current : next
     })
-  }, [candidates, matches_loading])
+  }, [preview_items])
 
   const preview_selected_items = useMemo(() => {
     const selected_id_set = new Set(preview_selected_ids)
-    return candidates.filter(item => selected_id_set.has(item.id))
-  }, [candidates, preview_selected_ids])
+    return preview_items.filter(item => selected_id_set.has(item.id))
+  }, [preview_items, preview_selected_ids])
   const preview_active_item = useMemo(() => {
     const active_id = preview_selected_ids[preview_selected_ids.length - 1]
-      ?? candidates[0]?.id
-    return candidates.find(item => item.id === active_id) ?? null
-  }, [candidates, preview_selected_ids])
+      ?? preview_items[0]?.id
+    return preview_items.find(item => item.id === active_id) ?? null
+  }, [preview_items, preview_selected_ids])
 
   const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
   const next_step_id_ref = useRef(2)
@@ -388,22 +413,84 @@ export default function BulkTransformView({
   }, [candidate_filter_groups])
 
   const steps_error = get_step_drafts_error(steps)
-  const complete_steps = steps_error === null
-    ? to_complete_steps(steps)
-    : null
-  const planned_changes = complete_steps === null
-    ? []
-    : plan_bulk_transform(candidates, complete_steps)
+  const complete_steps = useMemo(() => (
+    steps_error === null ? to_complete_steps(steps) : null
+  ), [steps, steps_error])
   const final_steps_error = complete_steps === null
     ? steps_error
     : validate_bulk_steps(complete_steps)
+
+  useEffect(() => {
+    let cancelled = false
+    planned_ids_ref.current = []
+
+    if (!has_filter || complete_steps === null) {
+      set_planned_count(null)
+      set_plan_loading(false)
+      set_plan_error(null)
+      return
+    }
+    if (matches_loading || matches_error !== null) {
+      set_planned_count(null)
+      set_plan_loading(false)
+      set_plan_error(null)
+      return
+    }
+
+    set_planned_count(0)
+    set_plan_loading(true)
+    set_plan_error(null)
+    const timer = window.setTimeout(() => {
+      void scan_bulk_transform_ids({
+        filter_groups: candidate_filter_groups,
+        steps: complete_steps,
+        is_cancelled: () => cancelled,
+        on_progress: (count) => {
+          if (!cancelled) {
+            set_planned_count(count)
+          }
+        },
+      }).then(ids => {
+        if (cancelled) {
+          return
+        }
+        planned_ids_ref.current = ids
+        set_planned_count(ids.length)
+        set_plan_loading(false)
+      }).catch(error => {
+        if (cancelled) {
+          return
+        }
+        console.error('计算批量转换将修改数量失败', error)
+        set_plan_error(error_message(error))
+        set_plan_loading(false)
+      })
+    }, 250)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [
+    candidate_filter_groups,
+    complete_steps,
+    has_filter,
+    reload_key,
+    matches_error,
+    matches_loading,
+  ])
+
   const can_run = (
     !running
     && !matches_loading
+    && !plan_loading
     && has_filter
-    && candidates.length > 0
+    && match_count > 0
     && final_steps_error === null
-    && planned_changes.length > 0
+    && matches_error === null
+    && plan_error === null
+    && planned_count !== null
+    && planned_count > 0
   )
 
   useEffect(() => {
@@ -485,14 +572,18 @@ export default function BulkTransformView({
   }
 
   async function execute() {
-    if (!can_run || complete_steps === null) {
+    if (!can_run || complete_steps === null || planned_count === null) {
+      return
+    }
+    const ids = planned_ids_ref.current
+    if (ids.length !== planned_count) {
       return
     }
     const step_summary = complete_steps.map((step, index) => (
       `${index + 1}. ${describe_bulk_step(step)}`
     )).join('\n')
     const confirmed = window.confirm(
-      `筛选器匹配 ${candidates.length} 个 item，将修改其中 ${planned_changes.length} 个。\n\n` +
+      `筛选器匹配 ${match_count} 个 item，将修改其中 ${planned_count} 个。\n\n` +
       `${step_summary}\n\n` +
       `执行并发数：${concurrency}\n` +
       '使用 updateInLock 修改，不会刷新这些 item 的 update_date。\n' +
@@ -513,9 +604,13 @@ export default function BulkTransformView({
     set_running(true)
 
     try {
-      const run_result = await run_bulk_transform({
-        items: candidates,
+      const run_result = await run_bulk_transform_ids({
+        ids,
+        total: match_count,
         steps: complete_steps,
+        load_items: async chunk_ids => (
+          await requestAction('getItems', [...chunk_ids])
+        ),
         request: request_bulk_action,
         wait: ms => new Promise(resolve => window.setTimeout(resolve, ms)),
         should_stop: () => stop_ref.current,
@@ -554,7 +649,7 @@ export default function BulkTransformView({
   }
 
   function preview_select_all() {
-    set_preview_selected_ids(candidates.map(item => item.id))
+    set_preview_selected_ids(preview_items.map(item => item.id))
   }
 
   function toggle_preview_multi_select() {
@@ -589,7 +684,7 @@ export default function BulkTransformView({
         filtered_items.map(item => [item.id, item]),
       )
 
-      setCandidates(current => current.flatMap(item => {
+      set_preview_items(current => current.flatMap(item => {
         if (!will_update_id_set.has(item.id)) {
           return [item]
         }
@@ -599,6 +694,7 @@ export default function BulkTransformView({
       set_preview_selected_ids(current => current.filter(item_id => (
         !will_update_id_set.has(item_id) || filtered_item_by_id.has(item_id)
       )))
+      setReload_key(key => key + 1)
       return true
     } catch (error) {
       console.error('更新预览项目标签失败', error)
@@ -659,11 +755,11 @@ export default function BulkTransformView({
               <div className="bulk-transform-match-summary" aria-live="polite">
                 {!has_filter
                   ? '先设置至少一条筛选器。'
-                  : matches_loading
-                    ? '正在查找匹配项…'
-                    : matches_error !== null
-                      ? `匹配项加载失败：${matches_error}`
-                      : `匹配 ${candidates.length} 个 item`}
+                  : matches_error !== null
+                    ? `匹配项加载失败：${matches_error}`
+                    : matches_loading
+                      ? `正在查找匹配项… 已找到 ${match_count} 个 item`
+                      : `匹配 ${match_count} 个 item`}
               </div>
               <p className="bulk-transform-filter-scope-note">
                 批量转换只使用本页筛选器，不受侧边栏内容策略影响。
@@ -686,7 +782,7 @@ export default function BulkTransformView({
             />
 
             <BulkTransformPreview
-              items={candidates}
+              items={preview_items}
               quick_tags={quick_tags}
               selected_id_list={preview_selected_ids}
               view_id={preview_view_id}
@@ -826,12 +922,24 @@ export default function BulkTransformView({
               <div className="bulk-transform-plan-summary" aria-live="polite">
                 {step_error_message !== null
                   ? step_error_message
-                  : candidates.length === 0
-                    ? '当前没有可处理的 item。'
-                    : planned_changes.length === 0
-                      ? '当前步骤不会改变任何匹配项。'
-                      : `将修改 ${planned_changes.length} 个 item；` +
-                        `${candidates.length - planned_changes.length} 个无变化。`}
+                  : matches_error !== null
+                    ? `匹配项加载失败：${matches_error}`
+                    : !has_filter
+                      ? '当前没有可处理的 item。'
+                      : matches_loading
+                        ? `正在查找匹配项… 已找到 ${match_count} 个 item`
+                        : plan_error !== null
+                          ? `计算将修改数量失败：${plan_error}`
+                          : plan_loading
+                            ? `正在计算将修改的 item… 已找到 ${planned_count ?? 0} 个`
+                            : planned_count === null
+                              ? '正在准备计算将修改的 item…'
+                              : match_count === 0
+                                ? '当前没有可处理的 item。'
+                                : planned_count === 0
+                                  ? '当前步骤不会改变任何匹配项。'
+                                  : `将修改 ${planned_count} 个 item；` +
+                                    `${Math.max(0, match_count - planned_count)} 个无变化。`}
               </div>
             )}
           </section>

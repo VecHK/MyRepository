@@ -6,6 +6,7 @@ import type { LibraryViewId } from '../Library/display'
 import LibraryViewActions from '../Library/LibraryViewActions'
 import ViewModeMenu from '../Library/ViewModeMenu'
 import { LIBRARY_VIEWS } from '../Library/view-registry'
+import { BULK_TRANSFORM_PREVIEW_LIMIT } from './bulk-transform-scan'
 
 function ignore() {}
 
@@ -60,7 +61,8 @@ export default function BulkTransformPreview({
         </div>
       </div>
       <p className="bulk-transform-preview-hint">
-        在预览中选择项目可查看和编辑标签；批量操作仍作用于筛选器匹配的全部项目。
+        仅预览前 {BULK_TRANSFORM_PREVIEW_LIMIT} 个匹配项；在预览中选择项目可查看和编辑标签，
+        批量操作仍作用于筛选器匹配的全部项目。
       </p>
       <div className="bulk-transform-preview-view">
         <Library

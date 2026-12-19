@@ -909,15 +909,19 @@ export function listingItemAdvanced(
   after_id: ItemID | undefined,
   limit: number,
   desc: boolean = false,
-  filter_groups: FilterGroup[]
+  filter_groups: FilterGroup[],
+  extra_condition?: (item: Item) => boolean,
 ): ItemID[] {
   const id_list = hasRequiredMultiOriginal(filter_groups)
     ? getMultiOriginalSortedIds(item_pool, sort_by)
     : item_pool.index[sort_by]
 
-  const filterCond = (
+  const base_filter_cond = (
     filter_groups.length === 0
   ) ? (() => true) : ItemFilterCond(filter_groups)
+  const filterCond = extra_condition === undefined
+    ? base_filter_cond
+    : (item: Item) => base_filter_cond(item) && extra_condition(item)
 
   if (id_list.length === 0) {
     return []
