@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom'
 import type { ItemID } from 'server/core/Item'
 import type { Tag, TagID } from 'server/core/Tag'
 
-import { formatItemDate } from './display'
+import { formatItemDate, formatItemDateTime } from './display'
 import type { MenuPoint } from './types'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import { computeMenuPosition } from './shared/menu-position'
@@ -303,6 +303,8 @@ export default function ItemMenu({
     />
   )
 
+  const format_date = variant === 'sidebar' ? formatItemDateTime : formatItemDate
+
   const menu_content = (
     <>
       {variant !== 'sidebar' && quick_tag_menu}
@@ -401,21 +403,21 @@ export default function ItemMenu({
               title={dates.release_date?.toISOString()}
             >
               <span>发布时间</span>
-              <span>{formatItemDate(dates.release_date)}</span>
+              <span>{format_date(dates.release_date)}</span>
             </div>
             <div
               className="library-item-menu-date"
               title={dates.create_date.toISOString()}
             >
               <span>创建时间</span>
-              <span>{formatItemDate(dates.create_date)}</span>
+              <span>{format_date(dates.create_date)}</span>
             </div>
             <div
               className="library-item-menu-date"
               title={dates.update_date.toISOString()}
             >
               <span>更新时间</span>
-              <span>{formatItemDate(dates.update_date)}</span>
+              <span>{format_date(dates.update_date)}</span>
             </div>
           </div>
         )

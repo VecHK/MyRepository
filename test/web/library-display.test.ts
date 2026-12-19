@@ -3,6 +3,7 @@ import { tagID } from '../../src/server/core/Tag'
 import {
   getChildrenCount,
   formatItemDate,
+  formatItemDateTime,
   getReadingState,
   getUnreadTagLabel,
   hasMediaTypeTag,
@@ -44,6 +45,12 @@ test('invalid last read positions are treated as new', () => {
 test('item dates use a stable YYYY-MM-DD format', () => {
   expect(formatItemDate(new Date('2026-12-12T11:00:00+08:00'))).toBe('2026-12-12')
   expect(formatItemDate(null)).toBe('未设置')
+})
+
+test('item date-times include seconds', () => {
+  expect(formatItemDateTime(new Date('2026-12-12T11:00:00+08:00')))
+    .toBe('2026-12-12 03:00:00')
+  expect(formatItemDateTime(null)).toBe('未设置')
 })
 
 test('children count reads the original child array', () => {

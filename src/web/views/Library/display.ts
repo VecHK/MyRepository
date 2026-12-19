@@ -7,6 +7,7 @@ import {
 } from '../../components/MangaViewer/last-read'
 
 const ISO_DATE_LENGTH = 10
+const ISO_DATE_TIME_LENGTH = 19
 const PERCENT_MAX = 100
 
 export type ReadingState =
@@ -22,6 +23,12 @@ export function getChildrenCount(item: Item): number {
 
 export function formatItemDate(date: Date | null): string {
   return date === null ? '未设置' : date.toISOString().slice(0, ISO_DATE_LENGTH)
+}
+
+export function formatItemDateTime(date: Date | null): string {
+  return date === null
+    ? '未设置'
+    : date.toISOString().slice(0, ISO_DATE_TIME_LENGTH).replace('T', ' ')
 }
 
 export function hasMediaTypeTag(

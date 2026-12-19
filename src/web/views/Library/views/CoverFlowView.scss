@@ -5,7 +5,8 @@
   box-sizing: border-box;
   height: calc(100vh - var(--top-bar-height) - var(--safe-area-top) - var(--safe-area-bottom));
   min-height: 600px;
-  column-gap: 16px;
+  --coverflow-gutter: 24px;
+  column-gap: 0;
 }
 
 .coverflow-stage {
@@ -48,6 +49,8 @@
   grid-column: 1;
   grid-row: 2;
   min-width: 0;
+  width: calc(100% + var(--side-bar-width) + var(--coverflow-gutter));
+  margin-left: calc(-1 * (var(--side-bar-width) + var(--coverflow-gutter)));
   padding-top: 4px;
 }
 
@@ -57,12 +60,16 @@
   gap: 10px;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 8px 10px;
+  padding: 8px var(--coverflow-gutter) 10px calc(var(--side-bar-width) + var(--coverflow-gutter));
   overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+  overflow-y: hidden;
+  scrollbar-width: none;
   overscroll-behavior-x: contain;
   scroll-behavior: smooth;
+}
+
+.coverflow-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .coverflow-strip-item {
@@ -103,7 +110,7 @@
   grid-row: 1 / span 2;
   box-sizing: border-box;
   min-height: 0;
-  padding: 20px 16px 24px;
+  padding-left: 8px;
   border-left: 1px solid rgba(0, 0, 0, 0.09);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -122,13 +129,26 @@
   position: relative;
   box-sizing: border-box;
   min-width: 0;
-  margin-bottom: 16px;
+  padding: 9px;
   border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 1px;
 }
 
 .coverflow-tag-editor-slot .sidebar-tag-stickers.is-embedded {
-  padding: 9px 8px;
+  padding: 0;
+}
+
+.coverflow-sidebar .library-item-menu-dates {
+  padding: 8px 10px;
+}
+
+.coverflow-sidebar .library-quick-tag-dots {
+  justify-content: center;
+  padding: 8px 10px;
+}
+
+.coverflow-sidebar .library-quick-tags .library-quick-tag-hint {
+  padding: 0 10px 8px;
 }
 
 .coverflow-sidebar-menu.library-item-menu {
@@ -165,5 +185,11 @@
     border-top: 1px solid rgba(0, 0, 0, 0.09);
     border-left: 0;
     overflow: visible;
+  }
+}
+
+@media (max-width: 700px) {
+  .coverflow-view {
+    --coverflow-gutter: 12px;
   }
 }
