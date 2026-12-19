@@ -117,7 +117,7 @@
 }
 
 .coverflow-sidebar-title {
-  margin: 0 0 12px;
+  margin: 0;
   color: #222;
   font-size: 18px;
   font-weight: 600;
@@ -138,12 +138,24 @@
   padding: 0;
 }
 
+.coverflow-sidebar .library-item-menu-divider {
+  margin: 12px 0;
+}
+
 .coverflow-sidebar .library-item-menu-dates {
-  padding: 8px 10px;
+  margin-top: 0;
+  padding: 0 10px;
+  border-top: 0;
+  border-bottom: 0;
+}
+
+.coverflow-sidebar .library-quick-tags {
+  margin: 0;
+  border: 0;
 }
 
 .coverflow-sidebar .library-quick-tag-dots {
-  justify-content: center;
+  justify-content: flex-start;
   padding: 8px 10px;
 }
 

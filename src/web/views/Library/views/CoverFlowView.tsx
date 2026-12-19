@@ -167,6 +167,7 @@ export default function CoverFlowView({
       {!preview_mode && (
         <aside className="coverflow-sidebar" aria-label="当前项目">
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
+          <hr className="library-item-menu-divider" />
           <ItemMenu
             key={active_item.id}
             variant="sidebar"

@@ -305,9 +305,45 @@ export default function ItemMenu({
 
   const format_date = variant === 'sidebar' ? formatItemDateTime : formatItemDate
 
+  const dates_content = dates === undefined
+    ? null
+    : (
+      <div className="library-item-menu-dates">
+        <div
+          className="library-item-menu-date"
+          title={dates.release_date?.toISOString()}
+        >
+          <span>发布时间</span>
+          <span>{format_date(dates.release_date)}</span>
+        </div>
+        <div
+          className="library-item-menu-date"
+          title={dates.create_date.toISOString()}
+        >
+          <span>创建时间</span>
+          <span>{format_date(dates.create_date)}</span>
+        </div>
+        <div
+          className="library-item-menu-date"
+          title={dates.update_date.toISOString()}
+        >
+          <span>更新时间</span>
+          <span>{format_date(dates.update_date)}</span>
+        </div>
+      </div>
+    )
+
   const menu_content = (
     <>
       {variant !== 'sidebar' && quick_tag_menu}
+      {variant !== 'sidebar' && quick_tags.length > 0 && (
+        <hr className="library-item-menu-divider" />
+      )}
+      {variant === 'sidebar' && dates_content}
+      {variant === 'sidebar' && dates !== undefined && (
+        <hr className="library-item-menu-divider" />
+      )}
+      <div className="library-item-menu-actions" role="group" aria-label="项目操作">
       <button
         type="button"
         role="menuitem"
@@ -395,33 +431,14 @@ export default function ItemMenu({
           on_delete()
         }}
       >删除</button>
-      {
-        dates !== undefined && (
-          <div className="library-item-menu-dates">
-            <div
-              className="library-item-menu-date"
-              title={dates.release_date?.toISOString()}
-            >
-              <span>发布时间</span>
-              <span>{format_date(dates.release_date)}</span>
-            </div>
-            <div
-              className="library-item-menu-date"
-              title={dates.create_date.toISOString()}
-            >
-              <span>创建时间</span>
-              <span>{format_date(dates.create_date)}</span>
-            </div>
-            <div
-              className="library-item-menu-date"
-              title={dates.update_date.toISOString()}
-            >
-              <span>更新时间</span>
-              <span>{format_date(dates.update_date)}</span>
-            </div>
-          </div>
-        )
-      }
+      </div>
+      {variant !== 'sidebar' && dates !== undefined && (
+        <hr className="library-item-menu-divider" />
+      )}
+      {variant !== 'sidebar' && dates_content}
+      {variant === 'sidebar' && quick_tags.length > 0 && (
+        <hr className="library-item-menu-divider" />
+      )}
       {variant === 'sidebar' && quick_tag_menu}
     </>
   )
@@ -449,7 +466,7 @@ export default function ItemMenu({
   return createPortal(
     <>
       <div
-        className="library-item-menu"
+        className="library-item-menu library-item-menu--popup"
         ref={menu_ref}
         style={menu_style}
         role="menu"
