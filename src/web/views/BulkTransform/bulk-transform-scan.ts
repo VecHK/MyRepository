@@ -12,11 +12,16 @@ export async function scan_bulk_transform_ids({
   steps,
   is_cancelled,
   on_progress,
+  on_page,
 }: {
   filter_groups: readonly FilterGroup[]
   steps?: readonly BulkTagStep[]
   is_cancelled: () => boolean
   on_progress?: (seen_count: number) => void
+  on_page?: (
+    page_ids: readonly ItemID[],
+    matched_ids: readonly ItemID[],
+  ) => void
 }): Promise<ItemID[]> {
   const ids: ItemID[] = []
   let after_id: ItemID | undefined
@@ -35,6 +40,7 @@ export async function scan_bulk_transform_ids({
     }
 
     ids.push(...page)
+    on_page?.(page, ids)
     on_progress?.(ids.length)
 
     if (page.length < BULK_TRANSFORM_SCAN_PAGE_SIZE) {
@@ -50,14 +56,9 @@ export async function scan_bulk_transform_ids({
   return ids
 }
 
-export async function load_bulk_transform_preview(
-  filter_groups: readonly FilterGroup[],
+export async function load_bulk_transform_items_by_ids(
+  ids: readonly ItemID[],
 ): Promise<Item[]> {
-  const raw_items = await requestAction('listingItemAdvanced', {
-    sort_by: 'id',
-    desc: false,
-    limit: BULK_TRANSFORM_PREVIEW_LIMIT,
-    filter_groups: [...filter_groups],
-  })
+  const raw_items = await requestAction('getItems', [...ids])
   return parseRawItems(raw_items as unknown as Item_raw[])
 }

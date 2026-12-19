@@ -30,7 +30,8 @@ import {
   type BulkTransformResult,
 } from './bulk-transform'
 import {
-  load_bulk_transform_preview,
+  BULK_TRANSFORM_PREVIEW_LIMIT,
+  load_bulk_transform_items_by_ids,
   scan_bulk_transform_ids,
 } from './bulk-transform-scan'
 import './index.scss'
@@ -308,6 +309,8 @@ export default function BulkTransformView({
   const [match_count, set_match_count] = useState(0)
   const [matches_loading, setMatches_loading] = useState(false)
   const [matches_error, setMatches_error] = useState<string | null>(null)
+  const matched_ids_ref = useRef<readonly ItemID[]>([])
+  const [first_fetched_ids, set_first_fetched_ids] = useState<ItemID[]>([])
   const [planned_count, set_planned_count] = useState<number | null>(null)
   const [plan_loading, set_plan_loading] = useState(false)
   const [plan_error, set_plan_error] = useState<string | null>(null)
@@ -325,6 +328,8 @@ export default function BulkTransformView({
       set_match_count(0)
       setMatches_loading(false)
       setMatches_error(null)
+      matched_ids_ref.current = []
+      set_first_fetched_ids([])
       set_preview_items([])
       return
     }
@@ -332,14 +337,23 @@ export default function BulkTransformView({
     set_match_count(0)
     setMatches_loading(true)
     setMatches_error(null)
+    matched_ids_ref.current = []
+    set_first_fetched_ids([])
     set_preview_items([])
+    let has_first_page = false
     const timer = window.setTimeout(() => {
       void scan_bulk_transform_ids({
         filter_groups: candidate_filter_groups,
         is_cancelled: () => cancelled,
-        on_progress: (count) => {
-          if (!cancelled) {
-            set_match_count(count)
+        on_page: (page_ids, matched_ids) => {
+          if (cancelled) {
+            return
+          }
+          matched_ids_ref.current = matched_ids
+          set_match_count(matched_ids.length)
+          if (!has_first_page) {
+            has_first_page = true
+            set_first_fetched_ids([...page_ids])
           }
         },
       }).then(ids => {
@@ -356,19 +370,6 @@ export default function BulkTransformView({
         setMatches_error(error_message(error))
         setMatches_loading(false)
       })
-      void load_bulk_transform_preview(candidate_filter_groups)
-        .then(items => {
-          if (cancelled) {
-            return
-          }
-          set_preview_items(items)
-        })
-        .catch(error => {
-          if (cancelled) {
-            return
-          }
-          console.error('加载批量转换预览项失败', error)
-        })
     }, 250)
 
     return () => {
@@ -376,6 +377,34 @@ export default function BulkTransformView({
       window.clearTimeout(timer)
     }
   }, [candidate_filter_groups, has_filter, reload_key])
+
+  const preview_ids = useMemo(() => (
+    first_fetched_ids.slice(0, BULK_TRANSFORM_PREVIEW_LIMIT)
+  ), [first_fetched_ids])
+
+  useEffect(() => {
+    let cancelled = false
+    if (preview_ids.length === 0) {
+      set_preview_items([])
+      return
+    }
+    void load_bulk_transform_items_by_ids(preview_ids)
+      .then(items => {
+        if (cancelled) {
+          return
+        }
+        set_preview_items(items)
+      })
+      .catch(error => {
+        if (cancelled) {
+          return
+        }
+        console.error('加载批量转换预览项失败', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [preview_ids])
 
   useEffect(() => {
     const valid_ids = new Set(preview_items.map(item => item.id))
