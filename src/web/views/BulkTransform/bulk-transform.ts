@@ -49,7 +49,7 @@ export type BulkTransformRequest = (
 
 export const BULK_TRANSFORM_UNLOCK_EVERY = 20000
 export const BULK_TRANSFORM_RELOCK_DELAY_MS = 5000
-export const BULK_TRANSFORM_CONCURRENCY_TICKS = [1, 2, 3, 4, 5, 6, 7, 8] as const
+export const BULK_TRANSFORM_CONCURRENCY_TICKS = [1, 2, 4, 8, 16, 32, 64, 128] as const
 const BULK_TRANSFORM_WAIT_SLICE_MS = 200
 const BULK_TRANSFORM_DEFAULT_CHUNK_SIZE = 1000
 

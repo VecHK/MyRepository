@@ -4,6 +4,7 @@ import { parseRawItems } from 'server/core/Item'
 import type { Item, ItemID, Item_raw } from 'server/core/Item'
 import type { Tag, TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
+import TabularNumber from 'web/components/TabularNumber'
 import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'
 import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
 import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
@@ -799,8 +800,12 @@ export default function BulkTransformView({
                   : matches_error !== null
                     ? `匹配项加载失败：${matches_error}`
                     : matches_loading
-                      ? `正在查找匹配项… 已找到 ${match_count} 个 item`
-                      : `匹配 ${match_count} 个 item`}
+                      ? (
+                        <>正在查找匹配项… 已找到 <TabularNumber value={match_count} /> 个 item</>
+                      )
+                      : (
+                        <>匹配 <TabularNumber value={match_count} /> 个 item</>
+                      )}
               </div>
               <p className="bulk-transform-filter-scope-note">
                 批量转换只使用本页筛选器，不受侧边栏内容策略影响。
@@ -906,23 +911,25 @@ export default function BulkTransformView({
                   </div>
                   {progress === null
                     ? <p>正在锁定存储库…</p>
-                    : progress.phase === 'waiting'
-                      ? (
-                        <p>
-                          本批已解锁。等待 {BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定并继续…
+                    : (
+                      <>
+                        {progress.phase === 'waiting' && (
+                          <p>
+                            本批已解锁。等待 <TabularNumber value={BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} /> 秒后重新锁定并继续…
+                          </p>
+                        )}
+                        <p className="bulk-transform-count-grid">
+                          <span className="bulk-transform-count-label">计划处理</span>
+                          <span><TabularNumber value={progress.planned} /> Items</span>
+                          <span className="bulk-transform-count-label">已处理</span>
+                          <span><TabularNumber value={progress.processed} /> Items</span>
+                          <span className="bulk-transform-count-label">失败</span>
+                          <span><TabularNumber value={progress.failed} /> Items</span>
+                          <span className="bulk-transform-count-label">重新锁定</span>
+                          <span><TabularNumber value={progress.relocks} /> 次</span>
                         </p>
-                      )
-                      : (
-                        <p>
-                          已处理 {progress.processed} / {progress.planned}，
-                          更新 {progress.updated}，失败 {progress.failed}
-                        </p>
-                      )}
-                  {progress !== null && (
-                    <div className="bulk-transform-progress-meta">
-                      计划修改 {progress.planned}，跳过 {progress.skipped}，已重新锁定 {progress.relocks} 次
-                    </div>
-                  )}
+                      </>
+                    )}
                   <button
                     type="button"
                     className="bulk-transform-stop"
@@ -937,9 +944,17 @@ export default function BulkTransformView({
                     className={`bulk-transform-result ${result.stopped ? 'is-stopped' : ''}`}
                     role="status"
                   >
-                    <strong>{result.stopped ? '已停止' : '批量转换完成'}</strong>
-                    {' '}
-                    已更新 {result.updated}，跳过 {result.skipped}，失败 {result.failed}。
+                    <strong className="bulk-transform-result-title">
+                      {result.stopped ? '已停止' : '批量转换完成'}
+                    </strong>
+                    <div className="bulk-transform-count-grid">
+                      <span className="bulk-transform-count-label">已更新</span>
+                      <span><TabularNumber value={result.updated} /></span>
+                      <span className="bulk-transform-count-label">跳过</span>
+                      <span><TabularNumber value={result.skipped} /></span>
+                      <span className="bulk-transform-count-label">失败</span>
+                      <span><TabularNumber value={result.failed} /></span>
+                    </div>
                     {result.failed > 0 && (
                       <div>
                         失败 item：{result.failed_item_ids.join(', ')}
@@ -973,19 +988,24 @@ export default function BulkTransformView({
                     : !has_filter
                       ? '当前没有可处理的 item。'
                       : matches_loading
-                        ? `正在查找匹配项… 已找到 ${match_count} 个 item`
+                        ? (
+                          <>正在查找匹配项… 已找到 <TabularNumber value={match_count} /> 个 item</>
+                        )
                         : plan_error !== null
                           ? `计算将修改数量失败：${plan_error}`
                           : plan_loading
-                            ? `正在计算将修改的 item… 已找到 ${planned_count ?? 0} 个`
+                            ? (
+                              <>正在计算将修改的 item… 已找到 <TabularNumber value={planned_count ?? 0} /> 个</>
+                            )
                             : planned_count === null
                               ? '正在准备计算将修改的 item…'
                               : match_count === 0
                                 ? '当前没有可处理的 item。'
                                 : planned_count === 0
                                   ? '当前步骤不会改变任何匹配项。'
-                                  : `将改动 ${planned_count} 个 Item； ` +
-                                    `其余 ${Math.max(0, match_count - planned_count)} 个则不会修改。`}
+                                  : (
+                                    <>将改动 <TabularNumber value={planned_count} /> 个 Item； 其余 <TabularNumber value={Math.max(0, match_count - planned_count)} /> 个则不会修改。</>
+                                  )}
               </div>
             )}
           </section>
