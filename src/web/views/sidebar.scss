@@ -442,6 +442,12 @@
   bottom: auto;
 }
 
+.sidebar-tag-add-popover.is-left {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+}
+
 .sidebar-selection-floating.is-anchored .sidebar-tag-add-popover {
   right: 10px;
   left: 10px;

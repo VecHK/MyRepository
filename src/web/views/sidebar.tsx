@@ -141,8 +141,13 @@ export function SelectedItemsTagEditor({
   const [selected_options, setSelectedOptions] = useState<SidebarTagOption[]>([])
   const [adding, setAdding] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
-  const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
+  const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | 'left' | null>(null)
   const [add_popover_max_height, setAddPopoverMaxHeight] = useState<number | null>(null)
+  const [add_popover_left_position, setAddPopoverLeftPosition] = useState<{
+    left: number
+    top: number
+    width: number
+  } | null>(null)
   const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
   const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
@@ -409,6 +414,7 @@ export function SelectedItemsTagEditor({
     if (!adding) {
       setAddPopoverPlacement(null)
       setAddPopoverMaxHeight(null)
+      setAddPopoverLeftPosition(null)
       return
     }
     const region = add_region_ref.current
@@ -434,6 +440,11 @@ export function SelectedItemsTagEditor({
         0,
       )
       const visible_bottom = Math.min(view_rect?.bottom ?? window.innerHeight, window.innerHeight)
+      const visible_left = Math.max(view_rect?.left ?? 0, 0)
+      const visible_right = Math.min(
+        view_rect?.right ?? window.innerWidth,
+        window.innerWidth,
+      )
       const region_rect = (
         sticker_list_ref.current ?? region
       ).getBoundingClientRect()
@@ -441,7 +452,58 @@ export function SelectedItemsTagEditor({
       const above_space = region_rect.top - visible_top
       const below_space = visible_bottom - region_rect.bottom
       let max_height: number | null = null
-      const placement: 'above' | 'below' = (
+      let placement: 'above' | 'below' | 'left' | null = null
+      let left_position: {
+        left: number
+        top: number
+        width: number
+      } | null = null
+      const coverflow_sidebar = region.closest<HTMLElement>('.coverflow-sidebar')
+      const add_trigger = region.querySelector<HTMLElement>('.sidebar-tag-add-trigger')
+      if (coverflow_sidebar !== null && add_trigger !== null) {
+        const sidebar_rect = coverflow_sidebar.getBoundingClientRect()
+        const trigger_rect = add_trigger.getBoundingClientRect()
+        const panel_width = popover.getBoundingClientRect().width
+        const position = computePopoverPosition({
+          trigger: {
+            top: trigger_rect.top - visible_top,
+            bottom: trigger_rect.bottom - visible_top,
+            left: sidebar_rect.left - visible_left,
+            right: sidebar_rect.left - visible_left,
+            width: 0,
+            height: trigger_rect.height,
+          },
+          panel: {
+            top: 0,
+            bottom: popover_height,
+            left: 0,
+            right: panel_width,
+            width: panel_width,
+            height: popover_height,
+          },
+          viewport: {
+            width: Math.max(0, visible_right - visible_left),
+            height: Math.max(0, visible_bottom - visible_top),
+          },
+          preferred_side: 'left',
+          margin: 0,
+          gap: 0,
+        })
+        if (position.side === 'left') {
+          placement = 'left'
+          left_position = {
+            left: visible_left + position.left,
+            top: visible_top + position.top,
+            width: panel_width,
+          }
+          max_height = Math.max(
+            TAG_ADD_POPOVER_MIN_HEIGHT_PX,
+            Math.floor(visible_bottom - visible_top),
+          )
+        }
+      }
+      if (placement === null) {
+        placement = (
         above_space >= popover_height + TAG_ADD_POPOVER_GAP_PX
           ? 'above'
           : below_space >= popover_height + TAG_ADD_POPOVER_GAP_PX
@@ -455,9 +517,22 @@ export function SelectedItemsTagEditor({
               )
               return above_space >= below_space ? 'above' : 'below'
             })()
-      )
+        )
+      }
       setAddPopoverPlacement(current => current === placement ? current : placement)
       setAddPopoverMaxHeight(current => current === max_height ? current : max_height)
+      setAddPopoverLeftPosition(current => (
+        current === left_position
+        || (
+          current !== null
+          && left_position !== null
+          && current.left === left_position.left
+          && current.top === left_position.top
+          && current.width === left_position.width
+        )
+          ? current
+          : left_position
+      ))
     }
     update_add_popover_placement()
     window.addEventListener('resize', update_add_popover_placement)
@@ -479,9 +554,16 @@ export function SelectedItemsTagEditor({
       return
     }
     function on_pointer_down(event: PointerEvent) {
+      const target = event.target
       if (
-        add_region_ref.current?.contains(event.target as Node)
-        || add_popover_ref.current?.contains(event.target as Node)
+        target instanceof Element
+        && (
+          add_popover_ref.current?.contains(target)
+          || (
+            sticker_list_ref.current?.contains(target)
+            && target.closest('.sidebar-tag-sticker, .sidebar-tag-add-trigger') !== null
+          )
+        )
       ) {
         return
       }
@@ -505,6 +587,7 @@ export function SelectedItemsTagEditor({
     setAdding(false)
     setAddPopoverPlacement(null)
     setAddPopoverMaxHeight(null)
+    setAddPopoverLeftPosition(null)
   }
 
   async function apply_options(next_options: SidebarTagOption[]) {
@@ -614,6 +697,7 @@ export function SelectedItemsTagEditor({
     } else {
       setAddPopoverPlacement(null)
       setAddPopoverMaxHeight(null)
+      setAddPopoverLeftPosition(null)
       setAdding(true)
     }
   }
@@ -784,10 +868,15 @@ export function SelectedItemsTagEditor({
                     ? 'is-measuring'
                     : add_popover_placement === 'below'
                       ? 'is-below'
+                      : add_popover_placement === 'left'
+                        ? 'is-left'
                       : '',
                 ].filter(Boolean).join(' ')}
-                style={add_popover_max_height === null ? undefined : {
-                  maxHeight: `${add_popover_max_height}px`,
+                style={{
+                  ...(add_popover_left_position ?? {}),
+                  ...(add_popover_max_height === null ? {} : {
+                    maxHeight: `${add_popover_max_height}px`,
+                  }),
                 }}
                 role="dialog"
                 aria-label="添加标签"
