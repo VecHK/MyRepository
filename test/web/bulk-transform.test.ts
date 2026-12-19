@@ -4,6 +4,7 @@ import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
   apply_bulk_tag_steps,
   describe_bulk_step,
+  format_bulk_replace_missing_source_behavior,
   get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
@@ -106,7 +107,7 @@ test('describes the missing-source replacement behavior in the confirm summary',
     from: tag_b,
     to: tag_d,
     when_source_missing: 'append_target',
-  })).toContain('当无法找到「tag/b」时，要追加 target tag')
+  })).toContain('当无法找到「tag/b」时，要追加「tag/d」')
   expect(describe_bulk_step({
     id: 1,
     kind: 'replace',
@@ -114,6 +115,15 @@ test('describes the missing-source replacement behavior in the confirm summary',
     to: tag_d,
     when_source_missing: 'do_nothing',
   })).toContain('当无法找到「tag/b」时，要什么都不做')
+})
+
+test('missing-source behavior uses the target tag name with a 目标标签 fallback', () => {
+  expect(format_bulk_replace_missing_source_behavior('append_target', null))
+    .toBe('追加「目标标签」')
+  expect(format_bulk_replace_missing_source_behavior('append_target', 'tag/d'))
+    .toBe('追加「tag/d」')
+  expect(format_bulk_replace_missing_source_behavior('do_nothing', null))
+    .toBe('什么都不做')
 })
 
 test('append is idempotent, replace rejects identical tags, and steps have order', () => {

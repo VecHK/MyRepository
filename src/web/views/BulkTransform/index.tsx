@@ -20,6 +20,7 @@ import {
   BULK_TRANSFORM_RELOCK_DELAY_MS,
   BULK_TRANSFORM_UNLOCK_EVERY,
   describe_bulk_step,
+  format_bulk_replace_missing_source_behavior,
   get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
@@ -55,12 +56,9 @@ const BULK_STEP_KIND_OPTIONS: ReadonlyArray<{
   { value: 'replace', label: '替换标签' },
 ]
 
-const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<{
-  value: BulkReplaceMissingSourceBehavior
-  label: string
-}> = [
-  { value: 'append_target', label: '追加 target tag' },
-  { value: 'do_nothing', label: '什么都不做' },
+const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<BulkReplaceMissingSourceBehavior> = [
+  'append_target',
+  'do_nothing',
 ]
 
 function create_step_draft(id: number, kind: BulkStepKind): BulkStepDraft {
@@ -270,9 +268,12 @@ function BulkStepRow({
                 on_change({ ...step, when_source_missing: value })
               }}
             >
-              {BULK_REPLACE_MISSING_SOURCE_OPTIONS.map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+              {BULK_REPLACE_MISSING_SOURCE_OPTIONS.map(behavior => (
+                <option key={behavior} value={behavior}>
+                  {format_bulk_replace_missing_source_behavior(
+                    behavior,
+                    step.to?.name ?? null,
+                  )}
                 </option>
               ))}
             </select>

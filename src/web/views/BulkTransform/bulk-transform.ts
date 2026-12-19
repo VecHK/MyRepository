@@ -3,6 +3,16 @@ import type { Tag, TagID } from 'server/core/Tag'
 
 export type BulkReplaceMissingSourceBehavior = 'append_target' | 'do_nothing'
 
+export function format_bulk_replace_missing_source_behavior(
+  behavior: BulkReplaceMissingSourceBehavior,
+  target_tag_name: string | null,
+): string {
+  if (behavior === 'do_nothing') {
+    return '什么都不做'
+  }
+  return `追加「${target_tag_name ?? '目标标签'}」`
+}
+
 export type BulkTagStep =
   | { id: number; kind: 'remove'; tag: Tag }
   | { id: number; kind: 'append'; tag: Tag }
@@ -91,9 +101,10 @@ export function describe_bulk_step(step: BulkTagStep): string {
   if (step.kind === 'append') {
     return `追加「${step.tag.name}」`
   }
-  const behavior = step.when_source_missing === 'append_target'
-    ? '追加 target tag'
-    : '什么都不做'
+  const behavior = format_bulk_replace_missing_source_behavior(
+    step.when_source_missing,
+    step.to.name,
+  )
   return `「${step.from.name}」替换为「${step.to.name}」` +
     `（当无法找到「${step.from.name}」时，要${behavior}）`
 }
