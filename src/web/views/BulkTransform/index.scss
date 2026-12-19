@@ -283,7 +283,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin: 14px 0;
+  margin: 32px 0 14px;
   padding: 0;
   list-style: none;
 }
@@ -522,7 +522,7 @@
 }
 
 .bulk-transform-result {
-  margin-top: 28px;
+  margin-top: 32px;
   padding: 9px 11px;
   border: 1px solid #acd7c5;
   border-radius: 8px;
@@ -565,7 +565,7 @@
 }
 
 .bulk-transform-run {
-  margin-top: 28px;
+  margin-top: 32px;
   border-color: hsl(220, 55%, 58%);
   background: linear-gradient(
     to bottom,
