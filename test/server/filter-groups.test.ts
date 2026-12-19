@@ -1,5 +1,9 @@
 import type { Item } from '../../src/server/core/Item'
-import { ItemFilterCond, type FilterGroup } from '../../src/server/core/ItemPool'
+import {
+  ItemFilterCond,
+  type FilterGroup,
+  type TagMatchCountMode,
+} from '../../src/server/core/ItemPool'
 import { constructTag, tagID, type TagID } from '../../src/server/core/Tag'
 import { createTagPool } from '../../src/server/core/TagPool'
 import { compileFilterGroups } from '../../src/server/core/filter-groups'
@@ -100,4 +104,56 @@ test('keeps other rules and does not mutate the original groups', () => {
   expect(compiled[0].rules[1]).toBe(title_rule)
   expect(original[0].rules[0]).toMatchObject({ name: '__tagname_equal', input: 'type/manga' })
   expect(compiled[0].rules[0]).toMatchObject({ name: '__custom_predicate' })
+})
+
+test('tag_match_count matches the number of selected tags present', () => {
+  const selected = [MANGA, TBR_10]
+  const cases = [
+    { tags: [], all: false, none: true, exactly_one: false, any: false },
+    { tags: [MANGA], all: false, none: false, exactly_one: true, any: true },
+    { tags: [TBR_10], all: false, none: false, exactly_one: true, any: true },
+    { tags: [MANGA, TBR_10], all: true, none: false, exactly_one: false, any: true },
+    { tags: [MANGA, TBR_50], all: false, none: false, exactly_one: true, any: true },
+  ] as const
+
+  for (const { tags, ...expected } of cases) {
+    for (const mode of ['all', 'none', 'exactly_one', 'any'] as const) {
+      const group: FilterGroup = {
+        invert: false,
+        logic: 'and',
+        rules: [{
+          name: 'tag_match_count',
+          input: { tags: [...selected], mode: mode as TagMatchCountMode },
+          logic: 'and',
+          invert: false,
+        }],
+      }
+      expect(ItemFilterCond(compileFilterGroups([group], tag_pool))(item(...tags))).toBe(
+        expected[mode],
+      )
+    }
+  }
+})
+
+test('tag_match_count is compiled once with a reused tag set and counts duplicate ids once', () => {
+  const group: FilterGroup = {
+    invert: false,
+    logic: 'and',
+    rules: [{
+      name: 'tag_match_count',
+      input: { tags: [MANGA, TBR_10, MANGA], mode: 'all' },
+      logic: 'and',
+      invert: false,
+    }],
+  }
+  const compiled = compileFilterGroups([group], tag_pool)
+  const match = ItemFilterCond(compiled)
+  const uncompiled_match = ItemFilterCond([group])
+
+  expect(compiled[0].rules[0]).toMatchObject({ name: '__custom_predicate' })
+  expect(match(item(MANGA, TBR_10))).toBe(true)
+  expect(match(item(MANGA))).toBe(false)
+  expect(match(item())).toBe(false)
+  expect(uncompiled_match(item(MANGA, TBR_10))).toBe(true)
+  expect(uncompiled_match(item(MANGA))).toBe(false)
 })

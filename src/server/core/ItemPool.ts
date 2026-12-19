@@ -562,6 +562,13 @@ export type ChildCountFilterInput = {
   value: number
 }
 
+export type TagMatchCountMode = 'all' | 'none' | 'exactly_one' | 'any'
+
+export type TagMatchCountFilterInput = {
+  tags: TagID[]
+  mode: TagMatchCountMode
+}
+
 export type AttributeObjectMatch = {
   [key: string]: string | number | boolean | null | AttributeObjectMatch
 }
@@ -580,6 +587,7 @@ export type FilterRule =
   DefineFilterRule<'parent', null | ItemID> |
   DefineFilterRule<'has_tag', TagID> |
   DefineFilterRule<'empty_tag', null> |
+  DefineFilterRule<'tag_match_count', TagMatchCountFilterInput> |
   DefineFilterRule<'empty_release_date', null> |
   DefineFilterRule<'attribute_equal', {
     name: AttributeFieldName,
@@ -715,6 +723,12 @@ function rulePredicate(rule: FilterRule, item: Item): boolean {
     return item.tags.includes(rule.input)
   } else if (rule.name === 'empty_tag') {
     return item.tags.length === 0
+  } else if (rule.name === 'tag_match_count') {
+    return matchesTagMatchCount(
+      item.tags,
+      new Set(rule.input.tags),
+      rule.input.mode,
+    )
   } else if (rule.name === 'empty_release_date') {
     return item.release_date === null
   } else if (rule.name === 'attribute_equal') {
@@ -769,6 +783,32 @@ function rulePredicate(rule: FilterRule, item: Item): boolean {
   } else {
     throw new Error(`unknown filter rule: ${JSON.stringify(rule)}`)
   }
+}
+
+export function matchesTagMatchCount(
+  item_tags: readonly TagID[],
+  selected_tags: ReadonlySet<TagID>,
+  mode: TagMatchCountMode,
+): boolean {
+  let match_count = 0
+  for (const tag_id of item_tags) {
+    if (selected_tags.has(tag_id)) {
+      match_count += 1
+    }
+  }
+  if (mode === 'all') {
+    return match_count === selected_tags.size
+  }
+  if (mode === 'none') {
+    return match_count === 0
+  }
+  if (mode === 'exactly_one') {
+    return match_count === 1
+  }
+  if (mode === 'any') {
+    return match_count > 0
+  }
+  return false
 }
 
 function groupPredicate(filter_group: FilterGroup, item: Item): boolean {

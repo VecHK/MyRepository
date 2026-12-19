@@ -6,6 +6,7 @@ import type {
   FilterRule,
   FilterRuleLogic,
   ItemDateField,
+  TagMatchCountMode,
 } from '../../../server/core/ItemPool'
 
 type DefineClientFilterValue<Input, Extra extends object = {}> = {
@@ -20,7 +21,7 @@ type DefineClientFilterRule<Type, Input, Extra extends object = {}> = {
   init_value: DefineClientFilterValue<Input, Extra>
 }
 
-export const TAG_FILTER_QUANTIFIERS = ['any', 'none', 'every'] as const
+export const TAG_FILTER_QUANTIFIERS = ['every', 'any', 'none'] as const
 export type TagFilterQuantifier = typeof TAG_FILTER_QUANTIFIERS[number]
 export type TagFilterOperator =
   | 'is'
@@ -35,7 +36,23 @@ export const TAG_FILTER_OPERATORS: ReadonlyArray<TagFilterOperator> = [
   'is_not_empty',
 ]
 
+export const TAG_FILTER_MEANINGS = [
+  'no_tags',
+  'has_any_tag',
+  'all_selected',
+  'none_selected',
+  'exactly_one_selected',
+  'any_selected',
+] as const
+export type TagFilterMeaning = typeof TAG_FILTER_MEANINGS[number]
+export const LEGACY_TAG_FILTER_MEANING = 'legacy_not_all' as const
+export type TagFilterMeaningChoice =
+  | TagFilterMeaning
+  | typeof LEGACY_TAG_FILTER_MEANING
+export const DEFAULT_TAG_FILTER_MEANING: TagFilterMeaning = 'all_selected'
+
 type TagFilterExtras = {
+  meaning?: TagFilterMeaning
   quantifier?: TagFilterQuantifier
   operator?: TagFilterOperator
 }
@@ -148,6 +165,83 @@ export function getTagFilterSettings(value: {
     : { quantifier: 'every', operator: 'is' }
 }
 
+export function isTagFilterMeaning(value: unknown): value is TagFilterMeaning {
+  return (TAG_FILTER_MEANINGS as ReadonlyArray<unknown>).includes(value)
+}
+
+export function getTagFilterMeaning(value: {
+  meaning?: unknown
+  quantifier?: TagFilterQuantifier
+  operator?: TagFilterOperator
+  logic: FilterRuleLogic
+  invert: boolean
+}): TagFilterMeaningChoice {
+  if (isTagFilterMeaning(value.meaning)) {
+    return value.meaning
+  }
+
+  const { quantifier, operator } = getTagFilterSettings(value)
+  if (operator === 'is_empty') {
+    return 'no_tags'
+  }
+  if (operator === 'is_not_empty') {
+    return 'has_any_tag'
+  }
+  if (quantifier === 'any') {
+    return operator === 'is' ? 'any_selected' : 'none_selected'
+  }
+  if (quantifier === 'none') {
+    return operator === 'is' ? 'none_selected' : 'any_selected'
+  }
+  return operator === 'is' ? 'all_selected' : LEGACY_TAG_FILTER_MEANING
+}
+
+export function getTagFilterMeaningLabel(
+  meaning: TagFilterMeaningChoice,
+  tags: readonly TagOption[],
+): string {
+  if (meaning === 'no_tags') {
+    return '无标签'
+  }
+  if (meaning === 'has_any_tag') {
+    return '含有任意标签'
+  }
+  if (meaning === LEGACY_TAG_FILTER_MEANING) {
+    return '至少缺少一个所选标签（旧版）'
+  }
+
+  const names = tags.map(tag => tag.label).join('、')
+  const tag_names = names === '' ? '所选标签' : names
+  if (meaning === 'all_selected') {
+    return `同时含有 ${tag_names}`
+  }
+  if (meaning === 'none_selected') {
+    return `同时不含有 ${tag_names}`
+  }
+  if (meaning === 'exactly_one_selected') {
+    return `${tag_names} 当中有且只有一个`
+  }
+  return `${tag_names} 当中任意一个`
+}
+
+function getTagMatchCountMode(
+  meaning: TagFilterMeaning,
+): TagMatchCountMode | null {
+  if (meaning === 'all_selected') {
+    return 'all'
+  }
+  if (meaning === 'none_selected') {
+    return 'none'
+  }
+  if (meaning === 'exactly_one_selected') {
+    return 'exactly_one'
+  }
+  if (meaning === 'any_selected') {
+    return 'any'
+  }
+  return null
+}
+
 export function getTagFilterRuleShape(
   quantifier: TagFilterQuantifier,
   operator: Exclude<TagFilterOperator, 'is_empty' | 'is_not_empty'>,
@@ -253,6 +347,40 @@ export function buildServerFilterGroups(
       return { type: 'simple', rules: [{ name: 'title', ...value }] }
     }
     if (rule.type === 'has_tag') {
+      if (isTagFilterMeaning(value.meaning)) {
+        const meaning = value.meaning
+        if (meaning === 'no_tags' || meaning === 'has_any_tag') {
+          return {
+            type: 'simple',
+            rules: [{
+              name: 'empty_tag',
+              input: null,
+              logic: 'and',
+              invert: meaning === 'has_any_tag',
+            }],
+          }
+        }
+        if (value.input.length === 0) {
+          return { type: 'simple', rules: [] }
+        }
+        const tags = [...new Set<TagOption['value']>(
+          value.input.map((tag: TagOption) => tag.value),
+        )]
+        const mode = getTagMatchCountMode(meaning)
+        if (tags.length === 0 || mode === null) {
+          return { type: 'simple', rules: [] }
+        }
+        return {
+          type: 'simple',
+          rules: [{
+            name: 'tag_match_count',
+            input: { tags, mode },
+            logic: 'and',
+            invert: false,
+          }],
+        }
+      }
+
       const { quantifier, operator } = getTagFilterSettings(value)
       if (operator === 'is_empty' || operator === 'is_not_empty') {
         return {

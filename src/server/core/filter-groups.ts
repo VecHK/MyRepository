@@ -1,5 +1,5 @@
 import type { Item } from './Item'
-import type { FilterGroup, FilterRule } from './ItemPool'
+import { matchesTagMatchCount, type FilterGroup, type FilterRule } from './ItemPool'
 import { getTagIdByName, searchTag, type TagPool } from './TagPool'
 
 /**
@@ -13,6 +13,18 @@ export function compileFilterGroups(
   return filter_groups.map(group => ({
     ...group,
     rules: group.rules.map((rule): FilterRule => {
+      if (rule.name === 'tag_match_count') {
+        const selected_tags = new Set(rule.input.tags)
+        return {
+          ...rule,
+          name: '__custom_predicate',
+          input: (item: Item) => matchesTagMatchCount(
+            item.tags,
+            selected_tags,
+            rule.input.mode,
+          ),
+        }
+      }
       if (rule.name === '__tagname_contains') {
         const searched_tagids = rule.input.length === 0
           ? []

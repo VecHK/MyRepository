@@ -8,6 +8,7 @@ import { dateTimeLocalToIso, isoToDateTimeLocal } from './date-time-local'
 import TagFilterEditor, { describeTagFilter } from './TagFilterEditor'
 import {
   CHILD_COUNT_OPERATORS,
+  DEFAULT_TAG_FILTER_MEANING,
   buildServerFilterGroups,
   parseChildCountValue,
   type ClientFilterRule,
@@ -55,8 +56,7 @@ export default function useFilterOption(init: {
         input: [],
         logic: 'and',
         invert: false,
-        quantifier: 'any',
-        operator: 'is',
+        meaning: DEFAULT_TAG_FILTER_MEANING,
       }
     }) },
     { text: '标签名匹配', init: () => ({

@@ -14,36 +14,14 @@ import {
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import type { TagOption } from '../sidebar'
 import {
-  TAG_FILTER_OPERATORS,
-  TAG_FILTER_QUANTIFIERS,
-  getTagFilterSettings,
+  LEGACY_TAG_FILTER_MEANING,
+  TAG_FILTER_MEANINGS,
+  getTagFilterMeaning,
+  getTagFilterMeaningLabel,
   type ClientFilterValue,
-  type TagFilterOperator,
-  type TagFilterQuantifier,
+  type TagFilterMeaning,
+  type TagFilterMeaningChoice,
 } from './filter-data'
-
-const QUANTIFIER_LABELS: Record<TagFilterQuantifier, string> = {
-  any: '任意',
-  none: '无',
-  every: '全部',
-}
-
-const OPERATOR_LABELS: Record<TagFilterOperator, string> = {
-  is: '是',
-  is_not: '不是',
-  is_empty: '为空',
-  is_not_empty: '不为空',
-}
-
-const QUANTIFIER_OPTIONS = TAG_FILTER_QUANTIFIERS.map(value => ({
-  value,
-  label: QUANTIFIER_LABELS[value],
-}))
-
-const OPERATOR_OPTIONS = TAG_FILTER_OPERATORS.map(value => ({
-  value,
-  label: OPERATOR_LABELS[value],
-}))
 
 function tag_to_option(tag: Tag): TagOption {
   const color = getTagColor(tag.attributes)
@@ -301,42 +279,15 @@ function TagFilterPicker({
 }
 
 export function describeTagFilter(value: ClientFilterValue<'has_tag'>): string {
-  const { quantifier, operator } = getTagFilterSettings(value)
-  if (operator === 'is_empty') {
-    return '标签为空'
-  }
-  if (operator === 'is_not_empty') {
-    return '标签不为空'
-  }
-  if (value.input.length === 0) {
+  const meaning = getTagFilterMeaning(value)
+  if (
+    meaning !== 'no_tags'
+    && meaning !== 'has_any_tag'
+    && value.input.length === 0
+  ) {
     return '标签：未选择'
   }
-  return `标签 ${QUANTIFIER_LABELS[quantifier]} ${OPERATOR_LABELS[operator]}：${value.input.map(option => option.label).join('、')}`
-}
-
-function describeTagFilterCondition(
-  quantifier: TagFilterQuantifier,
-  operator: TagFilterOperator,
-): string {
-  if (operator === 'is_empty') {
-    return '匹配没有任何标签的项目'
-  }
-  if (operator === 'is_not_empty') {
-    return '匹配至少有一个标签的项目'
-  }
-  if (quantifier === 'any') {
-    return operator === 'is'
-      ? '包含至少一个所选标签'
-      : '不包含任何所选标签'
-  }
-  if (quantifier === 'every') {
-    return operator === 'is'
-      ? '包含所有所选标签'
-      : '至少缺少一个所选标签'
-  }
-  return operator === 'is'
-    ? '不包含任何所选标签'
-    : '包含至少一个所选标签'
+  return `标签：${getTagFilterMeaningLabel(meaning, value.input)}`
 }
 
 export default function TagFilterEditor({
@@ -348,16 +299,30 @@ export default function TagFilterEditor({
   onChange(value: Partial<ClientFilterValue<'has_tag'>>): void
   onClickRemove(): void
 }) {
-  const { quantifier, operator } = getTagFilterSettings(value)
-  const is_empty_operator = operator === 'is_empty' || operator === 'is_not_empty'
+  const meaning = getTagFilterMeaning(value)
+  const meaning_uses_tags = meaning !== 'no_tags' && meaning !== 'has_any_tag'
+  const meaning_options: Array<{
+    value: TagFilterMeaningChoice
+    label: string
+  }> = TAG_FILTER_MEANINGS.map(meaning_option => ({
+    value: meaning_option,
+    label: getTagFilterMeaningLabel(meaning_option, value.input),
+  }))
+  if (meaning === LEGACY_TAG_FILTER_MEANING) {
+    meaning_options.push({
+      value: meaning,
+      label: getTagFilterMeaningLabel(meaning, value.input),
+    })
+  }
 
-  function change_settings(next: {
-    quantifier?: TagFilterQuantifier
-    operator?: TagFilterOperator
-  }) {
+  function change_meaning(next_meaning: TagFilterMeaningChoice) {
+    if (next_meaning === LEGACY_TAG_FILTER_MEANING) {
+      return
+    }
     onChange({
-      quantifier: next.quantifier ?? quantifier,
-      operator: next.operator ?? operator,
+      meaning: next_meaning as TagFilterMeaning,
+      quantifier: undefined,
+      operator: undefined,
     })
   }
 
@@ -367,19 +332,12 @@ export default function TagFilterEditor({
       onClick={event => event.stopPropagation()}
     >
       <div className="tag-filter-head">
-        <span className="tag-filter-field">标签</span>
+        <span className="tag-filter-field">意思：</span>
         <TagFilterMenu
-          value={quantifier}
-          options={QUANTIFIER_OPTIONS}
-          aria_label="标签匹配范围"
-          disabled={is_empty_operator}
-          onChange={next_quantifier => change_settings({ quantifier: next_quantifier })}
-        />
-        <TagFilterMenu
-          value={operator}
-          options={OPERATOR_OPTIONS}
-          aria_label="标签匹配条件"
-          onChange={next_operator => change_settings({ operator: next_operator })}
+          value={meaning}
+          options={meaning_options}
+          aria_label="标签筛选意思"
+          onChange={change_meaning}
         />
         <button
           type="button"
@@ -389,10 +347,7 @@ export default function TagFilterEditor({
           onClick={onClickRemove}
         >移除</button>
       </div>
-      <div className="tag-filter-description">
-        {describeTagFilterCondition(quantifier, operator)}
-      </div>
-      {!is_empty_operator && (
+      {meaning_uses_tags && (
         <TagFilterPicker
           selected_options={value.input}
           onSelectedChange={input => onChange({ input })}

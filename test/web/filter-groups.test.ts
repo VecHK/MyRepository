@@ -1,12 +1,18 @@
 import { tagID } from '../../src/server/core/Tag'
 import {
+  DEFAULT_TAG_FILTER_MEANING,
+  LEGACY_TAG_FILTER_MEANING,
+  TAG_FILTER_MEANINGS,
   buildServerFilterGroups,
+  getTagFilterMeaning,
+  getTagFilterMeaningLabel,
   getTagFilterSettings,
   parseAttributeMatcher,
   parseChildCountValue,
   type ClientFilterRule,
   type ClientFilterValueTable,
   type TagFilterOperator,
+  type TagFilterMeaning,
   type TagFilterQuantifier,
 } from '../../src/web/views/ListingBar/filter-data'
 
@@ -267,4 +273,116 @@ test('attribute_object_match accepts recursive string, number, boolean and null 
       invert: false,
     },
   }, [rule])[0].rules).toEqual([])
+})
+
+function meaning_rule(meaning: TagFilterMeaning): ClientFilterRule {
+  return {
+    id: 1,
+    type: 'has_tag',
+    init_value: { input: [], logic: 'and', invert: false, meaning },
+  }
+}
+
+function build_meaning_rules(
+  meaning: TagFilterMeaning,
+  input = [tag_option(9), tag_option(13)],
+) {
+  return buildServerFilterGroups({
+    1: { input, logic: 'and', invert: false, meaning },
+  }, [meaning_rule(meaning)])[0].rules
+}
+
+test('tag filter meanings produce the six distinct conditions', () => {
+  expect(TAG_FILTER_MEANINGS).toEqual([
+    'no_tags',
+    'has_any_tag',
+    'all_selected',
+    'none_selected',
+    'exactly_one_selected',
+    'any_selected',
+  ])
+  expect(DEFAULT_TAG_FILTER_MEANING).toBe('all_selected')
+  expect(build_meaning_rules('no_tags')).toEqual([{
+    name: 'empty_tag',
+    input: null,
+    logic: 'and',
+    invert: false,
+  }])
+  expect(build_meaning_rules('has_any_tag')).toEqual([{
+    name: 'empty_tag',
+    input: null,
+    logic: 'and',
+    invert: true,
+  }])
+
+  const expected_modes = {
+    all_selected: 'all',
+    none_selected: 'none',
+    exactly_one_selected: 'exactly_one',
+    any_selected: 'any',
+  } as const
+  for (const [meaning, mode] of Object.entries(expected_modes)) {
+    const rules = build_meaning_rules(meaning as TagFilterMeaning)
+    expect(rules).toEqual([{
+      name: 'tag_match_count',
+      input: { tags: [tagID(9), tagID(13)], mode },
+      logic: 'and',
+      invert: false,
+    }])
+  }
+})
+
+test('new tag meanings need selected tags except the two global meanings', () => {
+  for (const meaning of [
+    'all_selected',
+    'none_selected',
+    'exactly_one_selected',
+    'any_selected',
+  ] as const) {
+    expect(build_meaning_rules(meaning, [])).toEqual([])
+  }
+  expect(build_meaning_rules('no_tags', [])).toHaveLength(1)
+  expect(build_meaning_rules('has_any_tag', [])).toHaveLength(1)
+})
+
+test('tag meaning labels use the selected tag names', () => {
+  expect(TAG_FILTER_MEANINGS.map(meaning => (
+    getTagFilterMeaningLabel(meaning, [tag_option(9), tag_option(13)])
+  ))).toEqual([
+    '无标签',
+    '含有任意标签',
+    '同时含有 tag/9、tag/13',
+    '同时不含有 tag/9、tag/13',
+    'tag/9、tag/13 当中有且只有一个',
+    'tag/9、tag/13 当中任意一个',
+  ])
+})
+
+test('tag meaning migration keeps old quantifier/operator filters intact', () => {
+  const meaning_of = (partial: {
+    quantifier?: TagFilterQuantifier
+    operator?: TagFilterOperator
+    logic?: 'and' | 'or'
+    invert?: boolean
+  }) => getTagFilterMeaning({
+    input: [],
+    logic: 'and',
+    invert: false,
+    ...partial,
+  })
+
+  expect(meaning_of({ quantifier: 'every', operator: 'is' })).toBe('all_selected')
+  expect(meaning_of({ quantifier: 'any', operator: 'is' })).toBe('any_selected')
+  expect(meaning_of({ quantifier: 'any', operator: 'is_not' })).toBe('none_selected')
+  expect(meaning_of({ quantifier: 'none', operator: 'is' })).toBe('none_selected')
+  expect(meaning_of({ quantifier: 'none', operator: 'is_not' })).toBe('any_selected')
+  expect(meaning_of({ quantifier: 'any', operator: 'is_empty' })).toBe('no_tags')
+  expect(meaning_of({ quantifier: 'any', operator: 'is_not_empty' })).toBe('has_any_tag')
+  expect(meaning_of({ logic: 'and', invert: false })).toBe('all_selected')
+  expect(meaning_of({ logic: 'or', invert: false })).toBe('any_selected')
+  expect(meaning_of({ logic: 'and', invert: true })).toBe('none_selected')
+  expect(meaning_of({ logic: 'or', invert: true }))
+    .toBe(LEGACY_TAG_FILTER_MEANING)
+  expect(meaning_of({ quantifier: 'every', operator: 'is_not' }))
+    .toBe(LEGACY_TAG_FILTER_MEANING)
 })
