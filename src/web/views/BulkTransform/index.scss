@@ -371,17 +371,10 @@
 
 .bulk-transform-step-body {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.bulk-transform-step-body.is-replace {
   flex-direction: column;
   align-items: stretch;
-  flex-wrap: nowrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .bulk-transform-step-field {

@@ -35,7 +35,7 @@ import './index.scss'
 type BulkStepDraft =
   | { id: number; kind: null }
   | { id: number; kind: 'remove'; tag: Tag | null }
-  | { id: number; kind: 'add'; tag: Tag | null }
+  | { id: number; kind: 'append'; tag: Tag | null }
   | {
     id: number
     kind: 'replace'
@@ -51,7 +51,7 @@ const BULK_STEP_KIND_OPTIONS: ReadonlyArray<{
   label: string
 }> = [
   { value: 'remove', label: '移除标签' },
-  { value: 'add', label: '增加标签' },
+  { value: 'append', label: '追加标签' },
   { value: 'replace', label: '替换标签' },
 ]
 
@@ -80,7 +80,7 @@ function get_step_drafts_error(steps: readonly BulkStepDraft[]): string | null {
   if (steps.some(step => (
     step.kind === 'replace'
       ? step.from === null || step.to === null
-      : step.kind === 'remove' || step.kind === 'add'
+      : step.kind === 'remove' || step.kind === 'append'
         ? step.tag === null
         : false
   ))) {
@@ -165,7 +165,7 @@ function BulkStepRow({
           disabled={disabled}
           onChange={event => {
             const kind = event.target.value
-            if (kind === 'remove' || kind === 'add' || kind === 'replace') {
+            if (kind === 'remove' || kind === 'append' || kind === 'replace') {
               on_change(create_step_draft(step.id, kind))
             }
           }}
@@ -202,9 +202,7 @@ function BulkStepRow({
         </div>
       </div>
       {step.kind !== null && (
-        <div
-          className={`bulk-transform-step-body${step.kind === 'replace' ? ' is-replace' : ''}`}
-        >
+        <div className="bulk-transform-step-body">
           {step.kind === 'replace'
             ? (
               <>
@@ -229,12 +227,19 @@ function BulkStepRow({
               </>
             )
             : (
-              <StepTagPicker
-                tag={step.tag}
-                label={`步骤 ${index + 1} 的标签`}
-                disabled={disabled}
-                on_pick={tag => on_change({ ...step, tag })}
-              />
+              <div className="bulk-transform-step-field">
+                <span className="bulk-transform-step-field-label">
+                  {step.kind === 'remove' ? '要移除的标签' : '要追加的标签'}
+                </span>
+                <StepTagPicker
+                  tag={step.tag}
+                  label={`步骤 ${index + 1} ${
+                    step.kind === 'remove' ? '要移除的标签' : '要追加的标签'
+                  }`}
+                  disabled={disabled}
+                  on_pick={tag => on_change({ ...step, tag })}
+                />
+              </div>
             )}
         </div>
       )}

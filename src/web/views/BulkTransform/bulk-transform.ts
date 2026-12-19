@@ -5,7 +5,7 @@ export type BulkReplaceMissingSourceBehavior = 'append_target' | 'do_nothing'
 
 export type BulkTagStep =
   | { id: number; kind: 'remove'; tag: Tag }
-  | { id: number; kind: 'add'; tag: Tag }
+  | { id: number; kind: 'append'; tag: Tag }
   | {
     id: number
     kind: 'replace'
@@ -32,7 +32,7 @@ export function apply_bulk_tag_steps(
   for (const step of steps) {
     if (step.kind === 'remove') {
       next = next.filter(tag_id => tag_id !== step.tag.id)
-    } else if (step.kind === 'add') {
+    } else if (step.kind === 'append') {
       if (!next.includes(step.tag.id)) {
         next.push(step.tag.id)
       }
@@ -88,8 +88,8 @@ export function describe_bulk_step(step: BulkTagStep): string {
   if (step.kind === 'remove') {
     return `移除「${step.tag.name}」`
   }
-  if (step.kind === 'add') {
-    return `增加「${step.tag.name}」`
+  if (step.kind === 'append') {
+    return `追加「${step.tag.name}」`
   }
   const behavior = step.when_source_missing === 'append_target'
     ? '追加 target tag'

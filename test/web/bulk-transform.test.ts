@@ -30,10 +30,10 @@ const tag_b = make_tag(2, 'tag/b')
 const tag_c = make_tag(3, 'tag/c')
 const tag_d = make_tag(4, 'tag/d')
 
-test('applies remove, add, and in-place replace while keeping other tags ordered', () => {
+test('applies remove, append, and in-place replace while keeping other tags ordered', () => {
   const steps: BulkTagStep[] = [
     { id: 1, kind: 'remove', tag: tag_b },
-    { id: 2, kind: 'add', tag: tag_c },
+    { id: 2, kind: 'append', tag: tag_c },
     { id: 3, kind: 'replace', from: tag_a, to: tag_d, when_source_missing: 'do_nothing' },
   ]
   expect(apply_bulk_tag_steps([tag_a.id, tag_b.id, tag_c.id], steps))
@@ -116,23 +116,23 @@ test('describes the missing-source replacement behavior in the confirm summary',
   })).toContain('当无法找到「tag/b」时，要什么都不做')
 })
 
-test('add is idempotent, replace rejects identical tags, and steps have order', () => {
+test('append is idempotent, replace rejects identical tags, and steps have order', () => {
   expect(apply_bulk_tag_steps(
     [tag_a.id, tag_b.id],
-    [{ id: 1, kind: 'add', tag: tag_b }],
+    [{ id: 1, kind: 'append', tag: tag_b }],
   )).toEqual([tag_a.id, tag_b.id])
 
-  const remove_then_add: BulkTagStep[] = [
+  const remove_then_append: BulkTagStep[] = [
     { id: 1, kind: 'remove', tag: tag_a },
-    { id: 2, kind: 'add', tag: tag_a },
+    { id: 2, kind: 'append', tag: tag_a },
   ]
-  const add_then_remove: BulkTagStep[] = [
-    { id: 1, kind: 'add', tag: tag_a },
+  const append_then_remove: BulkTagStep[] = [
+    { id: 1, kind: 'append', tag: tag_a },
     { id: 2, kind: 'remove', tag: tag_a },
   ]
-  expect(apply_bulk_tag_steps([tag_a.id, tag_b.id], remove_then_add))
+  expect(apply_bulk_tag_steps([tag_a.id, tag_b.id], remove_then_append))
     .toEqual([tag_b.id, tag_a.id])
-  expect(apply_bulk_tag_steps([tag_a.id, tag_b.id], add_then_remove))
+  expect(apply_bulk_tag_steps([tag_a.id, tag_b.id], append_then_remove))
     .toEqual([tag_b.id])
 })
 
@@ -173,7 +173,7 @@ test('plan only includes items whose tags changed', () => {
   ]
   const plan = plan_bulk_transform(items, [
     { id: 1, kind: 'remove', tag: tag_c },
-    { id: 2, kind: 'add', tag: tag_d },
+    { id: 2, kind: 'append', tag: tag_d },
   ])
   expect(plan.map(({ item, next_tags }) => ({
     id: item.id,
@@ -207,7 +207,7 @@ test('runner locks, updates changed items sequentially, and always unlocks', asy
     items,
     steps: [
       { id: 1, kind: 'remove', tag: tag_b },
-      { id: 2, kind: 'add', tag: tag_c },
+      { id: 2, kind: 'append', tag: tag_c },
     ],
     request,
     wait: async () => undefined,
@@ -263,7 +263,7 @@ test('runner unlocks every batch, waits, then relocks and continues', async () =
 
   const result = await run_bulk_transform({
     items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request,
     wait: async ms => {
       waits.push(ms)
@@ -314,7 +314,7 @@ test('runner releases the lock after an update error and reports the failed item
   try {
     await expect(run_bulk_transform({
       items,
-      steps: [{ id: 1, kind: 'add', tag: tag_b }],
+      steps: [{ id: 1, kind: 'append', tag: tag_b }],
       request,
       wait: async () => undefined,
       should_stop: () => false,
@@ -354,7 +354,7 @@ test('runner stops before the next item and unlocks, and stop during wait avoids
 
   const first = await run_bulk_transform({
     items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request,
     wait: async () => undefined,
     should_stop: () => stopped,
@@ -372,7 +372,7 @@ test('runner stops before the next item and unlocks, and stop during wait avoids
   const wait_calls: string[] = []
   const second = await run_bulk_transform({
     items: wait_stop_items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request: async action => {
       wait_calls.push(action)
     },
@@ -398,7 +398,7 @@ test('runner reports an unlock failure with an explicit warning', async () => {
   try {
     await expect(run_bulk_transform({
       items,
-      steps: [{ id: 1, kind: 'add', tag: tag_b }],
+      steps: [{ id: 1, kind: 'append', tag: tag_b }],
       request: async action => {
         calls.push(action)
         if (action === 'unlock') {
@@ -424,7 +424,7 @@ test('runner runs up to the requested number of updates concurrently', async () 
 
   const result = await run_bulk_transform({
     items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request: async (action) => {
       if (action === 'updateInLock') {
         active_updates += 1
@@ -457,7 +457,7 @@ test('runner never exceeds unlock_every per lock with high concurrency', async (
 
   const result = await run_bulk_transform({
     items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request: async (action) => {
       if (action === 'lock') {
         lock_count += 1
@@ -497,7 +497,7 @@ test('runner keeps processing after individual failures in a concurrent batch', 
   try {
     const result = await run_bulk_transform({
       items,
-      steps: [{ id: 1, kind: 'add', tag: tag_b }],
+      steps: [{ id: 1, kind: 'append', tag: tag_b }],
       request: async (action, payload) => {
         if (action === 'updateInLock' && (payload?.id === 1 || payload?.id === 3)) {
           throw new Error('boom')
@@ -529,7 +529,7 @@ test('stopping a concurrent run finishes the in-flight batch but starts no more 
 
   const result = await run_bulk_transform({
     items,
-    steps: [{ id: 1, kind: 'add', tag: tag_b }],
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
     request: async (action) => {
       if (action === 'updateInLock') {
         update_calls += 1
