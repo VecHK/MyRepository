@@ -30,6 +30,7 @@ export default function Library({
   onToggleItemTag,
   onPrepareItemMenu,
   onReachEnd,
+  preview_mode = false,
 }: {
   items: Item[]
   quick_tags: Tag[]
@@ -49,6 +50,7 @@ export default function Library({
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
   onReachEnd?: () => void
+  preview_mode?: boolean
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
   const [menu_state, setMenuState] = useState<{
@@ -75,6 +77,10 @@ export default function Library({
     onSelectOnly,
     onToggleSelect,
     onOpenMenu: (item_id: ItemID, point?: MenuPoint) => {
+      if (preview_mode) {
+        onSelectOnly(item_id)
+        return
+      }
       onPrepareItemMenu(item_id)
       setMenuState({ item_id, point: point ?? null })
     },
@@ -107,7 +113,11 @@ export default function Library({
   return (
     <div
       ref={root_ref}
-      className={`library-view ${active_view.id === 'coverflow' ? 'library-view--coverflow' : ''}`.trim()}
+      className={[
+        'library-view',
+        active_view.id === 'coverflow' ? 'library-view--coverflow' : '',
+        preview_mode ? 'library-view--preview' : '',
+      ].filter(Boolean).join(' ')}
       data-item-menu-open={menu_state !== null ? 'true' : undefined}
     >
       {
@@ -122,6 +132,7 @@ export default function Library({
                 quick_tags={quick_tags}
                 selected_id_list={selected_id_list}
                 multi_select={multi_select}
+                preview_mode={preview_mode}
                 menu_item_id={menu_item_id}
                 menu_point={menu_point}
                 onReachEnd={onReachEnd}

@@ -489,6 +489,10 @@
   font-size: inherit;
 }
 
+.sidebar-content-policy-unavailable {
+  color: #8e8e93;
+}
+
 @supports not (
   (backdrop-filter: blur(1px)) or
   (-webkit-backdrop-filter: blur(1px))

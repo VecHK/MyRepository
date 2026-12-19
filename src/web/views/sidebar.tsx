@@ -43,6 +43,7 @@ export default function SideBarView(props: {
   onUpdateTag(): void
   content_policy: ContentPolicy
   on_content_policy_change(policy: ContentPolicy): void
+  content_policy_unavailable?: boolean
 }) {
   return (
     <aside className="sidebar-view">
@@ -50,24 +51,32 @@ export default function SideBarView(props: {
           <SideBarLogo />
           {props.query_views}
           <div className="sidebar-content-policy">
-            <label>
-              <span>内容策略：</span>
-              <select
-                value={props.content_policy}
-                onChange={event => {
-                  const value = event.target.value
-                  if ((CONTENT_POLICY_VALUES as ReadonlyArray<string>).includes(value)) {
-                    props.on_content_policy_change(value as ContentPolicy)
-                  }
-                }}
-              >
-                {CONTENT_POLICY_VALUES.map(value => (
-                  <option key={value} value={value}>
-                    {CONTENT_POLICY_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {props.content_policy_unavailable
+              ? (
+                <span className="sidebar-content-policy-unavailable">
+                  “内容策略”暂时不可用
+                </span>
+              )
+              : (
+                <label>
+                  <span>内容策略：</span>
+                  <select
+                    value={props.content_policy}
+                    onChange={event => {
+                      const value = event.target.value
+                      if ((CONTENT_POLICY_VALUES as ReadonlyArray<string>).includes(value)) {
+                        props.on_content_policy_change(value as ContentPolicy)
+                      }
+                    }}
+                  >
+                    {CONTENT_POLICY_VALUES.map(value => (
+                      <option key={value} value={value}>
+                        {CONTENT_POLICY_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
           </div>
         </div>
       </aside>

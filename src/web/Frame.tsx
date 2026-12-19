@@ -53,6 +53,7 @@ import { useContentPolicy } from './hooks/useContentPolicy'
 import { useQuickTags } from './hooks/useQuickTags'
 import TagManagerView from './views/TagManager'
 import { buildTagManagerFilterGroups } from './views/TagManager/filter'
+import BulkTransformView from './views/BulkTransform'
 import {
   buildBasePath,
   buildGalleryItemsPath,
@@ -382,6 +383,9 @@ function FrameContent({
     if (route_kind === 'tags') {
       return { kind: 'tags', tag_id: tag_manager_tag_id }
     }
+    if (route_kind === 'bulk_transform') {
+      return { kind: 'bulk_transform' }
+    }
     return { kind: 'listing' }
   }, [rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
@@ -601,6 +605,11 @@ function FrameContent({
       setItems([])
       return
     }
+    if (active_query.kind === 'bulk_transform') {
+      loading_ref.current = false
+      setLoading(false)
+      return
+    }
     if (loading_ref.current) {
       return
     }
@@ -668,6 +677,7 @@ function FrameContent({
         active_query.kind === 'rank' ||
         active_query.kind === 'home' ||
         active_query.kind === 'viewed' ||
+        active_query.kind === 'bulk_transform' ||
         (active_query.kind === 'tags' && active_query.tag_id === null)
       ) {
         return
@@ -1084,6 +1094,13 @@ function FrameContent({
         flushViewSave()
         navigate('/tags')
       }}
+      on_select_bulk_transform={() => {
+        if (active_query.kind === 'bulk_transform') {
+          return
+        }
+        flushViewSave()
+        navigate('/bulk-transform')
+      }}
       on_add_view={addQueryView}
       on_delete_view={deleteQueryView}
     />
@@ -1141,9 +1158,12 @@ function FrameContent({
         onUpdateTag={() => console.log('onUpdateTag')}
         content_policy={content_policy}
         on_content_policy_change={set_content_policy}
+        content_policy_unavailable={active_query.kind === 'bulk_transform'}
       />
       {
-        !content_policy_ready
+        // 批量转换不应用内容策略；内容策略正在刷新时也不能把整页卸载，
+        // 否则页面内的筛选器和批量操作状态会丢失。
+        !content_policy_ready && active_query.kind !== 'bulk_transform'
           ? <Spinner />
           : related_item_id !== null
             ? (
@@ -1223,6 +1243,12 @@ function FrameContent({
                   {main_view_node}
                 </TagManagerView>
               )
+              : active_query.kind === 'bulk_transform'
+                ? (
+                  <BulkTransformView
+                    quick_tags={quick_tags}
+                  />
+                )
               : main_view_node
       }
       {

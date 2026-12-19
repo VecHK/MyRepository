@@ -1,0 +1,767 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { parseRawItems } from 'server/core/Item'
+import type { Item, ItemID, Item_raw } from 'server/core/Item'
+import type { Tag, TagID } from 'server/core/Tag'
+import { requestAction } from 'web/api/action'
+import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'
+import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
+import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
+
+import type { LibraryViewId } from '../Library/display'
+import { ListingBar } from '../ListingBar'
+import useFilterOption from '../ListingBar/useFilterOption'
+import BulkTransformPreview from './BulkTransformPreview'
+import BulkTransformTagSidebar from './BulkTransformTagSidebar'
+import BulkTagPicker from './BulkTagPicker'
+import { build_bulk_transform_filter_groups } from './bulk-transform-filters'
+import {
+  BULK_TRANSFORM_CONCURRENCY_TICKS,
+  BULK_TRANSFORM_RELOCK_DELAY_MS,
+  BULK_TRANSFORM_UNLOCK_EVERY,
+  describe_bulk_step,
+  plan_bulk_transform,
+  run_bulk_transform,
+  validate_bulk_steps,
+  type BulkTagStep,
+  type BulkTransformProgress,
+  type BulkTransformResult,
+} from './bulk-transform'
+import { load_bulk_transform_items } from './load-bulk-transform-items'
+import './index.scss'
+
+type BulkStepDraft =
+  | { id: number; kind: 'remove'; tag: Tag | null }
+  | { id: number; kind: 'add'; tag: Tag | null }
+  | { id: number; kind: 'replace'; from: Tag | null; to: Tag | null }
+
+function create_step_draft(id: number, kind: BulkStepDraft['kind']): BulkStepDraft {
+  if (kind === 'replace') {
+    return { id, kind, from: null, to: null }
+  }
+  return { id, kind, tag: null }
+}
+
+function get_step_drafts_error(steps: readonly BulkStepDraft[]): string | null {
+  if (steps.length === 0) {
+    return '请至少添加一个步骤'
+  }
+  if (steps.some(step => (
+    step.kind === 'replace'
+      ? step.from === null || step.to === null
+      : step.tag === null
+  ))) {
+    return '请为所有步骤选择标签'
+  }
+  if (steps.some(step => (
+    step.kind === 'replace' && step.from?.id === step.to?.id
+  ))) {
+    return '替换步骤的前后标签不能相同'
+  }
+  return null
+}
+
+function to_complete_steps(steps: readonly BulkStepDraft[]): BulkTagStep[] {
+  return steps.map<BulkTagStep>(step => {
+    if (step.kind === 'replace') {
+      return {
+        id: step.id,
+        kind: 'replace',
+        from: step.from as Tag,
+        to: step.to as Tag,
+      }
+    }
+    return { id: step.id, kind: step.kind, tag: step.tag as Tag }
+  })
+}
+
+function error_message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function StepTagPicker({
+  tag,
+  label,
+  disabled,
+  on_pick,
+}: {
+  tag: Tag | null
+  label: string
+  disabled: boolean
+  on_pick: (tag: Tag) => void
+}) {
+  return (
+    <BulkTagPicker
+      tag={tag}
+      label={label}
+      disabled={disabled}
+      on_pick={on_pick}
+    />
+  )
+}
+
+function BulkStepRow({
+  step,
+  index,
+  total,
+  disabled,
+  on_change,
+  on_move,
+  on_remove,
+}: {
+  step: BulkStepDraft
+  index: number
+  total: number
+  disabled: boolean
+  on_change: (step: BulkStepDraft) => void
+  on_move: (offset: -1 | 1) => void
+  on_remove: () => void
+}) {
+  const kind_label = step.kind === 'remove'
+    ? '移除标签'
+    : step.kind === 'add'
+      ? '增加标签'
+      : '替换标签'
+
+  return (
+    <li className="bulk-transform-step">
+      <div className="bulk-transform-step-head">
+        <span className="bulk-transform-step-number">步骤 {index + 1}</span>
+        <span className="bulk-transform-step-kind">{kind_label}</span>
+        <div className="bulk-transform-step-actions">
+          <button
+            type="button"
+            disabled={disabled || index === 0}
+            aria-label={`上移步骤 ${index + 1}`}
+            title="上移"
+            onClick={() => on_move(-1)}
+          >↑</button>
+          <button
+            type="button"
+            disabled={disabled || index === total - 1}
+            aria-label={`下移步骤 ${index + 1}`}
+            title="下移"
+            onClick={() => on_move(1)}
+          >↓</button>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`删除步骤 ${index + 1}`}
+            title="删除步骤"
+            onClick={on_remove}
+          >×</button>
+        </div>
+      </div>
+      <div className="bulk-transform-step-body">
+        {step.kind === 'replace'
+          ? (
+            <>
+              <StepTagPicker
+                tag={step.from}
+                label={`步骤 ${index + 1} 要替换的标签`}
+                disabled={disabled}
+                on_pick={from => on_change({ ...step, from })}
+              />
+              <span className="bulk-transform-step-arrow" aria-hidden="true">→</span>
+              <StepTagPicker
+                tag={step.to}
+                label={`步骤 ${index + 1} 替换后的标签`}
+                disabled={disabled}
+                on_pick={to => on_change({ ...step, to })}
+              />
+            </>
+          )
+          : (
+            <StepTagPicker
+              tag={step.tag}
+              label={`步骤 ${index + 1} 的标签`}
+              disabled={disabled}
+              on_pick={tag => on_change({ ...step, tag })}
+            />
+          )}
+      </div>
+    </li>
+  )
+}
+
+export default function BulkTransformView({
+  quick_tags,
+}: {
+  quick_tags: Tag[]
+}) {
+  const {
+    filter_option_nodes,
+    add_filter_node,
+    server_filter_groups,
+  } = useFilterOption({
+    init_value_table: {},
+    init_client_filter_rules: [],
+  })
+
+  const candidate_filter_groups = useMemo(() => (
+    build_bulk_transform_filter_groups(server_filter_groups)
+  ), [server_filter_groups])
+  const has_filter = server_filter_groups.some(group => group.rules.length > 0)
+
+  const [candidates, setCandidates] = useState<Item[]>([])
+  const [matches_loading, setMatches_loading] = useState(false)
+  const [matches_error, setMatches_error] = useState<string | null>(null)
+  const [reload_key, setReload_key] = useState(0)
+  const [preview_selected_ids, set_preview_selected_ids] = useState<ItemID[]>([])
+  const [preview_view_id, set_preview_view_id] = useState<LibraryViewId>('list')
+  const [preview_multi_select, set_preview_multi_select] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+
+    if (!has_filter) {
+      setCandidates([])
+      setMatches_loading(false)
+      setMatches_error(null)
+      return
+    }
+
+    setCandidates([])
+    setMatches_loading(true)
+    setMatches_error(null)
+    const timer = window.setTimeout(() => {
+      void load_bulk_transform_items(candidate_filter_groups, () => cancelled)
+        .then(items => {
+          if (cancelled) {
+            return
+          }
+          setCandidates(items)
+          setMatches_loading(false)
+        })
+        .catch(error => {
+          if (cancelled) {
+            return
+          }
+          console.error('加载批量转换匹配项失败', error)
+          setMatches_error(error_message(error))
+          setMatches_loading(false)
+        })
+    }, 250)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [candidate_filter_groups, has_filter, reload_key])
+
+  useEffect(() => {
+    if (matches_loading) {
+      return
+    }
+    const valid_ids = new Set(candidates.map(item => item.id))
+    set_preview_selected_ids(current => {
+      const next = current.filter(item_id => valid_ids.has(item_id))
+      return next.length === current.length ? current : next
+    })
+  }, [candidates, matches_loading])
+
+  const preview_selected_items = useMemo(() => {
+    const selected_id_set = new Set(preview_selected_ids)
+    return candidates.filter(item => selected_id_set.has(item.id))
+  }, [candidates, preview_selected_ids])
+  const preview_active_item = useMemo(() => {
+    const active_id = preview_selected_ids[preview_selected_ids.length - 1]
+      ?? candidates[0]?.id
+    return candidates.find(item => item.id === active_id) ?? null
+  }, [candidates, preview_selected_ids])
+
+  const [steps, set_steps] = useState<BulkStepDraft[]>([])
+  const next_step_id_ref = useRef(1)
+  const [running, set_running] = useState(false)
+  const [stop_requested, set_stop_requested] = useState(false)
+  const stop_ref = useRef(false)
+  const [progress, set_progress] = useState<BulkTransformProgress | null>(null)
+  const [result, set_result] = useState<BulkTransformResult | null>(null)
+  const [run_error, set_run_error] = useState<string | null>(null)
+  const [concurrency, set_concurrency] = useState<number>(1)
+  const [operation_seq, set_operation_seq] = useState(0)
+  const [flash_seq, set_flash_seq] = useState(0)
+
+  useEffect(() => {
+    set_result(null)
+    set_run_error(null)
+  }, [candidate_filter_groups])
+
+  useEffect(() => {
+    function note_operation(event: Event) {
+      if (event instanceof KeyboardEvent && event.repeat) {
+        return
+      }
+      set_operation_seq(current => current + 1)
+    }
+    document.addEventListener('pointerdown', note_operation, true)
+    document.addEventListener('keydown', note_operation, true)
+    return () => {
+      document.removeEventListener('pointerdown', note_operation, true)
+      document.removeEventListener('keydown', note_operation, true)
+    }
+  }, [])
+
+  const steps_error = get_step_drafts_error(steps)
+  const complete_steps = steps_error === null
+    ? to_complete_steps(steps)
+    : null
+  const planned_changes = complete_steps === null
+    ? []
+    : plan_bulk_transform(candidates, complete_steps)
+  const final_steps_error = complete_steps === null
+    ? steps_error
+    : validate_bulk_steps(complete_steps)
+  const can_run = (
+    !running
+    && !matches_loading
+    && has_filter
+    && candidates.length > 0
+    && final_steps_error === null
+    && planned_changes.length > 0
+  )
+
+  useEffect(() => {
+    if (!running) {
+      return
+    }
+    const on_before_unload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    const sidebar = document.querySelector<HTMLElement>('.sidebar-view')
+    sidebar?.setAttribute('inert', '')
+    window.addEventListener('beforeunload', on_before_unload)
+    return () => {
+      window.removeEventListener('beforeunload', on_before_unload)
+      sidebar?.removeAttribute('inert')
+    }
+  }, [running])
+
+  function add_step(kind: BulkStepDraft['kind']) {
+    clear_outcome()
+    const id = next_step_id_ref.current
+    next_step_id_ref.current += 1
+    set_steps(current => [...current, create_step_draft(id, kind)])
+  }
+
+  function change_step(next_step: BulkStepDraft) {
+    clear_outcome()
+    set_steps(current => current.map(step => (
+      step.id === next_step.id ? next_step : step
+    )))
+  }
+
+  function move_step(index: number, offset: -1 | 1) {
+    clear_outcome()
+    set_steps(current => {
+      const target = index + offset
+      if (target < 0 || target >= current.length) {
+        return current
+      }
+      const next = [...current]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  function remove_step(index: number) {
+    clear_outcome()
+    set_steps(current => current.filter((_, current_index) => current_index !== index))
+  }
+
+  function clear_outcome() {
+    set_result(null)
+    set_run_error(null)
+  }
+
+  async function request_bulk_action(
+    action: 'lock' | 'unlock' | 'updateInLock',
+    payload?: { id: Item['id']; data: { tags: TagID[] } },
+  ) {
+    if (action === 'lock') {
+      await requestAction('lock')
+      return
+    }
+    if (action === 'unlock') {
+      await requestAction('unlock')
+      return
+    }
+    await requestAction('updateInLock', payload as Parameters<typeof requestAction<'updateInLock'>>[1])
+  }
+
+  async function execute() {
+    if (!can_run || complete_steps === null) {
+      return
+    }
+    const step_summary = complete_steps.map((step, index) => (
+      `${index + 1}. ${describe_bulk_step(step)}`
+    )).join('\n')
+    const confirmed = window.confirm(
+      `筛选器匹配 ${candidates.length} 个 item，将修改其中 ${planned_changes.length} 个。\n\n` +
+      `${step_summary}\n\n` +
+      `执行并发数：${concurrency}\n` +
+      '使用 updateInLock 修改，不会刷新这些 item 的 update_date。\n' +
+      `每执行 ${BULK_TRANSFORM_UNLOCK_EVERY} 次会解锁，等待 ` +
+      `${BULK_TRANSFORM_RELOCK_DELAY_MS / 1000} 秒后重新锁定。\n\n` +
+      '建议先备份存储库并停止其它写入操作。是否继续？',
+    )
+    if (!confirmed) {
+      return
+    }
+
+    stop_ref.current = false
+    set_stop_requested(false)
+    set_result(null)
+    set_run_error(null)
+    set_progress(null)
+    set_running(true)
+
+    try {
+      const run_result = await run_bulk_transform({
+        items: candidates,
+        steps: complete_steps,
+        request: request_bulk_action,
+        wait: ms => new Promise(resolve => window.setTimeout(resolve, ms)),
+        should_stop: () => stop_ref.current,
+        on_progress: set_progress,
+        unlock_every: BULK_TRANSFORM_UNLOCK_EVERY,
+        relock_delay_ms: BULK_TRANSFORM_RELOCK_DELAY_MS,
+        concurrency,
+      })
+      set_result(run_result)
+      if (!run_result.stopped && run_result.failed === 0) {
+        set_flash_seq(current => current + 1)
+      }
+    } catch (error) {
+      console.error('批量转换失败', error)
+      set_run_error(error_message(error))
+    } finally {
+      set_running(false)
+      set_progress(null)
+      set_stop_requested(false)
+      setReload_key(key => key + 1)
+    }
+  }
+
+  function request_stop() {
+    stop_ref.current = true
+    set_stop_requested(true)
+  }
+
+  function preview_select_only(item_id: ItemID) {
+    set_preview_selected_ids([item_id])
+  }
+
+  function preview_toggle_select(item_id: ItemID) {
+    set_preview_selected_ids(current => (
+      current.includes(item_id)
+        ? current.filter(current_id => current_id !== item_id)
+        : [...current, item_id]
+    ))
+  }
+
+  function preview_select_all() {
+    set_preview_selected_ids(candidates.map(item => item.id))
+  }
+
+  function toggle_preview_multi_select() {
+    if (preview_multi_select) {
+      set_preview_selected_ids([])
+    }
+    set_preview_multi_select(value => !value)
+  }
+
+  async function update_preview_items(
+    new_items: Pick<Item, 'id' | 'tags'>[],
+  ): Promise<boolean> {
+    clear_outcome()
+    const will_update_ids = new_items.map(item => item.id)
+    const will_update_id_set = new Set(will_update_ids)
+    try {
+      for (const item of new_items) {
+        const tags = [...new Set(item.tags)]
+        await requestAction('updateItem', {
+          id: item.id,
+          data: { tags },
+        })
+      }
+
+      const filtered_items = parseRawItems(
+        await requestAction('filterList', {
+          ids: will_update_ids,
+          filter_groups: candidate_filter_groups,
+        }) as unknown as Item_raw[],
+      )
+      const filtered_item_by_id = new Map(
+        filtered_items.map(item => [item.id, item]),
+      )
+
+      setCandidates(current => current.flatMap(item => {
+        if (!will_update_id_set.has(item.id)) {
+          return [item]
+        }
+        const filtered_item = filtered_item_by_id.get(item.id)
+        return filtered_item === undefined ? [] : [filtered_item]
+      }))
+      set_preview_selected_ids(current => current.filter(item_id => (
+        !will_update_id_set.has(item_id) || filtered_item_by_id.has(item_id)
+      )))
+      return true
+    } catch (error) {
+      console.error('更新预览项目标签失败', error)
+      window.alert('更新标签失败')
+      return false
+    }
+  }
+
+  const step_error_message = final_steps_error
+  const progress_percent = progress === null || progress.planned === 0
+    ? 0
+    : Math.min(100, Math.round(progress.processed / progress.planned * 100))
+  const status_label = running
+    ? 'PROCESSING'
+    : operation_seq > 0
+      ? '等待'
+      : 'NO UPLOAD'
+  const status_color = running
+    ? 'green'
+    : operation_seq > 0
+      ? 'yellow'
+      : null
+
+  return (
+    <main
+      className="bulk-transform-view"
+      data-bulk-running={running ? 'true' : undefined}
+      aria-busy={running || undefined}
+    >
+      <div className="bulk-transform-workspace">
+        <section className="main-top-bar">
+          <div className="main-top-bar-content">
+            <h1 className="bulk-transform-title">批量转换</h1>
+            <div
+              className="bulk-transform-status-panel"
+              role="status"
+              aria-live="polite"
+            >
+              <LedIndicator
+                label={status_label}
+                color={status_color}
+                mode="flicker"
+                pulseTrigger={flash_seq}
+                pulseKeeptime={300}
+                decayDuration={1500}
+                decayFactor={0.9}
+              />
+            </div>
+          </div>
+        </section>
+
+        <div className="bulk-transform-content">
+          <div className="bulk-transform-workbench">
+            <section
+              className={`bulk-transform-panel bulk-transform-filter-panel${running ? ' is-blocked' : ''}`}
+              {...(running ? { inert: '' } : {})}
+            >
+              <div className="bulk-transform-panel-title">筛选器</div>
+              <div className="bulk-transform-filter-bar">
+                <ListingBar
+                  option_nodes={[...filter_option_nodes, add_filter_node]}
+                />
+              </div>
+              <div className="bulk-transform-match-summary" aria-live="polite">
+                {!has_filter
+                  ? '先设置至少一条筛选器。'
+                  : matches_loading
+                    ? '正在查找匹配项…'
+                    : matches_error !== null
+                      ? `匹配项加载失败：${matches_error}`
+                      : `匹配 ${candidates.length} 个 item`}
+              </div>
+              <p className="bulk-transform-filter-scope-note">
+                批量转换只使用本页筛选器，不受侧边栏内容策略影响。
+              </p>
+              {has_filter && !matches_loading && matches_error === null && (
+                <button
+                  type="button"
+                  className="bulk-transform-refresh"
+                  disabled={running}
+                  onClick={() => setReload_key(key => key + 1)}
+                >重新查找匹配项</button>
+              )}
+            </section>
+
+            <BulkTransformTagSidebar
+              active_item={preview_active_item}
+              selected_items={preview_selected_items}
+              on_items_update={update_preview_items}
+              blocked={running}
+            />
+
+            <BulkTransformPreview
+              items={candidates}
+              quick_tags={quick_tags}
+              selected_id_list={preview_selected_ids}
+              view_id={preview_view_id}
+              multi_select={preview_multi_select}
+              on_select_only={preview_select_only}
+              on_toggle_select={preview_toggle_select}
+              on_select_all={preview_select_all}
+              on_toggle_multi_select={toggle_preview_multi_select}
+              on_view_change={set_preview_view_id}
+              blocked={running}
+            />
+
+            <div className="bulk-transform-operations-column">
+            <section className="bulk-transform-panel bulk-transform-operations-panel">
+            <div className="bulk-transform-panel-title">批量操作</div>
+            <p className="bulk-transform-help">
+              步骤按从上到下的顺序依次应用到每个匹配 item 的标签上。
+            </p>
+
+            <label className="bulk-transform-concurrency">
+              <span className="bulk-transform-concurrency-label">转换并发：</span>
+              <TicksSlider
+                ticks={BULK_TRANSFORM_CONCURRENCY_TICKS}
+                value={concurrency}
+                onChange={set_concurrency}
+                disabled={running}
+                ariaLabel="转换并发"
+                trackWidth={220}
+              />
+            </label>
+
+            {steps.length > 0 && (
+              <ol className="bulk-transform-steps">
+                {steps.map((step, index) => (
+                  <BulkStepRow
+                    key={step.id}
+                    step={step}
+                    index={index}
+                    total={steps.length}
+                    disabled={running}
+                    on_change={change_step}
+                    on_move={offset => move_step(index, offset)}
+                    on_remove={() => remove_step(index)}
+                  />
+                ))}
+              </ol>
+            )}
+
+            <div className="bulk-transform-add-step">
+              <span>添加步骤</span>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => add_step('remove')}
+              >移除标签</button>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => add_step('add')}
+              >增加标签</button>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => add_step('replace')}
+              >替换标签</button>
+            </div>
+
+            <div className="bulk-transform-plan-summary" aria-live="polite">
+              {step_error_message !== null
+                ? step_error_message
+                : candidates.length === 0
+                  ? '当前没有可处理的 item。'
+                  : planned_changes.length === 0
+                    ? '当前步骤不会改变任何匹配项。'
+                    : `将修改 ${planned_changes.length} 个 item；` +
+                      `${candidates.length - planned_changes.length} 个无变化。`}
+            </div>
+
+            {running
+              ? (
+                <div
+                  className="bulk-transform-progress"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <h2 className="bulk-transform-progress-title">批量转换进行中</h2>
+                  {progress === null
+                    ? <p>正在锁定存储库…</p>
+                    : progress.phase === 'waiting'
+                      ? (
+                        <p>
+                          本批已解锁。等待 {BULK_TRANSFORM_RELOCK_DELAY_MS / 1000} 秒后重新锁定并继续…
+                        </p>
+                      )
+                      : (
+                        <p>
+                          已处理 {progress.processed} / {progress.planned}，
+                          更新 {progress.updated}，失败 {progress.failed}
+                        </p>
+                      )}
+                  <div
+                    className="bulk-transform-progress-meter"
+                    role="progressbar"
+                    aria-label="批量转换进度"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={progress_percent}
+                  >
+                    <SegmentLCDProgress progress={progress_percent} height={38} />
+                  </div>
+                  {progress !== null && (
+                    <div className="bulk-transform-progress-meta">
+                      计划修改 {progress.planned}，跳过 {progress.skipped}，已重新锁定 {progress.relocks} 次
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="bulk-transform-stop"
+                    disabled={stop_requested}
+                    onClick={request_stop}
+                  >{stop_requested ? '正在停止…' : '停止'}</button>
+                </div>
+              )
+              : result !== null
+                ? (
+                  <div
+                    className={`bulk-transform-result ${result.stopped ? 'is-stopped' : ''}`}
+                    role="status"
+                  >
+                    <strong>{result.stopped ? '已停止' : '批量转换完成'}</strong>
+                    {' '}
+                    已更新 {result.updated}，跳过 {result.skipped}，失败 {result.failed}。
+                    {result.failed > 0 && (
+                      <div>
+                        失败 item：{result.failed_item_ids.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )
+                : run_error !== null
+                  ? (
+                    <div className="bulk-transform-result is-error" role="alert">
+                      批量转换失败：{run_error}
+                    </div>
+                  )
+              : (
+                <button
+                  type="button"
+                  className="bulk-transform-run"
+                  disabled={!can_run}
+                  onClick={() => {
+                    set_flash_seq(current => current + 1)
+                    void execute()
+                  }}
+                >执行批量转换</button>
+              )}
+          </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  )
+}

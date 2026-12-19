@@ -12,6 +12,7 @@ export type FrameQuery =
   | { kind: 'home' }
   | { kind: 'viewed' }
   | { kind: 'tags', tag_id: TagID | null }
+  | { kind: 'bulk_transform' }
 
 export function isRankValue(value: unknown): value is RankValue {
   return (

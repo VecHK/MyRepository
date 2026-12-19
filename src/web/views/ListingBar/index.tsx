@@ -279,7 +279,7 @@ export function optionNode(id: OptionNodeID, node: ReactNode): OptionNode {
   return [ id, node ] as const
 }
 
-function ListingBar({
+export function ListingBar({
   option_nodes
 }: {
   option_nodes: OptionNode[]

@@ -1,0 +1,89 @@
+import type { Item, ItemID } from 'server/core/Item'
+import type { Tag } from 'server/core/Tag'
+
+import Library from '../Library'
+import type { LibraryViewId } from '../Library/display'
+import LibraryViewActions from '../Library/LibraryViewActions'
+import ViewModeMenu from '../Library/ViewModeMenu'
+import { LIBRARY_VIEWS } from '../Library/view-registry'
+
+function ignore() {}
+
+export default function BulkTransformPreview({
+  items,
+  quick_tags,
+  selected_id_list,
+  view_id,
+  multi_select,
+  on_select_only,
+  on_toggle_select,
+  on_select_all,
+  on_toggle_multi_select,
+  on_view_change,
+  blocked = false,
+}: {
+  items: Item[]
+  quick_tags: Tag[]
+  selected_id_list: ItemID[]
+  view_id: LibraryViewId
+  multi_select: boolean
+  on_select_only: (item_id: ItemID) => void
+  on_toggle_select: (item_id: ItemID) => void
+  on_select_all: () => void
+  on_toggle_multi_select: () => void
+  on_view_change: (view_id: LibraryViewId) => void
+  blocked?: boolean
+}) {
+  return (
+    <section
+      className={[
+        'bulk-transform-panel',
+        'bulk-transform-preview-panel',
+        blocked ? 'is-blocked' : '',
+      ].filter(Boolean).join(' ')}
+      {...(blocked ? { inert: '' } : {})}
+    >
+      <div className="bulk-transform-preview-head">
+        <div className="bulk-transform-panel-title">预览</div>
+        <div className="bulk-transform-preview-tools">
+          <ViewModeMenu
+            views={LIBRARY_VIEWS}
+            active_id={view_id}
+            on_change={on_view_change}
+            menu_align="start"
+          />
+          <LibraryViewActions
+            multi_select={multi_select}
+            on_toggle_multi_select={on_toggle_multi_select}
+            on_select_all={on_select_all}
+          />
+        </div>
+      </div>
+      <p className="bulk-transform-preview-hint">
+        在预览中选择项目可查看和编辑标签；批量操作仍作用于筛选器匹配的全部项目。
+      </p>
+      <div className="bulk-transform-preview-view">
+        <Library
+          items={items}
+          quick_tags={quick_tags}
+          selected_id_list={selected_id_list}
+          view_id={view_id}
+          multi_select={multi_select}
+          preview_mode
+          onClickCover={ignore}
+          onSelectOnly={on_select_only}
+          onToggleSelect={on_toggle_select}
+          onRenameItem={ignore}
+          onSetupBookTexture={ignore}
+          onMarkReaded={ignore}
+          onRebuildItemThumb={ignore}
+          onDeleteItem={ignore}
+          onOpenRelatedItems={ignore}
+          onOpenGalleryItems={ignore}
+          onToggleItemTag={ignore}
+          onPrepareItemMenu={ignore}
+        />
+      </div>
+    </section>
+  )
+}

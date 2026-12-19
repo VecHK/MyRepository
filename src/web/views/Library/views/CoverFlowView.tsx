@@ -33,6 +33,7 @@ export default function CoverFlowView({
   quick_tags,
   selected_id_list,
   multi_select,
+  preview_mode = false,
   onReachEnd,
   actions,
 }: LibraryViewProps) {
@@ -98,7 +99,7 @@ export default function CoverFlowView({
   }
 
   return (
-    <div className="coverflow-view">
+    <div className={`coverflow-view${preview_mode ? ' coverflow-view--preview' : ''}`}>
       <section className="coverflow-stage" aria-label="项目大预览">
         <div
           className="coverflow-preview"
@@ -163,41 +164,43 @@ export default function CoverFlowView({
         </div>
       </div>
 
-      <aside className="coverflow-sidebar" aria-label="当前项目">
-        <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
-        {coverflow_tag_editor !== null && (
-          <div className="coverflow-tag-editor-slot">
-            {coverflow_tag_editor}
-          </div>
-        )}
-        <ItemMenu
-          key={active_item.id}
-          variant="sidebar"
-          item_id={active_item.id}
-          item_title={active_item.title}
-          has_children={has_children}
-          download_label={download_label}
-          dates={active_item}
-          quick_tags={quick_tags}
-          item_tags={active_item.tags}
-          on_open={open_active}
-          has_related_tags={has_related_tags}
-          on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
-          on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
-          on_download={() => {
-            if (download_label === '下载为tar') {
-              void download_item_as_tar(active_item)
-            } else {
-              download_single_item(active_item)
-            }
-          }}
-          on_rename={() => actions.onRename(active_item)}
-          on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
-          on_mark_readed={() => actions.onMarkReaded(active_item)}
-          on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
-          on_delete={() => actions.onDelete(active_item)}
-        />
-      </aside>
+      {!preview_mode && (
+        <aside className="coverflow-sidebar" aria-label="当前项目">
+          <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
+          {coverflow_tag_editor !== null && (
+            <div className="coverflow-tag-editor-slot">
+              {coverflow_tag_editor}
+            </div>
+          )}
+          <ItemMenu
+            key={active_item.id}
+            variant="sidebar"
+            item_id={active_item.id}
+            item_title={active_item.title}
+            has_children={has_children}
+            download_label={download_label}
+            dates={active_item}
+            quick_tags={quick_tags}
+            item_tags={active_item.tags}
+            on_open={open_active}
+            has_related_tags={has_related_tags}
+            on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
+            on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
+            on_download={() => {
+              if (download_label === '下载为tar') {
+                void download_item_as_tar(active_item)
+              } else {
+                download_single_item(active_item)
+              }
+            }}
+            on_rename={() => actions.onRename(active_item)}
+            on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
+            on_mark_readed={() => actions.onMarkReaded(active_item)}
+            on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
+            on_delete={() => actions.onDelete(active_item)}
+          />
+        </aside>
+      )}
     </div>
   )
 }
