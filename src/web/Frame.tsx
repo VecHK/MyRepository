@@ -67,6 +67,12 @@ import {
   type AppRoute,
 } from './app-routes'
 
+const RANK_AUTHOR_LIMIT = 50
+const RANK_ITEM_LIMIT = 200
+const DEFAULT_LISTING_LIMIT = 50
+const VIEW_SAVE_DEBOUNCE_MS = 300
+const APPEND_LOADING_DELAY_MS = 300
+
 async function rankItems(
   rank: RankValue,
   content_filter: FilterGroup | null,
@@ -77,7 +83,7 @@ async function rankItems(
     filter_groups: buildRankAuthorFilters(author_tag.id, rank),
     sort_by: 'release_date',
     desc: false,
-    limit: 50,
+    limit: RANK_AUTHOR_LIMIT,
   })
 
   return requestAction('listingItemAdvanced', {
@@ -87,7 +93,7 @@ async function rankItems(
     ),
     sort_by: 'release_date',
     desc: false,
-    limit: 200,
+    limit: RANK_ITEM_LIMIT,
   })
 }
 
@@ -350,7 +356,7 @@ function FrameContent({
     content_filter,
     content_policy_ready,
   } = useContentPolicy()
-  const [limit] = useState(50)
+  const [limit] = useState(DEFAULT_LISTING_LIMIT)
 
   const {
     views,
@@ -559,7 +565,7 @@ function FrameContent({
       updateViewListing(active_view, listing_data).catch(error => {
         console.warn('保存查询视图筛选配置失败', error)
       })
-    }, 300)
+    }, VIEW_SAVE_DEBOUNCE_MS)
 
     return () => {
       if (view_save_timer_ref.current !== null) {
@@ -706,7 +712,7 @@ function FrameContent({
           setTimeout(() => {
             loading_ref.current = false
             setAppending(false)
-          }, 300)
+          }, APPEND_LOADING_DELAY_MS)
           const items = parseRawItems(new_raw_items as any as Item_raw[])
           return [...prev_items, ...items]
         })

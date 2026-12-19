@@ -15,6 +15,7 @@ import { FileID, constructFileID } from '../core/File'
 import { TagForm, Tag, TagID } from '../core/Tag'
 import { UpdateTagForm, getTag, getTagIdByName, idList2Tags, newTag, searchTag, tagnameHasDuplicate, updateTag } from '../core/TagPool'
 import { compileFilterGroups } from '../core/filter-groups'
+import { DEFAULT_THUMBNAIL_SIZE } from '../../shared/image-constants'
 import {
   bulk_transform_would_change,
   type BulkTagStep,
@@ -549,7 +550,7 @@ function ActionRoute(
       file_id: FileID
       thumb_size?: number
     }) {
-      const { file_id, thumb_size = 300 } = payload
+      const { file_id, thumb_size = DEFAULT_THUMBNAIL_SIZE } = payload
       console.log(`generateThumb: ${file_id}`)
       const source_image_path = repo.file_pool.getFilePath(file_id)
       const thumb_file_id_P = repo.file_pool.requestFileNumber()

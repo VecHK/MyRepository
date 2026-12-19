@@ -50,6 +50,8 @@ export type BulkTransformRequest = (
 export const BULK_TRANSFORM_UNLOCK_EVERY = 20000
 export const BULK_TRANSFORM_RELOCK_DELAY_MS = 5000
 export const BULK_TRANSFORM_CONCURRENCY_TICKS = [1, 2, 3, 4, 5, 6, 7, 8] as const
+const BULK_TRANSFORM_WAIT_SLICE_MS = 200
+const BULK_TRANSFORM_DEFAULT_CHUNK_SIZE = 1000
 
 type BulkTransformUpdatePlan = {
   item: Item
@@ -216,7 +218,7 @@ export async function run_bulk_transform({
       report('waiting')
       let remaining_ms = relock_delay_ms
       while (remaining_ms > 0 && !should_stop()) {
-        const chunk = Math.min(remaining_ms, 200)
+        const chunk = Math.min(remaining_ms, BULK_TRANSFORM_WAIT_SLICE_MS)
         await wait(chunk)
         remaining_ms -= chunk
       }
@@ -275,7 +277,7 @@ export async function run_bulk_transform_ids({
   unlock_every = BULK_TRANSFORM_UNLOCK_EVERY,
   relock_delay_ms = BULK_TRANSFORM_RELOCK_DELAY_MS,
   concurrency = 1,
-  chunk_size = 1000,
+  chunk_size = BULK_TRANSFORM_DEFAULT_CHUNK_SIZE,
 }: {
   ids: readonly ItemID[]
   total: number
@@ -296,7 +298,7 @@ export async function run_bulk_transform_ids({
     : 1
   const load_chunk_size = Number.isFinite(chunk_size)
     ? Math.max(1, Math.floor(chunk_size))
-    : 1000
+    : BULK_TRANSFORM_DEFAULT_CHUNK_SIZE
   let updated = 0
   let failed = 0
   let processed = 0
@@ -405,7 +407,7 @@ export async function run_bulk_transform_ids({
         report('waiting')
         let remaining_ms = relock_delay_ms
         while (remaining_ms > 0 && !should_stop()) {
-          const wait_chunk = Math.min(remaining_ms, 200)
+          const wait_chunk = Math.min(remaining_ms, BULK_TRANSFORM_WAIT_SLICE_MS)
           await wait(wait_chunk)
           remaining_ms -= wait_chunk
         }

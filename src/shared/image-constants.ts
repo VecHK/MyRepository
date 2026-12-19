@@ -1,0 +1,1 @@
+export const DEFAULT_THUMBNAIL_SIZE = 300

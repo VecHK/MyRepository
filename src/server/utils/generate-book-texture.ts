@@ -8,6 +8,7 @@ import {
   type NoSpineTextureV2,
   type SpineNoBackTextureV2,
   type TextureFileRef,
+  BOOK_TEXTURE_SPREAD_SOURCE_COUNT,
   type TextureSource,
 } from '../../shared/book-texture'
 import { FileID, constructFileID } from '../core/File'
@@ -16,6 +17,7 @@ import { getTextureCropRectsFromParams } from '../../shared/book-texture'
 const FACE_HEIGHT = 1440
 const THUMB_SIZE = 480
 const AVIF_OPTIONS = { quality: 60, effort: 8 }
+const MIN_CROP_FRACTION = 0.001
 
 export type BookTextureSourceInput = {
   file_id: FileID
@@ -75,8 +77,8 @@ function normalizeCrop(
   return {
     x,
     y,
-    width: clamp(crop.width, 0.001, 1 - x),
-    height: clamp(crop.height, 0.001, 1 - y),
+    width: clamp(crop.width, MIN_CROP_FRACTION, 1 - x),
+    height: clamp(crop.height, MIN_CROP_FRACTION, 1 - y),
   }
 }
 
@@ -342,7 +344,7 @@ async function generate_no_spine(
       },
     }
   }
-  if (faces.length !== 2) {
+  if (faces.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
     throw new Error('没有书脊时只能选择 1 张或 2 张图片')
   }
 
@@ -373,7 +375,7 @@ export async function generateBookTexture(
   }
 
   if (input.mode === 'no-spine') {
-    if (input.sources.length > 2) {
+    if (input.sources.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
       throw new Error('没有书脊时只能选择 1 张或 2 张图片')
     }
     return generate_no_spine(store, input.sources, input.direction)

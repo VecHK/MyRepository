@@ -11,6 +11,8 @@ import type { CoverClickEvent } from '../Library/types'
 import HomeBook from './HomeBook'
 import type { HomeShelfState } from './useHomeShelves'
 
+const SHELF_SCROLL_DISTANCE_RATIO = 0.8
+
 export default function HomeShelf({
   title,
   subtitle,
@@ -70,7 +72,7 @@ export default function HomeShelf({
       return
     }
     scroller.scrollBy({
-      left: direction * scroller.clientWidth * 0.8,
+      left: direction * scroller.clientWidth * SHELF_SCROLL_DISTANCE_RATIO,
       behavior: 'smooth',
     })
   }

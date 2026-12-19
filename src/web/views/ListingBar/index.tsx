@@ -12,6 +12,9 @@ import {
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 
+const VIEWPORT_MARGIN_PX = 8
+const SORT_OPTION_NODE_ID = 2
+
 type ListingOptionProps = {
   ref?: RefObject<HTMLDivElement>,
   children: ReactNode;
@@ -115,11 +118,11 @@ export function ListingOptionModal({
     if (modal === null) {
       return
     }
-    const overflow = modal.getBoundingClientRect().right - (window.innerWidth - 8)
+    const overflow = modal.getBoundingClientRect().right - (window.innerWidth - VIEWPORT_MARGIN_PX)
     if (overflow > 0) {
       setModalInfo(prev => ({
         ...prev,
-        x: Math.max(8, prev.x - overflow),
+        x: Math.max(VIEWPORT_MARGIN_PX, prev.x - overflow),
       }))
     }
   }, [modal_info.open, modal_info.x])
@@ -347,7 +350,7 @@ function useDesc(init_desc: boolean) {
     desc,
     setDesc,
     optionNode(
-      2,
+      SORT_OPTION_NODE_ID,
       <ListingOption
         className="listing-option-tool"
         onClick={() => setDesc(!desc)}

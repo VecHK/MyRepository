@@ -36,11 +36,16 @@ import QuickTagSetting, {
 import TagInfoBar from './TagInfoBar'
 import './index.scss'
 
+const DRAG_ACTIVATION_DISTANCE_PX = 6
+const TAG_LIST_LOAD_MORE_THRESHOLD_PX = 160
+const TAG_RESULTS_LOAD_MORE_THRESHOLD_PX = 320
+const DRAG_CLICK_GUARD_MS = 300
+
 type DragTagType = 'tag' | 'quick'
 type DragTagData = { type: DragTagType, tag: Tag }
 
 const pointer_sensor_options = {
-  activationConstraint: { distance: 6 },
+  activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE_PX },
 }
 
 const quick_tag_collision_detection: CollisionDetection = args => {
@@ -208,7 +213,7 @@ export default function TagManagerView({
 
   function on_tag_scroll(event: UIEvent<HTMLDivElement>) {
     const target = event.currentTarget
-    if (target.scrollHeight - target.scrollTop - target.clientHeight < 160) {
+    if (target.scrollHeight - target.scrollTop - target.clientHeight < TAG_LIST_LOAD_MORE_THRESHOLD_PX) {
       void search.load_more()
     }
   }
@@ -417,7 +422,7 @@ export default function TagManagerView({
     setActiveDrag(null)
     update_quick_tag_insert_index(null)
     drag_pointer_start_ref.current = null
-    drag_click_guard_ref.current = Date.now() + 300
+    drag_click_guard_ref.current = Date.now() + DRAG_CLICK_GUARD_MS
 
     if (data === undefined) {
       setDragQuickTags(null)
@@ -467,7 +472,7 @@ export default function TagManagerView({
     setDragQuickTags(null)
     update_quick_tag_insert_index(null)
     drag_pointer_start_ref.current = null
-    drag_click_guard_ref.current = Date.now() + 300
+    drag_click_guard_ref.current = Date.now() + DRAG_CLICK_GUARD_MS
   }
 
   const displayed_quick_tags = drag_quick_tags ?? quick_tags
@@ -594,7 +599,7 @@ export default function TagManagerView({
                       className="tag-manager-results"
                       onScroll={event => {
                         const target = event.currentTarget
-                        if (target.scrollHeight - target.scrollTop - target.clientHeight < 320) {
+                        if (target.scrollHeight - target.scrollTop - target.clientHeight < TAG_RESULTS_LOAD_MORE_THRESHOLD_PX) {
                           on_results_scroll_bottom()
                         }
                       }}

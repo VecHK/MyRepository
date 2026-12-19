@@ -29,7 +29,7 @@ async function initStorage(storage_path: string) {
       await Promise.all([
         initDirectory( path.join(storage_path, 'item-pool') ),
         initDirectory( path.join(storage_path, 'tag-pool') ),
-        IOsavePart(storage_path, 'version', 2),
+        IOsavePart(storage_path, 'version', LATEST_VERSION),
       ])
       break
   }

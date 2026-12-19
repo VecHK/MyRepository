@@ -8,6 +8,8 @@ import {
 } from './download-filename'
 import { create_tar, type TarEntry } from './tar'
 
+const OBJECT_URL_REVOKE_DELAY_MS = 1000
+
 export type DownloadLabel = '下载' | '下载为tar'
 
 const downloading_tar_items = new Set<ItemID>()
@@ -43,7 +45,10 @@ function trigger_link_download(url: string, filename: string) {
 function trigger_blob_download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   trigger_link_download(url, filename)
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  window.setTimeout(
+      () => URL.revokeObjectURL(url),
+      OBJECT_URL_REVOKE_DELAY_MS,
+    )
 }
 
 export function download_single_item(item: Item): void {

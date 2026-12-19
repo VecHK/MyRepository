@@ -19,6 +19,7 @@ import ReaderColorFilters from './ReaderColorFilters'
 import { detectColorPage } from './color-page'
 import {
   PAGE_TURN_DURATION_MS,
+  PAGE_TURN_SETTLE_BUFFER_MS,
   type PageTurnEffect,
   type PageTurnTransition,
 } from './page-turn'
@@ -86,6 +87,9 @@ const failureImage = (id: ItemID, failure: string | null): ViewerImage => ({
 
 const UI_HIDE_DELAY = 3000
 const UI_HOVER_PADDING = 25
+const PAGE_IMAGE_FETCH_CONCURRENCY = 10
+const READ_POSITION_SAVE_DELAY_MS = 5000
+const TOUCH_TAP_MOVE_TOLERANCE_PX = 10
 
 function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const [loaded, setLoaded] = useState(false)
@@ -262,7 +266,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
     const items = await requestAction('getItems', ids)
-    const collected = await concurrentMap<Item, ViewerImage>(10, items, async (item) => {
+    const collected = await concurrentMap<Item, ViewerImage>(PAGE_IMAGE_FETCH_CONCURRENCY, items, async (item) => {
       if (Array.isArray(item.original)) {
         alert('项目中含有多项目的item')
         onCancel()
@@ -347,7 +351,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       if (pending !== null) {
         persistPage(pending)
       }
-    }, 5000)
+    }, READ_POSITION_SAVE_DELAY_MS)
   }, [persistPage])
 
   const setCurrentPage = useCallback((page_id: ItemID, save: boolean) => {
@@ -698,7 +702,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     }
     const timer = window.setTimeout(
       finishPageTurn,
-      PAGE_TURN_DURATION_MS + 180,
+      PAGE_TURN_DURATION_MS + PAGE_TURN_SETTLE_BUFFER_MS,
     )
     return () => window.clearTimeout(timer)
   }, [page_turn, finishPageTurn])
@@ -867,7 +871,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     if (start === null || event.pointerType !== 'touch') {
       return
     }
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOUCH_TAP_MOVE_TOLERANCE_PX) {
       return
     }
 

@@ -3,6 +3,8 @@ import type { Item } from '../server/core/Item'
 
 export const BOOK_TEXTURE_ATTRIBUTE = 'book_texture'
 export const BOOKSHELF_TAG_NAME = 'status/Viewed'
+export const BOOK_TEXTURE_CONFIG_VERSION = 2 as const
+export const BOOK_TEXTURE_SPREAD_SOURCE_COUNT = 2
 
 export type BookDirection = 'rtl' | 'ltr'
 
@@ -40,7 +42,7 @@ export type BookCropParams = {
 }
 
 export type CompleteBookTextureV2 = {
-  version: 2
+  version: typeof BOOK_TEXTURE_CONFIG_VERSION
   mode: 'complete'
   sources: TextureSource[]
   crop: BookCropParams
@@ -58,7 +60,7 @@ export type CompleteBookTextureV2 = {
 }
 
 export type SpineNoBackTextureV2 = {
-  version: 2
+  version: typeof BOOK_TEXTURE_CONFIG_VERSION
   mode: 'spine-no-back'
   sources: TextureSource[]
   crop: BookCropParams
@@ -75,7 +77,7 @@ export type SpineNoBackTextureV2 = {
 }
 
 export type NoSpineTextureV2 = {
-  version: 2
+  version: typeof BOOK_TEXTURE_CONFIG_VERSION
   mode: 'no-spine'
   sources: [TextureSource] | [TextureSource, TextureSource]
   assets: {
@@ -187,7 +189,7 @@ function isCropParams(value: unknown): value is BookCropParams {
 }
 
 function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
-  if (value.version !== 2) {
+  if (value.version !== BOOK_TEXTURE_CONFIG_VERSION) {
     return null
   }
   if (!Array.isArray(value.sources) || !value.sources.every(isTextureSource)) {
@@ -217,7 +219,7 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
         return null
       }
       return {
-        version: 2,
+        version: BOOK_TEXTURE_CONFIG_VERSION,
         mode: 'complete',
         sources,
         crop: value.crop,
@@ -243,7 +245,7 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
       return null
     }
     return {
-      version: 2,
+      version: BOOK_TEXTURE_CONFIG_VERSION,
       mode: 'spine-no-back',
       sources,
       crop: value.crop,
@@ -276,7 +278,7 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
         return null
       }
       return {
-        version: 2,
+        version: BOOK_TEXTURE_CONFIG_VERSION,
         mode: 'no-spine',
         sources: [sources[0]],
         assets: {
@@ -288,7 +290,7 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
     }
     if (assets.kind === 'spread') {
       if (
-        sources.length !== 2 ||
+        sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT ||
         !isRecord(assets.faces) ||
         !isRecord(assets.thumbs) ||
         !isTextureFileRef(assets.faces.left) ||
@@ -299,7 +301,7 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
         return null
       }
       return {
-        version: 2,
+        version: BOOK_TEXTURE_CONFIG_VERSION,
         mode: 'no-spine',
         sources: [sources[0], sources[1]],
         assets: {
@@ -387,7 +389,7 @@ export function parseBookTexture(value: unknown): BookTextureConfig | null {
   if (!isRecord(parsed)) {
     return null
   }
-  if (parsed.version === 2) {
+  if (parsed.version === BOOK_TEXTURE_CONFIG_VERSION) {
     return parseV2(parsed)
   }
   if (parsed.version === 1) {
@@ -407,7 +409,7 @@ export function hasBookTexture(item: Item): boolean {
 export function isBookTextureV2(
   config: BookTextureConfig | null,
 ): config is BookTextureConfigV2 {
-  return config !== null && config.version === 2
+  return config !== null && config.version === BOOK_TEXTURE_CONFIG_VERSION
 }
 
 function clamp01(value: number): number {
@@ -461,7 +463,7 @@ export function getTextureCropRects(
   config: BookTextureConfig,
   direction: BookDirection,
 ) {
-  if (config.version === 2) {
+  if (config.version === BOOK_TEXTURE_CONFIG_VERSION) {
     throw new Error('v2 book texture no longer contains composite crop parameters')
   }
   if (config.mode === 'no-spine') {

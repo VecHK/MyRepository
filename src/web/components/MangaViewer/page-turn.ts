@@ -17,6 +17,8 @@ export const PAGE_TURN_EFFECT_OPTIONS: ReadonlyArray<PageTurnEffectOption> = [
 
 export const DEFAULT_PAGE_TURN_EFFECT: PageTurnEffect = 'flip-3d'
 export const PAGE_TURN_DURATION_MS = 420
+export const PAGE_TURN_ANGLE_DEG = 180
+export const PAGE_TURN_SETTLE_BUFFER_MS = 180
 
 export type PageTurnAnimation = {
   origin: 'left' | 'right' | 'center'
@@ -40,10 +42,10 @@ export function getPageTurnAnimation(
 ): PageTurnAnimation {
   if (delta === 1) {
     return direction === 'rtl'
-      ? { origin: 'center', angle: 180 }
-      : { origin: 'center', angle: -180 }
+      ? { origin: 'center', angle: PAGE_TURN_ANGLE_DEG }
+      : { origin: 'center', angle: -PAGE_TURN_ANGLE_DEG }
   }
   return direction === 'rtl'
-    ? { origin: 'center', angle: -180 }
-    : { origin: 'center', angle: 180 }
+    ? { origin: 'center', angle: -PAGE_TURN_ANGLE_DEG }
+    : { origin: 'center', angle: PAGE_TURN_ANGLE_DEG }
 }

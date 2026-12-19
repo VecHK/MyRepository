@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import type { Item } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
 import type { PageDirection } from 'web/utils/page-direction'
+import { DEFAULT_BOOK_SPINE_RATIO } from './book-geometry'
 import {
   getBookFaces,
   isBookTextureV2,
@@ -45,7 +46,7 @@ export function useBookFaces(
       back: fileUrl(face_refs.back),
       face_ratio: face_refs.front.width / face_refs.front.height,
       spine_ratio: face_refs.spine === null
-        ? 0.07
+        ? DEFAULT_BOOK_SPINE_RATIO
         : face_refs.spine.width / face_refs.spine.height,
     } satisfies BookFaces
   }, [item.id, config, direction])

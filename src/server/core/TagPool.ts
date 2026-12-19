@@ -3,6 +3,8 @@ import { sort, toLower } from 'ramda'
 import ID, { Id, maxId } from './ID'
 import { TagForm, Tag, TagID, constructTag, tagID } from './Tag'
 
+const DEFAULT_TAG_SEARCH_LIMIT = 30
+
 type LowercaseTagName = ID<string, 'LowercaseTagName'>
 
 // type TagNames = Map<LowercaseTagName, Tag['id']>
@@ -171,7 +173,7 @@ export function idList2Tags(tag_pool: TagPool, id_list: TagID[]): Tag[] {
 export function searchTag(
   tag_pool: TagPool,
   find_tag_name: string,
-  limit = 30
+  limit = DEFAULT_TAG_SEARCH_LIMIT
 ) {
   let found = 0
   const found_ids: TagID[] = []

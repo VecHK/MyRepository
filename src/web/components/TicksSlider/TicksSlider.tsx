@@ -2,6 +2,9 @@ import { useState } from 'react'
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react'
 import './TicksSlider.css'
 
+const DEFAULT_TRACK_WIDTH_PX = 140
+const DEFAULT_THUMB_WIDTH_PX = 12
+
 export interface TicksSliderProps<T> {
   ticks: readonly T[]
   value: T
@@ -29,8 +32,8 @@ export function TicksSlider<T>({
   onChange,
   onSlideUpdate,
   renderLabel,
-  trackWidth = 140,
-  thumbWidth = 12,
+  trackWidth = DEFAULT_TRACK_WIDTH_PX,
+  thumbWidth = DEFAULT_THUMB_WIDTH_PX,
   disabled = false,
   ariaLabel,
 }: TicksSliderProps<T>) {

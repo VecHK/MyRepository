@@ -1,10 +1,14 @@
 import {
+  READER_SPREAD_PAGE_COUNT,
   orderSpreadPagesForDirection,
   type ReaderDirection,
   type ReaderSpread,
   type SpreadPage,
 } from './reader-layout'
-import type { PageTurnAnimation } from './page-turn'
+import {
+  PAGE_TURN_ANGLE_DEG,
+  type PageTurnAnimation,
+} from './page-turn'
 
 export type PageTurnSide = 'left' | 'right'
 
@@ -43,8 +47,14 @@ export type PageTurnPlan =
     }
   | { kind: 'none' }
 
+const NEAR_EQUAL_ABS_TOLERANCE = 2
+const NEAR_EQUAL_RELATIVE_TOLERANCE = 0.02
+
 function nearly_equal(a: number, b: number): boolean {
-  return Math.abs(a - b) <= Math.max(2, Math.max(a, b) * 0.02)
+  return Math.abs(a - b) <= Math.max(
+    NEAR_EQUAL_ABS_TOLERANCE,
+    Math.max(a, b) * NEAR_EQUAL_RELATIVE_TOLERANCE,
+  )
 }
 
 function layoutSpread(
@@ -79,8 +89,8 @@ function getFlipSide(direction: ReaderDirection, delta: -1 | 1): PageTurnSide {
 
 function twoPageAnimation(side: PageTurnSide): PageTurnAnimation {
   return side === 'right'
-    ? { origin: 'left', angle: -180 }
-    : { origin: 'right', angle: 180 }
+    ? { origin: 'left', angle: -PAGE_TURN_ANGLE_DEG }
+    : { origin: 'right', angle: PAGE_TURN_ANGLE_DEG }
 }
 
 export function canAnimatePageTurn(
@@ -125,14 +135,14 @@ export function planPageTurn(
       leaf_rect: leaf,
       animation: {
         origin: 'center',
-        angle: direction === 'rtl' ? 180 : -180,
+        angle: direction === 'rtl' ? PAGE_TURN_ANGLE_DEG : -PAGE_TURN_ANGLE_DEG,
       },
     }
   }
 
   if (
-    current.length !== 2 ||
-    target.length !== 2 ||
+    current.length !== READER_SPREAD_PAGE_COUNT ||
+    target.length !== READER_SPREAD_PAGE_COUNT ||
     !nearly_equal(current[0].width, target[0].width) ||
     !nearly_equal(current[1].width, target[1].width)
   ) {
@@ -150,7 +160,7 @@ export function planPageTurn(
       },
       animation: {
         origin: 'center',
-        angle: direction === 'rtl' ? 180 : -180,
+        angle: direction === 'rtl' ? PAGE_TURN_ANGLE_DEG : -PAGE_TURN_ANGLE_DEG,
       },
     }
   }

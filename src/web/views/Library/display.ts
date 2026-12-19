@@ -6,6 +6,9 @@ import {
   normalizeLastReadPosition,
 } from '../../components/MangaViewer/last-read'
 
+const ISO_DATE_LENGTH = 10
+const PERCENT_MAX = 100
+
 export type ReadingState =
   | { kind: 'new' }
   | { kind: 'reading', percent: number }
@@ -18,7 +21,7 @@ export function getChildrenCount(item: Item): number {
 }
 
 export function formatItemDate(date: Date | null): string {
-  return date === null ? '未设置' : date.toISOString().slice(0, 10)
+  return date === null ? '未设置' : date.toISOString().slice(0, ISO_DATE_LENGTH)
 }
 
 export function hasMediaTypeTag(
@@ -72,7 +75,7 @@ export function getReadingState(item: Item): ReadingState {
     1,
     Math.round(((index + 1) / page_ids.length) * 100),
   )
-  if (percent >= 100) {
+  if (percent >= PERCENT_MAX) {
     return { kind: 'finished' }
   }
   return { kind: 'reading', percent }

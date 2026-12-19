@@ -32,18 +32,24 @@ const SMALL_GAP_MIN = 4
 const SMALL_GAP_MAX = 8
 const OVERLAP_MIN = 0.08
 const OVERLAP_MAX = 0.22
+const FNV_OFFSET_BASIS = 2166136261
+const FNV_PRIME = 16777619
+const UINT32_RANGE = 0x100000000
+const HALF_PROBABILITY = 0.5
+const ANGLE_ROUNDING_FACTOR = 100
+const SCALE_ROUNDING_FACTOR = 1000
 
 function hashString(value: string): number {
-  let hash = 2166136261
+  let hash = FNV_OFFSET_BASIS
   for (let index = 0; index < value.length; index += 1) {
     hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
+    hash = Math.imul(hash, FNV_PRIME)
   }
   return hash >>> 0
 }
 
 function randomUnit(value: string): number {
-  return hashString(value) / 0x100000000
+  return hashString(value) / UINT32_RANGE
 }
 
 function randomInRange(value: string, min: number, max: number): number {
@@ -51,7 +57,7 @@ function randomInRange(value: string, min: number, max: number): number {
 }
 
 function randomSign(value: string): number {
-  return randomUnit(value) < 0.5 ? -1 : 1
+  return randomUnit(value) < HALF_PROBABILITY ? -1 : 1
 }
 
 export function getHomeRackBookWidth(item: Item): number {
@@ -234,10 +240,10 @@ function finalizeRow(row: RowState): HomeRackBookPlacement[] {
       margin_left: placement.margin_left,
       z_index: placement.layer - min_layer + 1,
       is_front_overlap: front,
-      rotate_y: Math.round(rotate_y * 100) / 100,
-      rotate_z: Math.round(rotate_z * 100) / 100,
-      skew_y: Math.round(skew_y * 100) / 100,
-      scale: Math.round(scale * 1000) / 1000,
+      rotate_y: Math.round(rotate_y * ANGLE_ROUNDING_FACTOR) / ANGLE_ROUNDING_FACTOR,
+      rotate_z: Math.round(rotate_z * ANGLE_ROUNDING_FACTOR) / ANGLE_ROUNDING_FACTOR,
+      skew_y: Math.round(skew_y * ANGLE_ROUNDING_FACTOR) / ANGLE_ROUNDING_FACTOR,
+      scale: Math.round(scale * SCALE_ROUNDING_FACTOR) / SCALE_ROUNDING_FACTOR,
     }
   })
 }

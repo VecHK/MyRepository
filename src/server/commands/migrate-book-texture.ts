@@ -12,6 +12,8 @@ import { PoolStorage } from '../repo/storage/init/v2'
 import { getPageDirection } from '../../web/utils/page-direction'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
+  BOOK_TEXTURE_CONFIG_VERSION,
+  BOOK_TEXTURE_SPREAD_SOURCE_COUNT,
   getBookTexture,
   isBookTextureV2,
   type BookDirection,
@@ -94,7 +96,7 @@ function configFromResult(
         throw new Error('no-spine single result source count is not 1')
       }
       return {
-        version: 2,
+        version: BOOK_TEXTURE_CONFIG_VERSION,
         mode: 'no-spine',
         sources: [result.sources[0]],
         assets: {
@@ -104,11 +106,11 @@ function configFromResult(
         },
       }
     }
-    if (result.sources.length !== 2) {
+    if (result.sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
       throw new Error('no-spine spread result source count is not 2')
     }
     return {
-      version: 2,
+      version: BOOK_TEXTURE_CONFIG_VERSION,
       mode: 'no-spine',
       sources: [result.sources[0], result.sources[1]],
       assets: {
@@ -123,7 +125,7 @@ function configFromResult(
   }
   if (result.mode === 'spine-no-back') {
     return {
-      version: 2,
+      version: BOOK_TEXTURE_CONFIG_VERSION,
       mode: 'spine-no-back',
       sources: result.sources,
       crop,
@@ -132,7 +134,7 @@ function configFromResult(
     }
   }
   return {
-    version: 2,
+    version: BOOK_TEXTURE_CONFIG_VERSION,
     mode: 'complete',
     sources: result.sources,
     crop,

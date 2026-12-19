@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import styles from './LedIndicator.module.css';
 
+const DEFAULT_DECAY_DURATION_MS = 150
+const DEFAULT_DECAY_FACTOR = 0.25
+
 function cn(...names: Array<string | undefined>): string {
   return names.filter(Boolean).join(' ');
 }
@@ -65,8 +68,8 @@ export function LedIndicator({
   mode = 'solid',
   pulseTrigger,
   pulseKeeptime = 0,
-  decayDuration = 150,
-  decayFactor = 0.25,
+  decayDuration = DEFAULT_DECAY_DURATION_MS,
+  decayFactor = DEFAULT_DECAY_FACTOR,
   label,
   className,
 }: LedIndicatorProps) {

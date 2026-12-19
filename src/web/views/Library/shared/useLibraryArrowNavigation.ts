@@ -11,6 +11,10 @@ export type LibraryArrowRect = {
   bottom: number
 }
 
+const PRIMARY_TIE_TOLERANCE_PX = 0.5
+const FALLBACK_OFFSET_WEIGHT = 2
+const SECONDARY_TIE_TOLERANCE_PX = 0.5
+
 const ARROW_KEY_DIRECTIONS: Readonly<Record<string, LibraryArrowDirection>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
@@ -83,7 +87,7 @@ export function findNextLibraryArrowItemIndex(
         : direction === 'up'
           ? current_y - candidate_y
           : candidate_y - current_y
-    if (primary <= 0.5) {
+    if (primary <= PRIMARY_TIE_TOLERANCE_PX) {
       continue
     }
     const aligned = horizontal
@@ -91,7 +95,7 @@ export function findNextLibraryArrowItemIndex(
       : overlaps_x(current, candidate)
     if (!aligned) {
       if (!horizontal) {
-        const score = primary + Math.abs(candidate_x - current_x) * 2
+        const score = primary + Math.abs(candidate_x - current_x) * FALLBACK_OFFSET_WEIGHT
         if (score < fallback_score) {
           fallback_index = index
           fallback_score = score
@@ -103,8 +107,8 @@ export function findNextLibraryArrowItemIndex(
       ? Math.abs(candidate_y - current_y)
       : Math.abs(candidate_x - current_x)
     if (
-      primary < best_primary - 0.5
-      || (Math.abs(primary - best_primary) <= 0.5 && secondary < best_secondary - 0.5)
+      primary < best_primary - PRIMARY_TIE_TOLERANCE_PX
+      || (Math.abs(primary - best_primary) <= PRIMARY_TIE_TOLERANCE_PX && secondary < best_secondary - SECONDARY_TIE_TOLERANCE_PX)
     ) {
       best_index = index
       best_primary = primary

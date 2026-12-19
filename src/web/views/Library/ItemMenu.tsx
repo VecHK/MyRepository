@@ -17,6 +17,8 @@ import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-pre
 import { computeMenuPosition } from './shared/menu-position'
 import QuickTagMenu from './QuickTagMenu'
 
+const RIGHT_MOUSE_BUTTON = 2
+
 type ItemDates = {
   release_date: Date | null
   create_date: Date
@@ -166,7 +168,7 @@ export default function ItemMenu({
     }
 
     function on_pointer_up(event: PointerEvent) {
-      if (event.button !== 2) {
+      if (event.button !== RIGHT_MOUSE_BUTTON) {
         return
       }
       const target = document.elementFromPoint(event.clientX, event.clientY)

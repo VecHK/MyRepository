@@ -7,6 +7,8 @@ import {
   shouldApplyReaderColor,
 } from './reader-color'
 
+const RGB_CHANNEL_INDICES = [0, 1, 2] as const
+
 export default function ReaderColorFilters() {
   return (
     <svg
@@ -30,7 +32,7 @@ export default function ReaderColorFilters() {
               >
                 <feColorMatrix type="saturate" values="0" />
                 <feComponentTransfer>
-                  {[0, 1, 2].map(channel => {
+                  {RGB_CHANNEL_INDICES.map(channel => {
                     const Component = channel === 0
                       ? 'feFuncR'
                       : channel === 1

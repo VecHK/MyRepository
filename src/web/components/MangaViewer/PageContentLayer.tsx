@@ -28,6 +28,8 @@ import {
 } from './reader-color'
 import type { ViewerImage } from './types'
 
+const PAGE_TURN_CLICK_MOVE_TOLERANCE_PX = 5
+
 type Props = {
   spread: ReaderSpread | undefined
   page_turn: PageTurnTransition | null
@@ -94,7 +96,7 @@ export default function PageContentLayer({
     if (start.pointer_type !== 'mouse' || start.button !== 0) {
       return
     }
-    if (movement > 5) {
+    if (movement > PAGE_TURN_CLICK_MOVE_TOLERANCE_PX) {
       return
     }
 

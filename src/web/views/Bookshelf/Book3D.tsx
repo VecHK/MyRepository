@@ -3,6 +3,16 @@ import { type CSSProperties } from 'react'
 import type { Item } from 'server/core/Item'
 import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
+import {
+  BOOK_MAX_DEPTH,
+  BOOK_MAX_THICKNESS,
+  BOOK_MIN_DEPTH,
+  BOOK_NO_SPINE_MIN_THICKNESS,
+  BOOK_REFERENCE_HEIGHT,
+  BOOK_SPINE_MIN_THICKNESS,
+  DEFAULT_BOOK_FACE_RATIO,
+  DEFAULT_BOOK_SPINE_RATIO,
+} from './book-geometry'
 import { getPageDirection } from 'web/utils/page-direction'
 import { getBookTexture } from './book-texture'
 import {
@@ -14,8 +24,6 @@ import {
 } from './book-face-content'
 import { useBookFaces } from './useBookFaces'
 import './index.scss'
-
-const BOOK_HEIGHT = 480
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -36,18 +44,18 @@ export default function Book3D({
   const direction = getPageDirection(item) ?? 'rtl'
   const { faces, loading } = useBookFaces(item, config, direction)
   const { cover_ref, get_click_event } = useBookCover(item, false)
-  const face_ratio = faces?.face_ratio ?? 0.68
-  const spine_ratio = faces?.spine_ratio ?? 0.07
-  const min_thickness = config?.mode === 'no-spine' ? 52 : 12
-  const thickness = clamp(Math.round(spine_ratio * BOOK_HEIGHT), min_thickness, 80)
-  const depth = clamp(Math.round(face_ratio * BOOK_HEIGHT), 80, 500)
+  const face_ratio = faces?.face_ratio ?? DEFAULT_BOOK_FACE_RATIO
+  const spine_ratio = faces?.spine_ratio ?? DEFAULT_BOOK_SPINE_RATIO
+  const min_thickness = config?.mode === 'no-spine' ? BOOK_NO_SPINE_MIN_THICKNESS : BOOK_SPINE_MIN_THICKNESS
+  const thickness = clamp(Math.round(spine_ratio * BOOK_REFERENCE_HEIGHT), min_thickness, BOOK_MAX_THICKNESS)
+  const depth = clamp(Math.round(face_ratio * BOOK_REFERENCE_HEIGHT), BOOK_MIN_DEPTH, BOOK_MAX_DEPTH)
   const has_texture = config !== null
   const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
   const back = faces?.back
   const spine = faces?.spine
 
   const style = {
-    '--book-height': `${BOOK_HEIGHT}px`,
+    '--book-height': `${BOOK_REFERENCE_HEIGHT}px`,
     '--book-thickness': `${thickness}px`,
     '--book-depth': `${depth}px`,
   } as CSSProperties

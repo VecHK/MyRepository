@@ -60,6 +60,7 @@ export default function PhotoDetail({ detail, onCancel }: { detail: Detail; onCa
 
 type NativeGestureEvent = Event & { scale: number; clientX: number; clientY: number }
 const IMAGE_DURATION = 382
+const LOADING_SPINNER_VOLUME = 0.8
 const MASK_DURATION = 618
 
 function Viewer({ detail, closing, onCancel, onExited }: {
@@ -315,7 +316,7 @@ function Viewer({ detail, closing, onCancel, onExited }: {
         {entered && !closing && loading !== 'ready' && (
           <div className='imgLoading' role='status'>
             {loading === 'loading'
-              ? <><Spinner audioVolume={.8} /><span>加载中</span></>
+              ? <><Spinner audioVolume={LOADING_SPINNER_VOLUME} /><span>加载中</span></>
               : <><span>大图加载失败，仍显示缩略图</span><button type='button' onClick={() => retryRef.current()}>重试</button></>}
           </div>
         )}

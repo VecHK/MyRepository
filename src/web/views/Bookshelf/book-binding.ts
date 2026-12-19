@@ -25,6 +25,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+const NO_SPINE_THICKNESS_BASE = 4
+const NO_SPINE_THICKNESS_PER_PAGE = 0.04
+const NO_SPINE_THICKNESS_MAX = 8
+const SPINE_THICKNESS_BASE = 6
+const SPINE_THICKNESS_PER_PAGE = 0.05
+const SPINE_THICKNESS_MAX = 18
+
 const PLACEHOLDER_COVER_SIZE = {
   width: 157,
   height: 220,
@@ -77,9 +84,17 @@ export function getBookThickness(
 ): number {
   const page_count = getBookPageCount(item)
   if (binding === 'no-spine') {
-    return Math.round(clamp(4 + page_count * 0.04, 4, 8))
+    return Math.round(clamp(
+      NO_SPINE_THICKNESS_BASE + page_count * NO_SPINE_THICKNESS_PER_PAGE,
+      NO_SPINE_THICKNESS_BASE,
+      NO_SPINE_THICKNESS_MAX,
+    ))
   }
-  return Math.round(clamp(6 + page_count * 0.05, 6, 18))
+  return Math.round(clamp(
+    SPINE_THICKNESS_BASE + page_count * SPINE_THICKNESS_PER_PAGE,
+    SPINE_THICKNESS_BASE,
+    SPINE_THICKNESS_MAX,
+  ))
 }
 
 export function getBookDirection(

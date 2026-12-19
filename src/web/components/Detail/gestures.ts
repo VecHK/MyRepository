@@ -4,6 +4,8 @@ import {
 } from './geometry'
 
 export const MOUSE_WHEEL_PIXEL_THRESHOLD = 50
+const LEGACY_WHEEL_DELTA_UNIT = 120
+const LINE_MODE_WHEEL_UNIT_PX = 16
 const TRACKPAD_ZOOM_SENSITIVITY = 0.01
 const MOUSE_WHEEL_ZOOM_SENSITIVITY = 0.002
 
@@ -18,7 +20,7 @@ export function looksLikeMouseWheel(
 ): boolean {
   if (deltaMode !== 0) return true
   if (deltaX !== 0) return false
-  if (legacyDeltaY !== undefined) return legacyDeltaY % 120 === 0
+  if (legacyDeltaY !== undefined) return legacyDeltaY % LEGACY_WHEEL_DELTA_UNIT === 0
   return Number.isInteger(deltaY) && Math.abs(deltaY) >= MOUSE_WHEEL_PIXEL_THRESHOLD
 }
 export function createGestures(image: Size, viewport: Size, onChange: (view: View) => void, onDismiss: () => void) {
@@ -130,11 +132,11 @@ export function createGestures(image: Size, viewport: Size, onChange: (view: Vie
       // ctrl-wheel 是 trackpad 捏合；普通 wheel 用 test.html 的启发式区分
       // 鼠标滚轮和 trackpad 双指滚动。启发式不可能 100% 准确，但这是
       // Chromium/WebKit 上已经验证过的规则。
-      const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? viewport.height : 1
+      const unit = deltaMode === 1 ? LINE_MODE_WHEEL_UNIT_PX : deltaMode === 2 ? viewport.height : 1
       if (ctrlKey) {
         zoom(Math.exp(-deltaY * unit * TRACKPAD_ZOOM_SENSITIVITY), point)
       } else if (looksLikeMouseWheel(deltaX, deltaY, deltaMode, legacyDeltaY)) {
-        const d = deltaMode === 1 ? deltaY * 16 : deltaY
+        const d = deltaMode === 1 ? deltaY * LINE_MODE_WHEEL_UNIT_PX : deltaY
         zoom(Math.exp(-d * MOUSE_WHEEL_ZOOM_SENSITIVITY), point)
       } else if (view.scale > 1) {
         update(boundView({ ...view, x: view.x - deltaX, y: view.y - deltaY }, image, viewport))

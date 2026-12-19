@@ -24,6 +24,15 @@ import {
   type BookTextureConfig,
 } from './book-texture'
 import { getFlyingBookGeometry } from './flying-geometry'
+import {
+  BOOK_MAX_THICKNESS,
+  BOOK_NO_SPINE_MIN_THICKNESS,
+  BOOK_REFERENCE_HEIGHT,
+  BOOK_SPINE_FONT_SIZE_AT_REFERENCE,
+  BOOK_SPINE_MIN_THICKNESS,
+  DEFAULT_BOOK_FACE_RATIO,
+  DEFAULT_BOOK_SPINE_RATIO,
+} from './book-geometry'
 import { useBookFaces } from './useBookFaces'
 import './FlyingBook.scss'
 
@@ -32,11 +41,11 @@ function configFaceRatio(
   direction: 'rtl' | 'ltr',
 ): number {
   if (config === null) {
-    return 0.68
+    return DEFAULT_BOOK_FACE_RATIO
   }
   if (isBookTextureV2(config)) {
     const front = getBookFaces(config, direction).front
-    return front === null ? 0.68 : front.width / front.height
+    return front === null ? DEFAULT_BOOK_FACE_RATIO : front.width / front.height
   }
   if (config.mode === 'no-spine') {
     return config.image_width / config.image_height
@@ -168,8 +177,8 @@ function FlyingBookScene({
         className="flying-book-floor-shadow"
         style={{
           left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
-          top: `${geometry.targetTop + geometry.targetHeight - 4}px`,
-          width: `${geometry.targetDepth * 0.78}px`,
+          top: `${geometry.targetTop + geometry.targetHeight - FLOOR_SHADOW_OFFSET_PX}px`,
+          width: `${geometry.targetDepth * FLOOR_SHADOW_WIDTH_RATIO}px`,
         }}
       />
     </div>
@@ -200,8 +209,8 @@ export default function FlyingBook({
     direction,
   })
   const spine_font_size = event.from.height > 0
-    ? 12 * geometry.targetHeight / event.from.height
-    : 12
+    ? BOOK_SPINE_FONT_SIZE_AT_REFERENCE * geometry.targetHeight / event.from.height
+    : BOOK_SPINE_FONT_SIZE_AT_REFERENCE
 
   useDisableScroll(true)
 
@@ -240,7 +249,7 @@ export default function FlyingBook({
     setSpinning(false)
     window.setTimeout(() => {
       onClose()
-    }, 560)
+    }, FLYING_BOOK_CLOSE_DURATION_MS)
   }
 
   return (
@@ -277,16 +286,24 @@ function previewThickness(
   const spine = isBookTextureV2(config)
     ? getBookFaces(config, direction).spine
     : null
-  const spine_ratio = spine === null ? 0.07 : spine.width / spine.height
-  const min_thickness = config?.mode === 'no-spine' ? 52 : 12
+  const spine_ratio = spine === null ? DEFAULT_BOOK_SPINE_RATIO : spine.width / spine.height
+  const min_thickness = config?.mode === 'no-spine' ? BOOK_NO_SPINE_MIN_THICKNESS : BOOK_SPINE_MIN_THICKNESS
   const thickness_at_480 = Math.min(
-    80,
-    Math.max(min_thickness, Math.round(spine_ratio * 480)),
+    BOOK_MAX_THICKNESS,
+    Math.max(min_thickness, Math.round(spine_ratio * BOOK_REFERENCE_HEIGHT)),
   )
-  return Math.max(1, thickness_at_480 * target_height / 480)
+  return Math.max(1, thickness_at_480 * target_height / BOOK_REFERENCE_HEIGHT)
 }
 
 const COVERFLOW_BOOK_ANGLE = 45
+const FLYING_BOOK_CLOSE_DURATION_MS = 560
+const COVERFLOW_PREVIEW_MIN_HEIGHT_PX = 220
+const COVERFLOW_PREVIEW_MAX_HEIGHT_PX = 620
+const COVERFLOW_PREVIEW_HEIGHT_RATIO = 0.8
+const COVERFLOW_PREVIEW_FALLBACK_THICKNESS_PX = 24
+const SIZE_MEASURE_EPSILON_PX = 0.5
+const FLOOR_SHADOW_OFFSET_PX = 4
+const FLOOR_SHADOW_WIDTH_RATIO = 0.78
 
 export function FlyingBookPreview({ item }: { item: Item }) {
   const root_ref = useRef<HTMLDivElement>(null)
@@ -301,8 +318,8 @@ export function FlyingBookPreview({ item }: { item: Item }) {
       const rect = root.getBoundingClientRect()
       setSize(current => (
         current !== null
-        && Math.abs(current.width - rect.width) < 0.5
-        && Math.abs(current.height - rect.height) < 0.5
+        && Math.abs(current.width - rect.width) < SIZE_MEASURE_EPSILON_PX
+        && Math.abs(current.height - rect.height) < SIZE_MEASURE_EPSILON_PX
           ? current
           : { width: rect.width, height: rect.height }
       ))
@@ -326,9 +343,15 @@ export function FlyingBookPreview({ item }: { item: Item }) {
   const angle = COVERFLOW_BOOK_ANGLE
   const target_height = size === null
     ? 0
-    : Math.max(220, Math.min(620, size.height * 0.8))
+    : Math.max(
+      COVERFLOW_PREVIEW_MIN_HEIGHT_PX,
+      Math.min(
+        COVERFLOW_PREVIEW_MAX_HEIGHT_PX,
+        size.height * COVERFLOW_PREVIEW_HEIGHT_RATIO,
+      ),
+    )
   const target_thickness = size === null
-    ? 24
+    ? COVERFLOW_PREVIEW_FALLBACK_THICKNESS_PX
     : previewThickness(item, config, direction, target_height)
   const geometry = size === null
     ? null
@@ -356,7 +379,7 @@ export function FlyingBookPreview({ item }: { item: Item }) {
             item={item}
             geometry={geometry}
             settled
-            spine_font_size={12 * target_height / 480}
+            spine_font_size={BOOK_SPINE_FONT_SIZE_AT_REFERENCE * target_height / BOOK_REFERENCE_HEIGHT}
             thumb_blob_url=""
           />
         </div>

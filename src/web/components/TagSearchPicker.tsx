@@ -15,6 +15,8 @@ import {
 
 import './TagSearchPicker.scss'
 
+const TAG_SEARCH_DEBOUNCE_MS = 150
+
 export type TagSearchPickerProps = {
   selected_tag_ids: ReadonlyArray<TagID>
   on_pick(tag: Tag): void
@@ -65,7 +67,7 @@ export default function TagSearchPicker({
         setTags([])
         setIsLoading(false)
       })
-    }, trimmed_query.length === 0 ? 0 : 150)
+    }, trimmed_query.length === 0 ? 0 : TAG_SEARCH_DEBOUNCE_MS)
     return () => {
       active = false
       window.clearTimeout(timer)

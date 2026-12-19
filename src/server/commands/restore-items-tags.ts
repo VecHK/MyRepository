@@ -24,6 +24,7 @@ export type RestoreResult = {
 }
 
 export const RESTORE_WRITE_CONCURRENCY = 500
+const RESTORE_PROGRESS_LOG_INTERVAL = 100
 
 type RestoreWriteTask =
   | { kind: 'tag'; tag: Tag }
@@ -168,13 +169,13 @@ export async function restoreItemsAndTags(options: {
         if (task.kind === 'tag') {
           written_tag_count += 1
           const count = written_tag_count
-          if (count === 1 || count % 100 === 0 || count === tags_json.length) {
+          if (count === 1 || count % RESTORE_PROGRESS_LOG_INTERVAL === 0 || count === tags_json.length) {
             on_progress?.(`展开 tags (${count}/${tags_json.length})`)
           }
         } else {
           written_item_count += 1
           const count = written_item_count
-          if (count % 100 === 0) {
+          if (count % RESTORE_PROGRESS_LOG_INTERVAL === 0) {
             on_progress?.(`展开 items (${count})`)
           }
         }

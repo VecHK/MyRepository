@@ -1,6 +1,8 @@
 import type { Item, ItemID } from 'server/core/Item'
 import type { FileID } from 'server/core/File'
 
+const MS_PER_SECOND = 1000
+
 export type DownloadEntry = {
   file_id: FileID
   title: string
@@ -9,7 +11,7 @@ export type DownloadEntry = {
 }
 
 function unix_seconds(date: Date): number {
-  return Math.floor(date.getTime() / 1000)
+  return Math.floor(date.getTime() / MS_PER_SECOND)
 }
 
 function item_birth_time(item: Item): number {

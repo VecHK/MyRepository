@@ -1,5 +1,11 @@
 import sharp from 'sharp'
 
+import { DEFAULT_THUMBNAIL_SIZE } from '../../shared/image-constants'
+
+const DEFAULT_THUMBNAIL_QUALITY = 40
+const DEFAULT_THUMBNAIL_EFFORT = 8
+const EXIF_ORIENTATION_SWAP_AXES_FROM = 5
+
 sharp.cache(false)
 
 export function getThumbTargetSize(
@@ -29,7 +35,7 @@ export function getThumbTargetSize(
 export async function generateThumb({
   source_image_path,
   thumb_image_path,
-  thumb_size = 300,
+  thumb_size = DEFAULT_THUMBNAIL_SIZE,
 }: {
   source_image_path: string
   thumb_image_path: string
@@ -55,8 +61,8 @@ export async function generateThumb({
     .flatten({ background: '#FFFFFF' })
     .resize(target.width, target.height)
     .avif({
-      quality: 40,
-      effort: 8,
+      quality: DEFAULT_THUMBNAIL_QUALITY,
+      effort: DEFAULT_THUMBNAIL_EFFORT,
     })
     .toFile(thumb_image_path)
 
@@ -73,7 +79,7 @@ export type ImageDimession = {
 
 // ref: https://sharp.pixelplumbing.com/api-input#metadata
 export function sizeNormalize({ width, height, orientation }: sharp.Metadata): ImageDimession {
-  return (orientation || 0) >= 5
+  return (orientation || 0) >= EXIF_ORIENTATION_SWAP_AXES_FROM
     ? { orientation, width: height, height: width }
     : { orientation, width, height }
 }

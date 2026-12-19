@@ -7,6 +7,8 @@ import { Reference } from 'vait'
 import { Sequence, concurrentMap } from 'vait/legacy'
 import { ItemPool, collectReferencedFileIds } from '../core/ItemPool'
 
+const FILE_POOL_READ_CONCURRENCY = 10
+
 export const __FILE_POOL_SPLIT_INTERVAL__ = 2_000
 
 export function splitPoint(
@@ -112,7 +114,7 @@ async function collectUnReferencedFiles(
   const refs = new Set( collectReferencedFileIds(pool) )
   const splits = await fs.promises.readdir(filepool_path)
 
-  const unrefs_ = await concurrentMap(10, splits, async (split) => {
+  const unrefs_ = await concurrentMap(FILE_POOL_READ_CONCURRENCY, splits, async (split) => {
     const split_path = path.join(filepool_path, split)
     if ('dir' === (await checkDirectory(split_path))) {
       const file_path_list = await getDirectoryFileRecursive(split_path)

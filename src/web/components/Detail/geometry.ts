@@ -6,6 +6,9 @@ export type ThumbRect = ImageRect & { rotate?: number }
 export type View = Point & { scale: number }
 
 export const INITIAL_VIEW: View = { x: 0, y: 0, scale: 1 }
+const IMAGE_FIT_MARGIN_PX = 100
+const TALL_IMAGE_HEIGHT_RATIO = 0.8
+
 export const MAX_SCALE = 5
 export const DISMISS_DISTANCE = 100
 export const TAP_DISTANCE = 8
@@ -18,10 +21,10 @@ export function fitImage(image: Size, viewport: Size): ImageRect {
   let width = viewport.width
   let height = width * ratio
   if (height > viewport.height) {
-    height = Math.max(1, viewport.height - 100)
+    height = Math.max(1, viewport.height - IMAGE_FIT_MARGIN_PX)
     width = height / ratio
-  } else if (height / viewport.height > 0.8) {
-    width = Math.max(1, width - 100)
+  } else if (height / viewport.height > TALL_IMAGE_HEIGHT_RATIO) {
+    width = Math.max(1, width - IMAGE_FIT_MARGIN_PX)
     height = width * ratio
   }
   return { width, height, left: (viewport.width - width) / 2, top: (viewport.height - height) / 2 }

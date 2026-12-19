@@ -5,6 +5,8 @@ import { TagPool, deleteTag } from './TagPool'
 import { ItemPool, getItem, listingItemSimple, updateItem } from './ItemPool'
 import { Item, ItemID } from './Item'
 
+const BISECTION_STOP_RANGE = 2
+
 export function diffItemPoolMap(map_new: ItemPool['map'], map_prev: ItemPool['map']) {
   return map_new.reduce(({ dels, adds, changes }, item_new) => {
     const item_prev = map_prev.get(item_new.id)
@@ -103,7 +105,7 @@ function findDifferent(
     return 0
   } else if (prev_ids.length === 1) {
     return 0
-  } else if ((end - start) <= 2) {
+  } else if ((end - start) <= BISECTION_STOP_RANGE) {
     return start
   } else {
     const mid_may_be_float = range / 2

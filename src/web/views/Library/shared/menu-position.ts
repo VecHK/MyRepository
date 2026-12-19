@@ -1,3 +1,9 @@
+const DEFAULT_MENU_MARGIN_PX = 8
+const DEFAULT_MENU_GAP_PX = 4
+const DEFAULT_POPOVER_GAP_PX = 8
+const POPOVER_ARROW_CENTER_THRESHOLD_PX = 44
+const POPOVER_ARROW_EDGE_OFFSET_PX = 22
+
 export type RectLike = {
   top: number
   bottom: number
@@ -31,8 +37,8 @@ export function computeMenuPosition({
   trigger,
   menu,
   viewport,
-  margin = 8,
-  gap = 4,
+  margin = DEFAULT_MENU_MARGIN_PX,
+  gap = DEFAULT_MENU_GAP_PX,
   align = 'end',
 }: {
   trigger: RectLike
@@ -77,8 +83,8 @@ export function computePopoverPosition({
   panel,
   viewport,
   preferred_side = 'left',
-  margin = 8,
-  gap = 8,
+  margin = DEFAULT_MENU_MARGIN_PX,
+  gap = DEFAULT_POPOVER_GAP_PX,
 }: {
   trigger: RectLike
   panel: RectLike
@@ -138,7 +144,10 @@ export function computePopoverPosition({
   const center = vertical ? center_x - left : center_y - top
   const arrow = size <= 44
     ? size / 2
-    : Math.min(Math.max(22, center), size - 22)
+    : Math.min(
+      Math.max(POPOVER_ARROW_EDGE_OFFSET_PX, center),
+      size - POPOVER_ARROW_EDGE_OFFSET_PX,
+    )
 
   return { top, left, side, arrow }
 }

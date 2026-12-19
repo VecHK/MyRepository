@@ -12,6 +12,7 @@ import { Driver, StorageObject, StorageQueue} from '../storage-queue'
 import { Tag, TagID } from '../../../core/Tag'
 
 const __MAX_CONCURRENCY = 500
+const STORAGE_READDIR_CONCURRENCY = 3
 
 const __POOL_SPLIT_INTERVAL__ = 4000
 
@@ -160,7 +161,7 @@ function InitStorage<
     const splits = await runFsTask(() => fs.readdir(basepath))
 
     const jsonfiles_P = (
-      concurrentMap(3, splits, async (split) => {
+      concurrentMap(STORAGE_READDIR_CONCURRENCY, splits, async (split) => {
         const split_path = path.join(basepath, split)
         return (
           queueCheckDirectory(split_path).then(status => {

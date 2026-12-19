@@ -64,7 +64,7 @@ async function updateStorageCommand(
         switch (current_version) {
           case 1:
             await v2Updater(config.storage_path)
-            await saveJSON<VERSIONS>(fullPartPath(config.storage_path, 'version'), 2)
+            await saveJSON<VERSIONS>(fullPartPath(config.storage_path, 'version'), LATEST_VERSION)
             console.log('✅ 可喜可贺，已成功更新最新版本v2的存储库')
             process.exit(0)
             break

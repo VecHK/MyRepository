@@ -1,6 +1,11 @@
 import React, {ReactNode, createContext, useEffect, useMemo, useRef, useState } from 'react'
 import s from './index.module.css'
 
+const FAILURE_STATE_TRANSITION_MS = 1000
+const ERROR_DETAILS_DELAY_MS = 1500
+const FONT_LOADING_BAR_COUNT = 7
+const FONT_LOADING_TICK_MS = 1000
+
 type FailureLayoutContextType = string[]
 export const FailureLayoutContext = createContext<FailureLayoutContextType>([])
 
@@ -29,12 +34,12 @@ function FailureLayoutContainer({ errors, children }: { errors: unknown[], child
     if (errors.length) {
       const h = setTimeout(() => {
         setT(true)
-      }, 1000)
+      }, FAILURE_STATE_TRANSITION_MS)
       return () => clearTimeout(h)
     } else {
       const h = setTimeout(() => {
         setT(false)
-      }, 1000)
+      }, FAILURE_STATE_TRANSITION_MS)
       return () => clearTimeout(h)
     }
   }, [errors.length])
@@ -44,7 +49,7 @@ function FailureLayoutContainer({ errors, children }: { errors: unknown[], child
   useEffect(() => {
     const h = setTimeout(() => {
       setShowErrors(t)
-    }, 1500)
+    }, ERROR_DETAILS_DELAY_MS)
     return () => clearTimeout(h)
   }, [t])
 
@@ -192,13 +197,13 @@ function FontLoading() {
   useEffect(() => {
     const h = setInterval(() => {
       setStr((str) => {
-        if (str.length < 7) {
+        if (str.length < FONT_LOADING_BAR_COUNT) {
           return str + '◼'
         } else {
           return '◼'
         }
       })
-    }, 1000)
+    }, FONT_LOADING_TICK_MS)
     return () => clearInterval(h)
   }, [])
   return <>{str}</>

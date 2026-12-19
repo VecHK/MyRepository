@@ -1,3 +1,4 @@
+const RGBA_CHANNEL_COUNT = 4
 const ANALYSIS_MAX_SIZE = 96
 const MIN_ALPHA = 16
 const MIN_VALUE = 40
@@ -10,7 +11,7 @@ export function isColorPixelData(
   width: number,
   height: number,
 ): boolean {
-  if (width <= 0 || height <= 0 || data.length < width * height * 4) {
+  if (width <= 0 || height <= 0 || data.length < width * height * RGBA_CHANNEL_COUNT) {
     return false
   }
 

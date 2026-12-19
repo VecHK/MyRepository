@@ -1,6 +1,8 @@
 import readline from 'readline'
 import { Reference } from 'vait'
 
+const STATUS_RENDER_INTERVAL_MS = 500
+
 export function myConfirm(
   message: string,
   callbacks: {
@@ -62,7 +64,7 @@ export async function processingStatus<
     }
   }
 
-  const interval_handler = setInterval(render, 500)
+  const interval_handler = setInterval(render, STATUS_RENDER_INTERVAL_MS)
 
   function updateStatus(new_text: string) {
     text_ref.mutate(fillString(new_text))

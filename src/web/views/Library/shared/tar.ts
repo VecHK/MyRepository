@@ -1,4 +1,38 @@
 const BLOCK_SIZE = 512
+const TAR_NAME_OFFSET = 0
+const TAR_NAME_LENGTH = 100
+const TAR_MODE_OFFSET = 100
+const TAR_MODE_LENGTH = 8
+const TAR_UID_OFFSET = 108
+const TAR_UID_LENGTH = 8
+const TAR_GID_OFFSET = 116
+const TAR_GID_LENGTH = 8
+const TAR_SIZE_OFFSET = 124
+const TAR_SIZE_LENGTH = 12
+const TAR_MTIME_OFFSET = 136
+const TAR_MTIME_LENGTH = 12
+const TAR_CHECKSUM_OFFSET = 148
+const TAR_CHECKSUM_LENGTH = 8
+const TAR_TYPEFLAG_OFFSET = 156
+const TAR_TYPEFLAG_LENGTH = 1
+const TAR_MAGIC_OFFSET = 257
+const TAR_MAGIC_LENGTH = 6
+const TAR_VERSION_OFFSET = 263
+const TAR_VERSION_LENGTH = 2
+const TAR_UNAME_OFFSET = 265
+const TAR_UNAME_LENGTH = 32
+const TAR_GNAME_OFFSET = 297
+const TAR_GNAME_LENGTH = 32
+const TAR_DEVMAJOR_OFFSET = 329
+const TAR_DEVMAJOR_LENGTH = 8
+const TAR_DEVMINOR_OFFSET = 337
+const TAR_DEVMINOR_LENGTH = 8
+const TAR_DEFAULT_FILE_MODE = 0o644
+const TAR_SPACE_BYTE = 0x20
+const TAR_OCTAL_RADIX = 8
+const TAR_CHECKSUM_TRAILER_LENGTH = 2
+const TAR_EOF_BLOCK_COUNT = 2
+const PAX_RECORD_BASE_OVERHEAD = 2
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -27,7 +61,7 @@ function write_text(target: Uint8Array, offset: number, value: string, length: n
 }
 
 function write_octal(target: Uint8Array, offset: number, value: number, length: number) {
-  const text = value.toString(8).padStart(length - 1, '0')
+  const text = value.toString(TAR_OCTAL_RADIX).padStart(length - 1, '0')
   write_text(target, offset, `${text}\0`, length)
 }
 
@@ -39,33 +73,41 @@ function make_header(
 ): Uint8Array {
   const header = new Uint8Array(BLOCK_SIZE)
 
-  write_text(header, 0, name, 100)
-  write_octal(header, 100, 0o644, 8)
-  write_octal(header, 108, 0, 8)
-  write_octal(header, 116, 0, 8)
-  write_octal(header, 124, size, 12)
-  write_octal(header, 136, mtime, 12)
-  header.fill(0x20, 148, 156)
-  write_text(header, 156, typeflag, 1)
-  write_text(header, 257, 'ustar\0', 6)
-  write_text(header, 263, '00', 2)
-  write_text(header, 265, 'root', 32)
-  write_text(header, 297, 'root', 32)
-  write_octal(header, 329, 0, 8)
-  write_octal(header, 337, 0, 8)
+  write_text(header, TAR_NAME_OFFSET, name, TAR_NAME_LENGTH)
+  write_octal(header, TAR_MODE_OFFSET, TAR_DEFAULT_FILE_MODE, TAR_MODE_LENGTH)
+  write_octal(header, TAR_UID_OFFSET, 0, TAR_UID_LENGTH)
+  write_octal(header, TAR_GID_OFFSET, 0, TAR_GID_LENGTH)
+  write_octal(header, TAR_SIZE_OFFSET, size, TAR_SIZE_LENGTH)
+  write_octal(header, TAR_MTIME_OFFSET, mtime, TAR_MTIME_LENGTH)
+  header.fill(TAR_SPACE_BYTE, TAR_CHECKSUM_OFFSET, TAR_TYPEFLAG_OFFSET)
+  write_text(header, TAR_TYPEFLAG_OFFSET, typeflag, TAR_TYPEFLAG_LENGTH)
+  write_text(header, TAR_MAGIC_OFFSET, 'ustar\0', TAR_MAGIC_LENGTH)
+  write_text(header, TAR_VERSION_OFFSET, '00', TAR_VERSION_LENGTH)
+  write_text(header, TAR_UNAME_OFFSET, 'root', TAR_UNAME_LENGTH)
+  write_text(header, TAR_GNAME_OFFSET, 'root', TAR_GNAME_LENGTH)
+  write_octal(header, TAR_DEVMAJOR_OFFSET, 0, TAR_DEVMAJOR_LENGTH)
+  write_octal(header, TAR_DEVMINOR_OFFSET, 0, TAR_DEVMINOR_LENGTH)
 
   let checksum = 0
   for (const byte of header) {
     checksum += byte
   }
-  write_text(header, 148, `${checksum.toString(8).padStart(6, '0')}\0 `, 8)
+  write_text(
+    header,
+    TAR_CHECKSUM_OFFSET,
+    `${checksum.toString(TAR_OCTAL_RADIX).padStart(
+      TAR_CHECKSUM_LENGTH - TAR_CHECKSUM_TRAILER_LENGTH,
+      '0',
+    )}\0 `,
+    TAR_CHECKSUM_LENGTH,
+  )
 
   return header
 }
 
 function pax_record(key: string, value: string): Uint8Array {
   const body = encoder.encode(`${key}=${value}\n`)
-  let total_length = body.length + 2
+  let total_length = body.length + PAX_RECORD_BASE_OVERHEAD
 
   while (true) {
     const prefix = encoder.encode(`${total_length} `)
@@ -82,10 +124,10 @@ function padding_length(size: number): number {
 
 function safe_header_name(name: string): string {
   const bytes = encoder.encode(name)
-  if (bytes.length <= 100) {
+  if (bytes.length <= TAR_NAME_LENGTH) {
     return name
   }
-  return decoder.decode(bytes.subarray(0, 100))
+  return decoder.decode(bytes.subarray(0, TAR_NAME_LENGTH))
 }
 
 export function create_tar(entries: TarEntry[]): Blob {
@@ -119,6 +161,6 @@ export function create_tar(entries: TarEntry[]): Blob {
     parts.push(new Uint8Array(padding_length(entry.data.size)))
   })
 
-  parts.push(new Uint8Array(BLOCK_SIZE * 2))
+  parts.push(new Uint8Array(BLOCK_SIZE * TAR_EOF_BLOCK_COUNT))
   return new Blob(parts, { type: 'application/x-tar' })
 }

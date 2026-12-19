@@ -1,5 +1,9 @@
 import type { ReaderDirection } from './reader-layout'
 
+const LEFT_PAGE_ZONE_MAX_RATIO = 0.25
+const RIGHT_PAGE_ZONE_MIN_RATIO = 0.75
+const SWIPE_MIN_DISTANCE_PX = 50
+
 export type PointerZone = 'left' | 'center' | 'right'
 
 export type Point = {
@@ -19,10 +23,10 @@ export function getPointerZone(x: number, viewport_width: number): PointerZone {
     return 'center'
   }
   const ratio = x / viewport_width
-  if (ratio < 0.25) {
+  if (ratio < LEFT_PAGE_ZONE_MAX_RATIO) {
     return 'left'
   }
-  if (ratio > 0.75) {
+  if (ratio > RIGHT_PAGE_ZONE_MIN_RATIO) {
     return 'right'
   }
   return 'center'
@@ -46,7 +50,7 @@ export function getSwipePageDelta(
   dx: number,
   dy: number,
 ): -1 | 0 | 1 {
-  const threshold = 50
+  const threshold = SWIPE_MIN_DISTANCE_PX
   if (Math.abs(dx) < threshold || Math.abs(dx) <= Math.abs(dy)) {
     return 0
   }

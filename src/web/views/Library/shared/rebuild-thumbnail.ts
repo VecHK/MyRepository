@@ -1,6 +1,7 @@
 import type { FileID } from 'server/core/File'
 import type { Item, ItemID } from 'server/core/Item'
 import { requestAction } from 'web/api/action'
+import { DEFAULT_THUMBNAIL_SIZE } from '../../../../shared/image-constants'
 
 export type ThumbnailItemUpdate = {
   id: ItemID
@@ -32,7 +33,7 @@ export async function rebuildThumbnail(
 
   const { id, dimession } = await requestAction('generateThumb', {
     file_id: source_item.original,
-    thumb_size: 300,
+    thumb_size: DEFAULT_THUMBNAIL_SIZE,
   })
   const cover_width = dimession.width ?? 0
   const cover_height = dimession.height ?? 0

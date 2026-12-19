@@ -1,3 +1,8 @@
+export const READER_SPREAD_PAGE_COUNT = 2
+const DEFAULT_PRELOAD_RANGE = 4
+const MIN_OFFSET_PAGE_SEARCH_PAGES = 4
+const OFFSET_PAGE_SEARCH_STEP_DIVISOR = 6
+
 export type ReaderDirection = 'rtl' | 'ltr'
 export type ReaderEdge = 'left' | 'right' | 'center'
 
@@ -120,7 +125,7 @@ export function buildSpreads(
       fitHeightWidth(pages[index], viewport) + fitHeightWidth(pages[index + 1], viewport) <= viewport.width
     ) {
       spreads.push(twoPageSpread(pages, index, viewport))
-      index += 2
+      index += READER_SPREAD_PAGE_COUNT
     } else {
       spreads.push({
         start: index,
@@ -137,7 +142,7 @@ export function buildSpreads(
 export function getPreloadPageIndices(
   current_page_index: number,
   total_pages: number,
-  range: number = 4,
+  range: number = DEFAULT_PRELOAD_RANGE,
 ): number[] {
   if (current_page_index < 0 || total_pages <= 0) {
     return []
@@ -182,11 +187,11 @@ export function getPageTurnDelta(
 }
 
 export function findOffsetPageIndex(pages: ReaderPage[]): number | null {
-  if (pages.length < 4) {
+  if (pages.length < MIN_OFFSET_PAGE_SEARCH_PAGES) {
     return null
   }
 
-  let index = Math.max(1, Math.floor((pages.length - 1) / 6))
+  let index = Math.max(1, Math.floor((pages.length - 1) / OFFSET_PAGE_SEARCH_STEP_DIVISOR))
   if (index >= pages.length - 1) {
     return null
   }

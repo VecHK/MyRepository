@@ -31,6 +31,15 @@ import {
 import './sidebar.scss'
 import pkg from '../../../package.json'
 
+const TAG_EDITOR_POSITION_MARGIN_PX = 10
+const TAG_EDITOR_POSITION_GAP_PX = 12
+const TAG_EDITOR_SLIDE_DURATION_MS = 240
+const TAG_EDITOR_FLY_DURATION_MS = 260
+const TAG_ADD_POPOVER_GAP_PX = 12
+const TAG_ADD_POPOVER_MIN_HEIGHT_PX = 80
+const COPIED_TAG_TOOLTIP_MS = 1500
+const VISIBLE_STICKER_ROW_COUNT = 5
+
 function SideBarLogo() {
   return <div className="sidebar-logo">MyRepository <span className="logo-version">v{pkg.version}</span></div>
 }
@@ -258,8 +267,8 @@ export function SelectedItemsTagEditor({
           height: Math.max(0, visible_bottom - visible_top),
         },
         preferred_side: view_id === 'list' ? 'bottom' : 'right',
-        margin: 10,
-        gap: 12,
+        margin: TAG_EDITOR_POSITION_MARGIN_PX,
+        gap: TAG_EDITOR_POSITION_GAP_PX,
       })
       const top = visible_top + position.top
       const left = visible_left + position.left
@@ -361,7 +370,7 @@ export function SelectedItemsTagEditor({
           },
         ],
         {
-          duration: 240,
+          duration: TAG_EDITOR_SLIDE_DURATION_MS,
           easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)',
         },
       )
@@ -390,7 +399,7 @@ export function SelectedItemsTagEditor({
         },
       ],
       {
-        duration: 260,
+        duration: TAG_EDITOR_FLY_DURATION_MS,
         easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
       },
     )
@@ -433,14 +442,16 @@ export function SelectedItemsTagEditor({
       const below_space = visible_bottom - region_rect.bottom
       let max_height: number | null = null
       const placement: 'above' | 'below' = (
-        above_space >= popover_height + 12
+        above_space >= popover_height + TAG_ADD_POPOVER_GAP_PX
           ? 'above'
-          : below_space >= popover_height + 12
+          : below_space >= popover_height + TAG_ADD_POPOVER_GAP_PX
             ? 'below'
             : (() => {
               max_height = Math.max(
-                80,
-                Math.floor(Math.max(above_space, below_space) - 12),
+                TAG_ADD_POPOVER_MIN_HEIGHT_PX,
+                Math.floor(
+                  Math.max(above_space, below_space) - TAG_ADD_POPOVER_GAP_PX,
+                ),
               )
               return above_space >= below_space ? 'above' : 'below'
             })()
@@ -591,7 +602,7 @@ export function SelectedItemsTagEditor({
     copy_tooltip_timer_ref.current = window.setTimeout(() => {
       setCopiedTagId(null)
       copy_tooltip_timer_ref.current = null
-    }, 1500)
+    }, COPIED_TAG_TOOLTIP_MS)
   }
 
   function toggle_add_menu() {
@@ -642,14 +653,14 @@ export function SelectedItemsTagEditor({
       const bottoms = [...row_bottoms.entries()]
         .sort(([a], [b]) => a - b)
         .map(([, bottom]) => bottom)
-      if (bottoms.length <= 5) {
+      if (bottoms.length <= VISIBLE_STICKER_ROW_COUNT) {
         setStickerScrollHeight(null)
         return
       }
       const padding_bottom = Number.parseFloat(
         window.getComputedStyle(list_element).paddingBottom,
       ) || 0
-      setStickerScrollHeight(Math.ceil(bottoms[4] + padding_bottom))
+      setStickerScrollHeight(Math.ceil(bottoms[VISIBLE_STICKER_ROW_COUNT - 1] + padding_bottom))
     }
 
     measure_sticker_rows()

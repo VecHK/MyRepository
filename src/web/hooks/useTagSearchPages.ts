@@ -4,6 +4,8 @@ import type { Tag, TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../shared/quick-tags'
 
+const TAG_SEARCH_DEBOUNCE_MS = 250
+
 export function useTagSearchPages() {
   const [query, setQuery] = useState('')
   const [debounced_query, setDebouncedQuery] = useState('')
@@ -20,7 +22,7 @@ export function useTagSearchPages() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(query)
-    }, 250)
+    }, TAG_SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
   }, [query])
 

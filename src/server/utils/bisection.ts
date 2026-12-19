@@ -1,3 +1,5 @@
+const BISECTION_STOP_RANGE = 2
+
 function sameValueRangeCallback<T>(
   getValue: (v: T) => number,
   list: T[],
@@ -29,7 +31,7 @@ export function bisectionCallback<T>(
     return -1
   } else if (list.length === 1) {
     return (val >= getValue(list[0])) ? 0 : -1
-  } else if ((end - start) <= 2) {
+  } else if ((end - start) <= BISECTION_STOP_RANGE) {
     const s = (
       (getValue(list[start]) === val) ?
         sameValueRangeCallback(getValue, list, start, val, -1) : start

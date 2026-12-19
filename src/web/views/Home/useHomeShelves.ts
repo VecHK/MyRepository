@@ -20,6 +20,10 @@ export type HomeCustomShelfState = HomeShelfState & {
   view: QueryView
 }
 
+const FEATURED_AUTHOR_LIMIT = 500
+const FEATURED_ITEM_LIMIT = 200
+const CUSTOM_SHELF_ITEM_LIMIT = 30
+
 const loading_state = (): HomeShelfState => ({
   items: [],
   loading: true,
@@ -65,7 +69,7 @@ export function useHomeShelves({
         buildFeaturedAuthorFilters(author_tag.id),
         'release_date',
         false,
-        500,
+        FEATURED_AUTHOR_LIMIT,
       )
       if (authors.length === 0) {
         return []
@@ -77,7 +81,7 @@ export function useHomeShelves({
         ),
         'release_date',
         false,
-        200,
+        FEATURED_ITEM_LIMIT,
       )
     })().then(items => {
       if (active) {
@@ -115,7 +119,7 @@ export function useHomeShelves({
         withContentPolicyFilter(filter_groups, content_filter),
         view.listing.sort_by,
         view.listing.desc,
-        30,
+        CUSTOM_SHELF_ITEM_LIMIT,
       ).then(items => {
         if (!active) {
           return

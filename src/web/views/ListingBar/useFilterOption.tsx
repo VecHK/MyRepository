@@ -21,6 +21,8 @@ import {
 
 export type { ClientFilterRule, ClientFilterValueTable } from './filter-data'
 
+const ADD_FILTER_NODE_ID = 500
+
 export default function useFilterOption(init: {
   init_value_table: ClientFilterValueTable,
   init_client_filter_rules: ClientFilterRule[]
@@ -548,7 +550,7 @@ export default function useFilterOption(init: {
     filter_option_nodes,
     add_filter_node: (
       optionNode(
-        500,
+        ADD_FILTER_NODE_ID,
         <ListingOptionModal
           className="listing-option-add"
           renderModal={setModal => (

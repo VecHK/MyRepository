@@ -11,6 +11,9 @@ import {
 } from './book-binding'
 import './book-binding.scss'
 
+const BOOK_BINDING_FILTER_SCALE_LARGE = 4
+const BOOK_BINDING_FILTER_SCALE_SMALL = 3
+
 type BindingFrameStyle = CSSProperties & {
   '--book-binding-uneven-filter': string
 }
@@ -56,9 +59,9 @@ export default function BookBindingFrame({
     : 0
   const is_stapled_cover = show_details && binding === 'no-spine'
   const filter_scale = layout === 'rack' || layout === 'coverflow'
-    ? 4
+    ? BOOK_BINDING_FILTER_SCALE_LARGE
     : layout === 'home' || layout === 'grid'
-      ? 3
+      ? BOOK_BINDING_FILTER_SCALE_SMALL
       : 0
   const show_uneven_filter = is_stapled_cover && filter_scale > 0
   const filter_id = `book-binding-uneven-${filter_seed.replace(/[^a-zA-Z0-9_-]/g, '')}`

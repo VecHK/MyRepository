@@ -21,6 +21,8 @@ type Props = {
 }
 
 const LONG_PRESS_DELAY = 600
+const CLICK_SUPPRESSION_MS = 800
+const TOUCH_MOVE_TOLERANCE_PX = 10
 
 function QueryViewRow({
   name,
@@ -59,7 +61,7 @@ function QueryViewRow({
       suppress_click_ref.current = true
       window.setTimeout(() => {
         suppress_click_ref.current = false
-      }, 800)
+      }, CLICK_SUPPRESSION_MS)
       on_delete()
     }, LONG_PRESS_DELAY)
   }
@@ -69,7 +71,7 @@ function QueryViewRow({
     if (start === null) {
       return
     }
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOUCH_MOVE_TOLERANCE_PX) {
       clearLongPress()
       touch_start_ref.current = null
     }

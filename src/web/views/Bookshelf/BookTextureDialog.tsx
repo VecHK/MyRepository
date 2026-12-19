@@ -12,6 +12,8 @@ import {
 } from 'web/utils/page-direction'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
+  BOOK_TEXTURE_CONFIG_VERSION,
+  BOOK_TEXTURE_SPREAD_SOURCE_COUNT,
   getBookTexture,
   isBookTextureV2,
   type BookCropParams,
@@ -94,6 +96,18 @@ function maxSpineWidthAtCenter(center_x: number): number {
 const SOURCE_STRIP_HEIGHT = 220
 const SOURCE_PLUS_WIDTH = 84
 const SOURCE_PLUS_MARGIN = 10
+const CROP_MIN_FRACTION = 0.0001
+const CROP_FULL_MIN_FRACTION = 0.9999
+const CROP_MIN_EDGE = 0.03
+const DEFAULT_SOURCE_ASPECT = 0.7
+const MIN_SOURCE_CARD_WIDTH = 40
+const MIN_SOURCE_STRIP_HEIGHT = 80
+const MIN_SPINE_WIDTH = 0.01
+const MIN_FACE_WIDTH = 0.01
+const DEFAULT_SPINE_CENTER = 0.5
+const DEFAULT_SPINE_WIDTH = 0.08
+const DEFAULT_FACE_WIDTH = 0.42
+const PERCENT_SCALE = 100
 const MODE_LABELS: Record<DialogMode, string> = {
   complete: '完整封面',
   'spine-no-back': '有书脊但缺失背面',
@@ -215,10 +229,10 @@ function TrashIcon() {
 
 function cropIsFull(crop: NormalizedCrop): boolean {
   return (
-    crop.x <= 0.0001 &&
-    crop.y <= 0.0001 &&
-    crop.width >= 0.9999 &&
-    crop.height >= 0.9999
+    crop.x <= CROP_MIN_FRACTION &&
+    crop.y <= CROP_MIN_FRACTION &&
+    crop.width >= CROP_FULL_MIN_FRACTION &&
+    crop.height >= CROP_FULL_MIN_FRACTION
   )
 }
 
@@ -226,13 +240,13 @@ function sourceAspect(source: SelectedSource): number {
   const width = source.width * source.crop.width
   const height = source.height * source.crop.height
   if (!(width > 0) || !(height > 0)) {
-    return 0.7
+    return DEFAULT_SOURCE_ASPECT
   }
   return width / height
 }
 
 function sourceCardWidth(source: SelectedSource, strip_height: number): number {
-  return Math.max(40, Math.round(strip_height * sourceAspect(source)))
+  return Math.max(MIN_SOURCE_CARD_WIDTH, Math.round(strip_height * sourceAspect(source)))
 }
 
 function SourcePreview({
@@ -350,8 +364,8 @@ function SourceCropEditor({
     const start = drag.start_crop
     let next = { ...start }
 
-    const min_width = 0.03
-    const min_height = 0.03
+    const min_width = CROP_MIN_EDGE
+    const min_height = CROP_MIN_EDGE
 
     if (drag.handle === 'move') {
       next.x = clamp(start.x + dx, 0, 1 - start.width)
@@ -382,10 +396,10 @@ function SourceCropEditor({
   }
 
   const image_style = useMemo(() => ({
-    width: `${1 / Math.max(crop.width, 0.0001) * 100}%`,
-    height: `${1 / Math.max(crop.height, 0.0001) * 100}%`,
-    left: `${-crop.x / Math.max(crop.width, 0.0001) * 100}%`,
-    top: `${-crop.y / Math.max(crop.height, 0.0001) * 100}%`,
+    width: `${1 / Math.max(crop.width, CROP_MIN_FRACTION) * PERCENT_SCALE}%`,
+    height: `${1 / Math.max(crop.height, CROP_MIN_FRACTION) * PERCENT_SCALE}%`,
+    left: `${-crop.x / Math.max(crop.width, CROP_MIN_FRACTION) * PERCENT_SCALE}%`,
+    top: `${-crop.y / Math.max(crop.height, CROP_MIN_FRACTION) * PERCENT_SCALE}%`,
   }), [crop])
 
   return (
@@ -411,10 +425,10 @@ function SourceCropEditor({
             <div
               className="book-texture-crop-selection"
               style={{
-                left: `${crop.x * 100}%`,
-                top: `${crop.y * 100}%`,
-                width: `${crop.width * 100}%`,
-                height: `${crop.height * 100}%`,
+                left: `${crop.x * PERCENT_SCALE}%`,
+                top: `${crop.y * PERCENT_SCALE}%`,
+                width: `${crop.width * PERCENT_SCALE}%`,
+                height: `${crop.height * PERCENT_SCALE}%`,
               }}
               onPointerDown={event => onPointerDown(event, 'move')}
             >
@@ -568,7 +582,7 @@ function legacySources(
   config: NonNullable<ReturnType<typeof getBookTexture>>,
   options: SourceOption[],
 ): SelectedSource[] {
-  if (config.version === 2) {
+  if (config.version === BOOK_TEXTURE_CONFIG_VERSION) {
     return config.sources.map(source => sourceFromConfig(source, options))
   }
   if (config.mode === 'no-spine') {
@@ -634,9 +648,9 @@ export default function BookTextureDialog({
   const [options_loading, setOptionsLoading] = useState(true)
   const [initialized, setInitialized] = useState(false)
   const [selected, setSelected] = useState<SelectedSource[]>([])
-  const [center_x, setCenterX] = useState(0.5)
-  const [spine_width, setSpineWidth] = useState(0.08)
-  const [face_width, setFaceWidth] = useState(0.42)
+  const [center_x, setCenterX] = useState(DEFAULT_SPINE_CENTER)
+  const [spine_width, setSpineWidth] = useState(DEFAULT_SPINE_WIDTH)
+  const [face_width, setFaceWidth] = useState(DEFAULT_FACE_WIDTH)
   const [picker_side, setPickerSide] = useState<PickerSide | null>(null)
   const [crop_draft, setCropDraft] = useState<CropDraft | null>(null)
   const [crop_drag_cursor, setCropDragCursor] = useState<
@@ -666,7 +680,7 @@ export default function BookTextureDialog({
       if (!initialized) {
         if (config !== null) {
           const sources = legacySources(config, next_options)
-          if (config.version === 2) {
+          if (config.version === BOOK_TEXTURE_CONFIG_VERSION) {
             setMode(config.mode)
             if (config.mode !== 'no-spine') {
               setCenterX(config.crop.center_x)
@@ -728,12 +742,12 @@ export default function BookTextureDialog({
     (plus_count > 0 ? (plus_count * 2) * SOURCE_PLUS_MARGIN : 0)
   const source_strip_height = source_strip_width > 0 && total_source_aspect > 0
     ? Math.max(
-      80,
+      MIN_SOURCE_STRIP_HEIGHT,
       (source_strip_width - plus_width) / total_source_aspect,
     )
     : SOURCE_STRIP_HEIGHT
 
-  const can_use_no_spine = selected.length <= 2
+  const can_use_no_spine = selected.length <= BOOK_TEXTURE_SPREAD_SOURCE_COUNT
 
   useEffect(() => {
     if (!can_use_no_spine && mode === 'no-spine') {
@@ -930,7 +944,7 @@ export default function BookTextureDialog({
   }
 
   function addSource(option: SourceOption, side: PickerSide) {
-    if (mode === 'no-spine' && selected.length >= 2) {
+    if (mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
       return
     }
     ;(async () => {
@@ -1084,14 +1098,14 @@ export default function BookTextureDialog({
 
       if (drag.mode === 'spine-no-back') {
         if (drag.kind === 'spine-left') {
-          const next_left = clamp(start_left + dx, 0, start_right - 0.01)
-          const next_width = clamp(start_right - next_left, 0.01, SPINE_WIDTH_MAX)
+          const next_left = clamp(start_left + dx, 0, start_right - MIN_SPINE_WIDTH)
+          const next_width = clamp(start_right - next_left, MIN_SPINE_WIDTH, SPINE_WIDTH_MAX)
           const final_left = start_right - next_width
           setSpineWidth(next_width)
           setCenterX((final_left + start_right) / 2)
         } else {
-          const next_right = clamp(start_right + dx, start_left + 0.01, 1)
-          const next_width = clamp(next_right - start_left, 0.01, SPINE_WIDTH_MAX)
+          const next_right = clamp(start_right + dx, start_left + MIN_SPINE_WIDTH, 1)
+          const next_width = clamp(next_right - start_left, MIN_SPINE_WIDTH, SPINE_WIDTH_MAX)
           const final_right = start_left + next_width
           setSpineWidth(next_width)
           setCenterX((start_left + final_right) / 2)
@@ -1101,15 +1115,15 @@ export default function BookTextureDialog({
 
       const max_width = maxSpineWidthAtCenter(drag.center_x)
       const next_width = drag.kind === 'spine-left'
-        ? clamp((drag.center_x - (start_left + dx)) * 2, 0.01, max_width)
-        : clamp(((start_right + dx) - drag.center_x) * 2, 0.01, max_width)
+        ? clamp((drag.center_x - (start_left + dx)) * 2, MIN_SPINE_WIDTH, max_width)
+        : clamp(((start_right + dx) - drag.center_x) * 2, MIN_SPINE_WIDTH, max_width)
       setSpineWidth(next_width)
       return
     }
     if (drag.kind === 'face-left') {
-      setFaceWidth(clamp(drag.face_width - dx, 0.01, FACE_WIDTH_MAX))
+      setFaceWidth(clamp(drag.face_width - dx, MIN_FACE_WIDTH, FACE_WIDTH_MAX))
     } else {
-      setFaceWidth(clamp(drag.face_width + dx, 0.01, FACE_WIDTH_MAX))
+      setFaceWidth(clamp(drag.face_width + dx, MIN_FACE_WIDTH, FACE_WIDTH_MAX))
     }
   }
 
@@ -1123,7 +1137,7 @@ export default function BookTextureDialog({
       setError(new Error('请至少选择一张图片'))
       return
     }
-    if (mode === 'no-spine' && selected.length > 2) {
+    if (mode === 'no-spine' && selected.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
       setError(new Error('没有书脊时最多只能选择两张图片'))
       return
     }
@@ -1149,7 +1163,7 @@ export default function BookTextureDialog({
             throw new Error('没有书脊的正面资源异常')
           }
           config = {
-            version: 2,
+            version: BOOK_TEXTURE_CONFIG_VERSION,
             mode: 'no-spine',
             sources: [sources[0]],
             assets: {
@@ -1159,11 +1173,11 @@ export default function BookTextureDialog({
             },
           }
         } else {
-          if (sources.length !== 2) {
+          if (sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
             throw new Error('没有书脊的正反面资源异常')
           }
           config = {
-            version: 2,
+            version: BOOK_TEXTURE_CONFIG_VERSION,
             mode: 'no-spine',
             sources: [sources[0], sources[1]],
             assets: {
@@ -1181,7 +1195,7 @@ export default function BookTextureDialog({
         }
       } else if (result.mode === 'spine-no-back') {
         config = {
-          version: 2,
+          version: BOOK_TEXTURE_CONFIG_VERSION,
           mode: 'spine-no-back',
           sources: result.sources,
           crop,
@@ -1198,7 +1212,7 @@ export default function BookTextureDialog({
         }
       } else {
         config = {
-          version: 2,
+          version: BOOK_TEXTURE_CONFIG_VERSION,
           mode: 'complete',
           sources: result.sources,
           crop,
@@ -1263,7 +1277,7 @@ export default function BookTextureDialog({
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
                         onClick={() => openSourcePicker('left')}
-                        disabled={mode === 'no-spine' && selected.length >= 2}
+                        disabled={mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
                         title="在左侧添加图片"
                       >+</button>
                     )}
@@ -1283,7 +1297,7 @@ export default function BookTextureDialog({
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
                         onClick={() => openSourcePicker('right')}
-                        disabled={mode === 'no-spine' && selected.length >= 2}
+                        disabled={mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
                         title="在右侧添加图片"
                       >+</button>
                     )}
@@ -1307,8 +1321,8 @@ export default function BookTextureDialog({
                               key={band.key}
                               className={`book-texture-crop-band is-${band.key}`}
                               style={{
-                                left: `${band.left * 100}%`,
-                                width: `${band.width * 100}%`,
+                                left: `${band.left * PERCENT_SCALE}%`,
+                                width: `${band.width * PERCENT_SCALE}%`,
                               }}
                               title={face_drag_kind === null
                                 ? undefined
@@ -1326,33 +1340,33 @@ export default function BookTextureDialog({
                             <div
                               className="book-texture-crop-spine-body"
                               style={{
-                                left: `${crop_geometry.spine_start * 100}%`,
-                                width: `${(crop_geometry.spine_end - crop_geometry.spine_start) * 100}%`,
+                                left: `${crop_geometry.spine_start * PERCENT_SCALE}%`,
+                                width: `${(crop_geometry.spine_end - crop_geometry.spine_start) * PERCENT_SCALE}%`,
                               }}
                               title="拖动调整中线位置"
                               onPointerDown={event => startCropDrag(event, 'center')}
                             />
                             <div
                               className="book-texture-crop-spine-guide is-left"
-                              style={{ left: `${crop_geometry.spine_start * 100}%` }}
+                              style={{ left: `${crop_geometry.spine_start * PERCENT_SCALE}%` }}
                               title="拖动调整书脊宽度"
                               onPointerDown={event => startCropDrag(event, 'spine-left')}
                             />
                             <div
                               className="book-texture-crop-spine-guide is-right"
-                              style={{ left: `${crop_geometry.spine_end * 100}%` }}
+                              style={{ left: `${crop_geometry.spine_end * PERCENT_SCALE}%` }}
                               title="拖动调整书脊宽度"
                               onPointerDown={event => startCropDrag(event, 'spine-right')}
                             />
                             <div
                               className="book-texture-crop-face-guide is-left"
-                              style={{ left: `${crop_geometry.left_start * 100}%` }}
+                              style={{ left: `${crop_geometry.left_start * PERCENT_SCALE}%` }}
                               title="拖动调整书面宽度"
                               onPointerDown={event => startCropDrag(event, 'face-left')}
                             />
                             <div
                               className="book-texture-crop-face-guide is-right"
-                              style={{ left: `${crop_geometry.right_end * 100}%` }}
+                              style={{ left: `${crop_geometry.right_end * PERCENT_SCALE}%` }}
                               title="拖动调整书面宽度"
                               onPointerDown={event => startCropDrag(event, 'face-right')}
                             />
@@ -1420,7 +1434,7 @@ export default function BookTextureDialog({
                         : (
                           <>
                             <label>
-                              中线位置 {Math.round(center_x * 100)}%
+                              中线位置 {Math.round(center_x * PERCENT_SCALE)}%
                               <input
                                 type="range"
                                 min={spine_width / 2}
@@ -1437,24 +1451,24 @@ export default function BookTextureDialog({
                               />
                             </label>
                             <label>
-                              书脊宽度 {Math.round(spine_width * 100)}%
+                              书脊宽度 {Math.round(spine_width * PERCENT_SCALE)}%
                               <input
                                 type="range"
-                                min="0.01"
+                                min={MIN_SPINE_WIDTH}
                                 max={maxSpineWidthAtCenter(center_x)}
                                 step="0.001"
                                 value={spine_width}
                                 onChange={event => {
                                   setSpineWidth(clamp(
                                     Number(event.target.value),
-                                    0.01,
+                                    MIN_SPINE_WIDTH,
                                     maxSpineWidthAtCenter(center_x),
                                   ))
                                 }}
                               />
                             </label>
                             <label>
-                              书面宽度 {Math.round(face_width * 100)}%
+                              书面宽度 {Math.round(face_width * PERCENT_SCALE)}%
                               <input
                                 type="range"
                                 min="0.1"

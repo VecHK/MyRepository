@@ -36,6 +36,16 @@ import {
 } from './bulk-transform-scan'
 import './index.scss'
 
+const FILTER_SCAN_DEBOUNCE_MS = 250
+const INITIAL_STEP_ID = 2
+const BULK_TRANSFORM_LED_PULSE_HOLD_MS = 300
+const BULK_TRANSFORM_LED_DECAY_DURATION_MS = 1500
+const BULK_TRANSFORM_LED_DECAY_FACTOR = 0.9
+const BULK_TRANSFORM_SLIDER_TRACK_WIDTH_PX = 220
+const BULK_TRANSFORM_PROGRESS_MAX = 100
+const BULK_TRANSFORM_PROGRESS_HEIGHT_PX = 38
+const MS_PER_SECOND = 1000
+
 type BulkStepDraft =
   | { id: number; kind: null }
   | { id: number; kind: 'remove'; tag: Tag | null }
@@ -370,7 +380,7 @@ export default function BulkTransformView({
         setMatches_error(error_message(error))
         setMatches_loading(false)
       })
-    }, 250)
+    }, FILTER_SCAN_DEBOUNCE_MS)
 
     return () => {
       cancelled = true
@@ -425,7 +435,7 @@ export default function BulkTransformView({
   }, [preview_items, preview_selected_ids])
 
   const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
-  const next_step_id_ref = useRef(2)
+  const next_step_id_ref = useRef(INITIAL_STEP_ID)
   const [running, set_running] = useState(false)
   const [stop_requested, set_stop_requested] = useState(false)
   const stop_ref = useRef(false)
@@ -494,7 +504,7 @@ export default function BulkTransformView({
         set_plan_error(error_message(error))
         set_plan_loading(false)
       })
-    }, 250)
+    }, FILTER_SCAN_DEBOUNCE_MS)
 
     return () => {
       cancelled = true
@@ -617,7 +627,7 @@ export default function BulkTransformView({
       `执行并发数：${concurrency}\n` +
       '使用 updateInLock 修改，不会刷新这些 item 的 update_date。\n' +
       `每执行 ${BULK_TRANSFORM_UNLOCK_EVERY} 次会解锁，等待 ` +
-      `${BULK_TRANSFORM_RELOCK_DELAY_MS / 1000} 秒后重新锁定。\n\n` +
+      `${BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定。\n\n` +
       '建议先备份存储库并停止其它写入操作。是否继续？',
     )
     if (!confirmed) {
@@ -735,7 +745,12 @@ export default function BulkTransformView({
   const step_error_message = final_steps_error
   const progress_percent = progress === null || progress.planned === 0
     ? 0
-    : Math.min(100, Math.round(progress.processed / progress.planned * 100))
+    : Math.min(
+      BULK_TRANSFORM_PROGRESS_MAX,
+      Math.round(
+        progress.processed / progress.planned * BULK_TRANSFORM_PROGRESS_MAX,
+      ),
+    )
   const status_label = get_bulk_transform_status_label(running, progress?.phase)
   const status_color = running ? 'green' : 'yellow'
 
@@ -760,9 +775,9 @@ export default function BulkTransformView({
                   color={status_color}
                   mode="flicker"
                   pulseTrigger={flash_seq}
-                  pulseKeeptime={300}
-                  decayDuration={1500}
-                  decayFactor={0.9}
+                  pulseKeeptime={BULK_TRANSFORM_LED_PULSE_HOLD_MS}
+                  decayDuration={BULK_TRANSFORM_LED_DECAY_DURATION_MS}
+                  decayFactor={BULK_TRANSFORM_LED_DECAY_FACTOR}
                 />
               </span>
             </div>
@@ -839,7 +854,7 @@ export default function BulkTransformView({
                 onChange={set_concurrency}
                 disabled={running}
                 ariaLabel="转换并发"
-                trackWidth={220}
+                trackWidth={BULK_TRANSFORM_SLIDER_TRACK_WIDTH_PX}
               />
             </label>
 
@@ -882,17 +897,17 @@ export default function BulkTransformView({
                     role="progressbar"
                     aria-label="批量转换进度"
                     aria-valuemin={0}
-                    aria-valuemax={100}
+                    aria-valuemax={BULK_TRANSFORM_PROGRESS_MAX}
                     aria-valuenow={progress_percent}
                   >
-                    <SegmentLCDProgress progress={progress_percent} height={38} />
+                    <SegmentLCDProgress progress={progress_percent} height={BULK_TRANSFORM_PROGRESS_HEIGHT_PX} />
                   </div>
                   {progress === null
                     ? <p>正在锁定存储库…</p>
                     : progress.phase === 'waiting'
                       ? (
                         <p>
-                          本批已解锁。等待 {BULK_TRANSFORM_RELOCK_DELAY_MS / 1000} 秒后重新锁定并继续…
+                          本批已解锁。等待 {BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定并继续…
                         </p>
                       )
                       : (

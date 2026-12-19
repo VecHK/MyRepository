@@ -26,6 +26,22 @@ const DEFAULT_SWEEP_SPEED = 1000 / 75
 const DEFAULT_HIGHLIGHT_COLOR = '#000'
 const DEFAULT_DECAY = 0.9
 const DEFAULT_DECAY_COLOR = '#e7e7e7'
+const TICK_NOISE_DURATION_S = 0.04
+const TICK_HIGH_FREQUENCY_HZ = 2450
+const TICK_LOW_FREQUENCY_HZ = 1750
+const TICK_FILTER_Q = 1.8
+const AUDIO_SILENCE_GAIN = 0.0001
+const TICK_VOLUME_RATIO = 0.55
+const TICK_ATTACK_DURATION_S = 0.0015
+const TICK_RELEASE_DURATION_S = 0.03
+const TICK_SOUND_DURATION_S = 0.04
+const MAX_FRAME_DELTA_MS = 100
+const MS_PER_SECOND = 1000
+const REFERENCE_FRAME_RATE_FPS = 60
+const MIN_VISIBLE_INTENSITY = 0.002
+const OPACITY_DECIMAL_PLACES = 3
+const FULL_ROTATION_DEGREES = 360
+const TICK_AUDIO_INTERVAL = 2
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -39,7 +55,7 @@ function getTickNoise(context: AudioContext): AudioBuffer {
     return cached
   }
 
-  const duration = 0.04
+  const duration = TICK_NOISE_DURATION_S
   const buffer = context.createBuffer(
     1,
     Math.ceil(context.sampleRate * duration),
@@ -61,18 +77,18 @@ function playTick(context: AudioContext, volume: number, tick: boolean): void {
 
   source.buffer = getTickNoise(context)
   filter.type = 'bandpass'
-  filter.frequency.setValueAtTime(tick ? 2450 : 1750, now)
-  filter.Q.value = 1.8
+  filter.frequency.setValueAtTime(tick ? TICK_HIGH_FREQUENCY_HZ : TICK_LOW_FREQUENCY_HZ, now)
+  filter.Q.value = TICK_FILTER_Q
 
-  gain.gain.setValueAtTime(0.0001, now)
-  gain.gain.linearRampToValueAtTime(Math.max(0.0001, volume * 0.55), now + 0.0015)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03)
+  gain.gain.setValueAtTime(AUDIO_SILENCE_GAIN, now)
+  gain.gain.linearRampToValueAtTime(Math.max(AUDIO_SILENCE_GAIN, volume * TICK_VOLUME_RATIO), now + TICK_ATTACK_DURATION_S)
+  gain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_GAIN, now + TICK_RELEASE_DURATION_S)
 
   source.connect(filter)
   filter.connect(gain)
   gain.connect(context.destination)
   source.start(now)
-  source.stop(now + 0.04)
+  source.stop(now + TICK_SOUND_DURATION_S)
 }
 
 export default function Spinner({
@@ -190,27 +206,27 @@ export default function Spinner({
         lastTime = now
       }
 
-      const dt = Math.min(100, Math.max(0, now - lastTime))
+      const dt = Math.min(MAX_FRAME_DELTA_MS, Math.max(0, now - lastTime))
       lastTime = now
 
       if (speed > 0) {
-        accumulator += (dt / 1000) * speed
+        accumulator += (dt / MS_PER_SECOND) * speed
         while (accumulator >= 1) {
           accumulator -= 1
           cursor = (cursor + 1) % count
           intensities[cursor] = 1
-          tickAudio(cursor % 2 === 0)
+          tickAudio(cursor % TICK_AUDIO_INTERVAL === 0)
         }
       }
 
-      const decayFactor = Math.pow(decayPerFrame, dt / (1000 / 60))
+      const decayFactor = Math.pow(decayPerFrame, dt / (MS_PER_SECOND / REFERENCE_FRAME_RATE_FPS))
       for (let index = 0; index < count; index += 1) {
         const intensity = intensities[index] ?? 0
         const nextIntensity = intensity * decayFactor
-        intensities[index] = nextIntensity < 0.002 ? 0 : nextIntensity
+        intensities[index] = nextIntensity < MIN_VISIBLE_INTENSITY ? 0 : nextIntensity
         const highlight = highlights[index]
         if (highlight !== undefined) {
-          highlight.setAttribute('opacity', (intensities[index] ?? 0).toFixed(3))
+          highlight.setAttribute('opacity', (intensities[index] ?? 0).toFixed(OPACITY_DECIMAL_PLACES))
         }
       }
 
@@ -242,7 +258,7 @@ export default function Spinner({
       style={{ overflow: 'visible' }}
     >
       {Array.from({ length: lineCount }, (_, index) => {
-        const angle = (360 / lineCount) * index
+        const angle = (FULL_ROTATION_DEGREES / lineCount) * index
         return (
           <g
             key={index}

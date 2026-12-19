@@ -10,6 +10,10 @@ import type { ItemID } from 'server/core/Item'
 import type { MenuPoint } from '../types'
 import { useSelectionClickReporter } from './selection-click-context'
 
+const TOUCH_LONG_PRESS_MS = 600
+const TOUCH_LONG_PRESS_MOVE_TOLERANCE_PX = 10
+const RIGHT_MOUSE_BUTTON = 2
+
 export function useItemInteraction({
   item_id,
   multi_select,
@@ -60,7 +64,7 @@ export function useItemInteraction({
   function on_pointer_down(event: ReactPointerEvent<HTMLElement>) {
     pointer_type_ref.current = event.pointerType
     suppress_click_ref.current = false
-    if (event.button === 2) {
+    if (event.button === RIGHT_MOUSE_BUTTON) {
       event.preventDefault()
       on_open_context_menu({
         x: event.clientX,
@@ -93,7 +97,7 @@ export function useItemInteraction({
         touch_start_ref.current = null
         suppress_click_ref.current = true
         select_from_click(start)
-      }, 600)
+      }, TOUCH_LONG_PRESS_MS)
     }
   }
 
@@ -102,7 +106,7 @@ export function useItemInteraction({
     if (start === null) {
       return
     }
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOUCH_LONG_PRESS_MOVE_TOLERANCE_PX) {
       clear_long_press()
       touch_start_ref.current = null
     }

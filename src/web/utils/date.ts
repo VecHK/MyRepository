@@ -1,5 +1,14 @@
 import padLeft from 'pad-left'
 
+const MS_PER_SECOND = 1000
+const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
+const HOURS_PER_DAY = 24
+const MONTHS_PER_YEAR = 12
+const DAYS_PER_WEEK = 7
+const NEXT_MONTH_OVERFLOW_DAY = 32
+const DAY_MONTH_PAD_LENGTH = 2
+
 export function dateDiffInDays(a: Date, b: Date) {
   // 将日期字符串转换为日期对象
   const dateA = new Date(a)
@@ -9,13 +18,15 @@ export function dateDiffInDays(a: Date, b: Date) {
   const timeDiff = Math.abs(dateB.getTime() - dateA.getTime())
 
   // 将差值转换为天数
-  const daysDifference = Math.ceil(timeDiff / (1000 * 60 * 60 * 24))
+  const daysDifference = Math.ceil(timeDiff / (
+    MS_PER_SECOND * SECONDS_PER_MINUTE * MINUTES_PER_HOUR * HOURS_PER_DAY
+  ))
 
   return daysDifference
 }
 
 export function monthDiff(date1: Date, date2: Date) {
-  const months = (date2.getFullYear() - date1.getFullYear()) * 12 + (date2.getMonth() - date1.getMonth())
+  const months = (date2.getFullYear() - date1.getFullYear()) * MONTHS_PER_YEAR + (date2.getMonth() - date1.getMonth())
   return months
 }
 
@@ -36,13 +47,13 @@ export const isInvalidDate = (d: Date) => isNaN(Number(d))
 
 function weekday(d: Date): number {
   const day = d.getDay()
-  return (day === 0) ? 7 : day
+  return (day === 0) ? DAYS_PER_WEEK : day
 }
 
 const toYearMonthDayString = (d: Date): string => [
   `${d.getFullYear()}`,
-  padLeft(`${d.getMonth() + 1}`, 2, '0'),
-  padLeft(`${d.getDate()}`, 2, '0')
+  padLeft(`${d.getMonth() + 1}`, DAY_MONTH_PAD_LENGTH, '0'),
+  padLeft(`${d.getDate()}`, DAY_MONTH_PAD_LENGTH, '0')
 ].join('/')
 
 const equalYearMonthDay = (d1: Date, d2: Date) =>
@@ -57,7 +68,7 @@ function toMonday(input: Date) {
 }
 function toNextMonday(input: Date) {
   const d = new Date(input)
-  d.setDate(d.getDate() + 7)
+  d.setDate(d.getDate() + DAYS_PER_WEEK)
   return setMonday(d)
 }
 
@@ -71,7 +82,7 @@ export function isNextWeek(current: Date, d: Date) {
 function toNextMonthFirstDay(input: Date) {
   const d = new Date(input)
   setMonthFirstDay(d)
-  d.setDate(32)
+  d.setDate(NEXT_MONTH_OVERFLOW_DAY)
   setMonthFirstDay(d)
   return d
 }
