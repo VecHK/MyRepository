@@ -101,14 +101,14 @@
   grid-row: 1 / span 3;
   min-width: 0;
   border-left: 1px solid rgba(0, 0, 0, 0.12);
-  background: #fff;
+  background: linear-gradient(to bottom, rgba(244, 246, 249, 0.72), rgba(216, 222, 230, 0.68));
+  box-shadow: inset 4px 4px 10px -10px grey;
 }
 
 .bulk-transform-panel {
   box-sizing: border-box;
   min-width: 0;
   padding: 18px 16px;
-  background: #fff;
 }
 
 .bulk-transform-filter-title,
@@ -255,6 +255,7 @@
   color: #66717d;
   font-size: 13px;
   line-height: 1.5;
+  text-align: justify;
 }
 
 .bulk-transform-concurrency {
@@ -505,9 +506,6 @@
 
 .bulk-transform-plan-summary {
   margin-top: 16px;
-  padding: 9px 11px;
-  border-radius: 8px;
-  background: #f1f5f8;
   color: #435262;
   font-size: 13px;
   line-height: 1.5;
@@ -665,6 +663,7 @@ body:has(.bulk-transform-view[data-bulk-running='true']) .sidebar-view {
   .bulk-transform-operations-column {
     border-top: 1px solid rgba(0, 0, 0, 0.12);
     border-left: 0;
+    box-shadow: inset 0px 4px 10px -10px grey;
   }
 
   .bulk-transform-operations-panel {
