@@ -938,8 +938,8 @@ export default function BulkTransformView({
                                 ? '当前没有可处理的 item。'
                                 : planned_count === 0
                                   ? '当前步骤不会改变任何匹配项。'
-                                  : `将修改 ${planned_count} 个 item；` +
-                                    `${Math.max(0, match_count - planned_count)} 个无变化。`}
+                                  : `将改动 ${planned_count} 个 Item； ` +
+                                    `其余 ${Math.max(0, match_count - planned_count)} 个则不会修改。`}
               </div>
             )}
           </section>
