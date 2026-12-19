@@ -578,7 +578,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     }
 
     return tab
-  }, [images, loaded, scroll_number])
+  }, [images, loaded])
 
   const refresh_src_ref = useRef(refreshSrcTable)
   useEffect(() => {
@@ -591,7 +591,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     if (loaded) {
       setSrcTable(refreshSrcTable())
     }
-  }, [loaded, refreshSrcTable])
+  }, [loaded, refreshSrcTable, scroll_number])
 
   useEffect(() => {
     if (!loaded || mode !== 'scroll') {
@@ -775,7 +775,6 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     ensurePageColorAnalyzed,
     images,
     mode,
-    page_turn,
     page_turn_effect,
     prefers_reduced_motion,
     scrollToPage,
