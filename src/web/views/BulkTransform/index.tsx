@@ -11,7 +11,9 @@ import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import type { LibraryViewId } from '../Library/display'
 import { ListingBar } from '../ListingBar'
 import useFilterOption from '../ListingBar/useFilterOption'
-import BulkTransformPreview from './BulkTransformPreview'
+import BulkTransformPreview, {
+  BulkTransformPreviewHead,
+} from './BulkTransformPreview'
 import BulkTransformTagSidebar from './BulkTransformTagSidebar'
 import BulkTagPicker from './BulkTagPicker'
 import { build_bulk_transform_filter_groups } from './bulk-transform-filters'
@@ -813,6 +815,15 @@ export default function BulkTransformView({
               )}
             </section>
 
+            <BulkTransformPreviewHead
+              view_id={preview_view_id}
+              multi_select={preview_multi_select}
+              on_select_all={preview_select_all}
+              on_toggle_multi_select={toggle_preview_multi_select}
+              on_view_change={set_preview_view_id}
+              blocked={running}
+            />
+
             <BulkTransformTagSidebar
               selected_items={preview_selected_items}
               on_items_update={update_preview_items}
@@ -827,9 +838,6 @@ export default function BulkTransformView({
               multi_select={preview_multi_select}
               on_select_only={preview_select_only}
               on_toggle_select={preview_toggle_select}
-              on_select_all={preview_select_all}
-              on_toggle_multi_select={toggle_preview_multi_select}
-              on_view_change={set_preview_view_id}
               blocked={running}
             />
 

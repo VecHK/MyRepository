@@ -9,6 +9,47 @@ import { LIBRARY_VIEWS } from '../Library/view-registry'
 
 function ignore() {}
 
+export function BulkTransformPreviewHead({
+  view_id,
+  multi_select,
+  on_select_all,
+  on_toggle_multi_select,
+  on_view_change,
+  blocked = false,
+}: {
+  view_id: LibraryViewId
+  multi_select: boolean
+  on_select_all: () => void
+  on_toggle_multi_select: () => void
+  on_view_change: (view_id: LibraryViewId) => void
+  blocked?: boolean
+}) {
+  return (
+    <div
+      className={[
+        'bulk-transform-preview-head',
+        blocked ? 'is-blocked' : '',
+      ].filter(Boolean).join(' ')}
+      {...(blocked ? { inert: '' } : {})}
+    >
+      <div className="bulk-transform-preview-title">预览</div>
+      <div className="bulk-transform-preview-tools">
+        <ViewModeMenu
+          views={LIBRARY_VIEWS}
+          active_id={view_id}
+          on_change={on_view_change}
+          menu_align="start"
+        />
+        <LibraryViewActions
+          multi_select={multi_select}
+          on_toggle_multi_select={on_toggle_multi_select}
+          on_select_all={on_select_all}
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function BulkTransformPreview({
   items,
   quick_tags,
@@ -17,9 +58,6 @@ export default function BulkTransformPreview({
   multi_select,
   on_select_only,
   on_toggle_select,
-  on_select_all,
-  on_toggle_multi_select,
-  on_view_change,
   blocked = false,
 }: {
   items: Item[]
@@ -29,9 +67,6 @@ export default function BulkTransformPreview({
   multi_select: boolean
   on_select_only: (item_id: ItemID) => void
   on_toggle_select: (item_id: ItemID) => void
-  on_select_all: () => void
-  on_toggle_multi_select: () => void
-  on_view_change: (view_id: LibraryViewId) => void
   blocked?: boolean
 }) {
   return (
@@ -43,22 +78,6 @@ export default function BulkTransformPreview({
       ].filter(Boolean).join(' ')}
       {...(blocked ? { inert: '' } : {})}
     >
-      <div className="bulk-transform-preview-head">
-        <div className="bulk-transform-preview-title">预览</div>
-        <div className="bulk-transform-preview-tools">
-          <ViewModeMenu
-            views={LIBRARY_VIEWS}
-            active_id={view_id}
-            on_change={on_view_change}
-            menu_align="start"
-          />
-          <LibraryViewActions
-            multi_select={multi_select}
-            on_toggle_multi_select={on_toggle_multi_select}
-            on_select_all={on_select_all}
-          />
-        </div>
-      </div>
       <div className="bulk-transform-preview-view">
         <Library
           items={items}
