@@ -39,6 +39,7 @@ export default function BulkTransformTagSidebar({
                     onItemsUpdate={on_items_update}
                     view_id="coverflow"
                     selection_click={null}
+                    embedded
                   />
                 </div>
               )

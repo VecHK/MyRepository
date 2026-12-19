@@ -437,6 +437,11 @@
     0 3px 10px rgba(20, 33, 54, 0.08);
 }
 
+.sidebar-tag-add-popover.is-scrolling {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .sidebar-tag-add-popover.is-below {
   top: calc(100% + 12px);
   bottom: auto;

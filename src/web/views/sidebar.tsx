@@ -120,17 +120,20 @@ export function SelectedItemsTagEditor({
   onItemsUpdate,
   view_id,
   selection_click,
+  embedded = false,
 }: {
   selected_items: Item[],
   onItemsUpdate(items: Pick<Item, 'id' | 'tags'>[]): Promise<boolean>,
   view_id: LibraryViewId,
   selection_click: SelectionClickPoint | null,
+  embedded?: boolean,
 }) {
   const selection_key = selected_items.map(item => item.id).join(',')
   const [selected_options, setSelectedOptions] = useState<SidebarTagOption[]>([])
   const [adding, setAdding] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
   const [add_popover_placement, setAddPopoverPlacement] = useState<'above' | 'below' | null>(null)
+  const [add_popover_max_height, setAddPopoverMaxHeight] = useState<number | null>(null)
   const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
   const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
@@ -141,10 +144,10 @@ export function SelectedItemsTagEditor({
   } | null>(null)
   const applying_ref = useRef(false)
   const refresh_request_id_ref = useRef(0)
-  const add_region_ref = useRef<HTMLDivElement>(null)
-  const add_popover_ref = useRef<HTMLDivElement>(null)
-  const sticker_list_ref = useRef<HTMLDivElement>(null)
-  const editor_ref = useRef<HTMLDivElement>(null)
+  const add_region_ref = useRef<HTMLDivElement | null>(null)
+  const add_popover_ref = useRef<HTMLDivElement | null>(null)
+  const sticker_list_ref = useRef<HTMLDivElement | null>(null)
+  const editor_ref = useRef<HTMLDivElement | null>(null)
   const flight_ref = useRef<Animation | null>(null)
   const last_animated_click_seq_ref = useRef<number | null>(null)
   const last_ready_count_ref = useRef(0)
@@ -219,7 +222,7 @@ export function SelectedItemsTagEditor({
       }
       const view_rect = anchor_element.closest('.items-view')?.getBoundingClientRect()
       const top_bar_rect = anchor_element
-        .closest('.main-view')
+        .closest('.main-view, .bulk-transform-view')
         ?.querySelector<HTMLElement>('.main-top-bar')
         ?.getBoundingClientRect()
       const visible_top = Math.max(
@@ -396,6 +399,7 @@ export function SelectedItemsTagEditor({
   useLayoutEffect(() => {
     if (!adding) {
       setAddPopoverPlacement(null)
+      setAddPopoverMaxHeight(null)
       return
     }
     const region = add_region_ref.current
@@ -407,9 +411,12 @@ export function SelectedItemsTagEditor({
       if (region === null || popover === null) {
         return
       }
-      const view_rect = region.closest('.items-view')?.getBoundingClientRect()
+      const view_rect = (
+        region.closest('.items-view')
+        ?? region.closest('.bulk-transform-tag-sidebar')
+      )?.getBoundingClientRect()
       const top_bar_rect = region
-        .closest('.main-view')
+        .closest('.main-view, .bulk-transform-view')
         ?.querySelector<HTMLElement>('.main-top-bar')
         ?.getBoundingClientRect()
       const visible_top = Math.max(
@@ -421,17 +428,25 @@ export function SelectedItemsTagEditor({
       const region_rect = (
         sticker_list_ref.current ?? region
       ).getBoundingClientRect()
-      const popover_height = popover.offsetHeight
+      const popover_height = Math.max(popover.offsetHeight, popover.scrollHeight)
       const above_space = region_rect.top - visible_top
       const below_space = visible_bottom - region_rect.bottom
-      const placement = (
+      let max_height: number | null = null
+      const placement: 'above' | 'below' = (
         above_space >= popover_height + 12
           ? 'above'
           : below_space >= popover_height + 12
             ? 'below'
-            : above_space >= below_space ? 'above' : 'below'
-      ) as 'above' | 'below'
+            : (() => {
+              max_height = Math.max(
+                80,
+                Math.floor(Math.max(above_space, below_space) - 12),
+              )
+              return above_space >= below_space ? 'above' : 'below'
+            })()
+      )
       setAddPopoverPlacement(current => current === placement ? current : placement)
+      setAddPopoverMaxHeight(current => current === max_height ? current : max_height)
     }
     update_add_popover_placement()
     window.addEventListener('resize', update_add_popover_placement)
@@ -453,7 +468,10 @@ export function SelectedItemsTagEditor({
       return
     }
     function on_pointer_down(event: PointerEvent) {
-      if (add_region_ref.current?.contains(event.target as Node)) {
+      if (
+        add_region_ref.current?.contains(event.target as Node)
+        || add_popover_ref.current?.contains(event.target as Node)
+      ) {
         return
       }
       close_add_menu()
@@ -475,6 +493,7 @@ export function SelectedItemsTagEditor({
   function close_add_menu() {
     setAdding(false)
     setAddPopoverPlacement(null)
+    setAddPopoverMaxHeight(null)
   }
 
   async function apply_options(next_options: SidebarTagOption[]) {
@@ -583,6 +602,7 @@ export function SelectedItemsTagEditor({
       close_add_menu()
     } else {
       setAddPopoverPlacement(null)
+      setAddPopoverMaxHeight(null)
       setAdding(true)
     }
   }
@@ -594,6 +614,10 @@ export function SelectedItemsTagEditor({
     : last_ready_selection_key_ref.current
 
   useLayoutEffect(() => {
+    if (embedded) {
+      setStickerScrollHeight(null)
+      return
+    }
     const list = sticker_list_ref.current
     if (list === null) {
       return
@@ -639,7 +663,7 @@ export function SelectedItemsTagEditor({
       window.removeEventListener('resize', measure_sticker_rows)
       observer?.disconnect()
     }
-  }, [adding, displayed_count, selected_options, view_id])
+  }, [adding, displayed_count, embedded, selected_options, view_id])
 
   if (!has_selection || displayed_count === 0) {
     return null
@@ -658,18 +682,20 @@ export function SelectedItemsTagEditor({
       : { top: visible_anchor.top, left: visible_anchor.left }
     : undefined
 
-  return (
-    <div
-      ref={editor_ref}
-      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}${is_coverflow ? ' is-coverflow' : ''}`}
-      aria-label="已选项目的标签"
-      style={wrapper_style}
-    >
-      <div ref={add_region_ref} className="selected-content">
+  const set_sticker_list_ref = (node: HTMLDivElement | null) => {
+    sticker_list_ref.current = node
+    if (embedded) {
+      editor_ref.current = node
+      add_region_ref.current = node
+    }
+  }
+
+  const editor_content = (
+    <>
           <div
-            ref={sticker_list_ref}
-            className={`sidebar-tag-stickers${sticker_scroll_height === null ? '' : ' is-scrolling'}`}
-            style={sticker_scroll_height === null ? undefined : {
+            ref={set_sticker_list_ref}
+            className={`sidebar-tag-stickers${!embedded && sticker_scroll_height !== null ? ' is-scrolling' : ''}`}
+            style={embedded || sticker_scroll_height === null ? undefined : {
               maxHeight: `${sticker_scroll_height}px`,
             }}
             role="group"
@@ -742,12 +768,16 @@ export function SelectedItemsTagEditor({
                 ref={add_popover_ref}
                 className={[
                   'sidebar-tag-add-popover',
+                  add_popover_max_height === null ? '' : 'is-scrolling',
                   add_popover_placement === null
                     ? 'is-measuring'
                     : add_popover_placement === 'below'
                       ? 'is-below'
                       : '',
                 ].filter(Boolean).join(' ')}
+                style={add_popover_max_height === null ? undefined : {
+                  maxHeight: `${add_popover_max_height}px`,
+                }}
                 role="dialog"
                 aria-label="添加标签"
               >
@@ -763,6 +793,22 @@ export function SelectedItemsTagEditor({
                 />
               </div>
             )}
+    </>
+  )
+
+  if (embedded) {
+    return editor_content
+  }
+
+  return (
+    <div
+      ref={editor_ref}
+      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}${is_coverflow ? ' is-coverflow' : ''}`}
+      aria-label="已选项目的标签"
+      style={wrapper_style}
+    >
+      <div ref={add_region_ref} className="selected-content">
+        {editor_content}
       </div>
     </div>
   )
