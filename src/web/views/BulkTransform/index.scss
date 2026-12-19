@@ -185,6 +185,7 @@
   box-sizing: border-box;
   min-width: 0;
   padding: 8px;
+  padding-left: 16px;
   border-bottom: 1px solid #eceef1;
   background: #fff;
 }
@@ -212,7 +213,7 @@
 }
 
 .bulk-transform-preview-view .library-view {
-  padding: 0 16px 20px;
+  padding: 0 8px 20px;
 }
 
 .bulk-transform-preview-view .library-view--coverflow {
