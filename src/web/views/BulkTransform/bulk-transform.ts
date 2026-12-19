@@ -1,5 +1,6 @@
 import type { Item, ItemID } from 'server/core/Item'
 import type { TagID } from 'server/core/Tag'
+import { Executor } from 'vait'
 import {
   apply_bulk_tag_steps,
   plan_bulk_transform,
@@ -49,6 +50,42 @@ export type BulkTransformRequest = (
 export const BULK_TRANSFORM_UNLOCK_EVERY = 20000
 export const BULK_TRANSFORM_RELOCK_DELAY_MS = 5000
 export const BULK_TRANSFORM_CONCURRENCY_TICKS = [1, 2, 3, 4, 5, 6, 7, 8] as const
+
+type BulkTransformUpdatePlan = {
+  item: Item
+  next_tags: TagID[]
+}
+
+async function run_bulk_update_window({
+  plans,
+  execute,
+  request,
+  should_stop,
+  on_settled,
+}: {
+  plans: readonly BulkTransformUpdatePlan[]
+  execute: Executor
+  request: BulkTransformRequest
+  should_stop: () => boolean
+  on_settled: (item_id: ItemID, updated: boolean) => void
+}): Promise<void> {
+  await Promise.all(plans.map(({ item, next_tags }) => execute(async () => {
+    if (should_stop()) {
+      return
+    }
+    let was_updated = false
+    try {
+      await request('updateInLock', {
+        id: item.id,
+        data: { tags: next_tags },
+      })
+      was_updated = true
+    } catch (error) {
+      console.error(`批量转换 item ${item.id} 更新失败`, error)
+    }
+    on_settled(item.id, was_updated)
+  })))
+}
 
 export function get_bulk_transform_status_label(
   running: boolean,
@@ -125,6 +162,7 @@ export async function run_bulk_transform({
 
   let locked = false
   let unlock_error: unknown = null
+  const execute = Executor({ capacity: parallelism })
 
   await request('lock')
   locked = true
@@ -138,35 +176,29 @@ export async function run_bulk_transform({
       }
 
       const remaining_updates_in_lock = Math.max(1, unlock_every - updates_in_lock)
-      const batch = plans.slice(
+      const update_window = plans.slice(
         index,
-        index + Math.min(parallelism, remaining_updates_in_lock),
+        index + remaining_updates_in_lock,
       )
-      index += batch.length
-      updates_in_lock += batch.length
+      index += update_window.length
+      updates_in_lock += update_window.length
 
-      const outcomes = await Promise.all(batch.map(async ({ item, next_tags }) => {
-        try {
-          await request('updateInLock', {
-            id: item.id,
-            data: { tags: next_tags },
-          })
-          return { item_id: item.id, updated: true }
-        } catch (error) {
-          console.error(`批量转换 item ${item.id} 更新失败`, error)
-          return { item_id: item.id, updated: false }
-        }
-      }))
-      for (const outcome of outcomes) {
-        if (outcome.updated) {
-          updated += 1
-        } else {
-          failed += 1
-          failed_item_ids.push(outcome.item_id)
-        }
-        processed += 1
-        report('updating')
-      }
+      await run_bulk_update_window({
+        plans: update_window,
+        execute,
+        request,
+        should_stop,
+        on_settled: (item_id, was_updated) => {
+          if (was_updated) {
+            updated += 1
+          } else {
+            failed += 1
+            failed_item_ids.push(item_id)
+          }
+          processed += 1
+          report('updating')
+        },
+      })
 
       if (updates_in_lock < unlock_every) {
         continue
@@ -305,6 +337,7 @@ export async function run_bulk_transform_ids({
 
   let locked = false
   let unlock_error: unknown = null
+  const execute = Executor({ capacity: parallelism })
 
   await request('lock')
   locked = true
@@ -329,35 +362,29 @@ export async function run_bulk_transform_ids({
         }
 
         const remaining_updates_in_lock = Math.max(1, unlock_every - updates_in_lock)
-        const batch = plans.slice(
+        const update_window = plans.slice(
           plan_index,
-          plan_index + Math.min(parallelism, remaining_updates_in_lock),
+          plan_index + remaining_updates_in_lock,
         )
-        plan_index += batch.length
-        updates_in_lock += batch.length
+        plan_index += update_window.length
+        updates_in_lock += update_window.length
 
-        const outcomes = await Promise.all(batch.map(async ({ item, next_tags }) => {
-          try {
-            await request('updateInLock', {
-              id: item.id,
-              data: { tags: next_tags },
-            })
-            return { item_id: item.id, updated: true }
-          } catch (error) {
-            console.error(`批量转换 item ${item.id} 更新失败`, error)
-            return { item_id: item.id, updated: false }
-          }
-        }))
-        for (const outcome of outcomes) {
-          if (outcome.updated) {
-            updated += 1
-          } else {
-            failed += 1
-            failed_item_ids.push(outcome.item_id)
-          }
-          processed += 1
-          report('updating')
-        }
+        await run_bulk_update_window({
+          plans: update_window,
+          execute,
+          request,
+          should_stop,
+          on_settled: (item_id, was_updated) => {
+            if (was_updated) {
+              updated += 1
+            } else {
+              failed += 1
+              failed_item_ids.push(item_id)
+            }
+            processed += 1
+            report('updating')
+          },
+        })
 
         if (updates_in_lock < unlock_every) {
           continue

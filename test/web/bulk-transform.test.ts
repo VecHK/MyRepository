@@ -530,7 +530,38 @@ test('runner keeps processing after individual failures in a concurrent batch', 
   }
 })
 
-test('stopping a concurrent run finishes the in-flight batch but starts no more updates', async () => {
+test('stopping a concurrent run finishes already-running Executor tasks and skips queued updates', async () => {
+  const items = Array.from(
+    { length: 6 },
+    (_, index) => make_item(index + 1, [tag_a.id]),
+  )
+  let stop = false
+  let update_calls = 0
+
+  const result = await run_bulk_transform({
+    items,
+    steps: [{ id: 1, kind: 'append', tag: tag_b }],
+    request: async (action) => {
+      if (action === 'updateInLock') {
+        update_calls += 1
+        if (update_calls >= 3) {
+          stop = true
+        }
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+    },
+    wait: async () => undefined,
+    should_stop: () => stop,
+    concurrency: 3,
+  })
+
+  expect(result.stopped).toBe(true)
+  expect(result.processed).toBe(3)
+  expect(result.updated).toBe(3)
+  expect(update_calls).toBe(3)
+})
+
+test('stop during progress prevents queued Executor tasks from sending updates', async () => {
   const items = Array.from(
     { length: 6 },
     (_, index) => make_item(index + 1, [tag_a.id]),
@@ -558,9 +589,10 @@ test('stopping a concurrent run finishes the in-flight batch but starts no more 
   })
 
   expect(result.stopped).toBe(true)
-  expect(result.processed).toBe(3)
-  expect(result.updated).toBe(3)
-  expect(update_calls).toBe(3)
+  expect(result.processed).toBe(update_calls)
+  expect(result.updated).toBe(update_calls)
+  expect(update_calls).toBeGreaterThanOrEqual(3)
+  expect(update_calls).toBeLessThanOrEqual(5)
 })
 
 test('status label shows RELOCKING only while waiting to re-lock', () => {
