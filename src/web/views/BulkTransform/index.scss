@@ -291,7 +291,7 @@
 .bulk-transform-steps {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
   margin: 14px 0;
   padding: 0;
   list-style: none;
@@ -308,6 +308,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.bulk-transform-step-head:not(:last-child) {
   margin-bottom: 8px;
 }
 
@@ -317,10 +320,25 @@
   font-weight: 600;
 }
 
-.bulk-transform-step-kind {
+.bulk-transform-step-kind-select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid #cdd7e1;
+  border-radius: 6px;
+  background: #fff;
   color: #2e3a45;
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.bulk-transform-step-kind-select:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .bulk-transform-step-actions {
@@ -359,8 +377,86 @@
   min-width: 0;
 }
 
-.bulk-transform-step-arrow {
-  color: #8994a0;
+.bulk-transform-step-body.is-replace {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.bulk-transform-step-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bulk-transform-step-field-label {
+  color: #7b8794;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.bulk-transform-step-field .bulk-tag-picker {
+  width: 100%;
+}
+
+.bulk-transform-step-behavior {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e7edf2;
+  color: #7b8794;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.bulk-transform-step-behavior-prompt {
+  display: flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.bulk-transform-step-behavior-prompt > :not(.bulk-transform-step-behavior-tag) {
+  flex: 0 0 auto;
+}
+
+.bulk-transform-step-behavior-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bulk-transform-step-behavior-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-transform-step-behavior select {
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 2px 7px;
+  border: 1px solid #d0d8e0;
+  border-radius: 6px;
+  background: #fff;
+  color: #556575;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bulk-transform-step-behavior select:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .bulk-tag-picker {
@@ -407,30 +503,24 @@
 .bulk-transform-add-step {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 14px;
-  color: #65717e;
-  font-size: 13px;
+  margin-top: 10px;
 }
 
-.bulk-transform-add-step button {
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid #cdd7e1;
-  border-radius: 7px;
-  background: #f5f8fb;
-  color: #36556f;
+.bulk-transform-add-step-button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #2f6c9d;
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
-.bulk-transform-add-step button:hover:not(:disabled) {
-  background: #e8f1f8;
+.bulk-transform-add-step-button:hover:not(:disabled) {
+  text-decoration: underline;
 }
 
-.bulk-transform-add-step button:disabled,
+.bulk-transform-add-step-button:disabled,
 .bulk-transform-run:disabled,
 .bulk-transform-stop:disabled {
   cursor: not-allowed;

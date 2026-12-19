@@ -1,10 +1,18 @@
 import type { Item, ItemID } from 'server/core/Item'
 import type { Tag, TagID } from 'server/core/Tag'
 
+export type BulkReplaceMissingSourceBehavior = 'append_target' | 'do_nothing'
+
 export type BulkTagStep =
   | { id: number; kind: 'remove'; tag: Tag }
   | { id: number; kind: 'add'; tag: Tag }
-  | { id: number; kind: 'replace'; from: Tag; to: Tag }
+  | {
+    id: number
+    kind: 'replace'
+    from: Tag
+    to: Tag
+    when_source_missing: BulkReplaceMissingSourceBehavior
+  }
 
 type PlannedBulkItem = {
   item: Item
@@ -31,6 +39,12 @@ export function apply_bulk_tag_steps(
     } else if (step.from.id !== step.to.id) {
       const index = next.indexOf(step.from.id)
       if (index === -1) {
+        if (
+          step.when_source_missing === 'append_target'
+          && !next.includes(step.to.id)
+        ) {
+          next.push(step.to.id)
+        }
         continue
       }
       if (next.includes(step.to.id)) {
@@ -77,7 +91,11 @@ export function describe_bulk_step(step: BulkTagStep): string {
   if (step.kind === 'add') {
     return `增加「${step.tag.name}」`
   }
-  return `「${step.from.name}」替换为「${step.to.name}」`
+  const behavior = step.when_source_missing === 'append_target'
+    ? '追加 target tag'
+    : '什么都不做'
+  return `「${step.from.name}」替换为「${step.to.name}」` +
+    `（当无法找到「${step.from.name}」时，要${behavior}）`
 }
 
 export type BulkTransformProgress = {

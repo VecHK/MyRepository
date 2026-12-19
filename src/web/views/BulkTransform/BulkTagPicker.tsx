@@ -136,6 +136,7 @@ export default function BulkTagPicker({
       <span
         className="bulk-tag-picker is-disabled"
         aria-label={label}
+        title={tag?.name}
       >
         {tag === null ? '未选择标签' : tag.name}
       </span>
@@ -152,6 +153,7 @@ export default function BulkTagPicker({
         aria-expanded={open}
         aria-controls={open ? panel_id : undefined}
         aria-label={label}
+        title={tag?.name}
         onClick={() => {
           set_position(null)
           set_open(value => !value)

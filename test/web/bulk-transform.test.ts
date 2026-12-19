@@ -3,6 +3,7 @@ import { tagID, type Tag } from '../../src/server/core/Tag'
 import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
   apply_bulk_tag_steps,
+  describe_bulk_step,
   get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
@@ -33,7 +34,7 @@ test('applies remove, add, and in-place replace while keeping other tags ordered
   const steps: BulkTagStep[] = [
     { id: 1, kind: 'remove', tag: tag_b },
     { id: 2, kind: 'add', tag: tag_c },
-    { id: 3, kind: 'replace', from: tag_a, to: tag_d },
+    { id: 3, kind: 'replace', from: tag_a, to: tag_d, when_source_missing: 'do_nothing' },
   ]
   expect(apply_bulk_tag_steps([tag_a.id, tag_b.id, tag_c.id], steps))
     .toEqual([tag_d.id, tag_c.id])
@@ -42,16 +43,77 @@ test('applies remove, add, and in-place replace while keeping other tags ordered
 test('replace keeps the source position, but removes the old tag if the target already exists', () => {
   expect(apply_bulk_tag_steps(
     [tag_a.id, tag_b.id, tag_c.id],
-    [{ id: 1, kind: 'replace', from: tag_b, to: tag_d }],
+    [{ id: 1, kind: 'replace', from: tag_b, to: tag_d, when_source_missing: 'do_nothing' }],
   )).toEqual([tag_a.id, tag_d.id, tag_c.id])
   expect(apply_bulk_tag_steps(
     [tag_a.id, tag_b.id, tag_c.id],
-    [{ id: 1, kind: 'replace', from: tag_b, to: tag_c }],
+    [{ id: 1, kind: 'replace', from: tag_b, to: tag_c, when_source_missing: 'do_nothing' }],
   )).toEqual([tag_a.id, tag_c.id])
   expect(apply_bulk_tag_steps(
     [tag_a.id],
-    [{ id: 1, kind: 'replace', from: tag_b, to: tag_c }],
+    [{ id: 1, kind: 'replace', from: tag_b, to: tag_c, when_source_missing: 'do_nothing' }],
   )).toEqual([tag_a.id])
+})
+
+test('replace can append the target tag when the source tag is missing', () => {
+  const replace = (
+    when_source_missing: 'append_target' | 'do_nothing',
+  ): BulkTagStep[] => [{
+    id: 1,
+    kind: 'replace',
+    from: tag_b,
+    to: tag_d,
+    when_source_missing,
+  }]
+
+  expect(apply_bulk_tag_steps([tag_a.id], replace('do_nothing')))
+    .toEqual([tag_a.id])
+  expect(apply_bulk_tag_steps([tag_a.id], replace('append_target')))
+    .toEqual([tag_a.id, tag_d.id])
+  expect(apply_bulk_tag_steps([tag_a.id, tag_d.id], replace('append_target')))
+    .toEqual([tag_a.id, tag_d.id])
+})
+
+test('replace missing-source behavior does not affect replacements with a source', () => {
+  for (const when_source_missing of ['do_nothing', 'append_target'] as const) {
+    expect(apply_bulk_tag_steps(
+      [tag_a.id, tag_b.id, tag_c.id],
+      [{ id: 1, kind: 'replace', from: tag_b, to: tag_d, when_source_missing }],
+    )).toEqual([tag_a.id, tag_d.id, tag_c.id])
+  }
+})
+
+test('replace checks the source tag after earlier steps have run', () => {
+  const steps: BulkTagStep[] = [
+    { id: 1, kind: 'remove', tag: tag_b },
+    {
+      id: 2,
+      kind: 'replace',
+      from: tag_b,
+      to: tag_d,
+      when_source_missing: 'append_target',
+    },
+  ]
+
+  expect(apply_bulk_tag_steps([tag_a.id, tag_b.id], steps))
+    .toEqual([tag_a.id, tag_d.id])
+})
+
+test('describes the missing-source replacement behavior in the confirm summary', () => {
+  expect(describe_bulk_step({
+    id: 1,
+    kind: 'replace',
+    from: tag_b,
+    to: tag_d,
+    when_source_missing: 'append_target',
+  })).toContain('当无法找到「tag/b」时，要追加 target tag')
+  expect(describe_bulk_step({
+    id: 1,
+    kind: 'replace',
+    from: tag_b,
+    to: tag_d,
+    when_source_missing: 'do_nothing',
+  })).toContain('当无法找到「tag/b」时，要什么都不做')
 })
 
 test('add is idempotent, replace rejects identical tags, and steps have order', () => {
@@ -77,10 +139,10 @@ test('add is idempotent, replace rejects identical tags, and steps have order', 
 test('validates empty steps and same-tag replacements', () => {
   expect(validate_bulk_steps([])).toBe('请至少添加一个步骤')
   expect(validate_bulk_steps([
-    { id: 1, kind: 'replace', from: tag_a, to: tag_a },
+    { id: 1, kind: 'replace', from: tag_a, to: tag_a, when_source_missing: 'do_nothing' },
   ])).toBe('替换步骤的前后标签不能相同')
   expect(validate_bulk_steps([
-    { id: 1, kind: 'replace', from: tag_a, to: tag_b },
+    { id: 1, kind: 'replace', from: tag_a, to: tag_b, when_source_missing: 'do_nothing' },
   ])).toBeNull()
 })
 

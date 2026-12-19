@@ -24,6 +24,7 @@ import {
   plan_bulk_transform,
   run_bulk_transform,
   validate_bulk_steps,
+  type BulkReplaceMissingSourceBehavior,
   type BulkTagStep,
   type BulkTransformProgress,
   type BulkTransformResult,
@@ -32,13 +33,39 @@ import { load_bulk_transform_items } from './load-bulk-transform-items'
 import './index.scss'
 
 type BulkStepDraft =
+  | { id: number; kind: null }
   | { id: number; kind: 'remove'; tag: Tag | null }
   | { id: number; kind: 'add'; tag: Tag | null }
-  | { id: number; kind: 'replace'; from: Tag | null; to: Tag | null }
+  | {
+    id: number
+    kind: 'replace'
+    from: Tag | null
+    to: Tag | null
+    when_source_missing: BulkReplaceMissingSourceBehavior
+  }
 
-function create_step_draft(id: number, kind: BulkStepDraft['kind']): BulkStepDraft {
+type BulkStepKind = Exclude<BulkStepDraft['kind'], null>
+
+const BULK_STEP_KIND_OPTIONS: ReadonlyArray<{
+  value: BulkStepKind
+  label: string
+}> = [
+  { value: 'remove', label: '移除标签' },
+  { value: 'add', label: '增加标签' },
+  { value: 'replace', label: '替换标签' },
+]
+
+const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<{
+  value: BulkReplaceMissingSourceBehavior
+  label: string
+}> = [
+  { value: 'append_target', label: '追加 target tag' },
+  { value: 'do_nothing', label: '什么都不做' },
+]
+
+function create_step_draft(id: number, kind: BulkStepKind): BulkStepDraft {
   if (kind === 'replace') {
-    return { id, kind, from: null, to: null }
+    return { id, kind, from: null, to: null, when_source_missing: 'do_nothing' }
   }
   return { id, kind, tag: null }
 }
@@ -47,10 +74,15 @@ function get_step_drafts_error(steps: readonly BulkStepDraft[]): string | null {
   if (steps.length === 0) {
     return '请至少添加一个步骤'
   }
+  if (steps.some(step => step.kind === null)) {
+    return '请选择步骤种类'
+  }
   if (steps.some(step => (
     step.kind === 'replace'
       ? step.from === null || step.to === null
-      : step.tag === null
+      : step.kind === 'remove' || step.kind === 'add'
+        ? step.tag === null
+        : false
   ))) {
     return '请为所有步骤选择标签'
   }
@@ -64,12 +96,16 @@ function get_step_drafts_error(steps: readonly BulkStepDraft[]): string | null {
 
 function to_complete_steps(steps: readonly BulkStepDraft[]): BulkTagStep[] {
   return steps.map<BulkTagStep>(step => {
+    if (step.kind === null) {
+      throw new Error('步骤种类未选择')
+    }
     if (step.kind === 'replace') {
       return {
         id: step.id,
         kind: 'replace',
         from: step.from as Tag,
         to: step.to as Tag,
+        when_source_missing: step.when_source_missing,
       }
     }
     return { id: step.id, kind: step.kind, tag: step.tag as Tag }
@@ -118,17 +154,29 @@ function BulkStepRow({
   on_move: (offset: -1 | 1) => void
   on_remove: () => void
 }) {
-  const kind_label = step.kind === 'remove'
-    ? '移除标签'
-    : step.kind === 'add'
-      ? '增加标签'
-      : '替换标签'
-
   return (
     <li className="bulk-transform-step">
       <div className="bulk-transform-step-head">
         <span className="bulk-transform-step-number">步骤 {index + 1}</span>
-        <span className="bulk-transform-step-kind">{kind_label}</span>
+        <select
+          className="bulk-transform-step-kind-select"
+          aria-label={`步骤 ${index + 1} 的步骤种类`}
+          value={step.kind ?? ''}
+          disabled={disabled}
+          onChange={event => {
+            const kind = event.target.value
+            if (kind === 'remove' || kind === 'add' || kind === 'replace') {
+              on_change(create_step_draft(step.id, kind))
+            }
+          }}
+        >
+          <option value="" disabled>请选择步骤种类</option>
+          {BULK_STEP_KIND_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
         <div className="bulk-transform-step-actions">
           <button
             type="button"
@@ -153,34 +201,79 @@ function BulkStepRow({
           >×</button>
         </div>
       </div>
-      <div className="bulk-transform-step-body">
-        {step.kind === 'replace'
-          ? (
-            <>
+      {step.kind !== null && (
+        <div
+          className={`bulk-transform-step-body${step.kind === 'replace' ? ' is-replace' : ''}`}
+        >
+          {step.kind === 'replace'
+            ? (
+              <>
+                <div className="bulk-transform-step-field">
+                  <span className="bulk-transform-step-field-label">源标签</span>
+                  <StepTagPicker
+                    tag={step.from}
+                    label={`步骤 ${index + 1} 要替换的标签`}
+                    disabled={disabled}
+                    on_pick={from => on_change({ ...step, from })}
+                  />
+                </div>
+                <div className="bulk-transform-step-field">
+                  <span className="bulk-transform-step-field-label">目标标签</span>
+                  <StepTagPicker
+                    tag={step.to}
+                    label={`步骤 ${index + 1} 替换后的标签`}
+                    disabled={disabled}
+                    on_pick={to => on_change({ ...step, to })}
+                  />
+                </div>
+              </>
+            )
+            : (
               <StepTagPicker
-                tag={step.from}
-                label={`步骤 ${index + 1} 要替换的标签`}
+                tag={step.tag}
+                label={`步骤 ${index + 1} 的标签`}
                 disabled={disabled}
-                on_pick={from => on_change({ ...step, from })}
+                on_pick={tag => on_change({ ...step, tag })}
               />
-              <span className="bulk-transform-step-arrow" aria-hidden="true">→</span>
-              <StepTagPicker
-                tag={step.to}
-                label={`步骤 ${index + 1} 替换后的标签`}
-                disabled={disabled}
-                on_pick={to => on_change({ ...step, to })}
-              />
-            </>
-          )
-          : (
-            <StepTagPicker
-              tag={step.tag}
-              label={`步骤 ${index + 1} 的标签`}
+            )}
+        </div>
+      )}
+      {step.kind === 'replace' && step.from !== null && (
+        <label className="bulk-transform-step-behavior">
+          <span
+            className="bulk-transform-step-behavior-prompt"
+            title={`当无法找到「${step.from.name}」时，`}
+          >
+            <span>当无法找到</span>
+            <span className="bulk-transform-step-behavior-tag">
+              「{step.from.name}」
+            </span>
+            <span>时，</span>
+          </span>
+          <span className="bulk-transform-step-behavior-action">
+            <span>要</span>
+            <select
+              value={step.when_source_missing}
               disabled={disabled}
-              on_pick={tag => on_change({ ...step, tag })}
-            />
-          )}
-      </div>
+              aria-label={`步骤 ${index + 1}：当无法找到「${step.from.name}」时，要`}
+              onChange={event => {
+                const value: BulkReplaceMissingSourceBehavior = (
+                  event.target.value === 'append_target'
+                    ? 'append_target'
+                    : 'do_nothing'
+                )
+                on_change({ ...step, when_source_missing: value })
+              }}
+            >
+              {BULK_REPLACE_MISSING_SOURCE_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+      )}
     </li>
   )
 }
@@ -271,8 +364,8 @@ export default function BulkTransformView({
     return candidates.find(item => item.id === active_id) ?? null
   }, [candidates, preview_selected_ids])
 
-  const [steps, set_steps] = useState<BulkStepDraft[]>([])
-  const next_step_id_ref = useRef(1)
+  const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
+  const next_step_id_ref = useRef(2)
   const [running, set_running] = useState(false)
   const [stop_requested, set_stop_requested] = useState(false)
   const stop_ref = useRef(false)
@@ -324,11 +417,11 @@ export default function BulkTransformView({
     }
   }, [running])
 
-  function add_step(kind: BulkStepDraft['kind']) {
+  function add_step() {
     clear_outcome()
     const id = next_step_id_ref.current
     next_step_id_ref.current += 1
-    set_steps(current => [...current, create_step_draft(id, kind)])
+    set_steps(current => [...current, { id, kind: null }])
   }
 
   function change_step(next_step: BulkStepDraft) {
@@ -637,33 +730,12 @@ export default function BulkTransformView({
             )}
 
             <div className="bulk-transform-add-step">
-              <span>添加步骤</span>
               <button
                 type="button"
+                className="bulk-transform-add-step-button"
                 disabled={running}
-                onClick={() => add_step('remove')}
-              >移除标签</button>
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => add_step('add')}
-              >增加标签</button>
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => add_step('replace')}
-              >替换标签</button>
-            </div>
-
-            <div className="bulk-transform-plan-summary" aria-live="polite">
-              {step_error_message !== null
-                ? step_error_message
-                : candidates.length === 0
-                  ? '当前没有可处理的 item。'
-                  : planned_changes.length === 0
-                    ? '当前步骤不会改变任何匹配项。'
-                    : `将修改 ${planned_changes.length} 个 item；` +
-                      `${candidates.length - planned_changes.length} 个无变化。`}
+                onClick={add_step}
+              >添加步骤</button>
             </div>
 
             {running
@@ -744,6 +816,18 @@ export default function BulkTransformView({
                   }}
                 >执行批量转换</button>
               )}
+            {!running && result === null && run_error === null && (
+              <div className="bulk-transform-plan-summary" aria-live="polite">
+                {step_error_message !== null
+                  ? step_error_message
+                  : candidates.length === 0
+                    ? '当前没有可处理的 item。'
+                    : planned_changes.length === 0
+                      ? '当前步骤不会改变任何匹配项。'
+                      : `将修改 ${planned_changes.length} 个 item；` +
+                        `${candidates.length - planned_changes.length} 个无变化。`}
+              </div>
+            )}
           </section>
             </div>
           </div>
