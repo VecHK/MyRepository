@@ -38,7 +38,7 @@ export default function CoverFlowView({
   actions,
 }: LibraryViewProps) {
   const tag_info = useLibraryTagInfo()
-  const coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
+  const render_coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
   const strip_ref = useRef<HTMLDivElement>(null)
   const preview_ref = useRef<CoverShowerHandle>(null)
   const active_item = findActiveItem(items, selected_id_list)
@@ -72,6 +72,9 @@ export default function CoverFlowView({
     tag_info.related_tag_ids,
   )
   const selected_set = new Set(selected_id_list)
+  const coverflow_tag_editor = preview_mode
+    ? null
+    : render_coverflow_tag_editor(active_item)
 
   function on_strip_scroll(event: UIEvent<HTMLDivElement>) {
     const strip = event.currentTarget

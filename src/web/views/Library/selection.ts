@@ -4,6 +4,15 @@ export function hasChildItems(item: Item): boolean {
   return Array.isArray(item.original) && item.original.length > 0
 }
 
+export function getCoverFlowTagEditorItems(
+  active_selected_items: Item[],
+  active_item: Item,
+): Item[] {
+  return active_selected_items.length > 0
+    ? active_selected_items
+    : [active_item]
+}
+
 export function getSelectedRootItems(
   items: Item[],
   selected_ids: ItemID[],

@@ -1,6 +1,9 @@
 import { itemID } from '../../src/server/core/Item'
 import type { Item } from '../../src/server/core/Item'
-import { getSelectedRootItems } from '../../src/web/views/Library/selection'
+import {
+  getCoverFlowTagEditorItems,
+  getSelectedRootItems,
+} from '../../src/web/views/Library/selection'
 
 function item(id: number, parent: number | null = null): Item {
   return {
@@ -33,4 +36,12 @@ test('selected children stay selected when their parent is not selected', () => 
   expect(
     getSelectedRootItems(items, [itemID(2), itemID(3)]).map(i => i.id)
   ).toStrictEqual([itemID(2)])
+})
+
+test('coverflow tag editor falls back to the active item when nothing is selected', () => {
+  const active = item(1)
+  const selected = [item(2)]
+
+  expect(getCoverFlowTagEditorItems([], active)).toEqual([active])
+  expect(getCoverFlowTagEditorItems(selected, active)).toBe(selected)
 })
