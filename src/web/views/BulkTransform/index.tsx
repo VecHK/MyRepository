@@ -428,11 +428,6 @@ export default function BulkTransformView({
     const selected_id_set = new Set(preview_selected_ids)
     return preview_items.filter(item => selected_id_set.has(item.id))
   }, [preview_items, preview_selected_ids])
-  const preview_active_item = useMemo(() => {
-    const active_id = preview_selected_ids[preview_selected_ids.length - 1]
-      ?? preview_items[0]?.id
-    return preview_items.find(item => item.id === active_id) ?? null
-  }, [preview_items, preview_selected_ids])
 
   const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
   const next_step_id_ref = useRef(INITIAL_STEP_ID)
@@ -790,7 +785,7 @@ export default function BulkTransformView({
               className={`bulk-transform-panel bulk-transform-filter-panel${running ? ' is-blocked' : ''}`}
               {...(running ? { inert: '' } : {})}
             >
-              <div className="bulk-transform-panel-title">筛选器</div>
+              <div className="bulk-transform-filter-title">筛选器</div>
               <div className="bulk-transform-filter-bar">
                 <ListingBar
                   option_nodes={[...filter_option_nodes, add_filter_node]}
@@ -819,7 +814,6 @@ export default function BulkTransformView({
             </section>
 
             <BulkTransformTagSidebar
-              active_item={preview_active_item}
               selected_items={preview_selected_items}
               on_items_update={update_preview_items}
               blocked={running}
@@ -841,7 +835,7 @@ export default function BulkTransformView({
 
             <div className="bulk-transform-operations-column">
             <section className="bulk-transform-panel bulk-transform-operations-panel">
-            <div className="bulk-transform-panel-title">批量操作</div>
+            <div className="bulk-transform-operations-title">批量操作</div>
             <p className="bulk-transform-help">
               步骤按从上到下的顺序依次应用到每个匹配 item 的标签上。
             </p>

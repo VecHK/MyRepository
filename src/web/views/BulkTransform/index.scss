@@ -107,15 +107,21 @@
 .bulk-transform-panel {
   box-sizing: border-box;
   min-width: 0;
-  padding: 18px 20px;
+  padding: 18px 16px;
   background: #fff;
 }
 
-.bulk-transform-panel-title {
-  margin-bottom: 12px;
+.bulk-transform-filter-title,
+.bulk-transform-preview-title,
+.bulk-transform-operations-title {
   color: #24313a;
   font-size: 16px;
   font-weight: 650;
+}
+
+.bulk-transform-filter-title,
+.bulk-transform-operations-title {
+  margin-bottom: 12px;
 }
 
 .bulk-transform-filter-bar {
@@ -142,35 +148,23 @@
   flex-direction: column;
   box-sizing: border-box;
   min-width: 0;
-  padding: 20px 16px 24px;
+  padding: 0 0 24px;
   overflow-y: auto;
   border-right: 1px solid rgba(0, 0, 0, 0.12);
   background: #f8f9fb;
   scrollbar-width: thin;
 }
 
-.bulk-transform-tag-sidebar-heading {
-  margin-bottom: 8px;
-  color: #77757a;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.bulk-transform-tag-sidebar-title {
-  margin: 0 0 12px;
-  color: #222;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .bulk-transform-tag-sidebar-hint {
   margin: 0;
   color: #6a7683;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 32px;
+}
+
+.bulk-transform-tag-sidebar-content {
+  min-width: 0;
+  padding: 14px 16px 8px;
 }
 
 .bulk-transform-tag-editor-slot {
@@ -190,8 +184,9 @@
   padding: 14px 16px 8px;
 }
 
-.bulk-transform-preview-head .bulk-transform-panel-title {
+.bulk-transform-preview-title {
   margin: 0;
+  line-height: 32px;
 }
 
 .bulk-transform-preview-tools {
@@ -201,14 +196,6 @@
   justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
-}
-
-.bulk-transform-preview-hint {
-  margin: 0;
-  padding: 0 16px 10px;
-  color: #6a7683;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .bulk-transform-preview-view {
