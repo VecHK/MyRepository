@@ -705,7 +705,7 @@ export function SelectedItemsTagEditor({
     <>
           <div
             ref={set_sticker_list_ref}
-            className={`sidebar-tag-stickers${!embedded && sticker_scroll_height !== null ? ' is-scrolling' : ''}`}
+            className={`sidebar-tag-stickers${embedded ? ' is-embedded' : ''}${!embedded && sticker_scroll_height !== null ? ' is-scrolling' : ''}`}
             style={embedded || sticker_scroll_height === null ? undefined : {
               maxHeight: `${sticker_scroll_height}px`,
             }}
