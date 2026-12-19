@@ -1,9 +1,4 @@
-// import { ItemID } from 'server/core/Item'
-// import { Memo, Queue, Wait } from 'vait/legacy'
-
 import { QueuePool } from 'vait/legacy'
-
-// QueuePool<ItemID>()
 
 export type StorageObject<ID> = Record<'id', ID> & Record<string, unknown>
 

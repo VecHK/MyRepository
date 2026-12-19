@@ -117,3 +117,30 @@ test('随机写入', async () => {
     expect( raw_item.title ).toBe(item.title)
   }
 })
+
+test('文件读写任务失败时 Promise 仍然 reject', async () => {
+  const item = addItem(createItemPool([]), createForm({ title: 'bad json' }))[0]
+  const itemStorage = itemPoolStorage(test_path)
+  await itemStorage.driver.create(item)
+
+  let json_path = ''
+  const pending_dirs = [test_path]
+  while (pending_dirs.length > 0) {
+    const dir = pending_dirs.pop()
+    if (dir === undefined) {
+      break
+    }
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const entry_path = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        pending_dirs.push(entry_path)
+      } else if (entry.name.endsWith('.json')) {
+        json_path = entry_path
+      }
+    }
+  }
+  expect(json_path).not.toBe('')
+  fs.writeFileSync(json_path, '{invalid')
+
+  await expect(itemStorage.readAllIgnoreSequence()).rejects.toBeInstanceOf(SyntaxError)
+})

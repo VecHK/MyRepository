@@ -1,5 +1,5 @@
 import readline from 'readline'
-import { Memo } from 'vait/legacy'
+import { Reference } from 'vait'
 
 export function myConfirm(
   message: string,
@@ -34,7 +34,7 @@ export async function processingStatus<
   updateStatus(s: string): void
   done(s: string): void
 }) => Promise<R>): Promise<R> {
-  const [needRefresh, setNeedRefresh] = Memo(true)
+  const [needRefresh, setNeedRefresh] = Reference.tuple(true)
 
   const can_render = Boolean(
     process.stdout.isTTY &&
@@ -42,7 +42,7 @@ export async function processingStatus<
     typeof process.stdout.cursorTo === 'function'
   )
 
-  const [getText, setText] = Memo('')
+  const text_ref = Reference('')
 
   function fillString(input: string): string {
     const { columns } = process.stdout
@@ -57,7 +57,7 @@ export async function processingStatus<
     if (can_render && needRefresh()) {
       process.stdout.clearLine(-1)
       process.stdout.cursorTo(0)
-      process.stdout.write(getText())
+      process.stdout.write(text_ref.get())
       setNeedRefresh(false)
     }
   }
@@ -65,7 +65,7 @@ export async function processingStatus<
   const interval_handler = setInterval(render, 500)
 
   function updateStatus(new_text: string) {
-    setText(fillString(new_text))
+    text_ref.mutate(fillString(new_text))
     setNeedRefresh(true)
   }
 

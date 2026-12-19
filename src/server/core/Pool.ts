@@ -1,4 +1,4 @@
-import { Memo } from 'vait/legacy'
+import { Reference } from 'vait'
 import Immutable from 'immutable'
 import { Tag, TagID } from './Tag'
 import { TagPool, deleteTag } from './TagPool'
@@ -184,7 +184,7 @@ export function PoolOperation<Pool, PoolItem>(
   updatedCallback:
     <OpFn>(opfn: OpFn, prev: Pool) => void
 ) {
-  const [getPool, setPool] = Memo<Pool>(pool)
+  const [getPool, setPool] = Reference.tuple<Pool>(pool)
   return [
     getPool,
     <

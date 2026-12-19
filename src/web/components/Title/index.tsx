@@ -1,6 +1,6 @@
 import React, { ReactNode, useEffect, useRef } from 'react'
 import { thunkify, curry, pipe } from 'ramda'
-import { Memo } from 'vait/legacy'
+import { Reference } from 'vait'
 
 import './index.scss'
 
@@ -59,11 +59,11 @@ function Slit(p: SlitProps) {
       if (p.open) {
         slitWrapper.syncHeight()
 
-        const [isPlaying, setPlaying] = Memo(true)
+        const [isPlaying, setPlaying] = Reference.tuple(true)
         const onPlayed = thunkify(setPlaying)(false)
         const cancelPlayedTimer = timer(onPlayed, __OPENING_DURATION__)
 
-        const [getAnimeHandler, setAnimeHandler] = Memo(
+        const [getAnimeHandler, setAnimeHandler] = Reference.tuple(
           requestAnimationFrame(function animating() {
             if (!isPlaying()) {
               if (p.keepTransition) {

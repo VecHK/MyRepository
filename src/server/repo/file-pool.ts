@@ -3,7 +3,8 @@ import path from 'path'
 import { FileID, name2number, parseFileID } from '../core/File'
 import { curry, partial, pipe } from 'ramda'
 import pathExists, { checkDirectory, initDirectory, initDirectorySync, prepareWriteDirectory } from '../utils/directory'
-import { Memo, Sequence, concurrentMap } from 'vait/legacy'
+import { Reference } from 'vait'
+import { Sequence, concurrentMap } from 'vait/legacy'
 import { ItemPool, collectReferencedFileIds } from '../core/ItemPool'
 
 export const __FILE_POOL_SPLIT_INTERVAL__ = 2_000
@@ -54,7 +55,7 @@ const __INIT_FILE_NUMBER = 0
 async function LatestFileNumber(filepool_path: string) {
   const latest_num_path = path.join(filepool_path, __LATEST_FILENUMBER_SAVE_PATH)
 
-  const [getLatest, setLatest] = Memo(__INIT_FILE_NUMBER)
+  const [getLatest, setLatest] = Reference.tuple(__INIT_FILE_NUMBER)
 
   if (false === (await pathExists(latest_num_path))) {
     await saveLatestFileNumber(latest_num_path, __INIT_FILE_NUMBER)

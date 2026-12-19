@@ -5,8 +5,8 @@ import { IOloadPart, IOsavePart } from './io'
 import { Item, ItemID, Item_raw, parseRawItem, parseRawItems } from '../../../core/Item'
 import { splitPoint } from '../../file-pool'
 import { checkDirectory, prepareWriteDirectory } from '../../../utils/directory'
-import { Queue, QueueSignal, runTask, concurrentMap } from 'vait/legacy'
-import { Signal } from 'vait'
+import { concurrentMap } from 'vait/legacy'
+import { Executor, Signal } from 'vait'
 import { processingStatus } from '../../../utils/cli'
 import { Driver, StorageObject, StorageQueue} from '../storage-queue'
 import { Tag, TagID } from '../../../core/Tag'
@@ -27,8 +27,11 @@ export function SavePart(storage_path: string) {
   }
 }
 
-const fsQueue = Queue(QueueSignal())
-fsQueue.setMaxConcurrent(__MAX_CONCURRENCY)
+const fsQueue = Executor({ capacity: __MAX_CONCURRENCY })
+
+function runFsTask<R>(taskFunc: () => Promise<R>): Promise<R> {
+  return fsQueue(taskFunc)
+}
 
 const poolPath = (storage_path: string, cat: string) => (
   path.join( storage_path, `${cat}-pool` )
@@ -50,7 +53,7 @@ function Id2Path<ID extends number>(storage_path: string, cat: string) {
 }
 
 function queueCheckDirectory(path: string) {
-  return runTask(fsQueue, async () => {
+  return runFsTask(async () => {
     try {
       return await checkDirectory(path)
     } catch (err) {
@@ -70,7 +73,7 @@ function InitDriver<
   const id2Path = Id2Path<ID>(storage_path, cat)
 
   async function writeJSON(path: string, obj: Obj) {
-    await runTask(fsQueue, () => fs.writeFile(path, JSON.stringify(obj)))
+    await runFsTask(() => fs.writeFile(path, JSON.stringify(obj)))
   }
 
   const NAME = `${cat}Driver`
@@ -94,7 +97,7 @@ function InitDriver<
       } else if (res === 'dir') {
         throwDirectory('readRaw', id, p)
       } else {
-        const data = await runTask(fsQueue, () => fs.readFile(p, { encoding: 'utf8' }))
+        const data = await runFsTask(() => fs.readFile(p, { encoding: 'utf8' }))
         return data
       }
     },
@@ -120,7 +123,7 @@ function InitDriver<
       } else if (res === 'dir') {
         throwDirectory('delete', id, p)
       } else {
-        await runTask(fsQueue, () => fs.unlink(p))
+        await runFsTask(() => fs.unlink(p))
       }
     },
 
@@ -154,7 +157,7 @@ function InitStorage<
   ): Promise<Obj[]> {
     const basepath = path.join(poolPath(storage_path, cat))
 
-    const splits = await runTask(fsQueue, () => fs.readdir(basepath))
+    const splits = await runFsTask(() => fs.readdir(basepath))
 
     const jsonfiles_P = (
       concurrentMap(3, splits, async (split) => {
@@ -162,7 +165,7 @@ function InitStorage<
         return (
           queueCheckDirectory(split_path).then(status => {
             if (status === 'dir') {
-              return runTask(fsQueue, () => (
+              return runFsTask(() => (
                 fs.readdir(split_path).then(jsonfiles => {
                   return jsonfiles.map(jsonfilename => {
                     return path.join(split_path, jsonfilename)
@@ -183,7 +186,7 @@ function InitStorage<
         __MAX_CONCURRENCY,
         jsonfiles,
         async (jsonfile_path) => {
-          return runTask(fsQueue, async () => {
+          return runFsTask(async () => {
             const raw_json = await fs.readFile( jsonfile_path, { encoding: 'utf-8' } )
             const data = parser(raw_json) as Obj
             if (itemLoadedCallback) {
