@@ -73,6 +73,7 @@ export function LedIndicator({
   const [litOpacity, setLitOpacity] = useState<number>(mode === 'solid' && color ? 1 : 0);
   const [isDecaying, setIsDecaying] = useState(false);
   const color_ref = useRef(color);
+  const previous_pulse_trigger_ref = useRef(pulseTrigger);
   color_ref.current = color;
 
   // 1. 处理 solid 常亮模式
@@ -85,6 +86,9 @@ export function LedIndicator({
 
   // 2. 处理 flicker 脉冲模式：pulseTrigger 更新时触发“瞬间亮起 -> 保持 pulseKeeptime -> 衰减”
   useEffect(() => {
+    const trigger_changed = previous_pulse_trigger_ref.current !== pulseTrigger;
+    previous_pulse_trigger_ref.current = pulseTrigger;
+
     if (
       mode !== 'flicker'
       || pulseTrigger === undefined
@@ -94,6 +98,11 @@ export function LedIndicator({
       if (mode === 'flicker') {
         setLitOpacity(0);
       }
+      return;
+    }
+
+    // 挂载时只保留当前状态，不把初始 pulseTrigger 当作一次闪烁。
+    if (!trigger_changed) {
       return;
     }
 

@@ -3,6 +3,7 @@ import { tagID, type Tag } from '../../src/server/core/Tag'
 import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
   apply_bulk_tag_steps,
+  get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
   validate_bulk_steps,
@@ -487,4 +488,11 @@ test('stopping a concurrent run finishes the in-flight batch but starts no more 
   expect(result.processed).toBe(3)
   expect(result.updated).toBe(3)
   expect(update_calls).toBe(3)
+})
+
+test('status label shows RELOCKING only while waiting to re-lock', () => {
+  expect(get_bulk_transform_status_label(false, null)).toBe('等待')
+  expect(get_bulk_transform_status_label(true, null)).toBe('PROCESSING')
+  expect(get_bulk_transform_status_label(true, 'updating')).toBe('PROCESSING')
+  expect(get_bulk_transform_status_label(true, 'waiting')).toBe('RELOCKING')
 })

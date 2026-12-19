@@ -20,6 +20,7 @@ import {
   BULK_TRANSFORM_RELOCK_DELAY_MS,
   BULK_TRANSFORM_UNLOCK_EVERY,
   describe_bulk_step,
+  get_bulk_transform_status_label,
   plan_bulk_transform,
   run_bulk_transform,
   validate_bulk_steps,
@@ -279,28 +280,13 @@ export default function BulkTransformView({
   const [result, set_result] = useState<BulkTransformResult | null>(null)
   const [run_error, set_run_error] = useState<string | null>(null)
   const [concurrency, set_concurrency] = useState<number>(1)
-  const [operation_seq, set_operation_seq] = useState(0)
   const [flash_seq, set_flash_seq] = useState(0)
+  const last_success_update_ref = useRef(0)
 
   useEffect(() => {
     set_result(null)
     set_run_error(null)
   }, [candidate_filter_groups])
-
-  useEffect(() => {
-    function note_operation(event: Event) {
-      if (event instanceof KeyboardEvent && event.repeat) {
-        return
-      }
-      set_operation_seq(current => current + 1)
-    }
-    document.addEventListener('pointerdown', note_operation, true)
-    document.addEventListener('keydown', note_operation, true)
-    return () => {
-      document.removeEventListener('pointerdown', note_operation, true)
-      document.removeEventListener('keydown', note_operation, true)
-    }
-  }, [])
 
   const steps_error = get_step_drafts_error(steps)
   const complete_steps = steps_error === null
@@ -390,6 +376,15 @@ export default function BulkTransformView({
     await requestAction('updateInLock', payload as Parameters<typeof requestAction<'updateInLock'>>[1])
   }
 
+  function handle_bulk_progress(next_progress: BulkTransformProgress) {
+    set_progress(next_progress)
+    if (next_progress.updated > last_success_update_ref.current) {
+      const success_count = next_progress.updated - last_success_update_ref.current
+      last_success_update_ref.current = next_progress.updated
+      set_flash_seq(current => current + success_count)
+    }
+  }
+
   async function execute() {
     if (!can_run || complete_steps === null) {
       return
@@ -411,6 +406,7 @@ export default function BulkTransformView({
     }
 
     stop_ref.current = false
+    last_success_update_ref.current = 0
     set_stop_requested(false)
     set_result(null)
     set_run_error(null)
@@ -424,15 +420,12 @@ export default function BulkTransformView({
         request: request_bulk_action,
         wait: ms => new Promise(resolve => window.setTimeout(resolve, ms)),
         should_stop: () => stop_ref.current,
-        on_progress: set_progress,
+        on_progress: handle_bulk_progress,
         unlock_every: BULK_TRANSFORM_UNLOCK_EVERY,
         relock_delay_ms: BULK_TRANSFORM_RELOCK_DELAY_MS,
         concurrency,
       })
       set_result(run_result)
-      if (!run_result.stopped && run_result.failed === 0) {
-        set_flash_seq(current => current + 1)
-      }
     } catch (error) {
       console.error('批量转换失败', error)
       set_run_error(error_message(error))
@@ -519,16 +512,8 @@ export default function BulkTransformView({
   const progress_percent = progress === null || progress.planned === 0
     ? 0
     : Math.min(100, Math.round(progress.processed / progress.planned * 100))
-  const status_label = running
-    ? 'PROCESSING'
-    : operation_seq > 0
-      ? '等待'
-      : 'NO UPLOAD'
-  const status_color = running
-    ? 'green'
-    : operation_seq > 0
-      ? 'yellow'
-      : null
+  const status_label = get_bulk_transform_status_label(running, progress?.phase)
+  const status_color = running ? 'green' : 'yellow'
 
   return (
     <main
@@ -541,19 +526,21 @@ export default function BulkTransformView({
           <div className="main-top-bar-content">
             <h1 className="bulk-transform-title">批量转换</h1>
             <div
-              className="bulk-transform-status-panel"
+              className="bulk-transform-status-indicator"
               role="status"
               aria-live="polite"
             >
-              <LedIndicator
-                label={status_label}
-                color={status_color}
-                mode="flicker"
-                pulseTrigger={flash_seq}
-                pulseKeeptime={300}
-                decayDuration={1500}
-                decayFactor={0.9}
-              />
+              <span className="bulk-transform-status-label">{status_label}</span>
+              <span className="bulk-transform-status-led" aria-hidden="true">
+                <LedIndicator
+                  color={status_color}
+                  mode="flicker"
+                  pulseTrigger={flash_seq}
+                  pulseKeeptime={300}
+                  decayDuration={1500}
+                  decayFactor={0.9}
+                />
+              </span>
             </div>
           </div>
         </section>
@@ -687,6 +674,16 @@ export default function BulkTransformView({
                   aria-live="polite"
                 >
                   <h2 className="bulk-transform-progress-title">批量转换进行中</h2>
+                  <div
+                    className="bulk-transform-progress-meter"
+                    role="progressbar"
+                    aria-label="批量转换进度"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={progress_percent}
+                  >
+                    <SegmentLCDProgress progress={progress_percent} height={38} />
+                  </div>
                   {progress === null
                     ? <p>正在锁定存储库…</p>
                     : progress.phase === 'waiting'
@@ -701,16 +698,6 @@ export default function BulkTransformView({
                           更新 {progress.updated}，失败 {progress.failed}
                         </p>
                       )}
-                  <div
-                    className="bulk-transform-progress-meter"
-                    role="progressbar"
-                    aria-label="批量转换进度"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progress_percent}
-                  >
-                    <SegmentLCDProgress progress={progress_percent} height={38} />
-                  </div>
                   {progress !== null && (
                     <div className="bulk-transform-progress-meta">
                       计划修改 {progress.planned}，跳过 {progress.skipped}，已重新锁定 {progress.relocks} 次

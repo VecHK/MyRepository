@@ -113,6 +113,16 @@ export const BULK_TRANSFORM_UNLOCK_EVERY = 20000
 export const BULK_TRANSFORM_RELOCK_DELAY_MS = 5000
 export const BULK_TRANSFORM_CONCURRENCY_TICKS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 
+export function get_bulk_transform_status_label(
+  running: boolean,
+  phase: BulkTransformProgress['phase'] | null | undefined,
+): '等待' | 'PROCESSING' | 'RELOCKING' {
+  if (!running) {
+    return '等待'
+  }
+  return phase === 'waiting' ? 'RELOCKING' : 'PROCESSING'
+}
+
 export async function run_bulk_transform({
   items,
   steps,
