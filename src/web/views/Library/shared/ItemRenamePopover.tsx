@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 import type { Item } from 'server/core/Item'
 
 import type { MenuPoint } from '../types'
-import { computeMenuPosition } from './menu-position'
+import { computePopoverPosition } from './menu-position'
 import './ItemRenamePopover.scss'
 
 export default function ItemRenamePopover({
@@ -62,7 +62,7 @@ export default function ItemRenamePopover({
       if (popover === null) {
         return
       }
-      const next = computeMenuPosition({
+      const next = computePopoverPosition({
         trigger: {
           top: point.y,
           left: point.x,
@@ -71,13 +71,13 @@ export default function ItemRenamePopover({
           width: 0,
           height: 0,
         },
-        menu: popover.getBoundingClientRect(),
+        panel: popover.getBoundingClientRect(),
         viewport: {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        gap: 6,
-        align: 'start',
+        preferred_side: 'top',
+        gap: 8,
       })
       setPosition(current => (
         current !== null
