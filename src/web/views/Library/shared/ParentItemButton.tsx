@@ -29,9 +29,6 @@ type ParentInfo = {
 
 const ARROW_WIDTH = 16
 const ARROW_HEIGHT = 9
-const PARENT_TOOLTIP_GAP = 8
-const PARENT_TOOLTIP_MARGIN = 8
-const PARENT_TOOLTIP_PREFERRED_TOP_MIN_HEIGHT = 180
 
 function ParentTooltipArrow({
   side,
@@ -74,14 +71,12 @@ function ParentTooltipArrow({
 export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
   const anchor_ref = useRef<HTMLButtonElement>(null)
   const tooltip_ref = useRef<HTMLDivElement>(null)
-  const tooltip_scroll_ref = useRef<HTMLDivElement>(null)
   const tooltip_id = useId()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const [parent_info, setParentInfo] = useState<ParentInfo | null>(null)
   const [placement, setPlacement] = useState<PopoverPosition | null>(null)
-  const [max_scroll_height, setMaxScrollHeight] = useState<number | null>(null)
   const tag_info = useLibraryTagInfo()
   const parent_cover_kind = parent_info === null
     ? null
@@ -163,49 +158,16 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
       if (anchor === null || tooltip === null) {
         return
       }
-      const anchor_rect = anchor.getBoundingClientRect()
-      const tooltip_rect = tooltip.getBoundingClientRect()
-      const scroll = tooltip_scroll_ref.current
-      const scroll_rect = scroll?.getBoundingClientRect()
-      const border_y = scroll_rect === undefined
-        ? 0
-        : Math.max(0, tooltip_rect.height - scroll_rect.height)
-      const natural_height = scroll === null
-        ? tooltip_rect.height
-        : scroll.scrollHeight + border_y
-      const top_space = Math.max(
-        0,
-        anchor_rect.top - PARENT_TOOLTIP_GAP - PARENT_TOOLTIP_MARGIN,
-      )
-      // Prefer the top even when the fully expanded panel would not fit. In
-      // that case cap its height to the available space and let the inner
-      // scroll area handle the overflow. Flip below only when there is
-      // barely any space above the trigger.
-      const prefer_top = top_space >= PARENT_TOOLTIP_PREFERRED_TOP_MIN_HEIGHT
       const next = computePopoverPosition({
-        trigger: anchor_rect,
-        panel: {
-          top: tooltip_rect.top,
-          right: tooltip_rect.right,
-          bottom: tooltip_rect.bottom,
-          left: tooltip_rect.left,
-          width: tooltip_rect.width,
-          height: prefer_top ? Math.min(natural_height, top_space) : natural_height,
-        },
+        trigger: anchor.getBoundingClientRect(),
+        panel: tooltip.getBoundingClientRect(),
         viewport: {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        preferred_side: 'top',
-        gap: PARENT_TOOLTIP_GAP,
-        margin: PARENT_TOOLTIP_MARGIN,
+        preferred_side: 'bottom',
+        gap: 8,
       })
-      const next_max_scroll_height = prefer_top
-        ? Math.max(0, Math.floor(top_space - border_y))
-        : null
-      setMaxScrollHeight(current => (
-        current === next_max_scroll_height ? current : next_max_scroll_height
-      ))
       setPlacement(current => (
         current !== null
         && current.top === next.top
@@ -280,11 +242,7 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
               at={placement.arrow}
             />
           )}
-          <div
-            ref={tooltip_scroll_ref}
-            className="library-parent-tooltip-scroll"
-            style={max_scroll_height === null ? undefined : { maxHeight: max_scroll_height }}
-          >
+          <div className="library-parent-tooltip-scroll">
           {loading && (
             <div className="library-parent-tooltip-message">正在加载父项目…</div>
           )}
