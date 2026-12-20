@@ -82,7 +82,6 @@ export default function ItemChildrenWindow({
   const adding_ref = useRef(false)
   const [window_position, setWindowPosition] = useState<{ left: number; top: number } | null>(null)
   const [is_dragging, setIsDragging] = useState(false)
-  const [parent_item, setParentItem] = useState<Item | null>(null)
   const [children, setChildren] = useState<Item[] | null>(null)
   const [load_error, setLoadError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
@@ -144,7 +143,6 @@ export default function ItemChildrenWindow({
         if (!is_current()) {
           return
         }
-        setParentItem(parent)
         const child_ids = Array.isArray(parent.original) ? parent.original : []
         if (child_ids.length === 0) {
           setChildren([])
@@ -211,7 +209,6 @@ export default function ItemChildrenWindow({
         : []
       const raw_children = await requestAction('getItems', child_ids)
       load_sequence_ref.current += 1
-      setParentItem(fresh_parent)
       setChildren(orderGalleryChildItems(
         child_ids,
         parseRawItems(raw_children as unknown as Item_raw[]),
@@ -339,8 +336,6 @@ export default function ItemChildrenWindow({
     }
   }
 
-  const shown_count = children === null ? null : children.length
-  const displayed_title = parent_item?.title ?? window_record.item_title
   const style: CSSProperties = window_position === null
     ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }
     : { left: window_position.left, top: window_position.top }
@@ -392,10 +387,6 @@ export default function ItemChildrenWindow({
         </button>
         <div className="item-children-heading">
           <h2 id={title_id}>浏览子Item</h2>
-          <div className="item-children-subtitle">
-            <span title={displayed_title}>{displayed_title}</span>
-            {shown_count !== null && ` · 共 ${shown_count} 个`}
-          </div>
         </div>
       </div>
 
@@ -451,20 +442,12 @@ export default function ItemChildrenWindow({
               )}
       </div>
 
-      <div className="item-children-footer">
-        {notice !== null
-          ? (
-            <div
-              className={`item-children-notice is-${notice.kind}`}
-              role={notice.kind === 'error' ? 'alert' : 'status'}
-            >{notice.text}</div>
-          )
-          : (
-            <div className="item-children-hint">
-              {is_adding ? '正在添加…' : '将 Item 拖入窗口即可添加子Item'}
-            </div>
-          )}
-      </div>
+      {notice !== null && (
+        <div
+          className={`item-children-notice is-${notice.kind}`}
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+        >{notice.text}</div>
+      )}
 
       {is_drop_hover && (
         <div className="item-children-drop-overlay" aria-hidden="true">
