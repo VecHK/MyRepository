@@ -131,6 +131,7 @@ function GridBook({
             has_related_tags={has_related_tags}
             on_open={open_item}
             on_open_related_items={() => actions.onOpenRelatedItems(item)}
+            on_browse_children={() => actions.onBrowseChildren(item)}
             on_download={point => {
               if (download_label === '下载为tar') {
                 actions.onDownloadTar(item, point)

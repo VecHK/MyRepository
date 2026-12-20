@@ -32,6 +32,7 @@ export type LibraryItemActions = {
   onDownloadTar: (item: Item, point: MenuPoint) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
+  onBrowseChildren: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
 }
 

@@ -10,6 +10,7 @@ import type { CoverClickEvent, LibraryViewProps, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import ItemRawDataDialog from './shared/ItemRawDataDialog'
+import ItemChildrenDialog from './shared/ItemChildrenDialog'
 import ItemRenamePopover from './shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from './shared/ItemDeleteConfirmPopover'
 import { useTarDownloadStore } from './shared/tar-download-store'
@@ -68,6 +69,7 @@ export default function Library({
     point: MenuPoint | null
   } | null>(null)
   const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
+  const [children_browser_item, setChildrenBrowserItem] = useState<Item | null>(null)
   const [rename_state, setRenameState] = useState<{
     item: Item
     point: MenuPoint
@@ -135,6 +137,10 @@ export default function Library({
       setMenuState(null)
       useTarDownloadStore.getState().start(item, point)
     },
+    onBrowseChildren: (item: Item) => {
+      setMenuState(null)
+      setChildrenBrowserItem(item)
+    },
     onOpenRelatedItems,
     onOpenGalleryItems,
     onToggleItemTag,
@@ -177,6 +183,12 @@ export default function Library({
         <ItemRawDataDialog
           item={raw_data_item}
           on_close={() => setRawDataItem(null)}
+        />
+      )}
+      {children_browser_item !== null && (
+        <ItemChildrenDialog
+          item={children_browser_item}
+          on_close={() => setChildrenBrowserItem(null)}
         />
       )}
       {delete_state !== null && (

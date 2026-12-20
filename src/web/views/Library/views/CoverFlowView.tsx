@@ -360,6 +360,7 @@ export default function CoverFlowView({
             on_open={open_active}
             has_related_tags={has_related_tags}
             on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
+            on_browse_children={() => actions.onBrowseChildren(active_item)}
             on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
             on_download={point => {
               if (download_label === '下载为tar') {

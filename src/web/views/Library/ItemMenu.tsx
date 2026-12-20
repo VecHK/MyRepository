@@ -39,6 +39,7 @@ export default function ItemMenu({
   has_related_tags,
   on_open,
   on_open_related_items,
+  on_browse_children,
   on_toggle_tag,
   on_download,
   on_rename,
@@ -62,6 +63,7 @@ export default function ItemMenu({
   has_related_tags: boolean
   on_open: () => void
   on_open_related_items: () => void
+  on_browse_children: () => void
   on_toggle_tag: (tag: Tag) => void | Promise<void>
   on_download: (point: MenuPoint) => void
   on_rename: (point: MenuPoint) => void
@@ -373,6 +375,16 @@ export default function ItemMenu({
           on_open()
         }}
       >打开</button>
+      {has_children && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            on_close?.()
+            on_browse_children()
+          }}
+        >浏览子Item</button>
+      )}
       {has_related_tags && (
         <button
           type="button"
