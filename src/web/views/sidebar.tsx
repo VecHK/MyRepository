@@ -21,6 +21,7 @@ import {
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
 import type { LibraryViewId } from './Library/display'
 import { computePopoverPosition } from './Library/shared/menu-position'
+import { computeSelectionEditorCenter } from './Library/shared/selection-editor-position'
 import {
   getTagStickerTilt,
   getTagStickerTone,
@@ -164,6 +165,7 @@ export function SelectedItemsTagEditor({
   const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
   const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
+  const [selection_center_x, setSelectionCenterX] = useState<number | null>(null)
   const applying_ref = useRef(false)
   const refresh_request_id_ref = useRef(0)
   const add_region_ref = useRef<HTMLDivElement | null>(null)
@@ -224,6 +226,54 @@ export function SelectedItemsTagEditor({
 
   const is_ready = ready_selection_key === selection_key
   const is_coverflow = view_id === 'coverflow'
+
+  useLayoutEffect(() => {
+    if (is_coverflow) {
+      setSelectionCenterX(null)
+      return
+    }
+    const editor = editor_ref.current
+    if (editor === null) {
+      setSelectionCenterX(null)
+      return
+    }
+    const editor_element = editor
+    const selected_ids = new Set(display_selected_items.map(item => Number(item.id)))
+    const selected_elements = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-library-item-id]'),
+    ).filter(element => selected_ids.has(Number(element.dataset.libraryItemId)))
+    const sidebar = document.querySelector<HTMLElement>('.sidebar-float')
+
+    function update_center() {
+      const rects = selected_elements
+        .map(element => element.getBoundingClientRect())
+        .filter(rect => rect.width > 0 && rect.height > 0)
+        .map(rect => ({ left: rect.left, right: rect.right }))
+      const next_center = computeSelectionEditorCenter(rects, {
+        sidebar_right: sidebar?.getBoundingClientRect().right ?? 0,
+        viewport_width: document.documentElement.clientWidth,
+        editor_width: editor_element.offsetWidth,
+      })
+      setSelectionCenterX(current => current === next_center ? current : next_center)
+    }
+
+    update_center()
+    window.addEventListener('resize', update_center)
+    window.addEventListener('scroll', update_center, true)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_center)
+      observer.observe(editor_element)
+      for (const element of selected_elements) {
+        observer.observe(element)
+      }
+    }
+    return () => {
+      window.removeEventListener('resize', update_center)
+      window.removeEventListener('scroll', update_center, true)
+      observer?.disconnect()
+    }
+  }, [display_selected_items, is_coverflow, is_ready, view_id])
 
   useLayoutEffect(() => {
     if (is_coverflow) {
@@ -864,6 +914,7 @@ export function SelectedItemsTagEditor({
       ref={editor_ref}
       className={`sidebar-selection-floating${is_coverflow ? ' is-coverflow' : ''}`}
       aria-label="已选项目的标签"
+      style={selection_center_x === null ? undefined : { left: selection_center_x }}
     >
       <div ref={add_region_ref} className="selected-content">
         {editor_content}
