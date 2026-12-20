@@ -41,6 +41,14 @@
   padding: 0 16px;
 }
 
+.main-top-bar--coverflow .main-top-bar-left {
+  scrollbar-width: none;
+}
+
+.main-top-bar--coverflow .main-top-bar-left::-webkit-scrollbar {
+  display: none;
+}
+
 @media (min-width: 901px) {
   /* Keep the top bar full width so its content continues under the fixed
    * frosted sidebar. Add a trailing blank *inside its own scroll area* so the
