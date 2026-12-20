@@ -110,7 +110,7 @@
   grid-row: 1 / span 2;
   box-sizing: border-box;
   min-height: 0;
-  padding-left: 8px;
+  padding: 0;
   border-left: 1px solid rgba(0, 0, 0, 0.09);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -118,6 +118,7 @@
 
 .coverflow-sidebar-title {
   margin: 0;
+  padding-left: 8px;
   color: #222;
   font-size: 18px;
   font-weight: 600;
@@ -129,6 +130,7 @@
   position: relative;
   box-sizing: border-box;
   min-width: 0;
+  margin-left: 8px;
   padding: 9px;
   border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 1px;
@@ -144,14 +146,19 @@
 
 .coverflow-sidebar .library-item-menu-dates {
   margin-top: 0;
-  padding: 0 10px;
+  padding: 0 10px 0 18px;
   border-top: 0;
   border-bottom: 0;
 }
 
 .coverflow-sidebar .library-quick-tags {
   margin: 0;
+  padding-left: 8px;
   border: 0;
+}
+
+.coverflow-sidebar .library-item-menu-actions {
+  padding-left: 8px;
 }
 
 .coverflow-sidebar .library-quick-tag-dots {
