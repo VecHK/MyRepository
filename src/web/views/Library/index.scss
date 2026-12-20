@@ -932,16 +932,16 @@
 }
 
 
-.library-view--item-drag-enabled .library-grid-item,
-.library-view--item-drag-enabled .library-list-item,
-.library-view--item-drag-enabled .coverflow-preview,
-.library-view--item-drag-enabled .coverflow-strip-item {
+.library-view--item-drag-enabled .library-grid-item[draggable="true"],
+.library-view--item-drag-enabled .library-list-item[draggable="true"],
+.library-view--item-drag-enabled .coverflow-preview[draggable="true"],
+.library-view--item-drag-enabled .coverflow-strip-item[draggable="true"] {
   cursor: grab;
 }
 
-.library-view--item-drag-enabled .library-grid-item:active,
-.library-view--item-drag-enabled .library-list-item:active,
-.library-view--item-drag-enabled .coverflow-preview:active,
-.library-view--item-drag-enabled .coverflow-strip-item:active {
+.library-view--item-drag-enabled .library-grid-item[draggable="true"]:active,
+.library-view--item-drag-enabled .library-list-item[draggable="true"]:active,
+.library-view--item-drag-enabled .coverflow-preview[draggable="true"]:active,
+.library-view--item-drag-enabled .coverflow-strip-item[draggable="true"]:active {
   cursor: grabbing;
 }

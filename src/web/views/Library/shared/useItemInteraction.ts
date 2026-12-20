@@ -22,6 +22,7 @@ export function useItemInteraction({
   on_toggle_select,
   on_open_context_menu,
   item_drag_enabled = false,
+  drag_source_allowed = true,
   on_drag_start,
 }: {
   item_id: ItemID
@@ -31,6 +32,7 @@ export function useItemInteraction({
   on_toggle_select: (item_id: ItemID) => void
   on_open_context_menu: (point: MenuPoint) => void
   item_drag_enabled?: boolean
+  drag_source_allowed?: boolean
   on_drag_start?: (event: ReactDragEvent<HTMLElement>) => void
 }) {
   const pointer_type_ref = useRef<string>('mouse')
@@ -129,6 +131,7 @@ export function useItemInteraction({
     const target = pointer_down_target_ref.current
     if (
       !item_drag_enabled
+      || !drag_source_allowed
       || (
         target instanceof Element
         && target.closest('button, a, input, textarea, select, [role="button"], [contenteditable="true"]') !== null
@@ -173,7 +176,7 @@ export function useItemInteraction({
   }
 
   return {
-    draggable: item_drag_enabled ? true : undefined,
+    draggable: item_drag_enabled && drag_source_allowed ? true : undefined,
     onDragStart: item_drag_enabled ? on_drag_start_handler : undefined,
     onPointerDown: on_pointer_down,
     onPointerMove: on_pointer_move,

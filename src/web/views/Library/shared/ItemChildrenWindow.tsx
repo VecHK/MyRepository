@@ -186,6 +186,13 @@ export default function ItemChildrenWindow({
         setNotice({ kind: 'error', text: '不能把 Item 添加到它自己里' })
         return
       }
+      const dragged_item: Item = await requestAction('getItem', {
+        item_id: child_id,
+      })
+      if (dragged_item.parent !== null) {
+        setNotice({ kind: 'error', text: '这个 Item 已有父Item，不能添加' })
+        return
+      }
       if (original.includes(child_id)) {
         setNotice({ kind: 'error', text: '这个 Item 已经在子Item里了' })
         return
@@ -194,9 +201,6 @@ export default function ItemChildrenWindow({
         setNotice({ kind: 'error', text: '不能添加它的父级 Item，这会形成循环' })
         return
       }
-      const dragged_item: Item = await requestAction('getItem', {
-        item_id: child_id,
-      })
       await requestAction('updateItem', {
         id: parent.id,
         data: { original: [...original, child_id] },

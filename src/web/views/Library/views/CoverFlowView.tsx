@@ -275,11 +275,16 @@ export default function CoverFlowView({
           className="coverflow-preview"
           role="button"
           tabIndex={0}
-          draggable={item_drag_enabled}
+          draggable={item_drag_enabled && active_item.parent === null}
           onDragStart={event => {
-            if (item_drag_enabled) {
-              set_item_drag_data(event.dataTransfer, active_item)
+            if (!item_drag_enabled) {
+              return
             }
+            if (active_item.parent !== null) {
+              event.preventDefault()
+              return
+            }
+            set_item_drag_data(event.dataTransfer, active_item)
           }}
           onClick={open_active}
           onKeyDown={event => {
@@ -335,11 +340,16 @@ export default function CoverFlowView({
                   aria-pressed={selected}
                   aria-current={active ? 'true' : undefined}
                   style={{ left: index * stride }}
-                  draggable={item_drag_enabled}
+                  draggable={item_drag_enabled && item.parent === null}
                   onDragStart={event => {
-                    if (item_drag_enabled) {
-                      set_item_drag_data(event.dataTransfer, item)
+                    if (!item_drag_enabled) {
+                      return
                     }
+                    if (item.parent !== null) {
+                      event.preventDefault()
+                      return
+                    }
+                    set_item_drag_data(event.dataTransfer, item)
                   }}
                   onClick={() => {
                     if (multi_select) {
