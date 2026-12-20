@@ -1,0 +1,110 @@
+import { useEffect } from 'react'
+
+export const MENU_CHOICE_FEEDBACK_MS = 240
+
+/**
+ * Every menu flavor that had press-drag-release selection keeps the same
+ * selectable-item shape (or role) for its choices. Treat these as one family
+ * so click and drag selection both get the same confirmation feedback.
+ */
+const MENU_CHOICE_SELECTOR = [
+  '.library-view-menu [role="menuitemradio"]',
+  '.float-modal-select-item',
+  '.tag-filter-menu-option',
+  '.library-item-menu--popup [role="menuitem"]',
+].join(', ')
+
+const FLASH_BACKGROUND = 'rgba(0, 0, 0, 0.075)'
+const CLEAR_BACKGROUND = 'rgba(0, 0, 0, 0)'
+
+/**
+ * A selected menu item flashes its hover background a few times before the
+ * menu is allowed to close. The click is intercepted and replayed after the
+ * confirmation, so both a normal click and the programmatic click produced by
+ * drag selection follow exactly the same path.
+ */
+export function useMenuChoiceFeedback() {
+  useEffect(() => {
+    let pending: HTMLElement | null = null
+    let replaying: HTMLElement | null = null
+    let animation: Animation | null = null
+    let timer: number | null = null
+
+    function finish() {
+      const item = pending
+      const flash = animation
+      pending = null
+      animation = null
+      timer = null
+      // A modal may hide by display:none without unmounting, so also reject a
+      // menu that was dismissed during the flash.
+      if (item === null || !item.isConnected || item.getClientRects().length === 0) {
+        flash?.cancel()
+        return
+      }
+      replaying = item
+      item.click()
+      replaying = null
+      flash?.cancel()
+    }
+
+    function on_click(event: MouseEvent) {
+      if (event.button !== 0) {
+        return
+      }
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLElement>(MENU_CHOICE_SELECTOR)
+        : null
+      if (target === null) {
+        return
+      }
+      if (replaying === target) {
+        replaying = null
+        return
+      }
+
+      // Swallow the click while the chosen item is showing its confirmation.
+      // Replaying the click after the animation lets the menu item's existing
+      // click handler perform the action and close the menu at that point.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (pending !== null) {
+        return
+      }
+      pending = target
+
+      const reduce_motion = (
+        typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      )
+      if (reduce_motion || typeof target.animate !== 'function') {
+        timer = window.setTimeout(finish, 0)
+        return
+      }
+
+      animation = target.animate([
+        { backgroundColor: FLASH_BACKGROUND, offset: 0 },
+        { backgroundColor: CLEAR_BACKGROUND, offset: 0.18 },
+        { backgroundColor: FLASH_BACKGROUND, offset: 0.36 },
+        { backgroundColor: CLEAR_BACKGROUND, offset: 0.54 },
+        { backgroundColor: FLASH_BACKGROUND, offset: 0.72 },
+        { backgroundColor: CLEAR_BACKGROUND, offset: 0.9 },
+        { backgroundColor: FLASH_BACKGROUND, offset: 1 },
+      ], {
+        duration: MENU_CHOICE_FEEDBACK_MS,
+        easing: 'linear',
+        fill: 'forwards',
+      })
+      timer = window.setTimeout(finish, MENU_CHOICE_FEEDBACK_MS)
+    }
+
+    document.addEventListener('click', on_click, true)
+    return () => {
+      document.removeEventListener('click', on_click, true)
+      if (timer !== null) {
+        window.clearTimeout(timer)
+      }
+      animation?.cancel()
+    }
+  }, [])
+}

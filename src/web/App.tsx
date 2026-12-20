@@ -8,6 +8,7 @@ import { useFailureLayout } from './components/FailureLayout'
 import './App.css'
 import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
+import { useMenuChoiceFeedback } from './utils/menu-choice-feedback'
 
 const err_sig = Signal<string>()
 
@@ -28,6 +29,7 @@ export const AppContext = createContext(contextValue())
 
 export default function App() {
   const [ showFailure, , failure_layout ] = useFailureLayout(<AppInner />)
+  useMenuChoiceFeedback()
 
   useEffect(() => {
     err_sig.receive(showFailure)
