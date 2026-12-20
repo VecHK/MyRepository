@@ -14,7 +14,7 @@ import type { TagID } from 'server/core/Tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
-import { computePopoverPosition, type PopoverPosition } from '../Library/shared/menu-position'
+import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
 import {
   BulkStepRow,
   create_step_draft,
@@ -279,7 +279,8 @@ function ImportDeleteControl({
   on_confirm: () => void | Promise<void>
 }) {
   const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState<PopoverPosition | null>(null)
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const [anchor_point, setAnchorPoint] = useState<{ x: number; y: number } | null>(null)
   const button_ref = useRef<HTMLButtonElement>(null)
   const tooltip_ref = useRef<HTMLDivElement>(null)
   const cancel_ref = useRef<HTMLButtonElement>(null)
@@ -288,12 +289,14 @@ function ImportDeleteControl({
   function close() {
     setOpen(false)
     setPosition(null)
+    setAnchorPoint(null)
   }
 
   useEffect(() => {
     if (disabled) {
       setOpen(false)
       setPosition(null)
+      setAnchorPoint(null)
     }
   }, [disabled])
 
@@ -324,6 +327,7 @@ function ImportDeleteControl({
       }
       setOpen(false)
       setPosition(null)
+      setAnchorPoint(null)
       button_ref.current?.focus()
     }
 
@@ -336,35 +340,32 @@ function ImportDeleteControl({
   }, [open])
 
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || anchor_point === null) {
       return
     }
-    const button = button_ref.current
+    const point = anchor_point
     const tooltip = tooltip_ref.current
-    if (button === null || tooltip === null) {
+    if (tooltip === null) {
       return
     }
 
     function update_position() {
-      if (button_ref.current === null || tooltip_ref.current === null) {
+      if (tooltip_ref.current === null || cancel_ref.current === null) {
         return
       }
-      const next = computePopoverPosition({
-        trigger: button_ref.current.getBoundingClientRect(),
+      const next = computeDeleteConfirmPosition({
+        point,
         panel: tooltip_ref.current.getBoundingClientRect(),
+        cancel: cancel_ref.current.getBoundingClientRect(),
         viewport: {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        preferred_side: 'top',
-        gap: 8,
       })
       setPosition(current => (
         current !== null
         && current.top === next.top
         && current.left === next.left
-        && current.side === next.side
-        && current.arrow === next.arrow
           ? current
           : next
       ))
@@ -376,7 +377,6 @@ function ImportDeleteControl({
     let observer: ResizeObserver | null = null
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(update_position)
-      observer.observe(button)
       observer.observe(tooltip)
     }
     return () => {
@@ -384,7 +384,7 @@ function ImportDeleteControl({
       window.removeEventListener('scroll', update_position, true)
       observer?.disconnect()
     }
-  }, [open])
+  }, [open, anchor_point])
 
   const tooltip_style: CSSProperties = position === null
     ? { visibility: 'hidden' }
@@ -410,6 +410,15 @@ function ImportDeleteControl({
           if (open) {
             close()
           } else {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setAnchorPoint(
+              event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)
+                ? { x: event.clientX, y: event.clientY }
+                : {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  },
+            )
             setPosition(null)
             setOpen(true)
           }

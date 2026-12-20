@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { MenuPoint } from '../types'
+import { computeDeleteConfirmPosition } from './delete-confirm-position'
 import './ItemRenamePopover.scss'
 
 export default function ItemDeleteConfirmPopover({
@@ -63,18 +64,12 @@ export default function ItemDeleteConfirmPopover({
       if (cancel === null) {
         return
       }
-      const popover_rect = popover.getBoundingClientRect()
-      const cancel_rect = cancel.getBoundingClientRect()
-      const cancel_center_x = cancel_rect.left + cancel_rect.width / 2
-      const cancel_center_y = cancel_rect.top + cancel_rect.height / 2
-      const left = Math.min(
-        Math.max(8, point.x - (cancel_center_x - popover_rect.left)),
-        Math.max(8, window.innerWidth - 8 - popover_rect.width),
-      )
-      const top = Math.min(
-        Math.max(8, point.y - (cancel_center_y - popover_rect.top)),
-        Math.max(8, window.innerHeight - 8 - popover_rect.height),
-      )
+      const { left, top } = computeDeleteConfirmPosition({
+        point,
+        panel: popover.getBoundingClientRect(),
+        cancel: cancel.getBoundingClientRect(),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+      })
       setPosition(current => (
         current !== null
         && current.left === left
