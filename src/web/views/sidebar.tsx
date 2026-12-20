@@ -21,7 +21,6 @@ import {
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
 import type { LibraryViewId } from './Library/display'
 import { computePopoverPosition } from './Library/shared/menu-position'
-import type { SelectionClickPoint } from './Library/shared/selection-click-context'
 import {
   getTagStickerTilt,
   getTagStickerTone,
@@ -31,10 +30,19 @@ import {
 import './sidebar.scss'
 import pkg from '../../../package.json'
 
-const TAG_EDITOR_POSITION_MARGIN_PX = 10
-const TAG_EDITOR_POSITION_GAP_PX = 12
-const TAG_EDITOR_SLIDE_DURATION_MS = 240
-const TAG_EDITOR_FLY_DURATION_MS = 260
+const TAG_EDITOR_REVEAL_DURATION_MS = 260
+function editor_bottom(editor: HTMLElement): number {
+  const value = Number.parseFloat(window.getComputedStyle(editor).bottom)
+  if (Number.isFinite(value)) {
+    return value
+  }
+  return window.innerHeight - editor.getBoundingClientRect().bottom
+}
+
+function transparent_box_shadow(shadow: string): string {
+  return shadow.replace(/rgba?\([^)]*\)/g, 'rgba(0, 0, 0, 0)')
+}
+
 const TAG_ADD_POPOVER_GAP_PX = 12
 const TAG_ADD_POPOVER_MIN_HEIGHT_PX = 80
 const COPIED_TAG_TOOLTIP_MS = 1500
@@ -128,16 +136,21 @@ export function SelectedItemsTagEditor({
   selected_items,
   onItemsUpdate,
   view_id,
-  selection_click,
   embedded = false,
 }: {
   selected_items: Item[],
   onItemsUpdate(items: Pick<Item, 'id' | 'tags'>[]): Promise<boolean>,
   view_id: LibraryViewId,
-  selection_click: SelectionClickPoint | null,
   embedded?: boolean,
 }) {
   const selection_key = selected_items.map(item => item.id).join(',')
+  const previous_selected_items_ref = useRef<Item[]>(selected_items)
+  if (selected_items.length > 0) {
+    previous_selected_items_ref.current = selected_items
+  }
+  const display_selected_items = selected_items.length > 0
+    ? selected_items
+    : previous_selected_items_ref.current
   const [selected_options, setSelectedOptions] = useState<SidebarTagOption[]>([])
   const [adding, setAdding] = useState(false)
   const [is_applying, setIsApplying] = useState(false)
@@ -151,11 +164,6 @@ export function SelectedItemsTagEditor({
   const [sticker_scroll_height, setStickerScrollHeight] = useState<number | null>(null)
   const [copied_tag_id, setCopiedTagId] = useState<TagID | null>(null)
   const [ready_selection_key, setReadySelectionKey] = useState<string | null>(null)
-  const [anchor_position, setAnchorPosition] = useState<{
-    selection_key: string
-    top: number
-    left: number
-  } | null>(null)
   const applying_ref = useRef(false)
   const refresh_request_id_ref = useRef(0)
   const add_region_ref = useRef<HTMLDivElement | null>(null)
@@ -163,9 +171,9 @@ export function SelectedItemsTagEditor({
   const sticker_list_ref = useRef<HTMLDivElement | null>(null)
   const editor_ref = useRef<HTMLDivElement | null>(null)
   const flight_ref = useRef<Animation | null>(null)
-  const last_animated_click_seq_ref = useRef<number | null>(null)
   const last_ready_count_ref = useRef(0)
-  const last_ready_selection_key_ref = useRef<string | null>(null)
+  const exit_active_ref = useRef(false)
+  const [, setExitRenderKey] = useState(0)
   const copy_request_id_ref = useRef(0)
   const copy_tooltip_timer_ref = useRef<number | null>(null)
 
@@ -209,129 +217,66 @@ export function SelectedItemsTagEditor({
   }, [selected_items, selection_key])
 
   useEffect(() => {
-    refreshTag()
+    if (selected_items.length > 0) {
+      refreshTag()
+    }
   }, [refreshTag])
 
   const is_ready = ready_selection_key === selection_key
   const is_coverflow = view_id === 'coverflow'
-  const should_anchor_single = !is_coverflow && selected_items.length === 1
 
   useLayoutEffect(() => {
-    if (!is_ready || !should_anchor_single) {
+    if (is_coverflow) {
+      last_ready_count_ref.current = selected_items.length
       return
     }
-    const editor = editor_ref.current
-    const anchor = document.querySelector<HTMLElement>(
-      `.library-view [data-library-item-id="${selected_items[0].id}"]`,
-    )
-    if (editor === null || anchor === null) {
-      setAnchorPosition(null)
+    if (selected_items.length === 0) {
       return
     }
-    const anchor_element = anchor
-
-    function update_anchor_position() {
-      if (editor === null) {
-        return
+    if (exit_active_ref.current) {
+      exit_active_ref.current = false
+      const editor = editor_ref.current
+      const start_bottom = editor === null ? 0 : editor_bottom(editor)
+      const start_shadow = editor === null
+        ? ''
+        : window.getComputedStyle(editor).boxShadow
+      flight_ref.current?.cancel()
+      flight_ref.current = null
+      last_ready_count_ref.current = selected_items.length
+      if (
+        editor !== null
+        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ) {
+        const end_shadow = window.getComputedStyle(editor).boxShadow
+        if (start_bottom < 0 || start_shadow !== end_shadow) {
+          flight_ref.current = editor.animate(
+            [
+              {
+                bottom: `${start_bottom}px`,
+                boxShadow: start_shadow,
+              },
+              {
+                bottom: '0px',
+                boxShadow: end_shadow,
+              },
+            ],
+            {
+              duration: TAG_EDITOR_REVEAL_DURATION_MS,
+              easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
+            },
+          )
+        }
       }
-      const view_rect = anchor_element.closest('.items-view')?.getBoundingClientRect()
-      const top_bar_rect = anchor_element
-        .closest('.main-view, .bulk-transform-view')
-        ?.querySelector<HTMLElement>('.main-top-bar')
-        ?.getBoundingClientRect()
-      const visible_top = Math.max(
-        view_rect?.top ?? 0,
-        top_bar_rect?.bottom ?? 0,
-        0,
-      )
-      const visible_left = Math.max(view_rect?.left ?? 0, 0)
-      const visible_right = Math.min(view_rect?.right ?? window.innerWidth, window.innerWidth)
-      const visible_bottom = Math.min(view_rect?.bottom ?? window.innerHeight, window.innerHeight)
-      const trigger_rect = anchor_element.getBoundingClientRect()
-      const panel_width = editor.offsetWidth
-      const panel_height = editor.offsetHeight
-      const position = computePopoverPosition({
-        trigger: {
-          top: trigger_rect.top - visible_top,
-          bottom: trigger_rect.bottom - visible_top,
-          left: trigger_rect.left - visible_left,
-          right: trigger_rect.right - visible_left,
-          width: trigger_rect.width,
-          height: trigger_rect.height,
-        },
-        panel: {
-          top: 0,
-          bottom: panel_height,
-          left: 0,
-          right: panel_width,
-          width: panel_width,
-          height: panel_height,
-        },
-        viewport: {
-          width: Math.max(0, visible_right - visible_left),
-          height: Math.max(0, visible_bottom - visible_top),
-        },
-        preferred_side: view_id === 'list' ? 'bottom' : 'right',
-        margin: TAG_EDITOR_POSITION_MARGIN_PX,
-        gap: TAG_EDITOR_POSITION_GAP_PX,
-      })
-      const top = visible_top + position.top
-      const left = visible_left + position.left
-      setAnchorPosition(current => (
-        current !== null
-        && current.selection_key === selection_key
-        && current.top === top
-        && current.left === left
-          ? current
-          : { selection_key, top, left }
-      ))
     }
-
-    update_anchor_position()
-    window.addEventListener('resize', update_anchor_position)
-    window.addEventListener('scroll', update_anchor_position, true)
-    let observer: ResizeObserver | null = null
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(update_anchor_position)
-      observer.observe(editor)
-      observer.observe(anchor_element)
-    }
-    return () => {
-      window.removeEventListener('resize', update_anchor_position)
-      window.removeEventListener('scroll', update_anchor_position, true)
-      observer?.disconnect()
-    }
-  }, [is_ready, selected_items, selection_key, should_anchor_single, view_id])
-
-  useLayoutEffect(() => {
     if (!is_ready) {
       return
     }
-    if (is_coverflow) {
-      last_ready_count_ref.current = selected_items.length
-      last_ready_selection_key_ref.current = selection_key
-      return
-    }
-    if (
-      should_anchor_single
-      && (
-        anchor_position === null
-        || anchor_position.selection_key !== selection_key
-      )
-    ) {
-      return
-    }
-
     const previous_count = last_ready_count_ref.current
     const count = selected_items.length
     last_ready_count_ref.current = count
-    last_ready_selection_key_ref.current = selection_key
-
-    const click = selection_click
-    if (click === null || click.seq === last_animated_click_seq_ref.current) {
+    if (previous_count !== 0) {
       return
     }
-    last_animated_click_seq_ref.current = click.seq
 
     const editor = editor_ref.current
     if (editor === null) {
@@ -343,72 +288,99 @@ export function SelectedItemsTagEditor({
       return
     }
 
-    const rect = editor.getBoundingClientRect()
-    const center_x = rect.left + rect.width / 2
-    const center_y = rect.top + rect.height / 2
-    const base_transform = should_anchor_single ? '' : 'translateX(-50%) '
-
-    const should_slide = (
-      (previous_count === 1 && count === 2)
-      || (previous_count === 2 && count === 1)
-    )
-    if (should_slide) {
-      const previous_center = click.previous_editor_center
-      if (previous_center === null) {
-        return
-      }
-      const slide_base = base_transform.trim()
-      const slide_start = [
-        `translate(${previous_center.x - center_x}px, ${previous_center.y - center_y}px)`,
-        slide_base,
-      ].filter(Boolean).join(' ')
-      const slide_end = slide_base === '' ? 'translate(0px, 0px)' : slide_base
-      flight_ref.current = editor.animate(
-        [
-          {
-            opacity: 1,
-            transform: slide_start,
-          },
-          {
-            opacity: 1,
-            transform: slide_end,
-          },
-        ],
-        {
-          duration: TAG_EDITOR_SLIDE_DURATION_MS,
-          easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)',
-        },
-      )
-      return
-    }
-
-    const should_fly = (
-      (previous_count === 0 && count === 1)
-      || (previous_count === 1 && count === 1)
-    )
-    if (!should_fly) {
-      return
-    }
-
-    const offset_x = click.x - center_x
-    const offset_y = click.y - center_y
+    const reveal_height = editor.getBoundingClientRect().height
+    const full_shadow = window.getComputedStyle(editor).boxShadow
     flight_ref.current = editor.animate(
       [
         {
-          opacity: 0,
-          transform: `translate(${offset_x}px, ${offset_y}px) ${base_transform}scale(0.32)`,
+          bottom: `${-reveal_height}px`,
+          boxShadow: transparent_box_shadow(full_shadow),
         },
         {
-          opacity: 1,
-          transform: `${base_transform}scale(1)`,
+          bottom: '0px',
+          boxShadow: full_shadow,
         },
       ],
       {
-        duration: TAG_EDITOR_FLY_DURATION_MS,
+        duration: TAG_EDITOR_REVEAL_DURATION_MS,
         easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
       },
     )
-  }, [anchor_position, is_coverflow, is_ready, selected_items, selection_click, selection_key, should_anchor_single])
+  }, [is_coverflow, is_ready, selected_items.length])
+
+  useLayoutEffect(() => {
+    if (is_coverflow || selected_items.length > 0) {
+      return
+    }
+    if (exit_active_ref.current) {
+      return
+    }
+    if (previous_selected_items_ref.current.length === 0) {
+      return
+    }
+    refresh_request_id_ref.current += 1
+    if (last_ready_count_ref.current === 0) {
+      previous_selected_items_ref.current = []
+      setExitRenderKey(value => value + 1)
+      return
+    }
+
+    exit_active_ref.current = true
+    const editor = editor_ref.current
+    const start_bottom = editor === null ? 0 : editor_bottom(editor)
+    const start_shadow = editor === null
+      ? ''
+      : window.getComputedStyle(editor).boxShadow
+    flight_ref.current?.cancel()
+    flight_ref.current = null
+
+    function finish_exit() {
+      if (!exit_active_ref.current) {
+        return
+      }
+      exit_active_ref.current = false
+      flight_ref.current = null
+      last_ready_count_ref.current = 0
+      previous_selected_items_ref.current = []
+      setSelectedOptions([])
+      setReadySelectionKey(null)
+      close_add_menu()
+      setExitRenderKey(value => value + 1)
+    }
+
+    if (
+      editor === null
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      finish_exit()
+      return
+    }
+
+    const height = editor.getBoundingClientRect().height
+    const animation = editor.animate(
+      [
+        {
+          bottom: `${start_bottom}px`,
+          boxShadow: start_shadow,
+        },
+        {
+          bottom: `${-height}px`,
+          boxShadow: transparent_box_shadow(start_shadow),
+        },
+      ],
+      {
+        duration: TAG_EDITOR_REVEAL_DURATION_MS,
+        easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)',
+        fill: 'forwards',
+      },
+    )
+    flight_ref.current = animation
+    animation.finished.then(() => {
+      if (flight_ref.current === animation) {
+        finish_exit()
+      }
+    }).catch(() => {})
+  }, [is_coverflow, selected_items.length])
 
   useLayoutEffect(() => {
     if (!adding) {
@@ -577,6 +549,9 @@ export function SelectedItemsTagEditor({
 
   useEffect(() => () => {
     copy_request_id_ref.current += 1
+    refresh_request_id_ref.current += 1
+    flight_ref.current?.cancel()
+    flight_ref.current = null
     if (copy_tooltip_timer_ref.current !== null) {
       window.clearTimeout(copy_tooltip_timer_ref.current)
       copy_tooltip_timer_ref.current = null
@@ -702,11 +677,8 @@ export function SelectedItemsTagEditor({
     }
   }
 
-  const has_selection = selected_items.length > 0
+  const has_selection = display_selected_items.length > 0
   const displayed_count = is_ready ? selected_items.length : last_ready_count_ref.current
-  const displayed_selection_key = is_ready
-    ? selection_key
-    : last_ready_selection_key_ref.current
 
   useLayoutEffect(() => {
     if (embedded) {
@@ -763,19 +735,6 @@ export function SelectedItemsTagEditor({
   if (!has_selection || displayed_count === 0) {
     return null
   }
-
-  const anchored = !is_coverflow && displayed_count === 1
-  const visible_anchor = (
-    anchor_position !== null
-    && anchor_position.selection_key === displayed_selection_key
-      ? anchor_position
-      : null
-  )
-  const wrapper_style: CSSProperties | undefined = anchored
-    ? visible_anchor === null
-      ? { visibility: 'hidden' }
-      : { top: visible_anchor.top, left: visible_anchor.left }
-    : undefined
 
   const set_sticker_list_ref = (node: HTMLDivElement | null) => {
     sticker_list_ref.current = node
@@ -903,9 +862,8 @@ export function SelectedItemsTagEditor({
   return (
     <div
       ref={editor_ref}
-      className={`sidebar-selection-floating${anchored ? ' is-anchored' : ''}${is_coverflow ? ' is-coverflow' : ''}`}
+      className={`sidebar-selection-floating${is_coverflow ? ' is-coverflow' : ''}`}
       aria-label="已选项目的标签"
-      style={wrapper_style}
     >
       <div ref={add_region_ref} className="selected-content">
         {editor_content}

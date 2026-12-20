@@ -78,15 +78,7 @@
   transform: translateX(-50%);
 }
 
-.sidebar-selection-floating.is-anchored {
-  right: auto;
-  bottom: auto;
-  left: auto;
-  padding: 0;
-  transform: none;
-}
-
-.sidebar-selection-floating:not(.is-anchored):not(.is-coverflow) {
+.sidebar-selection-floating:not(.is-coverflow) {
   bottom: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -109,10 +101,6 @@
 
 .sidebar-tag-stickers.is-embedded {
   padding: 0;
-}
-
-.sidebar-selection-floating.is-anchored .sidebar-tag-stickers {
-  padding: 19px 18px;
 }
 
 .sidebar-tag-stickers.is-scrolling {
@@ -446,15 +434,6 @@
   position: fixed;
   right: auto;
   bottom: auto;
-}
-
-.sidebar-selection-floating.is-anchored .sidebar-tag-add-popover {
-  right: 10px;
-  left: 10px;
-}
-
-.sidebar-selection-floating.is-anchored .sidebar-tag-add-popover:not(.is-below) {
-  bottom: calc(100% + 2px);
 }
 
 .sidebar-tag-add-popover.is-measuring {

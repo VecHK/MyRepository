@@ -39,10 +39,6 @@ import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-textu
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import ViewModeMenu from './views/Library/ViewModeMenu'
 import { RefreshIcon } from './views/Library/shared/ViewIcons'
-import {
-  SelectionClickContext,
-  type SelectionClickPoint,
-} from './views/Library/shared/selection-click-context'
 import { parseLibraryViewId, type LibraryViewId } from './views/Library/display'
 import {
   DEFAULT_LIBRARY_VIEW_ID,
@@ -333,27 +329,6 @@ function FrameContent({
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
-  const [selection_click, setSelectionClick] = useState<SelectionClickPoint | null>(null)
-  const selection_click_seq_ref = useRef(0)
-  const report_selection_click = useCallback((
-    item_id: ItemID,
-    x: number,
-    y: number,
-  ) => {
-    const editor = document.querySelector<HTMLElement>('.sidebar-selection-floating')
-    const rect = editor?.getBoundingClientRect()
-    selection_click_seq_ref.current += 1
-    setSelectionClick({
-      item_id,
-      x,
-      y,
-      seq: selection_click_seq_ref.current,
-      previous_editor_center: rect === undefined ? null : {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-      },
-    })
-  }, [])
   const subview_selected_items_update_ref = useRef<
     ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
@@ -763,15 +738,6 @@ function FrameContent({
       : selected_items
   )
 
-  useEffect(() => {
-    if (
-      active_selected_items.length === 0
-      || library_view_controls.view_id === 'coverflow'
-    ) {
-      setSelectionClick(null)
-    }
-  }, [active_selected_items.length, library_view_controls.view_id])
-
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
   const [home_refresh_key, setHomeRefreshKey] = useState(0)
@@ -1038,7 +1004,6 @@ function FrameContent({
       selected_items={getCoverFlowTagEditorItems(active_selected_items, active_item)}
       onItemsUpdate={updateSidebarItems}
       view_id="coverflow"
-      selection_click={null}
       embedded
     />
   )
@@ -1342,8 +1307,7 @@ function FrameContent({
   )
 
   return (
-    <SelectionClickContext.Provider value={report_selection_click}>
-      <CoverFlowTagEditorContext.Provider value={render_coverflow_tag_editor}>
+    <CoverFlowTagEditorContext.Provider value={render_coverflow_tag_editor}>
       <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
         query_views={query_views_node}
@@ -1459,14 +1423,12 @@ function FrameContent({
               : main_view_node
       }
       {
-        active_selected_items.length > 0
-        && (library_view_controls.view_id === 'grid' || library_view_controls.view_id === 'list')
+        (library_view_controls.view_id === 'grid' || library_view_controls.view_id === 'list')
         && (
           <SelectedItemsTagEditor
             selected_items={active_selected_items}
             onItemsUpdate={updateSidebarItems}
             view_id={library_view_controls.view_id}
-            selection_click={selection_click}
           />
         )
       }
@@ -1512,8 +1474,7 @@ function FrameContent({
       }
 
       </div>
-      </CoverFlowTagEditorContext.Provider>
-    </SelectionClickContext.Provider>
+    </CoverFlowTagEditorContext.Provider>
   )
 }
 

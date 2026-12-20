@@ -8,7 +8,6 @@ import {
 import type { ItemID } from 'server/core/Item'
 
 import type { MenuPoint } from '../types'
-import { useSelectionClickReporter } from './selection-click-context'
 
 const TOUCH_LONG_PRESS_MS = 600
 const TOUCH_LONG_PRESS_MOVE_TOLERANCE_PX = 10
@@ -33,7 +32,6 @@ export function useItemInteraction({
   const long_press_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number; y: number } | null>(null)
   const suppress_click_ref = useRef(false)
-  const report_selection_click = useSelectionClickReporter()
 
   function clear_long_press() {
     if (long_press_timer_ref.current !== null) {
@@ -46,14 +44,7 @@ export function useItemInteraction({
     clear_long_press()
   }, [])
 
-  function report_selection_point(event: ReactMouseEvent<HTMLElement>) {
-    if (event.detail > 0) {
-      report_selection_click?.(item_id, event.clientX, event.clientY)
-    }
-  }
-
-  function select_from_click(point: { x: number; y: number }) {
-    report_selection_click?.(item_id, point.x, point.y)
+  function select_from_click() {
     if (multi_select) {
       on_toggle_select(item_id)
     } else {
@@ -96,7 +87,7 @@ export function useItemInteraction({
         }
         touch_start_ref.current = null
         suppress_click_ref.current = true
-        select_from_click(start)
+        select_from_click()
       }, TOUCH_LONG_PRESS_MS)
     }
   }
@@ -134,7 +125,6 @@ export function useItemInteraction({
         return
       }
       if (multi_select) {
-        report_selection_point(event)
         on_toggle_select(item_id)
       } else {
         on_open_context_menu({
@@ -146,10 +136,8 @@ export function useItemInteraction({
     }
 
     if (event.metaKey || event.ctrlKey || multi_select) {
-      report_selection_point(event)
       on_toggle_select(item_id)
     } else {
-      report_selection_point(event)
       on_select_only(item_id)
     }
   }
