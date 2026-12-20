@@ -5,16 +5,29 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Item, ItemID } from 'server/core/Item'
-import type { TagID } from 'server/core/Tag'
+import type { Tag, TagID } from 'server/core/Tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
+import ItemMenu from '../Library/ItemMenu'
+import type { CoverClickEvent, MenuPoint } from '../Library/types'
+import { resolveCoverShower } from '../Library/cover-shower/selection'
+import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
+import ItemRenamePopover from '../Library/shared/ItemRenamePopover'
+import ItemRawDataDialog from '../Library/shared/ItemRawDataDialog'
+import { download_single_item, get_download_label } from '../Library/shared/download'
+import { useItemChildrenWindowStore } from '../Library/shared/item-children-window-store'
+import { subscribe_item_updates } from '../Library/shared/item-updates'
+import { useTarDownloadStore } from '../Library/shared/tar-download-store'
+import { hasRelatedTag } from '../Library/shared/related-items'
+import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'
 import {
   BulkStepRow,
   create_step_draft,
@@ -467,6 +480,7 @@ function WhiteboardItemNodeView({
   y,
   is_dragging,
   is_busy,
+  on_context_menu,
   on_delete,
   on_pointer_down,
   on_pointer_move,
@@ -478,6 +492,7 @@ function WhiteboardItemNodeView({
   y: number
   is_dragging: boolean
   is_busy: boolean
+  on_context_menu: (event: ReactMouseEvent<HTMLElement>) => void
   on_delete: () => void
   on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
   on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
@@ -492,6 +507,8 @@ function WhiteboardItemNodeView({
     <article
       className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
       style={{ left: x, top: y, width: NODE_WIDTH_PX }}
+      data-import-item-id={item.id}
+      onContextMenu={on_context_menu}
       onPointerDown={on_pointer_down}
       onPointerMove={on_pointer_move}
       onPointerUp={on_pointer_up}
@@ -805,10 +822,28 @@ export default function ImportView({
   pending_drop,
   dragging_option_id,
   on_pending_drop_consumed,
+  quick_tags,
+  onOpenItem,
+  onRenameItem,
+  onSetupBookTexture,
+  onMarkReaded,
+  onRebuildItemThumb,
+  onOpenRelatedItems,
+  onOpenGalleryItems,
+  onToggleItemTag,
 }: {
   pending_drop: ImportDropPayload | null
   dragging_option_id: ItemID | null
   on_pending_drop_consumed: () => void
+  quick_tags: Tag[]
+  onOpenItem: (item: Item, event: CoverClickEvent) => void
+  onRenameItem: (item: Item, title: string) => void | Promise<void>
+  onSetupBookTexture: (item: Item) => void
+  onMarkReaded: (item: Item) => void | Promise<void>
+  onRebuildItemThumb: (item: Item) => void | Promise<void>
+  onOpenRelatedItems: (item: Item) => void
+  onOpenGalleryItems: (item: Item) => void
+  onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
 }) {
   const [local_nodes, setLocalNodes] = useState<LocalUploadNode[]>([])
   const [drag_view, setDragView] = useState<DragView | null>(null)
@@ -838,6 +873,41 @@ export default function ImportView({
     error: whiteboard_error,
     reload: reload_whiteboard,
   } = useImportWhiteboardItems()
+  const [item_menu_state, setItemMenuState] = useState<{
+    item_id: ItemID
+    point: MenuPoint
+  } | null>(null)
+  const [menu_delete_state, setMenuDeleteState] = useState<{
+    entry: ImportWhiteboardEntry
+    point: MenuPoint
+    message: string
+  } | null>(null)
+  const [menu_rename_state, setMenuRenameState] = useState<{
+    entry: ImportWhiteboardEntry
+    point: MenuPoint
+  } | null>(null)
+  const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
+  const library_tag_info = useLibraryTagInfo()
+  const item_menu_entry = item_menu_state === null
+    ? null
+    : entries.find(entry => entry.item.id === item_menu_state.item_id) ?? null
+
+  useEffect(() => subscribe_item_updates(updated_item => {
+    setEntries(current => current.map(entry => (
+      entry.item.id === updated_item.id
+        ? { ...entry, item: updated_item }
+        : entry
+    )))
+  }), [setEntries])
+
+  useEffect(() => {
+    if (item_menu_state === null) {
+      return
+    }
+    if (!entries.some(entry => entry.item.id === item_menu_state.item_id)) {
+      setItemMenuState(null)
+    }
+  }, [entries, item_menu_state])
 
   function get_whiteboard_tag_id(): Promise<TagID> {
     const cached = whiteboard_tag_promise_ref.current
@@ -1289,6 +1359,72 @@ export default function ImportView({
   }
 
   const board_has_content = entries.length > 0 || local_nodes.length > 0
+  const menu_item = item_menu_entry?.item ?? null
+  const menu_has_related_tags = (
+    menu_item !== null
+    && library_tag_info !== null
+    && hasRelatedTag(menu_item.tags, library_tag_info.related_tag_ids)
+  )
+  const menu_download_label = menu_item === null ? null : get_download_label(menu_item)
+
+  function open_import_item_menu(
+    entry: ImportWhiteboardEntry,
+    event: ReactMouseEvent<HTMLElement>,
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    setItemMenuState({
+      item_id: entry.item.id,
+      point: event.clientX !== 0 || event.clientY !== 0
+        ? { x: event.clientX, y: event.clientY }
+        : {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          },
+    })
+  }
+
+  function open_import_item(item: Item) {
+    if (
+      library_tag_info !== null
+      && resolveCoverShower(item, library_tag_info, 'grid') === 'gallery'
+    ) {
+      onOpenGalleryItems(item)
+      return
+    }
+    const node = board_ref.current?.querySelector<HTMLElement>(
+      `[data-import-item-id="${item.id}"]`,
+    )
+    const preview = node?.querySelector<HTMLElement>(
+      '.import-node-preview img, .import-node-preview',
+    )
+    if (preview === null || preview === undefined) {
+      return
+    }
+    const rect = preview.getBoundingClientRect()
+    onOpenItem(item, {
+      from: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      },
+      thumbBlobUrl: item.cover === null ? '' : fileId2Url(item.cover),
+    })
+  }
+
+  function reload_after_item_action(action: () => void | Promise<void>) {
+    void (async () => {
+      try {
+        await action()
+      } catch (error) {
+        console.error('操作白板项目失败', error)
+      } finally {
+        await reload_whiteboard()
+      }
+    })()
+  }
 
   return (
     <main className="import-view">
@@ -1340,6 +1476,7 @@ export default function ImportView({
                   y={y}
                   is_dragging={dragging}
                   is_busy={is_busy}
+                  on_context_menu={event => open_import_item_menu(entry, event)}
                   on_delete={() => { void delete_whiteboard_entry(entry) }}
                   on_pointer_down={event => begin_node_drag(event, 'item', entry.item.id, entry)}
                   on_pointer_move={move_node_drag}
@@ -1396,6 +1533,98 @@ export default function ImportView({
           on_save={save_option}
           on_delete={deleteOption}
           on_reload={() => { void reload_options() }}
+        />
+      )}
+      {item_menu_state !== null && item_menu_entry !== null && menu_item !== null && (
+        <ItemMenu
+          point={item_menu_state.point}
+          item_id={menu_item.id}
+          item_title={menu_item.title}
+          has_children={Array.isArray(menu_item.original) && menu_item.original.length > 0}
+          download_label={menu_download_label}
+          dates={menu_item}
+          quick_tags={quick_tags}
+          item_tags={menu_item.tags}
+          has_related_tags={menu_has_related_tags}
+          on_open={() => {
+            setItemMenuState(null)
+            open_import_item(menu_item)
+          }}
+          on_open_related_items={() => {
+            setItemMenuState(null)
+            onOpenRelatedItems(menu_item)
+          }}
+          on_browse_children={() => {
+            setItemMenuState(null)
+            useItemChildrenWindowStore.getState().open_window(menu_item, quick_tags)
+          }}
+          on_toggle_tag={async tag => {
+            await onToggleItemTag(menu_item, tag)
+            await reload_whiteboard()
+          }}
+          on_download={point => {
+            setItemMenuState(null)
+            if (menu_download_label === '下载为tar') {
+              useTarDownloadStore.getState().start(menu_item, point)
+            } else {
+              download_single_item(menu_item)
+            }
+          }}
+          on_rename={point => {
+            setItemMenuState(null)
+            setMenuRenameState({ entry: item_menu_entry, point })
+          }}
+          on_setup_book_texture={() => {
+            setItemMenuState(null)
+            onSetupBookTexture(menu_item)
+          }}
+          on_mark_readed={() => {
+            setItemMenuState(null)
+            reload_after_item_action(() => onMarkReaded(menu_item))
+          }}
+          on_rebuild_thumb={() => {
+            setItemMenuState(null)
+            reload_after_item_action(() => onRebuildItemThumb(menu_item))
+          }}
+          on_view_raw_data={() => {
+            setItemMenuState(null)
+            setRawDataItem(menu_item)
+          }}
+          on_delete={(point, message) => {
+            setItemMenuState(null)
+            setMenuDeleteState({ entry: item_menu_entry, point, message })
+          }}
+          on_close={() => setItemMenuState(null)}
+        />
+      )}
+      {menu_rename_state !== null && (
+        <ItemRenamePopover
+          item={menu_rename_state.entry.item}
+          point={menu_rename_state.point}
+          on_cancel={() => setMenuRenameState(null)}
+          on_submit={title => {
+            const entry = menu_rename_state.entry
+            setMenuRenameState(null)
+            reload_after_item_action(() => onRenameItem(entry.item, title))
+          }}
+        />
+      )}
+      {menu_delete_state !== null && (
+        <ItemDeleteConfirmPopover
+          point={menu_delete_state.point}
+          message={menu_delete_state.message}
+          on_cancel={() => setMenuDeleteState(null)}
+          on_confirm={() => {
+            const entry = menu_delete_state.entry
+            setMenuDeleteState(null)
+            void delete_whiteboard_entry(entry)
+          }}
+        />
+      )}
+      {raw_data_item !== null && (
+        <ItemRawDataDialog
+          item={raw_data_item}
+          on_close={() => setRawDataItem(null)}
         />
       )}
     </main>

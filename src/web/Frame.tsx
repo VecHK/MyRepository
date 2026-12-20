@@ -34,7 +34,7 @@ import {
   hasChildItems,
 } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
-import { subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
+import { notify_item_updated, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
@@ -1793,6 +1793,15 @@ function FrameContent({
                     pending_drop={pending_import_drop}
                     dragging_option_id={import_drag_option_id}
                     on_pending_drop_consumed={() => setPendingImportDrop(null)}
+                    quick_tags={quick_tags}
+                    onOpenItem={openItemCover}
+                    onRenameItem={renameItem}
+                    onSetupBookTexture={setBookTextureItem}
+                    onMarkReaded={markItemReaded}
+                    onRebuildItemThumb={rebuildItemThumb}
+                    onOpenRelatedItems={openRelatedItems}
+                    onOpenGalleryItems={openGalleryItems}
+                    onToggleItemTag={toggleItemTag}
                   />
                 )
               : main_view_node
@@ -1843,6 +1852,7 @@ function FrameContent({
               )))
               setBookTextureItem(null)
               setHomeRefreshKey(key => key + 1)
+              notify_item_updated(updated)
             }}
           />
         )
