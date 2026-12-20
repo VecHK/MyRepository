@@ -42,7 +42,7 @@ export default function CoverFlowView({
   const render_coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
   const strip_ref = useRef<HTMLDivElement>(null)
   const preview_ref = useRef<CoverShowerHandle>(null)
-  const stage_ref = useRef<HTMLElement>(null)
+  const sidebar_ref = useRef<HTMLElement>(null)
   const active_item = findActiveItem(items, selected_id_list)
   const active_kind = (
     active_item !== null && tag_info !== null
@@ -59,20 +59,27 @@ export default function CoverFlowView({
   const COVERFLOW_ITEM_GAP = 10
   const COVERFLOW_OVERSCAN = 8
 
+  function get_visible_strip_center(strip: HTMLElement) {
+    const left_sidebar = document.querySelector<HTMLElement>('.sidebar-float')
+    const right_sidebar = sidebar_ref.current
+    const strip_rect = strip.getBoundingClientRect()
+    if (left_sidebar !== null && right_sidebar !== null) {
+      const left = left_sidebar.getBoundingClientRect().right
+      const right = right_sidebar.getBoundingClientRect().left
+      return (left + right) / 2 - strip_rect.left
+    }
+    return document.documentElement.clientWidth / 2 - strip_rect.left
+  }
+
   useLayoutEffect(() => {
     function measure() {
       const strip = strip_ref.current
       if (strip === null) {
         return
       }
-      const stage_rect = stage_ref.current?.getBoundingClientRect()
-      const strip_rect = strip.getBoundingClientRect()
-      if (stage_rect === undefined) {
-        return
-      }
-      const visible_center = (
-        (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
-      )
+      // The desired center is the midpoint between the left sidebar and the
+      // right details sidebar, not the center of the preview stage.
+      const visible_center = get_visible_strip_center(strip)
       const next = {
         client_width: strip.clientWidth,
         // Add enough leading/trailing scroll space that the first and last
@@ -127,15 +134,9 @@ export default function CoverFlowView({
       + active_index * stride
       + COVERFLOW_ITEM_WIDTH / 2
     )
-    const stage = stage_ref.current
-    const stage_rect = stage?.getBoundingClientRect()
-    const strip_rect = strip.getBoundingClientRect()
-    // The strip extends under the fixed left sidebar, so its clientWidth is
-    // wider than the part the user can actually see. Center under the visible
-    // preview stage instead of at the midpoint of the whole strip.
-    const visible_center = stage_rect === undefined
-      ? strip.clientWidth / 2
-      : (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
+    // The desired center is the midpoint between the left sidebar and the
+    // right details sidebar, not the center of the preview stage.
+    const visible_center = get_visible_strip_center(strip)
     const max_scroll_left = Math.max(
       0,
       strip.scrollWidth - strip.clientWidth,
@@ -252,7 +253,7 @@ export default function CoverFlowView({
 
   return (
     <div className={`coverflow-view${preview_mode ? ' coverflow-view--preview' : ''}`}>
-      <section ref={stage_ref} className="coverflow-stage" aria-label="项目大预览">
+      <section className="coverflow-stage" aria-label="项目大预览">
         <div
           className="coverflow-preview"
           role="button"
@@ -328,7 +329,7 @@ export default function CoverFlowView({
       </div>
 
       {!preview_mode && (
-        <aside className="coverflow-sidebar" aria-label="当前项目">
+        <aside ref={sidebar_ref} className="coverflow-sidebar" aria-label="当前项目">
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
           <hr className="library-item-menu-divider" />
           <ItemMenu
