@@ -1,11 +1,12 @@
 .coverflow-view {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) var(--coverflow-sidebar-width);
   grid-template-rows: minmax(0, 1fr) auto;
   box-sizing: border-box;
   height: calc(100vh - var(--top-bar-height) - var(--safe-area-top) - var(--safe-area-bottom));
   min-height: 600px;
   --coverflow-gutter: var(--screen-edge-gutter);
+  --coverflow-sidebar-width: 280px;
   column-gap: 0;
 }
 
@@ -187,6 +188,36 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+@media (min-width: 901px) {
+  .coverflow-sidebar {
+    position: fixed;
+    z-index: 100;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--coverflow-sidebar-width);
+    height: 100vh;
+    padding-top: calc(var(--top-bar-height) + var(--safe-area-top));
+    padding-bottom: var(--safe-area-bottom);
+    background: linear-gradient(
+      to bottom,
+      rgba(244, 246, 249, 0.72),
+      rgba(216, 222, 230, 0.68)
+    );
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+  }
+
+  /* Let the strip continue behind the fixed right rail so its blurred glass
+   * actually has the strip (not the empty page background) behind it. */
+  .coverflow-strip-shell {
+    width: calc(
+      100% + var(--side-bar-width) + var(--coverflow-gutter)
+      + var(--coverflow-sidebar-width)
+    );
+  }
 }
 
 @media (max-width: 900px) {
