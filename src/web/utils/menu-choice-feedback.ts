@@ -1,6 +1,10 @@
 import { useEffect } from 'react'
 
-export const MENU_CHOICE_FEEDBACK_MS = 240
+// Mac OS X/macOS blinks the chosen menu item once: roughly 50ms
+// unhighlighted, then re-highlighted until the menu closes (~150ms total).
+// https://en.wikipedia.org/wiki/Menu_blinking
+// https://stackoverflow.com/questions/14522509/cocoa-blinking-item-before-closing-the-menu
+export const MENU_CHOICE_FEEDBACK_MS = 150
 
 /**
  * Every menu flavor that had press-drag-release selection keeps the same
@@ -18,10 +22,11 @@ const FLASH_BACKGROUND = 'rgba(0, 0, 0, 0.075)'
 const CLEAR_BACKGROUND = 'rgba(0, 0, 0, 0)'
 
 /**
- * A selected menu item flashes its hover background a few times before the
- * menu is allowed to close. The click is intercepted and replayed after the
- * confirmation, so both a normal click and the programmatic click produced by
- * drag selection follow exactly the same path.
+ * A selected menu item does the native-style single blink before the menu is
+ * allowed to close: off for the first third, then highlighted again. The
+ * click is intercepted and replayed after the confirmation, so both a normal
+ * click and the programmatic click produced by drag selection follow exactly
+ * the same path.
  */
 export function useMenuChoiceFeedback() {
   useEffect(() => {
@@ -83,12 +88,8 @@ export function useMenuChoiceFeedback() {
       }
 
       animation = target.animate([
-        { backgroundColor: FLASH_BACKGROUND, offset: 0 },
-        { backgroundColor: CLEAR_BACKGROUND, offset: 0.18 },
-        { backgroundColor: FLASH_BACKGROUND, offset: 0.36 },
-        { backgroundColor: CLEAR_BACKGROUND, offset: 0.54 },
-        { backgroundColor: FLASH_BACKGROUND, offset: 0.72 },
-        { backgroundColor: CLEAR_BACKGROUND, offset: 0.9 },
+        { backgroundColor: CLEAR_BACKGROUND, offset: 0, easing: 'steps(1, end)' },
+        { backgroundColor: FLASH_BACKGROUND, offset: 1 / 3 },
         { backgroundColor: FLASH_BACKGROUND, offset: 1 },
       ], {
         duration: MENU_CHOICE_FEEDBACK_MS,
