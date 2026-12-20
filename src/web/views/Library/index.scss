@@ -425,7 +425,14 @@
 }
 
 .library-item-menu button:hover {
-  background: rgba(0, 0, 0, 0.07);
+  background: linear-gradient(to bottom, hsl(209, 66%, 68%), hsl(220, 55%, 58%));
+  box-shadow:
+    inset 0 1px 0px #5277c3,
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+  color: white;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.382);
+  font-weight: 500;
 }
 
 .library-item-menu button.library-item-menu-delete {
@@ -433,7 +440,14 @@
 }
 
 .library-item-menu button.library-item-menu-delete:hover {
-  background: rgba(217, 48, 37, 0.08);
+  background: linear-gradient(to bottom, hsl(209, 66%, 68%), hsl(220, 55%, 58%));
+  box-shadow:
+    inset 0 1px 0px #5277c3,
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+  color: white;
+  text-shadow: 0 2px 2px rgba(0, 0, 0, 0.382);
+  font-weight: 500;
 }
 
 .library-item-menu-dates {
