@@ -90,6 +90,10 @@
   background: transparent;
 }
 
+.item-raw-data-body .item-raw-data-json-string {
+  color: rgb(70, 144, 56);
+}
+
 @media (max-width: 600px) {
   .item-raw-data-backdrop {
     padding: 12px;

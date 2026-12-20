@@ -11,6 +11,7 @@ import './ItemRawDataDialog.scss'
 const RAW_DATA_VIEW_STYLES = {
   ...defaultStyles,
   container: `${defaultStyles.container} item-raw-data-json`,
+  stringValue: `${defaultStyles.stringValue} item-raw-data-json-string`,
 }
 
 export default function ItemRawDataDialog({
