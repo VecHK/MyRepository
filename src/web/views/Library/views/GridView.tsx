@@ -181,14 +181,6 @@ function grid_row_key(items: Item[]): string {
   return `grid-row:${items.map(item => item.id).join(',')}`
 }
 
-function GridLoadingPlaceholderRow() {
-  return (
-    <div className="library-grid-placeholder-row" role="status" aria-label="内容加载中">
-      <span>加载中…</span>
-    </div>
-  )
-}
-
 export default function GridView({
   items,
   quick_tags,
@@ -643,13 +635,28 @@ export default function GridView({
               <div
                 key={virtual_row.key}
                 data-grid-row-key={entry.key}
-                className="library-grid-row library-grid-placeholder"
+                className="library-grid-row library-grid-item-placeholder-row"
                 style={{
                   height: virtual_row.size,
+                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                  columnGap: grid_metrics.gap_x,
                   transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
                 }}
               >
-                <GridLoadingPlaceholderRow />
+                {entry.leading_empty > 0 && (
+                  <div
+                    className="library-grid-leading-empty"
+                    style={{ gridColumn: `span ${entry.leading_empty}` }}
+                    aria-hidden="true"
+                  />
+                )}
+                {entry.items.map(item => (
+                  <div
+                    key={item.id}
+                    className="library-grid-item-placeholder"
+                    aria-label="内容加载中"
+                  />
+                ))}
               </div>
             )
           }
