@@ -9,7 +9,6 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { MenuPoint } from '../types'
-import { computePopoverPosition } from './menu-position'
 import './ItemRenamePopover.scss'
 
 export default function ItemDeleteConfirmPopover({
@@ -26,6 +25,7 @@ export default function ItemDeleteConfirmPopover({
   const message_id = useId()
   const popover_ref = useRef<HTMLDivElement>(null)
   const confirm_ref = useRef<HTMLButtonElement>(null)
+  const cancel_ref = useRef<HTMLButtonElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
@@ -57,29 +57,28 @@ export default function ItemDeleteConfirmPopover({
       if (popover === null) {
         return
       }
-      const next = computePopoverPosition({
-        trigger: {
-          top: point.y,
-          left: point.x,
-          right: point.x,
-          bottom: point.y,
-          width: 0,
-          height: 0,
-        },
-        panel: popover.getBoundingClientRect(),
-        viewport: {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        },
-        preferred_side: 'top',
-        gap: 8,
-      })
+      const cancel = cancel_ref.current
+      if (cancel === null) {
+        return
+      }
+      const popover_rect = popover.getBoundingClientRect()
+      const cancel_rect = cancel.getBoundingClientRect()
+      const cancel_center_x = cancel_rect.left + cancel_rect.width / 2
+      const cancel_center_y = cancel_rect.top + cancel_rect.height / 2
+      const left = Math.min(
+        Math.max(8, point.x - (cancel_center_x - popover_rect.left)),
+        Math.max(8, window.innerWidth - 8 - popover_rect.width),
+      )
+      const top = Math.min(
+        Math.max(8, point.y - (cancel_center_y - popover_rect.top)),
+        Math.max(8, window.innerHeight - 8 - popover_rect.height),
+      )
       setPosition(current => (
         current !== null
-        && current.left === next.left
-        && current.top === next.top
+        && current.left === left
+        && current.top === top
           ? current
-          : { left: next.left, top: next.top }
+          : { left, top }
       ))
     }
     update_position()
@@ -130,21 +129,24 @@ export default function ItemDeleteConfirmPopover({
       onPointerDown={event => event.stopPropagation()}
     >
       <div id={message_id} className="item-delete-message">{message}</div>
-      <button
-        ref={confirm_ref}
-        type="button"
-        className="item-rename-confirm"
-        aria-label="确认删除"
-        title="确认"
-        onClick={on_confirm}
-      >✓</button>
-      <button
-        type="button"
-        className="item-rename-cancel"
-        aria-label="取消删除"
-        title="取消"
-        onClick={on_cancel}
-      >✕</button>
+      <div className="item-delete-actions">
+        <button
+          ref={confirm_ref}
+          type="button"
+          className="item-rename-confirm"
+          aria-label="确认删除"
+          title="确认"
+          onClick={on_confirm}
+        >✓</button>
+        <button
+          ref={cancel_ref}
+          type="button"
+          className="item-rename-cancel"
+          aria-label="取消删除"
+          title="取消"
+          onClick={on_cancel}
+        >✕</button>
+      </div>
     </div>,
     document.body,
   )

@@ -452,8 +452,8 @@ export default function ItemMenu({
         className="library-item-menu-delete"
         onClick={event => {
           const message = has_children
-            ? '这是一个含有子项目的item，删除会删掉所有的子项目，你确定吗？'
-            : `确定删除「${item_title}」吗？`
+            ? `你确定要删除「${item_title}」吗？这个 item 含有子项目，删除会同时删除所有子项目。`
+            : `你确定要删除「${item_title}」吗？`
           const point = get_action_click_point(event)
           on_close?.()
           on_delete(point, message)
