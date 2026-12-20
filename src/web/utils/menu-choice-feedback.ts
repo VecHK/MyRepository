@@ -18,7 +18,7 @@ const MENU_CHOICE_SELECTOR = [
   '.library-item-menu--popup [role="menuitem"]',
 ].join(', ')
 
-const FLASH_BACKGROUND = 'rgba(0, 0, 0, 0.075)'
+const FLASH_GRADIENT = 'linear-gradient(to bottom, hsl(209, 66%, 68%), hsl(220, 55%, 58%))'
 const CLEAR_BACKGROUND = 'rgba(0, 0, 0, 0)'
 
 /**
@@ -87,10 +87,27 @@ export function useMenuChoiceFeedback() {
         return
       }
 
+      const text_color = window.getComputedStyle(target).color
       animation = target.animate([
-        { backgroundColor: CLEAR_BACKGROUND, offset: 0, easing: 'steps(1, end)' },
-        { backgroundColor: FLASH_BACKGROUND, offset: 1 / 3 },
-        { backgroundColor: FLASH_BACKGROUND, offset: 1 },
+        {
+          backgroundColor: CLEAR_BACKGROUND,
+          backgroundImage: 'none',
+          color: text_color,
+          offset: 0,
+          easing: 'steps(1, end)',
+        },
+        {
+          backgroundColor: CLEAR_BACKGROUND,
+          backgroundImage: FLASH_GRADIENT,
+          color: '#fff',
+          offset: 1 / 3,
+        },
+        {
+          backgroundColor: CLEAR_BACKGROUND,
+          backgroundImage: FLASH_GRADIENT,
+          color: '#fff',
+          offset: 1,
+        },
       ], {
         duration: MENU_CHOICE_FEEDBACK_MS,
         easing: 'linear',
