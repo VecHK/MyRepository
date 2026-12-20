@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,17 +16,43 @@ import { fileId2Url, requestAction } from 'web/api/action'
 
 import { getChildrenCount } from '../display'
 import { GridBook } from '../views/GridView'
-import type { LibraryItemActions } from '../types'
+import type { LibraryItemActions, MenuPoint } from '../types'
+import ItemDeleteConfirmPopover from './ItemDeleteConfirmPopover'
 import { LibraryTagContext } from './LibraryTagContext'
 import { useLibraryTagInfo as loadLibraryTagInfo } from './useLibraryTagInfo'
 import { orderGalleryChildItems } from './gallery-items'
-import { get_item_drag_id, has_item_drag_data } from './item-drag'
-import { notify_item_updated } from './item-updates'
+import {
+  get_child_reorder_window_id,
+  get_item_drag_id,
+  has_item_drag_data,
+  set_child_reorder_window_data,
+  set_item_drag_data,
+} from './item-drag'
+import {
+  insert_child_at_anchor,
+  move_child_to_anchor,
+  same_item_order,
+} from './item-children-order'
+import { notify_items_deleted, notify_item_updated } from './item-updates'
 import type { ItemChildrenWindowRecord } from './item-children-window-store'
 import './ItemChildrenWindow.scss'
 
 const VIEWPORT_MARGIN_PX = 8
 const WINDOW_DRAG_BODY_CLASS = 'is-item-children-window-dragging'
+
+type ChildActionKind = 'remove' | 'delete'
+
+type PendingChildAction = {
+  kind: ChildActionKind
+  child: Item
+  point: MenuPoint
+  message: string
+}
+
+type LoadedParentTree = {
+  parent_item: Item
+  children: Item[]
+}
 
 const PARENT_ITEM_ACTIONS: LibraryItemActions = {
   onClickCover: () => {},
@@ -44,6 +71,34 @@ const PARENT_ITEM_ACTIONS: LibraryItemActions = {
   onOpenGalleryItems: () => {},
   onBrowseChildren: () => {},
   onToggleItemTag: () => {},
+}
+
+async function load_parent_tree(parent_id: ItemID): Promise<LoadedParentTree> {
+  const parent_item: Item = await requestAction('getItem', {
+    item_id: parent_id,
+  })
+  const child_ids = Array.isArray(parent_item.original) ? parent_item.original : []
+  if (child_ids.length === 0) {
+    return { parent_item, children: [] }
+  }
+  const raw_children = await requestAction('getItems', child_ids)
+  return {
+    parent_item,
+    children: orderGalleryChildItems(
+      child_ids,
+      parseRawItems(raw_children as unknown as Item_raw[]),
+    ),
+  }
+}
+
+function get_child_remove_message(child: Item): string {
+  return `你确定要移出「${child.title}」吗？移出不会删除这个 Item。`
+}
+
+function get_child_delete_message(child: Item): string {
+  return getChildrenCount(child) > 0
+    ? `你确定要删除「${child.title}」吗？这个 item 含有子项目，删除会同时删除所有子项目。`
+    : `你确定要删除「${child.title}」吗？`
 }
 
 function clamp_window_position(
@@ -102,7 +157,9 @@ export default function ItemChildrenWindow({
   } | null>(null)
   const drag_depth_ref = useRef(0)
   const load_sequence_ref = useRef(0)
-  const adding_ref = useRef(false)
+  const saving_ref = useRef(false)
+  const children_list_ref = useRef<HTMLOListElement>(null)
+  const child_pointer_down_target_ref = useRef<EventTarget | null>(null)
   const [window_position, setWindowPosition] = useState<{ left: number; top: number } | null>(null)
   const [is_dragging, setIsDragging] = useState(false)
   const [parent_item, setParentItem] = useState<Item | null>(null)
@@ -110,12 +167,39 @@ export default function ItemChildrenWindow({
   const [load_error, setLoadError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
   const [is_drop_hover, setIsDropHover] = useState(false)
-  const [is_adding, setIsAdding] = useState(false)
+  const [is_saving, setIsSaving] = useState(false)
+  const [dragging_child_id, setDraggingChildId] = useState<ItemID | null>(null)
+  const [insert_anchor_id, setInsertAnchorId] = useState<ItemID | null | undefined>(undefined)
+  const [pending_child_action, setPendingChildAction] = useState<PendingChildAction | null>(null)
   const [notice, setNotice] = useState<{
     kind: 'success' | 'error'
     text: string
   } | null>(null)
   const library_tag_info = loadLibraryTagInfo()
+
+  function compute_insert_anchor(client_y: number): ItemID | null {
+    const list = children_list_ref.current
+    if (list === null) {
+      return null
+    }
+    for (const row of Array.from(list.querySelectorAll<HTMLElement>('.item-children-row[data-child-item-id]'))) {
+      const rect = row.getBoundingClientRect()
+      if (client_y < rect.top + rect.height / 2) {
+        const id = Number(row.dataset.childItemId)
+        if (Number.isSafeInteger(id) && id > 0) {
+          return id as ItemID
+        }
+      }
+    }
+    return null
+  }
+
+  function apply_loaded_tree(loaded: LoadedParentTree) {
+    load_sequence_ref.current += 1
+    setParentItem(loaded.parent_item)
+    setChildren(loaded.children)
+    setLoadError(null)
+  }
 
   useEffect(() => {
     previous_focus_ref.current = document.activeElement instanceof HTMLElement
@@ -145,6 +229,8 @@ export default function ItemChildrenWindow({
     function clear_drop_hover() {
       drag_depth_ref.current = 0
       setIsDropHover(false)
+      setInsertAnchorId(undefined)
+      setDraggingChildId(null)
     }
     window.addEventListener('dragend', clear_drop_hover)
     return () => window.removeEventListener('dragend', clear_drop_hover)
@@ -163,26 +249,12 @@ export default function ItemChildrenWindow({
 
     async function load() {
       try {
-        const parent = await requestAction('getItem', {
-          item_id: window_record.item_id,
-        })
+        const loaded = await load_parent_tree(window_record.item_id)
         if (!is_current()) {
           return
         }
-        setParentItem(parent)
-        const child_ids = Array.isArray(parent.original) ? parent.original : []
-        if (child_ids.length === 0) {
-          setChildren([])
-          return
-        }
-        const raw_children = await requestAction('getItems', child_ids)
-        if (!is_current()) {
-          return
-        }
-        setChildren(orderGalleryChildItems(
-          child_ids,
-          parseRawItems(raw_children as unknown as Item_raw[]),
-        ))
+        setParentItem(loaded.parent_item)
+        setChildren(loaded.children)
       } catch (error) {
         console.error('加载子Item失败', error)
         if (is_current()) {
@@ -197,15 +269,15 @@ export default function ItemChildrenWindow({
     }
   }, [reload_key, window_record.item_id])
 
-  async function add_child(child_id: ItemID) {
-    if (adding_ref.current) {
+  async function add_child(child_id: ItemID, anchor_id: ItemID | null) {
+    if (saving_ref.current) {
       return
     }
-    adding_ref.current = true
-    setIsAdding(true)
+    saving_ref.current = true
+    setIsSaving(true)
     setNotice(null)
     try {
-      const parent = await requestAction('getItem', {
+      const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
       const original = Array.isArray(parent.original) ? parent.original : []
@@ -228,32 +300,204 @@ export default function ItemChildrenWindow({
         setNotice({ kind: 'error', text: '不能添加它的父级 Item，这会形成循环' })
         return
       }
-      await requestAction('updateItem', {
-        id: parent.id,
-        data: { original: [...original, child_id] },
-      })
-      const fresh_parent: Item = await requestAction('getItem', {
+      const latest_parent: Item = await requestAction('getItem', {
         item_id: parent.id,
       })
-      const child_ids = Array.isArray(fresh_parent.original)
-        ? fresh_parent.original
+      const latest_original = Array.isArray(latest_parent.original)
+        ? latest_parent.original
         : []
-      const raw_children = await requestAction('getItems', child_ids)
-      load_sequence_ref.current += 1
-      setParentItem(fresh_parent)
-      setChildren(orderGalleryChildItems(
-        child_ids,
-        parseRawItems(raw_children as unknown as Item_raw[]),
-      ))
-      notify_item_updated(fresh_parent)
+      if (latest_original.includes(child_id)) {
+        setNotice({ kind: 'error', text: '这个 Item 已经在子Item里了' })
+        return
+      }
+      await requestAction('updateItem', {
+        id: parent.id,
+        data: {
+          original: insert_child_at_anchor(latest_original, child_id, anchor_id),
+        },
+      })
+      const loaded = await load_parent_tree(parent.id)
+      apply_loaded_tree(loaded)
+      notify_item_updated(loaded.parent_item)
       setNotice({ kind: 'success', text: `已添加「${dragged_item.title}」` })
     } catch (error) {
       console.error('添加子Item失败', error)
       setNotice({ kind: 'error', text: '添加失败' })
     } finally {
-      adding_ref.current = false
-      setIsAdding(false)
+      saving_ref.current = false
+      setIsSaving(false)
     }
+  }
+
+  async function reorder_child(child_id: ItemID, anchor_id: ItemID | null) {
+    if (saving_ref.current) {
+      return
+    }
+    saving_ref.current = true
+    setIsSaving(true)
+    setNotice(null)
+    try {
+      const parent: Item = await requestAction('getItem', {
+        item_id: window_record.item_id,
+      })
+      const original = Array.isArray(parent.original) ? parent.original : []
+      if (!original.includes(child_id)) {
+        setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
+        return
+      }
+      const next_original = move_child_to_anchor(original, child_id, anchor_id)
+      if (same_item_order(original, next_original)) {
+        return
+      }
+      await requestAction('updateItem', {
+        id: parent.id,
+        data: { original: next_original },
+      })
+      const loaded = await load_parent_tree(parent.id)
+      apply_loaded_tree(loaded)
+      notify_item_updated(loaded.parent_item)
+      setNotice({ kind: 'success', text: '已调整顺序' })
+    } catch (error) {
+      console.error('调整子Item顺序失败', error)
+      setNotice({ kind: 'error', text: '调整顺序失败' })
+    } finally {
+      saving_ref.current = false
+      setIsSaving(false)
+    }
+  }
+
+  async function remove_child(child: Item) {
+    if (saving_ref.current) {
+      return
+    }
+    saving_ref.current = true
+    setIsSaving(true)
+    setNotice(null)
+    try {
+      const parent: Item = await requestAction('getItem', {
+        item_id: window_record.item_id,
+      })
+      const original = Array.isArray(parent.original) ? parent.original : []
+      if (!original.includes(child.id)) {
+        setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
+        return
+      }
+      await requestAction('updateItem', {
+        id: parent.id,
+        data: { original: original.filter(id => id !== child.id) },
+      })
+      const loaded = await load_parent_tree(parent.id)
+      apply_loaded_tree(loaded)
+      notify_item_updated(loaded.parent_item)
+      try {
+        const detached_child: Item = await requestAction('getItem', {
+          item_id: child.id,
+        })
+        notify_item_updated(detached_child)
+      } catch (error) {
+        console.error('刷新移出子Item失败', error)
+      }
+      setNotice({ kind: 'success', text: `已移出「${child.title}」` })
+    } catch (error) {
+      console.error('移出子Item失败', error)
+      setNotice({ kind: 'error', text: '移出失败' })
+    } finally {
+      saving_ref.current = false
+      setIsSaving(false)
+    }
+  }
+
+  async function delete_child(child: Item) {
+    if (saving_ref.current) {
+      return
+    }
+    saving_ref.current = true
+    setIsSaving(true)
+    setNotice(null)
+    try {
+      const parent: Item = await requestAction('getItem', {
+        item_id: window_record.item_id,
+      })
+      const original = Array.isArray(parent.original) ? parent.original : []
+      if (!original.includes(child.id)) {
+        setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
+        return
+      }
+      await requestAction('updateItem', {
+        id: parent.id,
+        data: { original: original.filter(id => id !== child.id) },
+      })
+      try {
+        const result = await requestAction('deleteItemRecursive', child.id)
+        const loaded = await load_parent_tree(parent.id)
+        apply_loaded_tree(loaded)
+        notify_item_updated(loaded.parent_item)
+        notify_items_deleted(result.deleted_ids)
+      } catch (error) {
+        console.error('删除子Item失败', error)
+        try {
+          const loaded = await load_parent_tree(parent.id)
+          apply_loaded_tree(loaded)
+          notify_item_updated(loaded.parent_item)
+        } catch (reload_error) {
+          console.error('刷新删除后的子Item列表失败', reload_error)
+        }
+        setNotice({
+          kind: 'error',
+          text: '删除 Item 失败，已从子项目列表移出',
+        })
+        return
+      }
+      setNotice({ kind: 'success', text: `已删除「${child.title}」` })
+    } catch (error) {
+      console.error('删除子Item失败', error)
+      setNotice({ kind: 'error', text: '删除失败' })
+    } finally {
+      saving_ref.current = false
+      setIsSaving(false)
+    }
+  }
+
+  function open_child_action(
+    kind: ChildActionKind,
+    child: Item,
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) {
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const point = event.detail === 0
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : { x: event.clientX, y: event.clientY }
+    setPendingChildAction({
+      kind,
+      child,
+      point,
+      message: kind === 'delete'
+        ? get_child_delete_message(child)
+        : get_child_remove_message(child),
+    })
+  }
+
+  function on_child_drag_start(
+    event: ReactDragEvent<HTMLLIElement>,
+    child: Item,
+  ) {
+    const pointer_down_target = child_pointer_down_target_ref.current
+    if (
+      saving_ref.current
+      || (
+        pointer_down_target instanceof Element
+        && pointer_down_target.closest('button') !== null
+      )
+    ) {
+      event.preventDefault()
+      return
+    }
+    set_item_drag_data(event.dataTransfer, child)
+    event.dataTransfer.effectAllowed = 'copyMove'
+    set_child_reorder_window_data(event.dataTransfer, window_record.id)
+    setDraggingChildId(child.id)
+    setNotice(null)
   }
 
   function on_titlebar_pointer_down(event: ReactPointerEvent<HTMLDivElement>) {
@@ -333,6 +577,7 @@ export default function ItemChildrenWindow({
     drag_depth_ref.current += 1
     setIsDropHover(true)
     setNotice(null)
+    setInsertAnchorId(compute_insert_anchor(event.clientY))
   }
 
   function on_drag_over(event: ReactDragEvent<HTMLDivElement>) {
@@ -340,8 +585,12 @@ export default function ItemChildrenWindow({
       return
     }
     event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
+    const is_reordering = (
+      get_child_reorder_window_id(event.dataTransfer) === window_record.id
+    )
+    event.dataTransfer.dropEffect = is_reordering ? 'move' : 'copy'
     setIsDropHover(true)
+    setInsertAnchorId(compute_insert_anchor(event.clientY))
   }
 
   function on_drag_leave(event: ReactDragEvent<HTMLDivElement>) {
@@ -351,6 +600,7 @@ export default function ItemChildrenWindow({
     drag_depth_ref.current = Math.max(0, drag_depth_ref.current - 1)
     if (drag_depth_ref.current === 0) {
       setIsDropHover(false)
+      setInsertAnchorId(undefined)
     }
   }
 
@@ -360,11 +610,19 @@ export default function ItemChildrenWindow({
     }
     event.preventDefault()
     event.stopPropagation()
+    const anchor_id = compute_insert_anchor(event.clientY)
     drag_depth_ref.current = 0
     setIsDropHover(false)
+    setInsertAnchorId(undefined)
+    setDraggingChildId(null)
     const child_id = get_item_drag_id(event.dataTransfer)
-    if (child_id !== null) {
-      void add_child(child_id)
+    if (child_id === null) {
+      return
+    }
+    if (get_child_reorder_window_id(event.dataTransfer) === window_record.id) {
+      void reorder_child(child_id, anchor_id)
+    } else {
+      void add_child(child_id, anchor_id)
     }
   }
 
@@ -384,7 +642,7 @@ export default function ItemChildrenWindow({
       className={window_class}
       role="dialog"
       aria-labelledby={title_id}
-      aria-busy={is_adding}
+      aria-busy={is_saving}
       tabIndex={-1}
       style={style}
       onDragEnter={on_drag_enter}
@@ -392,7 +650,7 @@ export default function ItemChildrenWindow({
       onDragLeave={on_drag_leave}
       onDrop={on_drop}
       onKeyDown={event => {
-        if (event.key !== 'Escape') {
+        if (event.key !== 'Escape' || pending_child_action !== null) {
           return
         }
         event.preventDefault()
@@ -464,13 +722,38 @@ export default function ItemChildrenWindow({
                 </div>
               )
               : children !== null && children.length === 0
-                ? <div className="item-children-message">没有子Item</div>
+                ? (
+                  <div
+                    className={`item-children-message ${insert_anchor_id === null ? 'is-empty-drop-target' : ''}`}
+                  >{insert_anchor_id === null ? '松开以添加子Item' : '没有子Item'}</div>
+                )
                 : children !== null && (
-                  <ol className="item-children-list" aria-label="子Item列表">
+                  <ol
+                    ref={children_list_ref}
+                    className={`item-children-list ${insert_anchor_id === null ? 'is-insert-end' : ''}`}
+                    aria-label="子Item列表"
+                  >
                     {children.map((child, index) => {
                       const children_count = getChildrenCount(child)
+                      const row_class = [
+                        'item-children-row',
+                        dragging_child_id === child.id ? 'is-dragging-child' : '',
+                        insert_anchor_id === child.id ? 'is-insert-before' : '',
+                      ].filter(Boolean).join(' ')
                       return (
-                        <li className="item-children-row" key={child.id}>
+                        <li
+                          className={row_class}
+                          key={child.id}
+                          data-child-item-id={child.id}
+                          draggable={!is_saving}
+                          onPointerDown={event => {
+                            child_pointer_down_target_ref.current = event.target
+                          }}
+                          onPointerUp={() => {
+                            child_pointer_down_target_ref.current = null
+                          }}
+                          onDragStart={event => on_child_drag_start(event, child)}
+                        >
                           <span className="item-children-index">{index + 1}</span>
                           {child.cover !== null
                             ? (
@@ -494,6 +777,22 @@ export default function ItemChildrenWindow({
                               )}
                             </div>
                           </div>
+                          <div className="item-children-actions">
+                            <button
+                              type="button"
+                              className="item-children-action"
+                              aria-label={`移出「${child.title}」`}
+                              disabled={is_saving}
+                              onClick={event => open_child_action('remove', child, event)}
+                            >移出</button>
+                            <button
+                              type="button"
+                              className="item-children-action is-danger"
+                              aria-label={`删除「${child.title}」`}
+                              disabled={is_saving}
+                              onClick={event => open_child_action('delete', child, event)}
+                            >删除</button>
+                          </div>
                         </li>
                       )
                     })}
@@ -509,10 +808,22 @@ export default function ItemChildrenWindow({
         >{notice.text}</div>
       )}
 
-      {is_drop_hover && (
-        <div className="item-children-drop-overlay" aria-hidden="true">
-          {is_adding ? '正在添加…' : '松开以添加子Item'}
-        </div>
+      {pending_child_action !== null && (
+        <ItemDeleteConfirmPopover
+          point={pending_child_action.point}
+          message={pending_child_action.message}
+          action_label={pending_child_action.kind === 'delete' ? '删除' : '移出'}
+          on_cancel={() => setPendingChildAction(null)}
+          on_confirm={() => {
+            const action = pending_child_action
+            setPendingChildAction(null)
+            if (action.kind === 'delete') {
+              void delete_child(action.child)
+            } else {
+              void remove_child(action.child)
+            }
+          }}
+        />
       )}
     </div>,
     document.body,

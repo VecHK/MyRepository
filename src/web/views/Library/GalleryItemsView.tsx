@@ -10,7 +10,7 @@ import Library from './index'
 import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import { orderGalleryChildItems } from './shared/gallery-items'
-import { subscribe_item_updates } from './shared/item-updates'
+import { subscribe_item_deletions, subscribe_item_updates } from './shared/item-updates'
 import type { CoverClickEvent } from './types'
 
 export default function GalleryItemsView({
@@ -64,6 +64,11 @@ export default function GalleryItemsView({
     setSourceItem(current => (
       current !== null && current.id === updated_item.id ? updated_item : current
     ))
+  }), [])
+  useEffect(() => subscribe_item_deletions(deleted_item_ids => {
+    const deleted_ids = new Set(deleted_item_ids)
+    setItems(current => current.filter(item => !deleted_ids.has(item.id)))
+    setSelectedIdList(current => current.filter(id => !deleted_ids.has(id)))
   }), [])
 
   useEffect(() => {

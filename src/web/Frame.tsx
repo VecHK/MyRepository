@@ -34,7 +34,7 @@ import {
   hasChildItems,
 } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
-import { subscribe_item_updates } from './views/Library/shared/item-updates'
+import { subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
@@ -632,6 +632,11 @@ function FrameContent({
     setItems(current => current.map(item => (
       item.id === updated_item.id ? updated_item : item
     )))
+  }), [])
+  useEffect(() => subscribe_item_deletions(deleted_item_ids => {
+    const deleted_ids = new Set(deleted_item_ids)
+    setItems(current => current.filter(item => !deleted_ids.has(item.id)))
+    setSelectedID(current => current.filter(id => !deleted_ids.has(id)))
   }), [])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)

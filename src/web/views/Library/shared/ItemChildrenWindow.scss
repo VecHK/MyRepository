@@ -182,11 +182,29 @@ body.is-item-children-window-dragging * {
 
 .item-children-row {
   display: grid;
-  grid-template-columns: 2.2em 46px minmax(0, 1fr);
+  grid-template-columns: 2.2em 46px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 8px 10px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  cursor: grab;
+  transition: opacity 120ms ease;
+}
+
+.item-children-row:active {
+  cursor: grabbing;
+}
+
+.item-children-row.is-dragging-child {
+  opacity: 0.4;
+}
+
+.item-children-row.is-insert-before {
+  box-shadow: inset 0 3px 0 #2e6ec1;
+}
+
+.item-children-list.is-insert-end {
+  box-shadow: inset 0 -3px 0 #2e6ec1;
 }
 
 .item-children-row:last-child {
@@ -238,6 +256,42 @@ body.is-item-children-window-dragging * {
   line-height: 1.4;
 }
 
+.item-children-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.item-children-action {
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #666;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.item-children-action:hover:not(:disabled) {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: #eef1f5;
+  color: #222;
+}
+
+.item-children-action.is-danger:hover:not(:disabled) {
+  border-color: rgba(160, 28, 24, 0.15);
+  background: #faeceb;
+  color: #a01c18;
+}
+
+.item-children-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .item-children-message {
   display: flex;
   align-items: center;
@@ -251,6 +305,12 @@ body.is-item-children-window-dragging * {
 
 .item-children-message.is-error {
   color: #b3261e;
+}
+
+.item-children-message.is-empty-drop-target {
+  color: #174c8c;
+  background: rgba(46, 110, 193, 0.05);
+  box-shadow: inset 0 3px 0 #2e6ec1;
 }
 
 .item-children-retry {
@@ -291,23 +351,6 @@ body.is-item-children-window-dragging * {
 
 .item-children-notice.is-error {
   color: #a01c18;
-}
-
-.item-children-drop-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px dashed #2e6ec1;
-  border-radius: 6px;
-  background: rgba(240, 247, 255, 0.66);
-  color: #174c8c;
-  font-size: 16px;
-  font-weight: 600;
-  text-shadow: 0 1px white;
-  pointer-events: none;
 }
 
 @media (max-width: 600px) {

@@ -16,11 +16,13 @@ export default function ItemDeleteConfirmPopover({
   message,
   on_confirm,
   on_cancel,
+  action_label = '删除',
 }: {
   point: MenuPoint
   message: string
   on_confirm: () => void
   on_cancel: () => void
+  action_label?: string
 }) {
   const message_id = useId()
   const popover_ref = useRef<HTMLDivElement>(null)
@@ -102,13 +104,14 @@ export default function ItemDeleteConfirmPopover({
         return
       }
       event.preventDefault()
+      event.stopPropagation()
       on_cancel()
     }
     document.addEventListener('pointerdown', on_pointer_down, true)
-    window.addEventListener('keydown', on_key_down)
+    window.addEventListener('keydown', on_key_down, true)
     return () => {
       document.removeEventListener('pointerdown', on_pointer_down, true)
-      window.removeEventListener('keydown', on_key_down)
+      window.removeEventListener('keydown', on_key_down, true)
     }
   }, [on_cancel])
 
@@ -122,7 +125,7 @@ export default function ItemDeleteConfirmPopover({
       className="item-rename-popover item-delete-popover"
       role="alertdialog"
       aria-modal="true"
-      aria-label="确认删除"
+      aria-label={`确认${action_label}`}
       aria-describedby={message_id}
       style={style}
       onClick={event => event.stopPropagation()}
@@ -134,7 +137,7 @@ export default function ItemDeleteConfirmPopover({
           ref={confirm_ref}
           type="button"
           className="item-rename-confirm"
-          aria-label="确认删除"
+          aria-label={`确认${action_label}`}
           title="确认"
           onClick={on_confirm}
         >✓</button>
@@ -142,7 +145,7 @@ export default function ItemDeleteConfirmPopover({
           ref={cancel_ref}
           type="button"
           className="item-rename-cancel"
-          aria-label="取消删除"
+          aria-label={`取消${action_label}`}
           title="取消"
           onClick={on_cancel}
         >✕</button>

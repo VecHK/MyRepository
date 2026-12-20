@@ -81,6 +81,7 @@
 }
 
 .item-delete-popover {
+  z-index: 10000002;
   flex-direction: column;
   align-items: stretch;
   gap: 3px;

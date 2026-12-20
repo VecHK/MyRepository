@@ -13,7 +13,7 @@ import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import type { CoverClickEvent } from './types'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
-import { subscribe_item_updates } from './shared/item-updates'
+import { subscribe_item_deletions, subscribe_item_updates } from './shared/item-updates'
 import {
   buildRelatedItemsFilterGroups,
   getItemRelatedTagIds,
@@ -77,6 +77,11 @@ export default function RelatedItemsView({
     setSourceItem(current => (
       current !== null && current.id === updated_item.id ? updated_item : current
     ))
+  }), [])
+  useEffect(() => subscribe_item_deletions(deleted_item_ids => {
+    const deleted_ids = new Set(deleted_item_ids)
+    setItems(current => current.filter(item => !deleted_ids.has(item.id)))
+    setSelectedIdList(current => current.filter(id => !deleted_ids.has(id)))
   }), [])
 
   useEffect(() => {
