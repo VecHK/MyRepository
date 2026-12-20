@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import type { Item } from 'server/core/Item'
 
 import type { MenuPoint } from '../types'
+import { useConfirmActionArm } from './confirm-action-arm'
 import { computePopoverPosition } from './menu-position'
 import './ItemRenamePopover.scss'
 
@@ -29,6 +30,10 @@ export default function ItemRenamePopover({
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [title, setTitle] = useState(item.title)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const is_armed = useConfirmActionArm(
+    position !== null,
+    `${item.id}:${point.x}:${point.y}`,
+  )
 
   useLayoutEffect(() => {
     previous_focus_ref.current = document.activeElement instanceof HTMLElement
@@ -124,6 +129,9 @@ export default function ItemRenamePopover({
     : { left: position.left, top: position.top }
 
   function submit() {
+    if (!is_armed) {
+      return
+    }
     if (trimmed === '') {
       return
     }
@@ -168,6 +176,7 @@ export default function ItemRenamePopover({
         type="submit"
         className="item-rename-confirm"
         aria-label="确认重新命名"
+        aria-disabled={!is_armed}
         title="确认"
         disabled={trimmed === ''}
       >✓</button>

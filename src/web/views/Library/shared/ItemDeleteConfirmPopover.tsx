@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { MenuPoint } from '../types'
+import { useConfirmActionArm } from './confirm-action-arm'
 import { computeDeleteConfirmPosition } from './delete-confirm-position'
 import './ItemRenamePopover.scss'
 
@@ -31,6 +32,10 @@ export default function ItemDeleteConfirmPopover({
   const cancel_ref = useRef<HTMLButtonElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const is_armed = useConfirmActionArm(
+    position !== null,
+    `${point.x}:${point.y}:${message}`,
+  )
 
   useLayoutEffect(() => {
     previous_focus_ref.current = document.activeElement instanceof HTMLElement
@@ -133,8 +138,14 @@ export default function ItemDeleteConfirmPopover({
           type="button"
           className="item-rename-confirm"
           aria-label={`确认${action_label}`}
+          aria-disabled={!is_armed}
           title="确认"
-          onClick={on_confirm}
+          onClick={() => {
+            if (!is_armed) {
+              return
+            }
+            on_confirm()
+          }}
         >✓</button>
         <button
           ref={cancel_ref}
