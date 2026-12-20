@@ -1,15 +1,20 @@
 import {
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { Item, ItemID } from 'server/core/Item'
 import type { TagID } from 'server/core/Tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
+import { computePopoverPosition, type PopoverPosition } from '../Library/shared/menu-position'
 import {
   BulkStepRow,
   create_step_draft,
@@ -191,13 +196,198 @@ function LocalUploadNodeView({
   )
 }
 
+function ImportDeleteControl({
+  title,
+  child_count,
+  disabled,
+  on_confirm,
+}: {
+  title: string
+  child_count: number | null
+  disabled: boolean
+  on_confirm: () => void | Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState<PopoverPosition | null>(null)
+  const button_ref = useRef<HTMLButtonElement>(null)
+  const tooltip_ref = useRef<HTMLDivElement>(null)
+  const cancel_ref = useRef<HTMLButtonElement>(null)
+  const tooltip_id = useId()
+
+  function close() {
+    setOpen(false)
+    setPosition(null)
+  }
+
+  useEffect(() => {
+    if (disabled) {
+      setOpen(false)
+      setPosition(null)
+    }
+  }, [disabled])
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    cancel_ref.current?.focus({ preventScroll: true })
+
+    function on_pointer_down(event: PointerEvent) {
+      const target = event.target
+      if (!(target instanceof Node)) {
+        return
+      }
+      if (
+        button_ref.current?.contains(target)
+        || tooltip_ref.current?.contains(target)
+      ) {
+        return
+      }
+      setOpen(false)
+      setPosition(null)
+    }
+
+    function on_key_down(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+      setOpen(false)
+      setPosition(null)
+      button_ref.current?.focus()
+    }
+
+    document.addEventListener('pointerdown', on_pointer_down, true)
+    document.addEventListener('keydown', on_key_down)
+    return () => {
+      document.removeEventListener('pointerdown', on_pointer_down, true)
+      document.removeEventListener('keydown', on_key_down)
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return
+    }
+    const button = button_ref.current
+    const tooltip = tooltip_ref.current
+    if (button === null || tooltip === null) {
+      return
+    }
+
+    function update_position() {
+      if (button_ref.current === null || tooltip_ref.current === null) {
+        return
+      }
+      const next = computePopoverPosition({
+        trigger: button_ref.current.getBoundingClientRect(),
+        panel: tooltip_ref.current.getBoundingClientRect(),
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        preferred_side: 'top',
+        gap: 8,
+      })
+      setPosition(current => (
+        current !== null
+        && current.top === next.top
+        && current.left === next.left
+        && current.side === next.side
+        && current.arrow === next.arrow
+          ? current
+          : next
+      ))
+    }
+
+    update_position()
+    window.addEventListener('resize', update_position)
+    window.addEventListener('scroll', update_position, true)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_position)
+      observer.observe(button)
+      observer.observe(tooltip)
+    }
+    return () => {
+      window.removeEventListener('resize', update_position)
+      window.removeEventListener('scroll', update_position, true)
+      observer?.disconnect()
+    }
+  }, [open])
+
+  const tooltip_style: CSSProperties = position === null
+    ? { visibility: 'hidden' }
+    : { top: position.top, left: position.left }
+
+  function confirm_delete() {
+    close()
+    void on_confirm()
+  }
+
+  return (
+    <>
+      <button
+        ref={button_ref}
+        type="button"
+        className="import-node-remove"
+        disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? tooltip_id : undefined}
+        onClick={event => {
+          event.stopPropagation()
+          if (open) {
+            close()
+          } else {
+            setPosition(null)
+            setOpen(true)
+          }
+        }}
+        onPointerDown={event => event.stopPropagation()}
+      >删除</button>
+      {open && createPortal(
+        <div
+          ref={tooltip_ref}
+          id={tooltip_id}
+          className="import-delete-tooltip"
+          role="dialog"
+          aria-label={`确认删除「${title}」`}
+          style={tooltip_style}
+        >
+          <div className="import-delete-tooltip-title">删除这个项目？</div>
+          <div className="import-delete-tooltip-message">确定删除「{title}」吗？</div>
+          {child_count !== null && child_count > 0 && (
+            <div className="import-delete-tooltip-detail">
+              文件夹内的 {child_count} 个子项目也会一起删除。
+            </div>
+          )}
+          <div className="import-delete-tooltip-actions">
+            <button
+              ref={cancel_ref}
+              type="button"
+              className="import-delete-tooltip-cancel"
+              onClick={close}
+            >取消</button>
+            <button
+              type="button"
+              className="import-delete-tooltip-confirm"
+              onClick={confirm_delete}
+            >确认删除</button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
 function WhiteboardItemNodeView({
   entry,
   x,
   y,
   is_dragging,
   is_busy,
-  on_remove,
+  on_delete,
   on_pointer_down,
   on_pointer_move,
   on_pointer_up,
@@ -208,7 +398,7 @@ function WhiteboardItemNodeView({
   y: number
   is_dragging: boolean
   is_busy: boolean
-  on_remove: () => void
+  on_delete: () => void
   on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
   on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
   on_pointer_up: (event: ReactPointerEvent<HTMLElement>) => void
@@ -243,12 +433,12 @@ function WhiteboardItemNodeView({
       </div>
       <div className="import-node-footer">
         <span>{is_busy ? '正在应用…' : '白板项目'}</span>
-        <button
-          type="button"
-          className="import-node-remove"
+        <ImportDeleteControl
+          title={item.title}
+          child_count={child_ids === null ? null : child_ids.length}
           disabled={is_busy}
-          onClick={on_remove}
-        >删除</button>
+          on_confirm={on_delete}
+        />
       </div>
     </article>
   )
@@ -763,21 +953,13 @@ export default function ImportView({
     if (applying_item_ids_ref.current.has(entry.item.id)) {
       return
     }
-    const has_children = Array.isArray(entry.item.original)
-      && entry.item.original.length > 0
-    const message = has_children
-      ? `确定删除「${entry.item.title}」吗？文件夹内的子项目也会一起删除。`
-      : `确定删除「${entry.item.title}」吗？`
-    if (!window.confirm(message)) {
-      return
-    }
     applying_item_ids_ref.current.add(entry.item.id)
     setApplyingItemIds(current => [...current, entry.item.id])
     try {
       const result = await requestAction('deleteItemRecursive', entry.item.id)
       const deleted_ids = new Set(result.deleted_ids)
       setEntries(current => current.filter(item => !deleted_ids.has(item.item.id)))
-      setDropNotice(`已删除「${entry.item.title}」`)
+      setDropNotice(null)
     } catch (delete_error) {
       console.error('删除白板项目失败', delete_error)
       setDropNotice(`删除失败：${error_message(delete_error)}`)
@@ -1042,7 +1224,7 @@ export default function ImportView({
                   y={y}
                   is_dragging={dragging}
                   is_busy={is_busy}
-                  on_remove={() => { void delete_whiteboard_entry(entry) }}
+                  on_delete={() => { void delete_whiteboard_entry(entry) }}
                   on_pointer_down={event => begin_node_drag(event, 'item', entry.item.id, entry)}
                   on_pointer_move={move_node_drag}
                   on_pointer_up={end_node_drag}

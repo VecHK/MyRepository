@@ -664,3 +664,67 @@
   cursor: default;
   opacity: 0.55;
 }
+
+.import-delete-tooltip {
+  position: fixed;
+  z-index: 980;
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 16px));
+  padding: 10px 11px;
+  border: 1px solid #c7d4df;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(29, 49, 67, 0.22);
+  color: #30485c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.import-delete-tooltip-title {
+  margin-bottom: 2px;
+  color: #293f51;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.import-delete-tooltip-message {
+  overflow-wrap: anywhere;
+}
+
+.import-delete-tooltip-detail {
+  margin-top: 4px;
+  color: #7a8c9b;
+  font-size: 11px;
+}
+
+.import-delete-tooltip-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.import-delete-tooltip-actions button {
+  padding: 4px 9px;
+  border: 1px solid #c8d5df;
+  border-radius: 6px;
+  background: #fff;
+  color: #3b5366;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.import-delete-tooltip-actions button:hover {
+  background: #f0f6fb;
+}
+
+.import-delete-tooltip-confirm {
+  border-color: #dfb8b2 !important;
+  background: #fff4f2 !important;
+  color: #9d3f36 !important;
+}
+
+.import-delete-tooltip-confirm:hover {
+  background: #ffe9e5 !important;
+}
