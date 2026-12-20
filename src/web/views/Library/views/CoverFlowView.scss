@@ -201,7 +201,7 @@
     height: 100vh;
     padding-top: calc(var(--top-bar-height) + var(--safe-area-top));
     padding-bottom: var(--safe-area-bottom);
-    background: rgba(255, 255, 255, 0.76);
+    background: rgba(255, 255, 255, 0.618);
     -webkit-backdrop-filter: blur(24px) saturate(150%);
     backdrop-filter: blur(24px) saturate(150%);
   }
