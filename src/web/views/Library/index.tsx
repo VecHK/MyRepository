@@ -126,7 +126,6 @@ export default function Library({
         active_view.id === 'coverflow' ? 'library-view--coverflow' : '',
         preview_mode ? 'library-view--preview' : '',
       ].filter(Boolean).join(' ')}
-      data-item-menu-open={menu_state !== null ? 'true' : undefined}
     >
       {
         items.length === 0

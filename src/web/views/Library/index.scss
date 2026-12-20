@@ -15,11 +15,6 @@
   padding: 0;
 }
 
-body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating {
-  visibility: hidden;
-  pointer-events: none;
-}
-
 body:has(.library-parent-tooltip) .sidebar-selection-floating {
   visibility: hidden;
   pointer-events: none;
