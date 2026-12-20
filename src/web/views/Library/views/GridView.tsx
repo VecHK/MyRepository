@@ -181,6 +181,46 @@ function grid_row_key(items: Item[]): string {
   return `grid-row:${items.map(item => item.id).join(',')}`
 }
 
+type GridLayoutAnchor = {
+  item_id: Item['id']
+  column_index: number
+  columns: number
+}
+
+function build_grid_row_models(
+  items: Item[],
+  columns: number,
+  phase: number,
+): GridRowModel[] {
+  const rows: Item[][] = []
+  if (phase > 0) {
+    rows.push(items.slice(0, phase))
+  }
+  for (let index = phase; index < items.length; index += columns) {
+    rows.push(items.slice(index, index + columns))
+  }
+  return rows.map((row_items, index) => ({
+    key: grid_row_key(row_items),
+    items: row_items,
+    leading_empty: index === 0 && phase > 0 ? columns - phase : 0,
+  }))
+}
+
+function compute_grid_phase(
+  items: Item[],
+  columns: number,
+  anchor: GridLayoutAnchor | null,
+): number {
+  if (anchor === null) {
+    return 0
+  }
+  const index = items.findIndex(item => item.id === anchor.item_id)
+  if (index === -1) {
+    return 0
+  }
+  return ((index - anchor.column_index) % columns + columns) % columns
+}
+
 export default function GridView({
   items,
   quick_tags,
@@ -209,12 +249,9 @@ export default function GridView({
   const [scroll_idle_tick, setScrollIdleTick] = useState(0)
   const last_scroll_at_ref = useRef(Number.NEGATIVE_INFINITY)
   const pending_scroll_delta_ref = useRef<number | null>(null)
+  const pending_show_shift_ref = useRef<number | null>(null)
   const readiness_ref = useRef<GridMeasurementReadiness>({ pending: new Set() })
-  const layout_anchor_ref = useRef<{
-    item_id: Item['id']
-    column_index: number
-    columns: number
-  } | null>(null)
+  const layout_anchor_ref = useRef<GridLayoutAnchor | null>(null)
 
   useEffect(() => {
     let timer: number | null = null
@@ -297,17 +334,6 @@ export default function GridView({
     }
   }, [])
 
-  // New pages may arrive while the user is scrolling. Keep them out of the
-  // visible list until a 100ms scroll-idle window has elapsed.
-  useEffect(() => {
-    if (!is_scroll_idle()) {
-      return
-    }
-    if (shown_items !== items) {
-      setShownItems(items)
-    }
-  }, [items, scroll_idle_tick, shown_items])
-
   const columns = grid_metrics.columns
   const layout_key = grid_metrics.ready
     ? `${columns}:${grid_metrics.width}:${grid_metrics.gap_x}:${grid_metrics.gap_y}`
@@ -338,35 +364,14 @@ export default function GridView({
   ) {
     layout_anchor_ref.current = null
   }
-  let grid_phase = 0
-  if (layout_anchor_ref.current !== null) {
-    const anchor_index = shown_items.findIndex(
-      item => item.id === layout_anchor_ref.current?.item_id,
-    )
-    if (anchor_index !== -1) {
-      grid_phase = (
-        (anchor_index - layout_anchor_ref.current.column_index) % columns
-        + columns
-      ) % columns
-    }
-  }
-
-  const grid_row_models = useMemo<GridRowModel[]>(() => {
-    const rows: Item[][] = []
-    if (grid_phase > 0) {
-      rows.push(shown_items.slice(0, grid_phase))
-    }
-    for (let index = grid_phase; index < shown_items.length; index += columns) {
-      rows.push(shown_items.slice(index, index + columns))
-    }
-    return rows.map((row_items, index) => ({
-      key: grid_row_key(row_items),
-      items: row_items,
-      leading_empty: index === 0 && grid_phase > 0
-        ? columns - grid_phase
-        : 0,
-    }))
-  }, [columns, grid_phase, shown_items])
+  const grid_phase = compute_grid_phase(
+    shown_items,
+    columns,
+    layout_anchor_ref.current,
+  )
+  const grid_row_models = useMemo<GridRowModel[]>(() => (
+    build_grid_row_models(shown_items, columns, grid_phase)
+  ), [columns, grid_phase, shown_items])
 
   const layout_entries = useMemo<GridLayoutEntry[]>(() => (
     grid_row_models.map(row => {
@@ -389,6 +394,94 @@ export default function GridView({
       }
     })
   ), [committed_measurements, grid_row_models, layout_key])
+
+  // New pages may arrive while the user is scrolling. Keep them out of the
+  // visible list until a 100ms scroll-idle window has elapsed. When the
+  // prepended placeholders are finally inserted, compensate the scroll once so
+  // the row currently being viewed does not turn into the new topmost row.
+  useLayoutEffect(() => {
+    if (!is_scroll_idle() || shown_items === items) {
+      return
+    }
+    const anchor_key = get_first_visible_row_key()
+    if (anchor_key !== null) {
+      const old_index = grid_row_models.findIndex(row => row.key === anchor_key)
+      const anchor_item_id = old_index === -1
+        ? undefined
+        : grid_row_models[old_index]?.items[0]?.id
+      if (old_index !== -1 && anchor_item_id !== undefined) {
+        const new_phase = compute_grid_phase(
+          items,
+          columns,
+          layout_anchor_ref.current,
+        )
+        const new_rows = build_grid_row_models(items, columns, new_phase)
+        // The old first row may be a clipped row: the newly loaded items can
+        // fill its leading empty cells, so row-key equality is not reliable.
+        // Locate the new row by the anchor's first item and compare the
+        // cumulative top offsets instead.
+        const new_index = new_rows.findIndex(row => (
+          row.items.some(item => item.id === anchor_item_id)
+        ))
+        if (new_index !== -1) {
+          const old_heights = new Map(
+            layout_entries.map(entry => [entry.key, entry.height]),
+          )
+          const new_height = (key: string): number => (
+            old_heights.get(key) ?? GRID_SHADOW_PLACEHOLDER_HEIGHT
+          )
+          let old_top = 0
+          for (let index = 0; index < old_index; index += 1) {
+            const entry = layout_entries[index]
+            if (entry === undefined) {
+              continue
+            }
+            old_top += entry.height + grid_metrics.gap_y
+          }
+          let new_top = 0
+          for (let index = 0; index < new_index; index += 1) {
+            const row = new_rows[index]
+            if (row === undefined) {
+              continue
+            }
+            new_top += new_height(row.key) + grid_metrics.gap_y
+          }
+          pending_show_shift_ref.current = new_top - old_top
+        }
+      }
+    }
+    setShownItems(items)
+  }, [columns, grid_metrics.gap_y, grid_row_models, items, layout_entries, scroll_idle_tick, shown_items])
+
+  function get_first_visible_row_key(): string | null {
+    const grid = grid_ref.current
+    if (grid === null) {
+      return null
+    }
+    const viewport_top = scroll_parent === null
+      ? 0
+      : scroll_parent.getBoundingClientRect().top
+    const viewport_bottom = scroll_parent === null
+      ? window.innerHeight
+      : scroll_parent.getBoundingClientRect().bottom
+    let best: { key: string; top: number } | null = null
+    for (const row of Array.from(
+      grid.querySelectorAll<HTMLElement>('[data-grid-row-key]'),
+    )) {
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom <= viewport_top || rect.top >= viewport_bottom) {
+        continue
+      }
+      const key = row.dataset.gridRowKey
+      if (key === undefined) {
+        continue
+      }
+      if (best === null || rect.top < best.top) {
+        best = { key, top: rect.top }
+      }
+    }
+    return best?.key ?? null
+  }
 
   const pending_rows = useMemo(
     () => layout_entries.filter(entry => entry.kind === 'placeholder'),
@@ -457,40 +550,10 @@ export default function GridView({
     const index_by_key = new Map(
       layout_entries.map((entry, index) => [entry.key, index]),
     )
-    const first_visible = () => {
-      const grid = grid_ref.current
-      if (grid === null) {
-        return null
-      }
-      const viewport_top = scroll_parent === null
-        ? 0
-        : scroll_parent.getBoundingClientRect().top
-      const viewport_bottom = scroll_parent === null
-        ? window.innerHeight
-        : scroll_parent.getBoundingClientRect().bottom
-      let best: { key: string; top: number } | null = null
-      for (const row of Array.from(
-        grid.querySelectorAll<HTMLElement>('[data-grid-row-key]'),
-      )) {
-        const rect = row.getBoundingClientRect()
-        if (rect.bottom <= viewport_top || rect.top >= viewport_bottom) {
-          continue
-        }
-        const key = row.dataset.gridRowKey
-        if (key === undefined) {
-          continue
-        }
-        if (best === null || rect.top < best.top) {
-          best = { key, top: rect.top }
-        }
-      }
-      return best
-    }
-
-    const anchor = first_visible()
+    const anchor_key = get_first_visible_row_key()
     let scroll_adjustment = 0
-    if (anchor !== null) {
-      const anchor_index = index_by_key.get(anchor.key)
+    if (anchor_key !== null) {
+      const anchor_index = index_by_key.get(anchor_key)
       if (anchor_index !== undefined) {
         for (let index = 0; index < anchor_index; index += 1) {
           const entry = layout_entries[index]
@@ -538,6 +601,15 @@ export default function GridView({
     pending_scroll_delta_ref.current = null
     scroll_by(delta)
   }, [layout_entries, scroll_parent])
+
+  useLayoutEffect(() => {
+    const shift = pending_show_shift_ref.current
+    if (shift === null) {
+      return
+    }
+    pending_show_shift_ref.current = null
+    scroll_by(shift)
+  }, [grid_row_models, scroll_parent])
 
   const virtualizer_options = {
     count: layout_entries.length,
