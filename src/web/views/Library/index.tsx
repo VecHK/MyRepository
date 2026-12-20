@@ -30,6 +30,7 @@ export default function Library({
   onToggleItemTag,
   onPrepareItemMenu,
   onReachEnd,
+  onReachStart,
   restore_anchor = null,
   on_anchor_restored,
   preview_mode = false,
@@ -52,6 +53,7 @@ export default function Library({
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
   onReachEnd?: () => void
+  onReachStart?: () => void
   restore_anchor?: LibraryViewProps['restore_anchor']
   on_anchor_restored?: () => void
   preview_mode?: boolean
@@ -142,6 +144,7 @@ export default function Library({
                 menu_item_id={menu_item_id}
                 menu_point={menu_point}
                 onReachEnd={onReachEnd}
+                onReachStart={onReachStart}
                 restore_anchor={restore_anchor}
                 on_anchor_restored={on_anchor_restored}
                 actions={actions}

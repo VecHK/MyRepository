@@ -127,6 +127,7 @@ type ItemsViewProps = {
   onOpenGalleryItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
   onReachEnd(): void
+  onReachStart?: () => void
   restore_anchor?: ListingAnchor | null
   on_anchor_restored?: () => void
 }
@@ -147,6 +148,7 @@ function MainView({
   onOpenGalleryItems,
   onToggleItemTag,
   onReachEnd,
+  onReachStart,
   restore_anchor,
   on_anchor_restored,
   topbar,
@@ -280,6 +282,7 @@ function MainView({
               onOpenGalleryItems={onOpenGalleryItems}
               onToggleItemTag={onToggleItemTag}
               onReachEnd={onReachEnd}
+              onReachStart={onReachStart}
               restore_anchor={restore_anchor}
               on_anchor_restored={on_anchor_restored}
               onPrepareItemMenu={prepare_item_menu}
@@ -892,7 +895,11 @@ function FrameContent({
       // Grid preserves the viewport across its placeholder-to-measured-row
       // commit itself. Restoring the pre-request anchor here as well would
       // create a second scroll writer during upward loading.
-      if (anchor_is_still_at_start && library_view_controls.view_id !== 'grid') {
+      if (
+        anchor_is_still_at_start
+        && library_view_controls.view_id !== 'grid'
+        && library_view_controls.view_id !== 'coverflow'
+      ) {
         setPendingAnchorRestore({
           item_id: first_item.id,
           offset: first_offset,
@@ -1633,6 +1640,7 @@ function FrameContent({
       selected={selected_ids}
       onToggleItemTag={toggleItemTag}
       onReachEnd={() => scroll_to_bottom_signal.trigger()}
+      onReachStart={() => { void load_previous_page() }}
       restore_anchor={pending_anchor_restore}
       on_anchor_restored={() => setPendingAnchorRestore(null)}
       onOpenRelatedItems={openRelatedItems}

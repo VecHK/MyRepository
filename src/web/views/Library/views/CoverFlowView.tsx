@@ -35,6 +35,7 @@ export default function CoverFlowView({
   multi_select,
   preview_mode = false,
   onReachEnd,
+  onReachStart,
   actions,
 }: LibraryViewProps) {
   const tag_info = useLibraryTagInfo()
@@ -92,7 +93,7 @@ export default function CoverFlowView({
     ? -1
     : items.findIndex(item => item.id === active_item.id)
   const last_recentered_active_id_ref = useRef<ItemID | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       active_item === null
       || active_index === -1
@@ -105,6 +106,7 @@ export default function CoverFlowView({
     if (strip === null) {
       return
     }
+    const is_first_recenter = last_recentered_active_id_ref.current === null
     last_recentered_active_id_ref.current = active_item.id
     const stride = COVERFLOW_ITEM_WIDTH + COVERFLOW_ITEM_GAP
     const center = (
@@ -120,13 +122,44 @@ export default function CoverFlowView({
       max_scroll_left,
       Math.max(0, center - strip.clientWidth / 2),
     )
-    strip.scrollTo({ left: next_left })
+    if (is_first_recenter) {
+      // Entry/reload restore must be direct, with no smooth-scroll animation.
+      strip.scrollTo({ left: next_left, behavior: 'instant' })
+      setScrollLeft(next_left)
+    } else {
+      // Only later user-driven active-item changes animate.
+      strip.scrollTo({ left: next_left, behavior: 'smooth' })
+    }
   }, [
     active_index,
     active_item,
     strip_metrics.client_width,
     strip_metrics.padding_start,
   ])
+
+  const previous_first_item_id_ref = useRef<ItemID | null>(items[0]?.id ?? null)
+  useLayoutEffect(() => {
+    const previous_first = previous_first_item_id_ref.current
+    const current_first = items[0]?.id ?? null
+    previous_first_item_id_ref.current = current_first
+    if (previous_first === null || current_first === null || previous_first === current_first) {
+      return
+    }
+    const previous_index = items.findIndex(item => item.id === previous_first)
+    const strip = strip_ref.current
+    if (previous_index <= 0 || strip === null) {
+      return
+    }
+    // Older items were prepended at the left of the virtual strip. Add their
+    // width to scrollLeft in the same layout commit so the currently viewed
+    // card stays under the cursor instead of the view jumping to the new start.
+    const next_left = (
+      strip.scrollLeft
+      + previous_index * (COVERFLOW_ITEM_WIDTH + COVERFLOW_ITEM_GAP)
+    )
+    strip.scrollTo({ left: next_left, behavior: 'instant' })
+    setScrollLeft(next_left)
+  }, [items])
 
   const stride = COVERFLOW_ITEM_WIDTH + COVERFLOW_ITEM_GAP
   const first_visible = Math.max(
@@ -168,8 +201,12 @@ export default function CoverFlowView({
   function on_strip_scroll(event: UIEvent<HTMLDivElement>) {
     const strip = event.currentTarget
     setScrollLeft(strip.scrollLeft)
+    const is_near_start = strip.scrollLeft <= strip.clientWidth * 2
+    if (is_near_start) {
+      onReachStart?.()
+    }
     const is_near_end = (
-      strip.scrollLeft + strip.clientWidth * 2 >= strip.scrollWidth
+      strip.scrollLeft + strip.clientWidth * 3 >= strip.scrollWidth
     )
     if (is_near_end) {
       onReachEnd?.()

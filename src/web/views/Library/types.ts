@@ -42,6 +42,7 @@ export type LibraryViewProps = {
   menu_item_id: ItemID | null
   menu_point: MenuPoint | null
   onReachEnd?: () => void
+  onReachStart?: () => void
   restore_anchor?: ListingAnchor | null
   on_anchor_restored?: () => void
   actions: LibraryItemActions
