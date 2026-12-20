@@ -292,14 +292,21 @@ export default function GridView({
     getItemKey: (index: number) => grid_rows[index]?.[0]?.id ?? index,
   }
   // The virtualizer observes row heights with ResizeObserver and calls this
-  // before applying its own scrollTop adjustment. Treat every row whose top
-  // is before the current scroll offset as above the fold. In particular a
-  // row that spans the fold and grows while its image loads must still be
-  // compensated, otherwise the content below it jumps.
+  // before applying its own scrollTop adjustment. A row whose top is before
+  // the current scroll offset is treated as above the fold (even if it spans
+  // the fold). While scrolling backward, however, new rows entering from the
+  // top are being measured continuously; applying every delta then fights
+  // trackpad inertia and can pin the scroll position. Do not apply those
+  // corrections during that motion.
   const should_adjust_scroll_position = (
     item: { start: number },
     scroll_offset: number | null,
-  ) => scroll_offset !== null && item.start < scroll_offset
+    scroll_direction: string | null,
+  ) => (
+    scroll_direction !== 'backward'
+    && scroll_offset !== null
+    && item.start < scroll_offset
+  )
   const window_virtualizer = useWindowVirtualizer({
     ...virtualizer_options,
     enabled: scroll_parent === null,
@@ -313,12 +320,20 @@ export default function GridView({
     item,
     _delta,
     instance,
-  ) => should_adjust_scroll_position(item, instance.scrollOffset)
+  ) => should_adjust_scroll_position(
+    item,
+    instance.scrollOffset,
+    instance.scrollDirection,
+  )
   element_virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
     item,
     _delta,
     instance,
-  ) => should_adjust_scroll_position(item, instance.scrollOffset)
+  ) => should_adjust_scroll_position(
+    item,
+    instance.scrollOffset,
+    instance.scrollDirection,
+  )
   const virtualizer = scroll_parent === null ? window_virtualizer : element_virtualizer
 
   const on_anchor_restored_ref = useRef(on_anchor_restored)

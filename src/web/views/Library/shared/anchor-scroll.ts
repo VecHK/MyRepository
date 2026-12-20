@@ -16,6 +16,14 @@ export function align_window_to_anchor(
   let stable_frames = 0
   let frames = 0
 
+  function cancel_for_user_input() {
+    cancelled = true
+    if (frame !== null) {
+      window.cancelAnimationFrame(frame)
+      frame = null
+    }
+  }
+
   function tick() {
     if (cancelled) {
       return
@@ -50,9 +58,15 @@ export function align_window_to_anchor(
     frame = window.requestAnimationFrame(tick)
   }
 
+  window.addEventListener('wheel', cancel_for_user_input, { passive: true })
+  window.addEventListener('touchmove', cancel_for_user_input, { passive: true })
+  window.addEventListener('keydown', cancel_for_user_input)
   frame = window.requestAnimationFrame(tick)
   return () => {
     cancelled = true
+    window.removeEventListener('wheel', cancel_for_user_input)
+    window.removeEventListener('touchmove', cancel_for_user_input)
+    window.removeEventListener('keydown', cancel_for_user_input)
     if (frame !== null) {
       window.cancelAnimationFrame(frame)
     }

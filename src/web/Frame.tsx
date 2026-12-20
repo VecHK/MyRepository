@@ -880,7 +880,16 @@ function FrameContent({
         }
         return [...previous_raw_items.reverse(), ...current]
       })
-      if (first_offset !== null) {
+      // If the user kept scrolling (or inertial scrolling carried them away)
+      // while the request was in flight, the pre-request anchor is stale.
+      // Re-pinning to it would continuously fight the user's scroll.
+      const anchor_is_still_at_start = (
+        first_offset !== null
+        && first_element !== null
+        && first_element.isConnected
+        && Math.abs(first_element.getBoundingClientRect().top - first_offset) <= 0.5
+      )
+      if (anchor_is_still_at_start) {
         setPendingAnchorRestore({
           item_id: first_item.id,
           offset: first_offset,
