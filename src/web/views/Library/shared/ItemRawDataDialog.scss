@@ -79,11 +79,15 @@
   min-height: 0;
   overflow: auto;
   padding: 12px 18px 18px;
-  background: #fbfcfd;
+  background: #fff;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
   line-height: 1.45;
   overscroll-behavior: contain;
+}
+
+.item-raw-data-body .item-raw-data-json {
+  background: transparent;
 }
 
 @media (max-width: 600px) {

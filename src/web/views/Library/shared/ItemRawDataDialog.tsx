@@ -8,6 +8,11 @@ import 'react-json-view-lite/dist/index.css'
 
 import './ItemRawDataDialog.scss'
 
+const RAW_DATA_VIEW_STYLES = {
+  ...defaultStyles,
+  container: `${defaultStyles.container} item-raw-data-json`,
+}
+
 export default function ItemRawDataDialog({
   item,
   on_close,
@@ -78,7 +83,7 @@ export default function ItemRawDataDialog({
         <div className="item-raw-data-body">
           <JsonView
             data={raw_data}
-            style={defaultStyles}
+            style={RAW_DATA_VIEW_STYLES}
             shouldExpandNode={collapseAllNested}
             clickToExpandNode
             aria-label={`${item.title} 的原始数据`}
