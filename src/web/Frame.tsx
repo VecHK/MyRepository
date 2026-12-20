@@ -922,14 +922,17 @@ function FrameContent({
         return
       }
       const target = event.target
-      let at_top = false
+      let near_top = false
       if (target === document) {
-        at_top = window.scrollY <= 240
+        near_top = window.scrollY <= window.innerHeight * 2
       } else if (target instanceof HTMLElement) {
-        at_top = target.scrollTop <= 240
+        // Start loading before the user reaches the very top, using the
+        // scroll container's own viewport height rather than a fixed pixel
+        // threshold.
+        near_top = target.scrollTop <= target.offsetHeight * 2
           && target.querySelector('.library-view') !== null
       }
-      if (!at_top) {
+      if (!near_top) {
         return
       }
       if (loading_ref.current || loading_older_ref.current) {
