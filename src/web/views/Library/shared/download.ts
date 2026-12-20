@@ -14,7 +14,7 @@ const OBJECT_URL_REVOKE_DELAY_MS = 1000
 export type DownloadLabel = '下载' | '下载为tar'
 
 export const TAR_DOWNLOAD_CONCURRENCY_TICKS = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23] as const
-export const DEFAULT_TAR_DOWNLOAD_CONCURRENCY = 5
+export const DEFAULT_TAR_DOWNLOAD_CONCURRENCY = 1
 
 export type TarDownloadPhase = 'collecting' | 'downloading' | 'packing' | 'done'
 
