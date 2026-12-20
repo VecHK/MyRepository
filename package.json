@@ -1,6 +1,6 @@
 {
   "name": "repository",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "clean": "node --loader ts-node/esm ./src/server/commands/clean.ts",
