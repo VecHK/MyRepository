@@ -138,6 +138,9 @@ export default function ItemRenamePopover({
     <form
       ref={popover_ref}
       className="item-rename-popover"
+      role="dialog"
+      aria-modal="true"
+      aria-label="重新命名"
       style={style}
       onSubmit={event => {
         event.preventDefault()

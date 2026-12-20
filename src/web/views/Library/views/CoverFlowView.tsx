@@ -374,7 +374,7 @@ export default function CoverFlowView({
             on_mark_readed={() => actions.onMarkReaded(active_item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
             on_view_raw_data={() => actions.onViewRawData(active_item)}
-            on_delete={() => actions.onDelete(active_item)}
+            on_delete={(point, message) => actions.onDelete(active_item, point, message)}
           />
           {coverflow_tag_editor !== null && (
             <div className="coverflow-tag-editor-slot">

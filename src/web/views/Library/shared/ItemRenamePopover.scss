@@ -79,3 +79,17 @@
   outline: 2px solid #0b57d0;
   outline-offset: 1px;
 }
+
+.item-delete-popover {
+  align-items: flex-start;
+}
+
+.item-delete-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  color: #333;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

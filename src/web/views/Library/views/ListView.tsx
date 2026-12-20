@@ -138,7 +138,7 @@ function ListBook({
             on_mark_readed={() => actions.onMarkReaded(item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(item)}
             on_view_raw_data={() => actions.onViewRawData(item)}
-            on_delete={() => actions.onDelete(item)}
+            on_delete={(point, message) => actions.onDelete(item, point, message)}
             on_close={actions.onCloseMenu}
           />
         )

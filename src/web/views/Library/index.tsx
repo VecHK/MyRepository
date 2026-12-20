@@ -11,6 +11,7 @@ import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import ItemRawDataDialog from './shared/ItemRawDataDialog'
 import ItemRenamePopover from './shared/ItemRenamePopover'
+import ItemDeleteConfirmPopover from './shared/ItemDeleteConfirmPopover'
 import './index.scss'
 
 export default function Library({
@@ -70,6 +71,11 @@ export default function Library({
     item: Item
     point: MenuPoint
   } | null>(null)
+  const [delete_state, setDeleteState] = useState<{
+    item: Item
+    point: MenuPoint
+    message: string
+  } | null>(null)
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
@@ -120,9 +126,9 @@ export default function Library({
       setMenuState(null)
       setRawDataItem(item)
     },
-    onDelete: (item: Item) => {
+    onDelete: (item: Item, point: MenuPoint, message: string) => {
       setMenuState(null)
-      onDeleteItem(item)
+      setDeleteState({ item, point, message })
     },
     onOpenRelatedItems,
     onOpenGalleryItems,
@@ -166,6 +172,20 @@ export default function Library({
         <ItemRawDataDialog
           item={raw_data_item}
           on_close={() => setRawDataItem(null)}
+        />
+      )}
+      {delete_state !== null && (
+        <ItemDeleteConfirmPopover
+          point={delete_state.point}
+          message={delete_state.message}
+          on_cancel={() => setDeleteState(null)}
+          on_confirm={() => {
+            const target = delete_state.item
+            setDeleteState(null)
+            void Promise.resolve(onDeleteItem(target)).catch(error => {
+              console.error('删除失败', error)
+            })
+          }}
         />
       )}
       {rename_state !== null && (

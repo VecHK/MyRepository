@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -68,7 +69,7 @@ export default function ItemMenu({
   on_mark_readed: () => void
   on_rebuild_thumb: () => void
   on_view_raw_data: () => void
-  on_delete: () => void
+  on_delete: (point: MenuPoint, message: string) => void
   on_close?: () => void
   variant?: 'popup' | 'sidebar'
 }) {
@@ -310,6 +311,21 @@ export default function ItemMenu({
 
   const format_date = variant === 'sidebar' ? formatItemDateTime : formatItemDate
 
+  function get_action_click_point(event: ReactMouseEvent<HTMLButtonElement>): MenuPoint {
+    if (event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)) {
+      return { x: event.clientX, y: event.clientY }
+    }
+    const last_pointer_point = last_pointer_point_ref.current
+    if (last_pointer_point !== null) {
+      return last_pointer_point
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    }
+  }
+
   const dates_content = dates === undefined
     ? null
     : (
@@ -383,21 +399,9 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         onClick={event => {
+          const point = get_action_click_point(event)
           on_close?.()
-          const last_pointer_point = last_pointer_point_ref.current
-          if (event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)) {
-            on_rename({ x: event.clientX, y: event.clientY })
-            return
-          }
-          if (last_pointer_point !== null) {
-            on_rename(last_pointer_point)
-            return
-          }
-          const rect = event.currentTarget.getBoundingClientRect()
-          on_rename({
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2,
-          })
+          on_rename(point)
         }}
       >重新命名…</button>
       <button
@@ -446,15 +450,13 @@ export default function ItemMenu({
         type="button"
         role="menuitem"
         className="library-item-menu-delete"
-        onClick={() => {
+        onClick={event => {
           const message = has_children
             ? '这是一个含有子项目的item，删除会删掉所有的子项目，你确定吗？'
             : `确定删除「${item_title}」吗？`
-          if (!window.confirm(message)) {
-            return
-          }
+          const point = get_action_click_point(event)
           on_close?.()
-          on_delete()
+          on_delete(point, message)
         }}
       >删除</button>
       </div>
