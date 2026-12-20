@@ -73,7 +73,6 @@ function ListBook({
     on_toggle_select: actions.onToggleSelect,
     on_open_context_menu: point => actions.onOpenMenu(item.id, point),
     item_drag_enabled,
-    drag_source_allowed: item.parent === null,
     on_drag_start: event => set_item_drag_data(event.dataTransfer, item),
   })
 

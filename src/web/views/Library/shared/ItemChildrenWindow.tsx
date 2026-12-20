@@ -190,7 +190,7 @@ export default function ItemChildrenWindow({
         item_id: child_id,
       })
       if (dragged_item.parent !== null) {
-        setNotice({ kind: 'error', text: '这个 Item 已有父Item，不能添加' })
+        setNotice({ kind: 'error', text: '不能接收此Item，因为它有父项' })
         return
       }
       if (original.includes(child_id)) {
