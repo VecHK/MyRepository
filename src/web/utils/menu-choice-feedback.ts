@@ -19,7 +19,7 @@ const MENU_CHOICE_SELECTOR = [
 ].join(', ')
 
 const FLASH_GRADIENT = 'linear-gradient(to bottom, hsl(209, 66%, 68%), hsl(220, 55%, 58%))'
-const FLASH_BOX_SHADOW = 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.14)'
+const FLASH_BOX_SHADOW = 'inset 0 1px 0px #5277c3, inset 0 2px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.14)'
 const CLEAR_BACKGROUND = 'rgba(0, 0, 0, 0)'
 
 /**
