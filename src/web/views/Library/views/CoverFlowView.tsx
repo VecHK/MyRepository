@@ -53,6 +53,7 @@ export default function CoverFlowView({
   const [strip_metrics, setStripMetrics] = useState({
     client_width: 0,
     padding_start: 0,
+    padding_end: 0,
   })
   const COVERFLOW_ITEM_WIDTH = 76
   const COVERFLOW_ITEM_GAP = 10
@@ -64,14 +65,25 @@ export default function CoverFlowView({
       if (strip === null) {
         return
       }
-      const style = window.getComputedStyle(strip)
+      const stage_rect = stage_ref.current?.getBoundingClientRect()
+      const strip_rect = strip.getBoundingClientRect()
+      if (stage_rect === undefined) {
+        return
+      }
+      const visible_center = (
+        (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
+      )
       const next = {
         client_width: strip.clientWidth,
-        padding_start: Number.parseFloat(style.paddingLeft) || 0,
+        // Add enough leading/trailing scroll space that the first and last
+        // items can also be centered, not just items in the middle.
+        padding_start: Math.max(0, visible_center - COVERFLOW_ITEM_WIDTH / 2),
+        padding_end: Math.max(0, strip.clientWidth - visible_center - COVERFLOW_ITEM_WIDTH / 2),
       }
       setStripMetrics(current => (
         current.client_width === next.client_width
         && current.padding_start === next.padding_start
+        && current.padding_end === next.padding_end
           ? current
           : next
       ))
@@ -269,6 +281,10 @@ export default function CoverFlowView({
           className="coverflow-strip"
           role="group"
           aria-label="项目缩略条"
+          style={{
+            paddingLeft: strip_metrics.padding_start,
+            paddingRight: strip_metrics.padding_end,
+          }}
           onScroll={on_strip_scroll}
         >
           <div
