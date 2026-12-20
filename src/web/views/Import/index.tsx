@@ -57,7 +57,7 @@ type LocalUploadNode = {
   source: ImportDropSource
   x: number
   y: number
-  status: 'uploading' | 'error'
+  status: 'uploading' | 'error' | 'absorbing'
   progress: ImportUploadProgress | null
   error: string | null
   upload_option: ImportUploadOption | null
@@ -140,16 +140,78 @@ function LocalUploadNodeView({
   node,
   on_retry,
   on_remove,
+  on_absorb_finished,
 }: {
   node: LocalUploadNode
   on_retry: () => void
   on_remove: () => void
+  on_absorb_finished: () => void
 }) {
   const preview_url = use_object_url(preview_file_for_source(node.source))
   const is_folder = node.source.kind === 'folder'
+  const article_ref = useRef<HTMLElement>(null)
+  const on_absorb_finished_ref = useRef(on_absorb_finished)
+  on_absorb_finished_ref.current = on_absorb_finished
+
+  useEffect(() => {
+    if (node.status !== 'absorbing') {
+      return
+    }
+    const article = article_ref.current
+    const option = node.upload_option
+    if (article === null || option === null) {
+      on_absorb_finished_ref.current()
+      return
+    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      on_absorb_finished_ref.current()
+      return
+    }
+    const option_card = document.querySelector<HTMLElement>(
+      `.import-option-node[data-import-option-id="${option.id}"] .import-option-node-card`,
+    )
+    if (option_card === null) {
+      on_absorb_finished_ref.current()
+      return
+    }
+
+    const from = article.getBoundingClientRect()
+    const to = option_card.getBoundingClientRect()
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2)
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2)
+    const animation = article.animate([
+      { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
+      {
+        transform: `translate(${dx * 0.55}px, ${dy * 0.55}px) scale(0.68)`,
+        opacity: 0.55,
+        offset: 0.55,
+      },
+      {
+        transform: `translate(${dx}px, ${dy}px) scale(0.1)`,
+        opacity: 0,
+      },
+    ], {
+      duration: 420,
+      easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+      fill: 'forwards',
+    })
+    let cancelled = false
+    animation.finished.then(() => {
+      if (!cancelled) {
+        on_absorb_finished_ref.current()
+      }
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+      animation.cancel()
+    }
+  }, [node.status, node.upload_option])
+
+  const is_absorbing = node.status === 'absorbing'
   return (
     <article
-      className={`import-node import-node-${node.source.kind}`}
+      ref={article_ref}
+      className={`import-node import-upload-node import-node-${node.source.kind}${is_absorbing ? ' is-absorbing' : ''}`}
       style={{ left: node.x, top: node.y, width: NODE_WIDTH_PX }}
     >
       <div className="import-node-card">
@@ -166,7 +228,9 @@ function LocalUploadNodeView({
           {is_folder ? `文件夹 · ${node.source.files.length} 个文件` : '单个文件'}
         </div>
       </div>
-      <div className={`import-node-status${node.status === 'error' ? ' is-error' : ''}`}>
+      <div
+        className={`import-node-status${node.status === 'error' ? ' is-error' : ''}${is_absorbing ? ' is-success' : ''}`}
+      >
         {node.status === 'uploading'
           ? (
             <>
@@ -181,6 +245,13 @@ function LocalUploadNodeView({
               )}
             </>
           )
+          : is_absorbing
+            ? (
+              <>
+                <strong>上传完成</strong>
+                <span>正在添加到上传选项…</span>
+              </>
+            )
           : (
             <>
               <strong>上传失败</strong>
@@ -723,9 +794,11 @@ function ImportOptionsPanel({
 
 export default function ImportView({
   pending_drop,
+  dragging_option_id,
   on_pending_drop_consumed,
 }: {
   pending_drop: ImportDropPayload | null
+  dragging_option_id: ItemID | null
   on_pending_drop_consumed: () => void
 }) {
   const [local_nodes, setLocalNodes] = useState<LocalUploadNode[]>([])
@@ -855,14 +928,21 @@ export default function ImportView({
             ? current
             : [...current, entry]
         ))
+        setLocalNodes(current => current.filter(item => item.id !== node.id))
       } else {
         await upload_import_source(node.source, {
           file_tags,
           top_level_tags: root_tags,
         }, on_progress)
-        setDropNotice(`已通过上传选项「${option.name}」上传`)
+        setLocalNodes(current => current.map(item => item.id === node.id
+          ? {
+              ...item,
+              status: 'absorbing',
+              progress: null,
+              error: null,
+            }
+          : item))
       }
-      setLocalNodes(current => current.filter(item => item.id !== node.id))
     } catch (upload_error) {
       console.error('导入上传失败', upload_error)
       setLocalNodes(current => current.map(item => item.id === node.id
@@ -1140,12 +1220,39 @@ export default function ImportView({
     const rect = board.getBoundingClientRect()
     const max_x = Math.max(NODE_EDGE_PADDING_PX, board.clientWidth - NODE_WIDTH_PX - NODE_EDGE_PADDING_PX)
     const max_y = Math.max(NODE_EDGE_PADDING_PX, board.clientHeight - 150)
-    const anchor_x = clamp(pending_drop.point.x - rect.left, NODE_EDGE_PADDING_PX, max_x)
-    const anchor_y = clamp(pending_drop.point.y - rect.top, NODE_EDGE_PADDING_PX, max_y)
+    let anchor_x = clamp(pending_drop.point.x - rect.left, NODE_EDGE_PADDING_PX, max_x)
+    let anchor_y = clamp(pending_drop.point.y - rect.top, NODE_EDGE_PADDING_PX, max_y)
+    if (target_option !== null && option_id !== null) {
+      const option_element = board.querySelector<HTMLElement>(
+        `[data-import-option-id="${option_id}"]`,
+      )
+      if (option_element !== null) {
+        const option_rect = option_element.getBoundingClientRect()
+        const option_left = option_rect.left - rect.left
+        const option_right = option_rect.right - rect.left
+        const option_top = option_rect.top - rect.top
+        const option_bottom = option_rect.bottom - rect.top
+        const side_gap = 20
+        if (option_right + side_gap <= max_x) {
+          anchor_x = option_right + side_gap
+          anchor_y = option_top
+        } else if (option_left - side_gap - NODE_WIDTH_PX >= NODE_EDGE_PADDING_PX) {
+          anchor_x = option_left - side_gap - NODE_WIDTH_PX
+          anchor_y = option_top
+        } else {
+          anchor_x = clamp(option_left, NODE_EDGE_PADDING_PX, max_x)
+          anchor_y = clamp(option_bottom + side_gap, NODE_EDGE_PADDING_PX, max_y)
+        }
+      }
+    }
     const new_nodes: LocalUploadNode[] = pending_drop.sources.map((source, index) => ({
       id: create_node_id(),
       source,
-      x: clamp(anchor_x + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_x),
+      x: clamp(
+        anchor_x + (target_option === null ? index * DROP_CASCADE_PX : 0),
+        NODE_EDGE_PADDING_PX,
+        max_x,
+      ),
       y: clamp(anchor_y + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_y),
       status: 'uploading',
       progress: { done: 0, total: source.files.length },
@@ -1181,7 +1288,7 @@ export default function ImportView({
           <div className="import-top-bar-main">
             <h1 className="import-title">导入</h1>
             <p className="import-description">
-              拖到空白处直接上传；拖到上传选项上执行上传选项。
+              拖入文件或复制文件后粘贴；拖到上传选项上执行上传选项。
             </p>
           </div>
           <button type="button" className="import-options-open" onClick={() => setOptionsOpen(true)}>
@@ -1238,6 +1345,7 @@ export default function ImportView({
                 node={node}
                 on_retry={() => { void start_upload(node, node.upload_option) }}
                 on_remove={() => remove_local_node(node.id)}
+                on_absorb_finished={() => remove_local_node(node.id)}
               />
             ))}
             {options.map((option, index) => {
@@ -1245,13 +1353,20 @@ export default function ImportView({
               const dragging = drag_view?.kind === 'option' && drag_view.id === option.id
               const x = dragging ? drag_view.x : base_position.x
               const y = dragging ? drag_view.y : base_position.y
+              const absorbing = local_nodes.some(node => (
+                node.status === 'absorbing' && node.upload_option?.id === option.id
+              ))
               return (
                 <UploadOptionNodeView
                   key={option.id}
                   option={option}
                   x={x}
                   y={y}
-                  is_hovered={drag_view?.hovered_option_id === option.id}
+                  is_hovered={
+                    drag_view?.hovered_option_id === option.id
+                    || dragging_option_id === option.id
+                    || absorbing
+                  }
                   is_dragging={dragging}
                   on_pointer_down={event => begin_node_drag(event, 'option', option.id, base_position)}
                   on_pointer_move={move_node_drag}

@@ -59,7 +59,13 @@ import TagManagerView from './views/TagManager'
 import { buildTagManagerFilterGroups } from './views/TagManager/filter'
 import BulkTransformView from './views/BulkTransform'
 import ImportView from './views/Import'
-import { collect_import_drop, type ImportDropPayload } from './views/Import/import-drop'
+import {
+  collect_import_drop,
+  collect_import_image_drag,
+  get_import_drag_kind,
+  has_import_clipboard_file,
+  type ImportDropPayload,
+} from './views/Import/import-drop'
 import {
   buildBasePath,
   buildGalleryItemsPath,
@@ -770,42 +776,113 @@ function FrameContent({
   const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
   const [home_refresh_key, setHomeRefreshKey] = useState(0)
   const [pending_import_drop, setPendingImportDrop] = useState<ImportDropPayload | null>(null)
+  const [import_drag_option_id, setImportDragOptionId] = useState<ItemID | null>(null)
+  const paste_sequence_ref = useRef(0)
 
   useEffect(() => {
-    function has_files(data_transfer: DataTransfer | null) {
-      return data_transfer !== null
-        && Array.from(data_transfer.types).includes('Files')
-    }
-    function prevent_default(event: DragEvent) {
-      if (has_files(event.dataTransfer)) {
-        event.preventDefault()
-        event.stopPropagation()
-        if (event.dataTransfer !== null) {
-          event.dataTransfer.dropEffect = 'copy'
+    const internal_drag_transfers = new WeakSet<DataTransfer>()
+    const PASTE_POSITION_STEP_PX = 24
+    let drag_hover_clear_timer: number | null = null
+
+    function is_editable_paste_target(target: EventTarget | null) {
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable) {
+          return true
+        }
+        if (target.closest('input, textarea, select') !== null) {
+          return true
         }
       }
+      const active = document.activeElement
+      return active instanceof HTMLElement && (
+        active.isContentEditable
+        || active.closest('input, textarea, select') !== null
+      )
     }
-    function handle_drop(event: DragEvent) {
-      if (event.dataTransfer === null || !has_files(event.dataTransfer)) {
-        return
+
+    function drag_kind_for(data_transfer: DataTransfer | null) {
+      if (data_transfer === null || internal_drag_transfers.has(data_transfer)) {
+        return null
       }
-      event.preventDefault()
-      event.stopPropagation()
+      return get_import_drag_kind(data_transfer)
+    }
+
+    function option_id_from_drag_event(event: DragEvent): ItemID | null {
       const option_target = event.target instanceof Element
         ? event.target.closest<HTMLElement>('[data-import-option-id]')
         : null
       const option_id_text = option_target?.dataset.importOptionId
-      const option_id_number = option_id_text === undefined
-        ? null
-        : Number(option_id_text)
-      const dropped = collect_import_drop(event.dataTransfer, {
-        x: event.clientX,
-        y: event.clientY,
-      }, option_id_number !== null
-        && Number.isSafeInteger(option_id_number)
-        && option_id_number > 0
-        ? option_id_number as ItemID
-        : null)
+      if (option_id_text === undefined) {
+        return null
+      }
+      const option_id = Number(option_id_text)
+      return Number.isSafeInteger(option_id) && option_id > 0
+        ? option_id as ItemID
+        : null
+    }
+
+    function clear_drag_hover_timer() {
+      if (drag_hover_clear_timer !== null) {
+        window.clearTimeout(drag_hover_clear_timer)
+        drag_hover_clear_timer = null
+      }
+    }
+
+    function handle_drag_start(event: DragEvent) {
+      if (event.dataTransfer !== null) {
+        internal_drag_transfers.add(event.dataTransfer)
+      }
+    }
+
+    function prevent_default(event: DragEvent) {
+      if (drag_kind_for(event.dataTransfer) === null) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.dataTransfer !== null) {
+        event.dataTransfer.dropEffect = 'copy'
+      }
+      clear_drag_hover_timer()
+      if (active_query.kind === 'import') {
+        const option_id = option_id_from_drag_event(event)
+        setImportDragOptionId(current => current === option_id ? current : option_id)
+        if (option_id !== null) {
+          // Some platforms do not deliver dragleave when a drag is canceled.
+          drag_hover_clear_timer = window.setTimeout(() => {
+            drag_hover_clear_timer = null
+            setImportDragOptionId(null)
+          }, 800)
+        }
+      }
+    }
+
+    function handle_drag_leave(event: DragEvent) {
+      if (event.relatedTarget === null) {
+        clear_drag_hover_timer()
+        setImportDragOptionId(null)
+      }
+    }
+
+    function handle_drop(event: DragEvent) {
+      clear_drag_hover_timer()
+      setImportDragOptionId(null)
+      if (event.dataTransfer === null) {
+        return
+      }
+      const drag_kind = drag_kind_for(event.dataTransfer)
+      if (drag_kind === null) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      const option_id = option_id_from_drag_event(event)
+      const point = { x: event.clientX, y: event.clientY }
+      const dropped = drag_kind === 'files'
+        ? collect_import_drop(event.dataTransfer, point, option_id)
+        : Promise.resolve(
+            collect_import_image_drag(event.dataTransfer, point, option_id),
+          )
       if (active_query.kind !== 'import') {
         flushViewSave()
         navigate('/import')
@@ -817,13 +894,49 @@ function FrameContent({
         window.alert('读取拖入文件失败')
       })
     }
+
+    function handle_paste(event: ClipboardEvent) {
+      if (event.clipboardData === null || is_editable_paste_target(event.target)) {
+        return
+      }
+      if (!has_import_clipboard_file(event.clipboardData)) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      const offset = (paste_sequence_ref.current % 8) * PASTE_POSITION_STEP_PX
+      paste_sequence_ref.current += 1
+      const point = {
+        x: window.innerWidth / 2 + offset,
+        y: window.innerHeight / 2 + offset,
+      }
+      const pasted = collect_import_drop(event.clipboardData, point)
+      if (active_query.kind !== 'import') {
+        flushViewSave()
+        navigate('/import')
+      }
+      pasted.then(payload => {
+        setPendingImportDrop(payload)
+      }).catch(error => {
+        console.error('读取粘贴文件失败', error)
+        window.alert('读取粘贴文件失败')
+      })
+    }
+
+    window.addEventListener('dragstart', handle_drag_start, true)
     window.addEventListener('dragenter', prevent_default, true)
     window.addEventListener('dragover', prevent_default, true)
+    window.addEventListener('dragleave', handle_drag_leave, true)
     window.addEventListener('drop', handle_drop, true)
+    window.addEventListener('paste', handle_paste, true)
     return () => {
+      clear_drag_hover_timer()
+      window.removeEventListener('dragstart', handle_drag_start, true)
       window.removeEventListener('dragenter', prevent_default, true)
       window.removeEventListener('dragover', prevent_default, true)
+      window.removeEventListener('dragleave', handle_drag_leave, true)
       window.removeEventListener('drop', handle_drop, true)
+      window.removeEventListener('paste', handle_paste, true)
     }
   }, [active_query.kind, flushViewSave, navigate])
 
@@ -1339,6 +1452,7 @@ function FrameContent({
                 ? (
                   <ImportView
                     pending_drop={pending_import_drop}
+                    dragging_option_id={import_drag_option_id}
                     on_pending_drop_consumed={() => setPendingImportDrop(null)}
                   />
                 )

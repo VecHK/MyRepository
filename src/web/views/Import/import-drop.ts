@@ -100,9 +100,13 @@ export async function collect_import_drop(
     .filter(item => item.kind === 'file')
   const entries: FileSystemEntry[] = []
   for (const item of entry_items) {
-    const entry = (item as EntryItem).webkitGetAsEntry?.()
-    if (entry !== null && entry !== undefined) {
-      entries.push(entry)
+    try {
+      const entry = (item as EntryItem).webkitGetAsEntry?.()
+      if (entry !== null && entry !== undefined) {
+        entries.push(entry)
+      }
+    } catch (entry_error) {
+      console.warn('读取拖入文件条目失败，将回退到 FileList', entry_error)
     }
   }
 
@@ -126,6 +130,61 @@ export async function collect_import_drop(
     option_id,
     sources: sources.filter((source): source is ImportDropSource => source !== null),
   }
+}
+
+function is_image_file_item(item: DataTransferItem): boolean {
+  return item.kind === 'file' && item.type.trim().toLowerCase().startsWith('image/')
+}
+
+export type ImportDragKind = 'files' | 'images'
+
+export function get_import_drag_kind(data_transfer: DataTransfer): ImportDragKind | null {
+  if (Array.from(data_transfer.types ?? []).includes('Files')) {
+    return 'files'
+  }
+  if (Array.from(data_transfer.items ?? []).some(is_image_file_item)) {
+    return 'images'
+  }
+  if (Array.from(data_transfer.files ?? []).some(file => (
+    file.type.trim().toLowerCase().startsWith('image/')
+  ))) {
+    return 'images'
+  }
+  return null
+}
+
+export function collect_import_image_drag(
+  data_transfer: DataTransfer,
+  point: { x: number; y: number },
+  option_id: ItemID | null = null,
+): ImportDropPayload {
+  const image_items = Array.from(data_transfer.items ?? []).filter(is_image_file_item)
+  let files: File[] = []
+  if (image_items.length > 0) {
+    files = image_items
+      .map(item => item.getAsFile())
+      .filter((file): file is File => file !== null)
+  } else {
+    files = Array.from(data_transfer.files ?? []).filter(file => (
+      file.type.trim().toLowerCase().startsWith('image/')
+    ))
+  }
+  return {
+    point,
+    option_id,
+    sources: files.map(file => ({
+      kind: 'file',
+      name: file.name,
+      files: [{ file, relative_path: file.name }],
+    })),
+  }
+}
+
+export function has_import_clipboard_file(data_transfer: DataTransfer): boolean {
+  if (Array.from(data_transfer.files ?? []).length > 0) {
+    return true
+  }
+  return Array.from(data_transfer.items ?? []).some(item => item.kind === 'file')
 }
 
 export function is_image_file(file: File): boolean {

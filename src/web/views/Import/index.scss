@@ -135,6 +135,10 @@
   user-select: none;
 }
 
+.import-node.import-upload-node {
+  z-index: 3;
+}
+
 .import-node-card {
   box-sizing: border-box;
   overflow: hidden;
@@ -296,6 +300,24 @@
 
 .import-node-status.is-error strong {
   color: #a43f37;
+}
+
+.import-node-status.is-success {
+  border-color: #bddcca;
+  background: #f1faf5;
+}
+
+.import-node-status.is-success strong {
+  color: #2e7350;
+}
+
+.import-node.is-absorbing {
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.import-node.is-absorbing .import-node-card {
+  cursor: default;
 }
 
 .import-node-status-actions {
