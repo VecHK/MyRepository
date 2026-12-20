@@ -8,25 +8,17 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item } from 'server/core/Item'
 import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
 import TabularNumber from 'web/components/TabularNumber'
 import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import useMeasure from 'web/hooks/useMeasure'
 
-import type { MenuPoint } from '../types'
-import {
-  DEFAULT_TAR_DOWNLOAD_CONCURRENCY,
-  TAR_DOWNLOAD_CONCURRENCY_TICKS,
-  start_download_item_as_tar,
-  type TarDownloadProgress,
-  type TarDownloadTask,
-} from './download'
+import { TAR_DOWNLOAD_CONCURRENCY_TICKS } from './download'
+import type { TarDownloadSession } from './tar-download-store'
 import { computePopoverPosition } from './menu-position'
 import './TarDownloadPopover.scss'
 
 const PROGRESS_HEIGHT_PX = 24
-const COMPLETE_CLOSE_DELAY_MS = 900
 const DRAG_VIEWPORT_MARGIN_PX = 8
 const DRAG_BODY_CLASS = 'is-tar-download-dragging'
 
@@ -51,26 +43,16 @@ function clamp_popover_position(
 }
 
 export default function TarDownloadPopover({
-  item,
-  point,
-  on_close,
+  session,
+  on_cancel,
+  on_concurrency_change,
 }: {
-  item: Item
-  point: MenuPoint
-  on_close: () => void
+  session: TarDownloadSession
+  on_cancel: () => void
+  on_concurrency_change: (concurrency: number) => void
 }) {
+  const { point, progress, concurrency, status } = session
   const popover_ref = useRef<HTMLDivElement>(null)
-  const task_ref = useRef<TarDownloadTask | null>(null)
-  const cancelled_ref = useRef(false)
-  const completion_timer_ref = useRef<number | null>(null)
-  const [concurrency, setConcurrency] = useState<number>(DEFAULT_TAR_DOWNLOAD_CONCURRENCY)
-  const [progress, setProgress] = useState<TarDownloadProgress>({
-    phase: 'collecting',
-    completed: 0,
-    total: 0,
-  })
-  const [status, setStatus] = useState<'running' | 'done' | 'error'>('running')
-  const [error_message, setErrorMessage] = useState<string | null>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const [slider_slot_ref, slider_slot_dimensions] = useMeasure()
   const drag_ref = useRef<{
@@ -84,69 +66,16 @@ export default function TarDownloadPopover({
   const [is_dragging, setIsDragging] = useState(false)
 
   useEffect(() => {
-    let active = true
-    cancelled_ref.current = false
-    const task = start_download_item_as_tar(item, {
-      concurrency,
-      on_progress: setProgress,
-    })
-    task_ref.current = task
-    if (task === null) {
-      setStatus('error')
-      setErrorMessage('这个 item 正在下载')
-      return
-    }
-    void task.promise.then(
-      () => {
-        if (!active || cancelled_ref.current) {
-          return
-        }
-        setProgress(previous => ({ ...previous, phase: 'done' }))
-        setStatus('done')
-        completion_timer_ref.current = window.setTimeout(() => {
-          if (active) {
-            on_close()
-          }
-        }, COMPLETE_CLOSE_DELAY_MS)
-      },
-      error => {
-        if (!active || cancelled_ref.current) {
-          return
-        }
-        console.error('下载 tar 失败', error)
-        setStatus('error')
-        setErrorMessage(error instanceof Error ? error.message : '下载失败')
-      },
-    )
-    return () => {
-      active = false
-      cancelled_ref.current = true
-      task_ref.current = null
-      task?.cancel()
-      if (completion_timer_ref.current !== null) {
-        window.clearTimeout(completion_timer_ref.current)
-        completion_timer_ref.current = null
-      }
-    }
-    // Only start one task per popover; changing the slider updates it separately.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item])
-
-  useEffect(() => {
-    task_ref.current?.set_concurrency(concurrency)
-  }, [concurrency])
-
-  useEffect(() => {
     function on_key_down(event: KeyboardEvent) {
       if (event.key !== 'Escape' || status !== 'running') {
         return
       }
       event.preventDefault()
-      cancel_download()
+      on_cancel()
     }
     window.addEventListener('keydown', on_key_down)
     return () => window.removeEventListener('keydown', on_key_down)
-  }, [status])
+  }, [status, on_cancel])
 
   useLayoutEffect(() => {
     const popover = popover_ref.current
@@ -201,7 +130,7 @@ export default function TarDownloadPopover({
       window.removeEventListener('resize', update_position)
       window.removeEventListener('scroll', update_position, true)
     }
-  }, [point.x, point.y])
+  }, [point.x, point.y, slider_slot_dimensions.width, slider_slot_dimensions.height])
 
   useEffect(() => {
     if (!is_dragging) {
@@ -283,12 +212,6 @@ export default function TarDownloadPopover({
     }
   }
 
-  function cancel_download() {
-    cancelled_ref.current = true
-    task_ref.current?.cancel()
-    on_close()
-  }
-
   let percent = 0
   if (status === 'done' || progress.phase === 'done') {
     percent = 100
@@ -300,21 +223,6 @@ export default function TarDownloadPopover({
       Math.floor((progress.completed / progress.total) * 100),
     )
   }
-
-  let status_text = '正在收集文件…'
-  if (status === 'done') {
-    status_text = '下载完成'
-  } else if (status === 'error') {
-    status_text = error_message ?? '下载失败'
-  } else if (progress.phase === 'downloading') {
-    status_text = '正在下载'
-  } else if (progress.phase === 'packing') {
-    status_text = '正在生成 tar…'
-  }
-
-  const show_count = status === 'running'
-    && progress.phase === 'downloading'
-    && progress.total > 0
 
   const style: CSSProperties = position === null
     ? { visibility: 'hidden' }
@@ -347,7 +255,7 @@ export default function TarDownloadPopover({
           className="item-tar-download-cancel"
           aria-label={status === 'running' ? '取消下载' : '关闭下载浮层'}
           title={status === 'running' ? '取消下载' : '关闭'}
-          onClick={cancel_download}
+          onClick={on_cancel}
         >
           <span className="item-tar-download-cancel-x" aria-hidden="true">×</span>
         </button>
@@ -379,7 +287,7 @@ export default function TarDownloadPopover({
             <TicksSlider
               ticks={TAR_DOWNLOAD_CONCURRENCY_TICKS}
               value={concurrency}
-              onChange={setConcurrency}
+              onChange={on_concurrency_change}
               disabled={status !== 'running'}
               ariaLabel="下载并发"
               trackWidth={Math.floor(slider_slot_dimensions.width)}
