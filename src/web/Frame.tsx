@@ -129,6 +129,7 @@ type ItemsViewProps = {
   onReachEnd(): void
   restore_anchor?: ListingAnchor | null
   on_anchor_restored?: () => void
+  is_loading_before?: boolean
 }
 
 function MainView({
@@ -149,6 +150,7 @@ function MainView({
   onReachEnd,
   restore_anchor,
   on_anchor_restored,
+  is_loading_before = false,
   topbar,
   loading,
   library_view_controls,
@@ -282,6 +284,7 @@ function MainView({
               onReachEnd={onReachEnd}
               restore_anchor={restore_anchor}
               on_anchor_restored={on_anchor_restored}
+              is_loading_before={is_loading_before}
               onPrepareItemMenu={prepare_item_menu}
             />
           </div>
@@ -621,6 +624,7 @@ function FrameContent({
   const [items, setItems] = useState<Item[]>([])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)
+  const [is_loading_before, setLoadingBefore] = useState(false)
   const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
   const loading_ref = useRef(false)
   const loading_older_ref = useRef(false)
@@ -773,6 +777,7 @@ function FrameContent({
     listing_request_id_ref.current += 1
     loading_ref.current = false
     loading_older_ref.current = false
+    setLoadingBefore(false)
     setAppending(false)
     setPendingAnchorRestore(null)
   }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
@@ -825,6 +830,7 @@ function FrameContent({
         if (request_id !== listing_request_id_ref.current) {
           return
         }
+        setHasMoreAfter(new_raw_items.length === limit)
         setItems((prev_items) => {
           setTimeout(() => {
             loading_ref.current = false
@@ -853,6 +859,7 @@ function FrameContent({
       return
     }
     loading_older_ref.current = true
+    setLoadingBefore(true)
     const request_id = listing_request_id_ref.current
     const first_item = items[0]
     const first_element = document.querySelector<HTMLElement>(
@@ -880,7 +887,9 @@ function FrameContent({
         }
         return [...previous_raw_items.reverse(), ...current]
       })
-      if (first_offset !== null) {
+      // Grid keeps its own viewport anchor across its off-screen measurement
+      // and placeholder swap. Other views still need the explicit anchor.
+      if (first_offset !== null && library_view_controls.view_id !== 'grid') {
         setPendingAnchorRestore({
           item_id: first_item.id,
           offset: first_offset,
@@ -890,12 +899,14 @@ function FrameContent({
       console.error('加载前面的项目失败', error)
     } finally {
       loading_older_ref.current = false
+      setLoadingBefore(false)
     }
   }, [
     desc,
     filter_groups,
     has_more_before,
     items,
+    library_view_controls.view_id,
     listing_anchor_enabled,
     sort_by,
   ])
@@ -1612,6 +1623,7 @@ function FrameContent({
       onReachEnd={() => scroll_to_bottom_signal.trigger()}
       restore_anchor={pending_anchor_restore}
       on_anchor_restored={() => setPendingAnchorRestore(null)}
+      is_loading_before={is_loading_before}
       onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
       topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}

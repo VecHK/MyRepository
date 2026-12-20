@@ -44,5 +44,6 @@ export type LibraryViewProps = {
   onReachEnd?: () => void
   restore_anchor?: ListingAnchor | null
   on_anchor_restored?: () => void
+  is_loading_before?: boolean
   actions: LibraryItemActions
 }
