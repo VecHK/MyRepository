@@ -1,6 +1,7 @@
 .app {
   --side-bar-width: 264px;
   --top-bar-height: 56px;
+  --screen-edge-gutter: 24px;
 }
 
 .frame {

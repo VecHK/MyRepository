@@ -1,6 +1,6 @@
 .library-view {
   box-sizing: border-box;
-  padding: 0 24px 80px;
+  padding: 0 var(--screen-edge-gutter) 80px;
 }
 
 .library-view--coverflow {
