@@ -63,7 +63,7 @@ export default function ItemMenu({
   on_open: () => void
   on_open_related_items: () => void
   on_toggle_tag: (tag: Tag) => void | Promise<void>
-  on_download: () => void
+  on_download: (point: MenuPoint) => void
   on_rename: (point: MenuPoint) => void
   on_setup_book_texture: () => void
   on_mark_readed: () => void
@@ -388,9 +388,10 @@ export default function ItemMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
+            onClick={event => {
+              const point = get_action_click_point(event)
               on_close?.()
-              on_download()
+              on_download(point)
             }}
           >{download_label}</button>
         )

@@ -12,6 +12,7 @@ import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import ItemRawDataDialog from './shared/ItemRawDataDialog'
 import ItemRenamePopover from './shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from './shared/ItemDeleteConfirmPopover'
+import TarDownloadPopover from './shared/TarDownloadPopover'
 import './index.scss'
 
 export default function Library({
@@ -76,6 +77,12 @@ export default function Library({
     point: MenuPoint
     message: string
   } | null>(null)
+  const [tar_downloads, setTarDownloads] = useState<Array<{
+    key: number
+    item: Item
+    point: MenuPoint
+  }>>([])
+  const tar_download_key_ref = useRef(0)
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
@@ -129,6 +136,16 @@ export default function Library({
     onDelete: (item: Item, point: MenuPoint, message: string) => {
       setMenuState(null)
       setDeleteState({ item, point, message })
+    },
+    onDownloadTar: (item: Item, point: MenuPoint) => {
+      setMenuState(null)
+      const key = tar_download_key_ref.current + 1
+      tar_download_key_ref.current = key
+      setTarDownloads(current => (
+        current.some(download => download.item.id === item.id)
+          ? current
+          : [...current, { key, item, point }]
+      ))
     },
     onOpenRelatedItems,
     onOpenGalleryItems,
@@ -188,6 +205,16 @@ export default function Library({
           }}
         />
       )}
+      {tar_downloads.map(download => (
+        <TarDownloadPopover
+          key={download.key}
+          item={download.item}
+          point={download.point}
+          on_close={() => setTarDownloads(current => (
+            current.filter(current_download => current_download.key !== download.key)
+          ))}
+        />
+      ))}
       {rename_state !== null && (
         <ItemRenamePopover
           item={rename_state.item}

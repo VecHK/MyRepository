@@ -8,7 +8,6 @@ import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
 import { resolveCoverShower } from '../cover-shower/selection'
 import {
-  download_item_as_tar,
   download_single_item,
   get_download_label,
 } from '../shared/download'
@@ -126,9 +125,9 @@ function ListBook({
             has_related_tags={has_related_tags}
             on_open={open_item}
             on_open_related_items={() => actions.onOpenRelatedItems(item)}
-            on_download={() => {
+            on_download={point => {
               if (download_label === '下载为tar') {
-                void download_item_as_tar(item)
+                actions.onDownloadTar(item, point)
               } else {
                 download_single_item(item)
               }

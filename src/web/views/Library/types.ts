@@ -29,6 +29,7 @@ export type LibraryItemActions = {
   onRebuildThumb: (item: Item) => void
   onViewRawData: (item: Item) => void
   onDelete: (item: Item, point: MenuPoint, message: string) => void
+  onDownloadTar: (item: Item, point: MenuPoint) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>

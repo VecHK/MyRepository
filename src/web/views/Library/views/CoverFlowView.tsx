@@ -8,7 +8,6 @@ import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
 import ItemMenu from '../ItemMenu'
 import {
-  download_item_as_tar,
   download_single_item,
   get_download_label,
 } from '../shared/download'
@@ -362,9 +361,9 @@ export default function CoverFlowView({
             has_related_tags={has_related_tags}
             on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
             on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
-            on_download={() => {
+            on_download={point => {
               if (download_label === '下载为tar') {
-                void download_item_as_tar(active_item)
+                actions.onDownloadTar(active_item, point)
               } else {
                 download_single_item(active_item)
               }
