@@ -60,13 +60,29 @@ export default function CoverFlowView({
   const COVERFLOW_OVERSCAN = 8
 
   function get_visible_strip_center(strip: HTMLElement) {
+    const strip_rect = strip.getBoundingClientRect()
+    const stage_rect = strip
+      .closest('.coverflow-view')
+      ?.querySelector('.coverflow-stage')
+      ?.getBoundingClientRect()
     const left_sidebar = document.querySelector<HTMLElement>('.sidebar-float')
     const right_sidebar = sidebar_ref.current
-    const strip_rect = strip.getBoundingClientRect()
-    if (left_sidebar !== null && right_sidebar !== null) {
+    if (
+      left_sidebar !== null
+      && right_sidebar !== null
+      && stage_rect !== undefined
+      && stage_rect !== null
+      && right_sidebar.getBoundingClientRect().left >= stage_rect.right - 1
+    ) {
+      // Two-column CoverFlow: use the midpoint between the two sidebars.
       const left = left_sidebar.getBoundingClientRect().right
       const right = right_sidebar.getBoundingClientRect().left
       return (left + right) / 2 - strip_rect.left
+    }
+    if (stage_rect !== undefined && stage_rect !== null) {
+      // Narrow layout: the details sidebar is below the stage, so use the
+      // stage's own center as the visible center.
+      return (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
     }
     return document.documentElement.clientWidth / 2 - strip_rect.left
   }

@@ -7,6 +7,14 @@
   padding-bottom: 0;
 }
 
+/* CoverFlow's own strip is deliberately full-bleed: its shell width, negative
+ * margin and inner gutter already account for the sidebar. The generic
+ * library-view horizontal padding would double-count the gutter and shift the
+ * center between the sidebars away from the preview stage. */
+.library-view.library-view--coverflow:not(.library-view--preview) {
+  padding: 0;
+}
+
 body:has(.library-view[data-item-menu-open="true"]) .sidebar-selection-floating {
   visibility: hidden;
   pointer-events: none;
