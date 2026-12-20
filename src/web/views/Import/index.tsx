@@ -16,6 +16,7 @@ import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { fileId2Url, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
+import { useConfirmActionArm } from '../Library/shared/confirm-action-arm'
 import ItemMenu from '../Library/ItemMenu'
 import type { CoverClickEvent, MenuPoint } from '../Library/types'
 import { resolveCoverShower } from '../Library/cover-shower/selection'
@@ -294,6 +295,10 @@ function ImportDeleteControl({
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const [anchor_point, setAnchorPoint] = useState<{ x: number; y: number } | null>(null)
+  const is_armed = useConfirmActionArm(
+    open && position !== null,
+    `${title}:${anchor_point?.x ?? ''}:${anchor_point?.y ?? ''}`,
+  )
   const button_ref = useRef<HTMLButtonElement>(null)
   const tooltip_ref = useRef<HTMLDivElement>(null)
   const cancel_ref = useRef<HTMLButtonElement>(null)
@@ -404,6 +409,9 @@ function ImportDeleteControl({
     : { top: position.top, left: position.left }
 
   function confirm_delete() {
+    if (!is_armed) {
+      return
+    }
     close()
     void on_confirm()
   }
@@ -461,11 +469,12 @@ function ImportDeleteControl({
               className="import-delete-tooltip-cancel"
               onClick={close}
             >取消</button>
-            <button
-              type="button"
-              className="import-delete-tooltip-confirm"
-              onClick={confirm_delete}
-            >确认删除</button>
+          <button
+            type="button"
+            className="import-delete-tooltip-confirm"
+            aria-disabled={!is_armed}
+            onClick={confirm_delete}
+          >确认删除</button>
           </div>
         </div>,
         document.body,

@@ -16,6 +16,7 @@ export function useConfirmActionArm(
 
   useEffect(() => {
     if (!visible) {
+      setArmedKey(null)
       return
     }
     setArmedKey(null)
