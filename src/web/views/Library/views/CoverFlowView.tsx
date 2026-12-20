@@ -42,6 +42,7 @@ export default function CoverFlowView({
   const render_coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
   const strip_ref = useRef<HTMLDivElement>(null)
   const preview_ref = useRef<CoverShowerHandle>(null)
+  const stage_ref = useRef<HTMLElement>(null)
   const active_item = findActiveItem(items, selected_id_list)
   const active_kind = (
     active_item !== null && tag_info !== null
@@ -114,13 +115,22 @@ export default function CoverFlowView({
       + active_index * stride
       + COVERFLOW_ITEM_WIDTH / 2
     )
+    const stage = stage_ref.current
+    const stage_rect = stage?.getBoundingClientRect()
+    const strip_rect = strip.getBoundingClientRect()
+    // The strip extends under the fixed left sidebar, so its clientWidth is
+    // wider than the part the user can actually see. Center under the visible
+    // preview stage instead of at the midpoint of the whole strip.
+    const visible_center = stage_rect === undefined
+      ? strip.clientWidth / 2
+      : (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
     const max_scroll_left = Math.max(
       0,
       strip.scrollWidth - strip.clientWidth,
     )
     const next_left = Math.min(
       max_scroll_left,
-      Math.max(0, center - strip.clientWidth / 2),
+      Math.max(0, center - visible_center),
     )
     if (is_first_recenter) {
       // Entry/reload restore must be direct, with no smooth-scroll animation.
@@ -230,7 +240,7 @@ export default function CoverFlowView({
 
   return (
     <div className={`coverflow-view${preview_mode ? ' coverflow-view--preview' : ''}`}>
-      <section className="coverflow-stage" aria-label="项目大预览">
+      <section ref={stage_ref} className="coverflow-stage" aria-label="项目大预览">
         <div
           className="coverflow-preview"
           role="button"
