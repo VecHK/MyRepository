@@ -42,13 +42,12 @@
 }
 
 @media (min-width: 901px) {
-  /* The CoverFlow sidebar is fixed over the viewport's right edge. Reserve
-   * that width in the top bar too, otherwise its horizontally scrollable
-   * filter row ends underneath the sidebar and cannot be scrolled into view. */
-  .main-top-bar--coverflow .main-top-bar-content {
-    /* border-box width includes the normal 16px right padding, so add it back
-     * after subtracting the sidebar: the content area ends at the sidebar. */
-    width: calc(100% - var(--coverflow-sidebar-width) + 16px);
+  /* Keep the top bar full width so its content continues under the fixed
+   * frosted sidebar. Add a trailing blank *inside its own scroll area* so the
+   * last filter can still be scrolled left of the sidebar. */
+  .main-top-bar--coverflow .main-top-bar-left {
+    padding-right: var(--coverflow-sidebar-width);
+    scroll-padding-right: var(--coverflow-sidebar-width);
   }
 }
 
