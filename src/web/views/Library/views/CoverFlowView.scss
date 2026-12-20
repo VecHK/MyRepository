@@ -205,3 +205,14 @@
     --coverflow-gutter: 12px;
   }
 }
+
+.coverflow-strip-track {
+  position: relative;
+  flex: 0 0 auto;
+  height: 88px;
+}
+
+.coverflow-strip-track .coverflow-strip-item {
+  position: absolute;
+  top: 0;
+}

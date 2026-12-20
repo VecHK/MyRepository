@@ -1,4 +1,6 @@
-import { useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
+import { align_window_to_anchor } from '../shared/anchor-scroll'
 
 import type { Item } from 'server/core/Item'
 import ItemMenu from '../ItemMenu'
@@ -149,22 +151,188 @@ export default function GridView({
   multi_select,
   menu_item_id,
   menu_point,
+  restore_anchor = null,
+  on_anchor_restored,
   actions,
 }: LibraryViewProps) {
+  const grid_ref = useRef<HTMLDivElement>(null)
+  const [grid_metrics, setGridMetrics] = useState({
+    columns: 1,
+    gap_x: 22,
+    gap_y: 30,
+    width: 0,
+    ready: false,
+  })
+  const [scroll_margin, setScrollMargin] = useState<number | null>(null)
+  const [scroll_parent, setScrollParent] = useState<HTMLElement | null>(null)
+
+  useLayoutEffect(() => {
+    function measure() {
+      const grid = grid_ref.current
+      if (grid === null) {
+        return
+      }
+      const width = grid.clientWidth
+      const narrow = window.matchMedia('(max-width: 700px)').matches
+      const min_width = narrow ? 135 : 160
+      const gap_x = narrow ? 14 : 22
+      const gap_y = narrow ? 24 : 30
+      const columns = Math.max(1, Math.floor(
+        (width + gap_x) / (min_width + gap_x),
+      ))
+      setGridMetrics(current => (
+        current.columns === columns
+        && current.gap_x === gap_x
+        && current.gap_y === gap_y
+        && current.width === width
+        && current.ready
+          ? current
+          : { columns, gap_x, gap_y, width, ready: true }
+      ))
+      let next_scroll_parent: HTMLElement | null = null
+      for (
+        let ancestor = grid.parentElement;
+        ancestor !== null && ancestor !== document.body;
+        ancestor = ancestor.parentElement
+      ) {
+        const overflow_y = window.getComputedStyle(ancestor).overflowY
+        if (overflow_y === 'auto' || overflow_y === 'scroll') {
+          next_scroll_parent = ancestor
+          break
+        }
+      }
+      const next_margin = next_scroll_parent === null
+        ? grid.getBoundingClientRect().top + window.scrollY
+        : grid.getBoundingClientRect().top
+          - next_scroll_parent.getBoundingClientRect().top
+          + next_scroll_parent.scrollTop
+      setScrollMargin(current => current === next_margin ? current : next_margin)
+      setScrollParent(current => current === next_scroll_parent ? current : next_scroll_parent)
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined' && grid_ref.current !== null) {
+      observer = new ResizeObserver(measure)
+      observer.observe(grid_ref.current)
+    }
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [])
+
+  const columns = grid_metrics.columns
+  const row_count = Math.ceil(items.length / columns)
+  const virtualizer_options = {
+    count: row_count,
+    estimateSize: () => 280,
+    gap: grid_metrics.gap_y,
+    overscan: 3,
+    scrollMargin: scroll_margin ?? 0,
+    getItemKey: (index: number) => items[index * columns]?.id ?? index,
+  }
+  const window_virtualizer = useWindowVirtualizer({
+    ...virtualizer_options,
+    enabled: scroll_parent === null,
+  })
+  const element_virtualizer = useVirtualizer({
+    ...virtualizer_options,
+    getScrollElement: () => scroll_parent,
+    enabled: scroll_parent !== null,
+  })
+  const virtualizer = scroll_parent === null ? window_virtualizer : element_virtualizer
+
+  const on_anchor_restored_ref = useRef(on_anchor_restored)
+  on_anchor_restored_ref.current = on_anchor_restored
+  useLayoutEffect(() => {
+    if (
+      restore_anchor === null
+      || scroll_margin === null
+      || !grid_metrics.ready
+    ) {
+      return
+    }
+    const index = items.findIndex(item => item.id === restore_anchor.item_id)
+    if (index === -1) {
+      return
+    }
+    const row_index = Math.floor(index / columns)
+    let cancel_alignment: (() => void) | null = null
+    virtualizer.scrollToIndex(row_index, {
+      align: 'start',
+      onSettled: () => {
+        cancel_alignment = align_window_to_anchor(
+          restore_anchor,
+          () => on_anchor_restored_ref.current?.(),
+          scroll_parent ?? window,
+        )
+      },
+    })
+    return () => {
+      cancel_alignment?.()
+    }
+  }, [columns, grid_metrics.ready, items, restore_anchor, scroll_margin, virtualizer])
+
+  const only_selected_id = selected_id_list.length === 1
+    ? selected_id_list[0]
+    : null
+  useEffect(() => {
+    if (only_selected_id === null || restore_anchor !== null) {
+      return
+    }
+    const index = items.findIndex(item => item.id === only_selected_id)
+    if (index === -1) {
+      return
+    }
+    const row_index = Math.floor(index / columns)
+    if (
+      virtualizer.getVirtualItems().some(item => item.index === row_index)
+    ) {
+      return
+    }
+    virtualizer.scrollToIndex(row_index, { align: 'auto' })
+  }, [columns, items, only_selected_id, restore_anchor, virtualizer])
+
   return (
-    <div className="library-grid">
-      {items.map(item => (
-        <GridBook
-          key={item.id}
-          item={item}
-          quick_tags={quick_tags}
-          selected={selected_id_list.includes(item.id)}
-          multi_select={multi_select}
-          menu_open={menu_item_id === item.id}
-          menu_point={menu_point}
-          actions={actions}
-        />
-      ))}
+    <div
+      ref={grid_ref}
+      className="library-grid is-virtualized"
+      style={{
+        height: virtualizer.getTotalSize(),
+        rowGap: grid_metrics.gap_y,
+      }}
+    >
+      {virtualizer.getVirtualItems().map(virtual_row => {
+        const start = virtual_row.index * columns
+        const row_items = items.slice(start, start + columns)
+        return (
+          <div
+            key={virtual_row.key}
+            ref={virtualizer.measureElement}
+            data-index={virtual_row.index}
+            className="library-grid-row"
+            style={{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              columnGap: grid_metrics.gap_x,
+              transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
+            }}
+          >
+            {row_items.map(item => (
+              <GridBook
+                key={item.id}
+                item={item}
+                quick_tags={quick_tags}
+                selected={selected_id_list.includes(item.id)}
+                multi_select={multi_select}
+                menu_open={menu_item_id === item.id}
+                menu_point={menu_point}
+                actions={actions}
+              />
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }

@@ -49,6 +49,11 @@ import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
+import {
+  load_listing_anchor,
+  save_listing_anchor,
+  type ListingAnchor,
+} from './views/Library/shared/listing-anchor-storage'
 import { useContentPolicy } from './hooks/useContentPolicy'
 import { useQuickTags } from './hooks/useQuickTags'
 import TagManagerView from './views/TagManager'
@@ -80,6 +85,7 @@ const RANK_ITEM_LIMIT = 200
 const DEFAULT_LISTING_LIMIT = 50
 const VIEW_SAVE_DEBOUNCE_MS = 300
 const APPEND_LOADING_DELAY_MS = 300
+const LISTING_BACKWARD_LIMIT = 100
 
 async function rankItems(
   rank: RankValue,
@@ -121,6 +127,8 @@ type ItemsViewProps = {
   onOpenGalleryItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
   onReachEnd(): void
+  restore_anchor?: ListingAnchor | null
+  on_anchor_restored?: () => void
 }
 
 function MainView({
@@ -139,6 +147,8 @@ function MainView({
   onOpenGalleryItems,
   onToggleItemTag,
   onReachEnd,
+  restore_anchor,
+  on_anchor_restored,
   topbar,
   loading,
   library_view_controls,
@@ -270,6 +280,8 @@ function MainView({
               onOpenGalleryItems={onOpenGalleryItems}
               onToggleItemTag={onToggleItemTag}
               onReachEnd={onReachEnd}
+              restore_anchor={restore_anchor}
+              on_anchor_restored={on_anchor_restored}
               onPrepareItemMenu={prepare_item_menu}
             />
           </div>
@@ -483,6 +495,34 @@ function FrameContent({
     tag_manager_tag_id,
   ])
 
+  const listing_anchor_enabled = (
+    (
+      active_query.kind === 'listing'
+      || (active_query.kind === 'tags' && active_query.tag_id !== null)
+    )
+    && related_item_id === null
+    && gallery_item_id === null
+  )
+  const listing_anchor_signature = useMemo(() => JSON.stringify({
+    pathname: location.pathname,
+    search: location.search,
+    view: library_view_controls.view_id,
+    sort_by,
+    desc,
+    filter_groups,
+    related_item_id,
+    gallery_item_id,
+  }), [
+    desc,
+    filter_groups,
+    gallery_item_id,
+    library_view_controls.view_id,
+    location.pathname,
+    location.search,
+    related_item_id,
+    sort_by,
+  ])
+
   const active_view_ref = useRef(active_view)
   const listing_data_ref = useRef(listing_data)
   const view_save_timer_ref = useRef<number | null>(null)
@@ -579,9 +619,13 @@ function FrameContent({
 
   const [is_loading, setLoading] = useState(true)
   const [items, setItems] = useState<Item[]>([])
+  const [has_more_after, setHasMoreAfter] = useState(false)
+  const [has_more_before, setHasMoreBefore] = useState(false)
+  const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
   const loading_ref = useRef(false)
+  const loading_older_ref = useRef(false)
   const listing_request_id_ref = useRef(0)
-  const refreshItems = useCallback(() => {
+  const refreshItems = useCallback(async () => {
     if (!listing_ready || !content_policy_ready) {
       return
     }
@@ -618,30 +662,94 @@ function FrameContent({
     const request_id = ++listing_request_id_ref.current
     loading_ref.current = true
     setLoading(true)
-    if (active_query.kind === 'rank') {
-      return rankItems(active_query.rank, content_filter).then((new_raw_items) => {
+    setPendingAnchorRestore(null)
+
+    try {
+      if (active_query.kind === 'rank') {
+        const new_raw_items = await rankItems(active_query.rank, content_filter)
         if (request_id !== listing_request_id_ref.current) {
           return
         }
-        setItems(parseRawItems(new_raw_items as any as Item_raw[]))
-        setLoading(false)
-        loading_ref.current = false
-      })
-    } else {
-      return requestAction('listingItemAdvanced', {
+        setItems(new_raw_items)
+        setHasMoreBefore(false)
+        setHasMoreAfter(false)
+        return
+      }
+
+      if (listing_anchor_enabled) {
+        const anchor = load_listing_anchor(listing_anchor_signature)
+        if (anchor !== null) {
+          try {
+            const [anchor_item, match_items, before_raw_items, after_raw_items] = await Promise.all([
+              requestAction('getItem', { item_id: anchor.item_id }),
+              requestAction('filterList', {
+                ids: [anchor.item_id],
+                filter_groups,
+              }),
+              requestAction('listingItemAdvanced', {
+                after_id: anchor.item_id,
+                filter_groups,
+                sort_by,
+                desc: !desc,
+                limit: LISTING_BACKWARD_LIMIT,
+              }),
+              requestAction('listingItemAdvanced', {
+                after_id: anchor.item_id,
+                filter_groups,
+                sort_by,
+                desc,
+                limit,
+              }),
+            ])
+            if (request_id !== listing_request_id_ref.current) {
+              return
+            }
+            if (match_items.length === 0) {
+              save_listing_anchor(listing_anchor_signature, null)
+            } else {
+              setItems([
+                ...before_raw_items.reverse(),
+                anchor_item,
+                ...after_raw_items,
+              ])
+              setHasMoreBefore(before_raw_items.length === LISTING_BACKWARD_LIMIT)
+              setHasMoreAfter(after_raw_items.length === limit)
+              setPendingAnchorRestore(anchor)
+              if (library_view_controls.view_id === 'coverflow') {
+                setSelectedID([anchor.item_id])
+              }
+              return
+            }
+          } catch (anchor_error) {
+            console.warn('恢复查询浏览位置失败', anchor_error)
+            save_listing_anchor(listing_anchor_signature, null)
+            if (request_id !== listing_request_id_ref.current) {
+              return
+            }
+          }
+        }
+      }
+
+      const new_raw_items = await requestAction('listingItemAdvanced', {
         after_id: undefined,
         filter_groups,
         sort_by,
         desc,
         limit,
-      }).then((new_raw_items) => {
-        if (request_id !== listing_request_id_ref.current) {
-          return
-        }
-        setItems(parseRawItems(new_raw_items as any as Item_raw[]))
+      })
+      if (request_id !== listing_request_id_ref.current) {
+        return
+      }
+      setItems(parseRawItems(new_raw_items as any as Item_raw[]))
+      setHasMoreBefore(false)
+      setHasMoreAfter(new_raw_items.length === limit)
+    } catch (error) {
+      console.error('加载列表失败', error)
+    } finally {
+      if (request_id === listing_request_id_ref.current) {
         setLoading(false)
         loading_ref.current = false
-      })
+      }
     }
   }, [
     active_query,
@@ -650,7 +758,10 @@ function FrameContent({
     desc,
     filter_groups,
     gallery_item_id,
+    library_view_controls.view_id,
     limit,
+    listing_anchor_enabled,
+    listing_anchor_signature,
     listing_ready,
     related_item_id,
     sort_by,
@@ -661,14 +772,24 @@ function FrameContent({
   useEffect(() => {
     listing_request_id_ref.current += 1
     loading_ref.current = false
+    loading_older_ref.current = false
     setAppending(false)
+    setPendingAnchorRestore(null)
   }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
 
   useEffect(() => {
     const id = Date.now()
     const handler = () => {
       // console.log('bottom append', id, loading_ref.current)
-      if (!listing_ready || !content_policy_ready || loading_ref.current) {
+      if (
+        !listing_ready
+        || !content_policy_ready
+        || loading_ref.current
+        || loading_older_ref.current
+      ) {
+        return
+      }
+      if (!has_more_after) {
         return
       }
       if (related_item_id !== null || gallery_item_id !== null) {
@@ -719,7 +840,212 @@ function FrameContent({
       console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
+
+  const load_previous_page = useCallback(async () => {
+    if (
+      !listing_anchor_enabled
+      || !has_more_before
+      || loading_ref.current
+      || loading_older_ref.current
+      || items.length === 0
+    ) {
+      return
+    }
+    loading_older_ref.current = true
+    const request_id = listing_request_id_ref.current
+    const first_item = items[0]
+    const first_element = document.querySelector<HTMLElement>(
+      `[data-library-item-id="${first_item.id}"]`,
+    )
+    const first_offset = first_element?.getBoundingClientRect().top ?? null
+    try {
+      const previous_raw_items = await requestAction('listingItemAdvanced', {
+        after_id: first_item.id,
+        filter_groups,
+        sort_by,
+        desc: !desc,
+        limit: LISTING_BACKWARD_LIMIT,
+      })
+      if (request_id !== listing_request_id_ref.current) {
+        return
+      }
+      setHasMoreBefore(previous_raw_items.length === LISTING_BACKWARD_LIMIT)
+      if (previous_raw_items.length === 0) {
+        return
+      }
+      setItems(current => {
+        if (current[0]?.id !== first_item.id) {
+          return current
+        }
+        return [...previous_raw_items.reverse(), ...current]
+      })
+      if (first_offset !== null) {
+        setPendingAnchorRestore({
+          item_id: first_item.id,
+          offset: first_offset,
+        })
+      }
+    } catch (error) {
+      console.error('加载前面的项目失败', error)
+    } finally {
+      loading_older_ref.current = false
+    }
+  }, [
+    desc,
+    filter_groups,
+    has_more_before,
+    items,
+    listing_anchor_enabled,
+    sort_by,
+  ])
+
+  useEffect(() => {
+    if (!has_more_before) {
+      return
+    }
+    function on_scroll(event: Event) {
+      if (pending_anchor_restore !== null) {
+        return
+      }
+      const target = event.target
+      let at_top = false
+      if (target === document) {
+        at_top = window.scrollY <= 240
+      } else if (target instanceof HTMLElement) {
+        at_top = target.scrollTop <= 240
+          && target.querySelector('.library-view') !== null
+      }
+      if (!at_top) {
+        return
+      }
+      if (loading_ref.current || loading_older_ref.current) {
+        return
+      }
+      void load_previous_page()
+    }
+    window.addEventListener('scroll', on_scroll, {
+      capture: true,
+      passive: true,
+    })
+    return () => {
+      window.removeEventListener('scroll', on_scroll, { capture: true })
+    }
+  }, [has_more_before, load_previous_page, pending_anchor_restore])
+
+  const capture_listing_anchor = useCallback(() => {
+    if (!listing_anchor_enabled) {
+      return
+    }
+    if (library_view_controls.view_id === 'coverflow') {
+      const active = document.querySelector<HTMLElement>(
+        '.coverflow-strip-item.is-active',
+      )
+      const active_id = Number(active?.dataset.coverflowItem)
+      if (Number.isFinite(active_id) && active_id > 0) {
+        save_listing_anchor(listing_anchor_signature, {
+          item_id: active_id as ItemID,
+          offset: 0,
+        })
+      }
+      return
+    }
+
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.library-view [data-library-item-id]',
+      ),
+    ).map(element => {
+      const rect = element.getBoundingClientRect()
+      let clip_top = 0
+      let clip_bottom = window.innerHeight
+      for (
+        let ancestor = element.parentElement;
+        ancestor !== null;
+        ancestor = ancestor.parentElement
+      ) {
+        const overflow_y = window.getComputedStyle(ancestor).overflowY
+        if (
+          overflow_y === 'auto'
+          || overflow_y === 'scroll'
+          || overflow_y === 'hidden'
+          || overflow_y === 'clip'
+        ) {
+          const clip = ancestor.getBoundingClientRect()
+          clip_top = Math.max(clip_top, clip.top)
+          clip_bottom = Math.min(clip_bottom, clip.bottom)
+        }
+      }
+      return {
+        item_id: Number(element.dataset.libraryItemId),
+        top: rect.top,
+        bottom: rect.bottom,
+        clip_top,
+        clip_bottom,
+      }
+    }).filter(candidate => (
+      Number.isFinite(candidate.item_id)
+      && candidate.bottom > candidate.clip_top
+      && candidate.top < candidate.clip_bottom
+    )).sort((a, b) => a.top - b.top || a.item_id - b.item_id)
+    const anchor = candidates[0]
+    if (anchor === undefined) {
+      return
+    }
+    save_listing_anchor(listing_anchor_signature, {
+      item_id: anchor.item_id as ItemID,
+      offset: anchor.top,
+    })
+  }, [
+    library_view_controls.view_id,
+    listing_anchor_enabled,
+    listing_anchor_signature,
+  ])
+
+  useEffect(() => {
+    if (!listing_anchor_enabled) {
+      return
+    }
+    let animation_frame: number | null = null
+    function schedule_capture() {
+      if (animation_frame !== null) {
+        return
+      }
+      animation_frame = window.requestAnimationFrame(() => {
+        animation_frame = null
+        capture_listing_anchor()
+      })
+    }
+    window.addEventListener('scroll', schedule_capture, {
+      capture: true,
+      passive: true,
+    })
+    window.addEventListener('resize', schedule_capture)
+    window.addEventListener('pagehide', capture_listing_anchor)
+    return () => {
+      window.removeEventListener('scroll', schedule_capture, { capture: true })
+      window.removeEventListener('resize', schedule_capture)
+      window.removeEventListener('pagehide', capture_listing_anchor)
+      if (animation_frame !== null) {
+        window.cancelAnimationFrame(animation_frame)
+      }
+    }
+  }, [capture_listing_anchor, listing_anchor_enabled])
+
+  useEffect(() => {
+    if (!listing_anchor_enabled || pending_anchor_restore !== null) {
+      return
+    }
+    const frame = window.requestAnimationFrame(capture_listing_anchor)
+    return () => window.cancelAnimationFrame(frame)
+  }, [
+    capture_listing_anchor,
+    listing_anchor_enabled,
+    pending_anchor_restore,
+    selected_ids,
+    items,
+    library_view_controls.view_id,
+  ])
 
   useEffect(() => {
     if (listing_ready) {
@@ -1284,6 +1610,8 @@ function FrameContent({
       selected={selected_ids}
       onToggleItemTag={toggleItemTag}
       onReachEnd={() => scroll_to_bottom_signal.trigger()}
+      restore_anchor={pending_anchor_restore}
+      on_anchor_restored={() => setPendingAnchorRestore(null)}
       onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
       topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}

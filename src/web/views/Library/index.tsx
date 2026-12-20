@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
 import type { Tag } from 'server/core/Tag'
@@ -6,7 +6,7 @@ import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import { useLibraryArrowNavigation } from './shared/useLibraryArrowNavigation'
 import { LibraryTagContext } from './shared/LibraryTagContext'
-import type { CoverClickEvent, MenuPoint } from './types'
+import type { CoverClickEvent, LibraryViewProps, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import './index.scss'
@@ -30,6 +30,8 @@ export default function Library({
   onToggleItemTag,
   onPrepareItemMenu,
   onReachEnd,
+  restore_anchor = null,
+  on_anchor_restored,
   preview_mode = false,
 }: {
   items: Item[]
@@ -50,6 +52,8 @@ export default function Library({
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
   onPrepareItemMenu: (item_id: ItemID) => void
   onReachEnd?: () => void
+  restore_anchor?: LibraryViewProps['restore_anchor']
+  on_anchor_restored?: () => void
   preview_mode?: boolean
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
@@ -60,9 +64,11 @@ export default function Library({
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
+  const all_item_ids = useMemo(() => items.map(item => item.id), [items])
   useLibraryArrowNavigation({
     root_ref,
     selected_id_list,
+    all_item_ids,
     on_select_only: onSelectOnly,
   })
 
@@ -136,6 +142,8 @@ export default function Library({
                 menu_item_id={menu_item_id}
                 menu_point={menu_point}
                 onReachEnd={onReachEnd}
+                restore_anchor={restore_anchor}
+                on_anchor_restored={on_anchor_restored}
                 actions={actions}
               />
             </LibraryTagContext.Provider>

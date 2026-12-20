@@ -1,4 +1,7 @@
-import { findNextLibraryArrowItemIndex } from '../../src/web/views/Library/shared/useLibraryArrowNavigation'
+import {
+  findNextLibraryArrowItemIndex,
+  findNextLibraryArrowItemOutsideWindow,
+} from '../../src/web/views/Library/shared/useLibraryArrowNavigation'
 import type { LibraryArrowRect } from '../../src/web/views/Library/shared/useLibraryArrowNavigation'
 
 function rect(left: number, top: number, right: number, bottom: number): LibraryArrowRect {
@@ -63,4 +66,37 @@ test('list rows only respond vertically, while the first arrow starts at an end'
 
 test('an empty candidate list has no target', () => {
   expect(findNextLibraryArrowItemIndex([], null, 'right')).toBeNull()
+})
+
+
+function candidates(start: number, count: number, columns: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const row = Math.floor(index / columns)
+    const column = index % columns
+    return {
+      item_id: start + index,
+      element: { getAttribute: () => null } as unknown as HTMLElement,
+      rect: rect(column * 100, row * 110, column * 100 + 90, row * 110 + 90),
+    }
+  })
+}
+
+test('the virtual-window fallback keeps grid columns and row edges when the next item is not rendered', () => {
+  const all = Array.from({ length: 12 }, (_, index) => 100 + index)
+  const visible = candidates(100, 6, 3)
+
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [101], 'down')).toBe(104)
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [104], 'up')).toBe(101)
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [102], 'right')).toBeNull()
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [103], 'left')).toBeNull()
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [105], 'down')).toBe(108)
+})
+
+test('the virtual-window fallback moves horizontally in a single-row coverflow strip', () => {
+  const all = Array.from({ length: 20 }, (_, index) => 200 + index)
+  const visible = candidates(200, 6, 6)
+
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [203], 'right')).toBe(204)
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [203], 'left')).toBe(202)
+  expect(findNextLibraryArrowItemOutsideWindow(visible, all, [203], 'up')).toBeNull()
 })

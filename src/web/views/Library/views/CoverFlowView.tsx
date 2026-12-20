@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type UIEvent } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
 
 import type { Item, ItemID } from 'server/core/Item'
 
@@ -47,17 +47,106 @@ export default function CoverFlowView({
       ? resolveCoverShower(active_item, tag_info, 'coverflow')
       : null
   )
+  const [scroll_left, setScrollLeft] = useState(0)
+  const [strip_metrics, setStripMetrics] = useState({
+    client_width: 0,
+    padding_start: 0,
+  })
+  const COVERFLOW_ITEM_WIDTH = 76
+  const COVERFLOW_ITEM_GAP = 10
+  const COVERFLOW_OVERSCAN = 8
 
+  useLayoutEffect(() => {
+    function measure() {
+      const strip = strip_ref.current
+      if (strip === null) {
+        return
+      }
+      const style = window.getComputedStyle(strip)
+      const next = {
+        client_width: strip.clientWidth,
+        padding_start: Number.parseFloat(style.paddingLeft) || 0,
+      }
+      setStripMetrics(current => (
+        current.client_width === next.client_width
+        && current.padding_start === next.padding_start
+          ? current
+          : next
+      ))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(measure)
+    if (observer !== null && strip_ref.current !== null) {
+      observer.observe(strip_ref.current)
+    }
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [])
+
+  const active_index = active_item === null
+    ? -1
+    : items.findIndex(item => item.id === active_item.id)
+  const last_recentered_active_id_ref = useRef<ItemID | null>(null)
   useEffect(() => {
-    if (active_item === null) {
+    if (
+      active_item === null
+      || active_index === -1
+      || strip_metrics.client_width === 0
+      || last_recentered_active_id_ref.current === active_item.id
+    ) {
       return
     }
     const strip = strip_ref.current
-    const thumbnail = strip?.querySelector<HTMLElement>(
-      `[data-coverflow-item="${active_item.id}"]`,
+    if (strip === null) {
+      return
+    }
+    last_recentered_active_id_ref.current = active_item.id
+    const stride = COVERFLOW_ITEM_WIDTH + COVERFLOW_ITEM_GAP
+    const center = (
+      strip_metrics.padding_start
+      + active_index * stride
+      + COVERFLOW_ITEM_WIDTH / 2
     )
-    thumbnail?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  }, [active_item?.id])
+    const max_scroll_left = Math.max(
+      0,
+      strip.scrollWidth - strip.clientWidth,
+    )
+    const next_left = Math.min(
+      max_scroll_left,
+      Math.max(0, center - strip.clientWidth / 2),
+    )
+    strip.scrollTo({ left: next_left })
+  }, [
+    active_index,
+    active_item,
+    strip_metrics.client_width,
+    strip_metrics.padding_start,
+  ])
+
+  const stride = COVERFLOW_ITEM_WIDTH + COVERFLOW_ITEM_GAP
+  const first_visible = Math.max(
+    0,
+    Math.floor((scroll_left - strip_metrics.padding_start) / stride)
+      - COVERFLOW_OVERSCAN,
+  )
+  const last_visible = Math.min(
+    items.length,
+    Math.ceil(
+      (scroll_left + strip_metrics.client_width - strip_metrics.padding_start)
+        / stride,
+    ) + COVERFLOW_OVERSCAN,
+  )
+  const visible_items = items.slice(first_visible, last_visible)
+  const track_width = Math.max(
+    0,
+    items.length * COVERFLOW_ITEM_WIDTH
+      + Math.max(0, items.length - 1) * COVERFLOW_ITEM_GAP,
+  )
 
   if (tag_info === null || active_item === null || active_kind === null) {
     return <></>
@@ -78,6 +167,7 @@ export default function CoverFlowView({
 
   function on_strip_scroll(event: UIEvent<HTMLDivElement>) {
     const strip = event.currentTarget
+    setScrollLeft(strip.scrollLeft)
     const is_near_end = (
       strip.scrollLeft + strip.clientWidth * 2 >= strip.scrollWidth
     )
@@ -134,36 +224,43 @@ export default function CoverFlowView({
           aria-label="项目缩略条"
           onScroll={on_strip_scroll}
         >
-          {items.map(item => {
-            const kind = resolveCoverShower(item, tag_info, 'list')
-            const selected = selected_set.has(item.id)
-            const active = item.id === active_item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={[
-                  'coverflow-strip-item',
-                  selected ? 'is-selected' : '',
-                  active ? 'is-active' : '',
-                ].filter(Boolean).join(' ')}
-                data-library-item-id={item.id}
-                data-coverflow-item={item.id}
-                aria-label={`预览 ${item.title}`}
-                aria-pressed={selected}
-                aria-current={active ? 'true' : undefined}
-                onClick={() => {
-                  if (multi_select) {
-                    actions.onToggleSelect(item.id)
-                  } else {
-                    actions.onSelectOnly(item.id)
-                  }
-                }}
-              >
-                <CoverShower item={item} kind={kind} layout="list" />
-              </button>
-            )
-          })}
+          <div
+            className="coverflow-strip-track"
+            style={{ width: track_width }}
+          >
+            {visible_items.map((item, visible_index) => {
+              const index = first_visible + visible_index
+              const kind = resolveCoverShower(item, tag_info, 'list')
+              const selected = selected_set.has(item.id)
+              const active = item.id === active_item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={[
+                    'coverflow-strip-item',
+                    selected ? 'is-selected' : '',
+                    active ? 'is-active' : '',
+                  ].filter(Boolean).join(' ')}
+                  data-library-item-id={item.id}
+                  data-coverflow-item={item.id}
+                  aria-label={`预览 ${item.title}`}
+                  aria-pressed={selected}
+                  aria-current={active ? 'true' : undefined}
+                  style={{ left: index * stride }}
+                  onClick={() => {
+                    if (multi_select) {
+                      actions.onToggleSelect(item.id)
+                    } else {
+                      actions.onSelectOnly(item.id)
+                    }
+                  }}
+                >
+                  <CoverShower item={item} kind={kind} layout="list" />
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 

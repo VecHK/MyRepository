@@ -67,3 +67,18 @@
     gap: 24px 14px;
   }
 }
+
+.library-grid.is-virtualized {
+  position: relative;
+  display: block;
+}
+
+.library-grid-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  align-items: stretch;
+  width: 100%;
+  box-sizing: border-box;
+}

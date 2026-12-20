@@ -13,6 +13,11 @@ const err_sig = Signal<string>()
 
 export const AppCriticalError = err_sig.trigger
 
+// Listing anchors own their reload position; native restoration would race it.
+if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'manual'
+}
+
 const scroll_to_bottom_signal = Signal()
 
 const contextValue = () => ({

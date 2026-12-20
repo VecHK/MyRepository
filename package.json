@@ -25,6 +25,7 @@
     "@koa/bodyparser": "^5.1.1",
     "@koa/cors": "^5.0.0",
     "@koa/router": "^12.0.1",
+    "@tanstack/react-virtual": "^3.15.4",
     "ajv": "^8.13.0",
     "axios": "^1.6.8",
     "blueimp-md5": "^2.19.0",

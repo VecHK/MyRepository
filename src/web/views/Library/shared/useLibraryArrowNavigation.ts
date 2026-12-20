@@ -11,6 +11,12 @@ export type LibraryArrowRect = {
   bottom: number
 }
 
+type LibraryArrowCandidate = {
+  element: HTMLElement
+  item_id: ItemID
+  rect: LibraryArrowRect
+}
+
 const PRIMARY_TIE_TOLERANCE_PX = 0.5
 const FALLBACK_OFFSET_WEIGHT = 2
 const SECONDARY_TIE_TOLERANCE_PX = 0.5
@@ -141,16 +147,8 @@ function hasOpenOverlay(): boolean {
   return false
 }
 
-function collectLibraryItems(): Array<{
-  element: HTMLElement
-  item_id: ItemID
-  rect: LibraryArrowRect
-}> {
-  const result: Array<{
-    element: HTMLElement
-    item_id: ItemID
-    rect: LibraryArrowRect
-  }> = []
+function collectLibraryItems(): LibraryArrowCandidate[] {
+  const result: LibraryArrowCandidate[] = []
   const elements = document.querySelectorAll<HTMLElement>('[data-library-item-id]')
   for (const element of Array.from(elements)) {
     const raw_id = element.dataset.libraryItemId
@@ -176,13 +174,83 @@ function collectLibraryItems(): Array<{
   return result
 }
 
+export function findNextLibraryArrowItemOutsideWindow(
+  candidates: LibraryArrowCandidate[],
+  all_item_ids: ReadonlyArray<ItemID>,
+  selected_id_list: ReadonlyArray<ItemID>,
+  direction: LibraryArrowDirection,
+): ItemID | null {
+  let current_index: number | null = null
+  for (let index = selected_id_list.length - 1; index >= 0; index -= 1) {
+    const candidate_index = all_item_ids.indexOf(selected_id_list[index])
+    if (candidate_index !== -1) {
+      current_index = candidate_index
+      break
+    }
+  }
+  if (current_index === null) {
+    const active_id = candidates.find(candidate => (
+      candidate.element.getAttribute('aria-current') === 'true'
+    ))?.item_id
+    if (active_id !== undefined) {
+      current_index = all_item_ids.indexOf(active_id)
+    }
+  }
+
+  const row_counts = new Map<number, number>()
+  for (const candidate of candidates) {
+    const row = Math.round(center_y(candidate.rect))
+    row_counts.set(row, (row_counts.get(row) ?? 0) + 1)
+  }
+  const column_count = Math.max(1, ...row_counts.values())
+  const has_multiple_rows = row_counts.size > 1
+  if (
+    (direction === 'up' || direction === 'down')
+    && !has_multiple_rows
+  ) {
+    return null
+  }
+
+  let target_index: number | null
+  if (current_index === null) {
+    target_index = direction === 'left' || direction === 'up'
+      ? all_item_ids.length - 1
+      : 0
+  } else {
+    if (has_multiple_rows && (direction === 'left' || direction === 'right')) {
+      const column_index = current_index % column_count
+      if (direction === 'left' && column_index === 0) {
+        return null
+      }
+      if (direction === 'right' && column_index === column_count - 1) {
+        return null
+      }
+    }
+    const step = direction === 'left' || direction === 'right'
+      ? 1
+      : column_count
+    target_index = current_index
+      + (direction === 'left' || direction === 'up' ? -step : step)
+  }
+  if (
+    target_index === null
+    || target_index < 0
+    || target_index >= all_item_ids.length
+  ) {
+    return null
+  }
+  return all_item_ids[target_index]
+}
+
 export function useLibraryArrowNavigation({
   root_ref,
   selected_id_list,
+  all_item_ids,
   on_select_only,
 }: {
   root_ref: RefObject<HTMLElement | null>
   selected_id_list: ReadonlyArray<ItemID>
+  all_item_ids?: ReadonlyArray<ItemID>
   on_select_only: (item_id: ItemID) => void
 }): void {
   useEffect(() => {
@@ -227,6 +295,24 @@ export function useLibraryArrowNavigation({
         }
       }
 
+      if (
+        all_item_ids !== undefined
+        && candidates.length < all_item_ids.length
+      ) {
+        const target_item_id = findNextLibraryArrowItemOutsideWindow(
+          candidates,
+          all_item_ids,
+          selected_id_list,
+          direction,
+        )
+        if (target_item_id === null) {
+          return
+        }
+        event.preventDefault()
+        on_select_only(target_item_id)
+        return
+      }
+
       const target_index = findNextLibraryArrowItemIndex(
         candidates.map(candidate => candidate.rect),
         current_index,
@@ -249,5 +335,5 @@ export function useLibraryArrowNavigation({
     return () => {
       window.removeEventListener('keydown', on_key_down)
     }
-  }, [on_select_only, root_ref, selected_id_list])
+  }, [all_item_ids, on_select_only, root_ref, selected_id_list])
 }

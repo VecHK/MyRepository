@@ -1,5 +1,6 @@
 import type { Item, ItemID } from 'server/core/Item'
 import type { Tag } from 'server/core/Tag'
+import type { ListingAnchor } from './shared/listing-anchor-storage'
 
 export type CoverClickEvent = {
   from: {
@@ -41,5 +42,7 @@ export type LibraryViewProps = {
   menu_item_id: ItemID | null
   menu_point: MenuPoint | null
   onReachEnd?: () => void
+  restore_anchor?: ListingAnchor | null
+  on_anchor_restored?: () => void
   actions: LibraryItemActions
 }

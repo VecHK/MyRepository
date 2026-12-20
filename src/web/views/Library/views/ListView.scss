@@ -84,3 +84,15 @@
   min-height: 25px;
   margin-top: 4px;
 }
+
+.library-list.is-virtualized {
+  position: relative;
+  display: block;
+}
+
+.library-list-virtual-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
