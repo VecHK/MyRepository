@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 import { align_window_to_anchor } from '../shared/anchor-scroll'
 
@@ -165,6 +165,11 @@ export default function GridView({
   })
   const [scroll_margin, setScrollMargin] = useState<number | null>(null)
   const [scroll_parent, setScrollParent] = useState<HTMLElement | null>(null)
+  const layout_anchor_ref = useRef<{
+    item_id: Item['id']
+    column_index: number
+    columns: number
+  } | null>(null)
 
   useLayoutEffect(() => {
     function measure() {
@@ -223,14 +228,68 @@ export default function GridView({
   }, [])
 
   const columns = grid_metrics.columns
-  const row_count = Math.ceil(items.length / columns)
+
+  // A reload window starts at `after_id - 100`, which is not necessarily the
+  // same column phase as the original list. Anchor records now carry the
+  // item's visual column; using that item as a stable column reference keeps
+  // every row membership intact while older pages are prepended around it.
+  if (
+    grid_metrics.ready
+    && restore_anchor !== null
+    && restore_anchor.column_index !== undefined
+    && restore_anchor.column_index < columns
+  ) {
+    const current = layout_anchor_ref.current
+    if (
+      current === null
+      || current.item_id !== restore_anchor.item_id
+      || current.columns !== columns
+    ) {
+      layout_anchor_ref.current = {
+        item_id: restore_anchor.item_id,
+        column_index: restore_anchor.column_index,
+        columns,
+      }
+    }
+  }
+  if (
+    layout_anchor_ref.current !== null
+    && layout_anchor_ref.current.columns !== columns
+  ) {
+    layout_anchor_ref.current = null
+  }
+  let grid_phase = 0
+  if (layout_anchor_ref.current !== null) {
+    const anchor_index = items.findIndex(
+      item => item.id === layout_anchor_ref.current?.item_id,
+    )
+    if (anchor_index !== -1) {
+      grid_phase = (
+        (anchor_index - layout_anchor_ref.current.column_index) % columns
+        + columns
+      ) % columns
+    }
+  }
+  const grid_rows = useMemo(() => {
+    const rows: Item[][] = []
+    if (grid_phase > 0) {
+      // These items are the tail of a row whose beginning is outside the
+      // loaded window; keep them at the right side of that clipped row.
+      rows.push(items.slice(0, grid_phase))
+    }
+    for (let index = grid_phase; index < items.length; index += columns) {
+      rows.push(items.slice(index, index + columns))
+    }
+    return rows
+  }, [columns, grid_phase, items])
+  const row_count = grid_rows.length
   const virtualizer_options = {
     count: row_count,
     estimateSize: () => 280,
     gap: grid_metrics.gap_y,
     overscan: 3,
     scrollMargin: scroll_margin ?? 0,
-    getItemKey: (index: number) => items[index * columns]?.id ?? index,
+    getItemKey: (index: number) => grid_rows[index]?.[0]?.id ?? index,
   }
   // The virtualizer observes row heights with ResizeObserver and calls this
   // before applying its own scrollTop adjustment. Treat every row whose top
@@ -272,11 +331,12 @@ export default function GridView({
     ) {
       return
     }
-    const index = items.findIndex(item => item.id === restore_anchor.item_id)
-    if (index === -1) {
+    const row_index = grid_rows.findIndex(row => (
+      row.some(item => item.id === restore_anchor.item_id)
+    ))
+    if (row_index === -1) {
       return
     }
-    const row_index = Math.floor(index / columns)
     let cancel_alignment: (() => void) | null = null
     virtualizer.scrollToIndex(row_index, {
       align: 'start',
@@ -291,7 +351,7 @@ export default function GridView({
     return () => {
       cancel_alignment?.()
     }
-  }, [columns, grid_metrics.ready, items, restore_anchor, scroll_margin, virtualizer])
+  }, [grid_metrics.ready, grid_rows, restore_anchor, scroll_margin, virtualizer])
 
   const only_selected_id = selected_id_list.length === 1
     ? selected_id_list[0]
@@ -300,18 +360,19 @@ export default function GridView({
     if (only_selected_id === null || restore_anchor !== null) {
       return
     }
-    const index = items.findIndex(item => item.id === only_selected_id)
-    if (index === -1) {
+    const row_index = grid_rows.findIndex(row => (
+      row.some(item => item.id === only_selected_id)
+    ))
+    if (row_index === -1) {
       return
     }
-    const row_index = Math.floor(index / columns)
     if (
       virtualizer.getVirtualItems().some(item => item.index === row_index)
     ) {
       return
     }
     virtualizer.scrollToIndex(row_index, { align: 'auto' })
-  }, [columns, items, only_selected_id, restore_anchor, virtualizer])
+  }, [grid_rows, only_selected_id, restore_anchor, virtualizer])
 
   return (
     <div
@@ -323,8 +384,8 @@ export default function GridView({
       }}
     >
       {virtualizer.getVirtualItems().map(virtual_row => {
-        const start = virtual_row.index * columns
-        const row_items = items.slice(start, start + columns)
+        const row_items = grid_rows[virtual_row.index] ?? []
+        const leading_empty = virtual_row.index === 0 ? columns - grid_phase : 0
         return (
           <div
             key={virtual_row.key}
@@ -337,6 +398,14 @@ export default function GridView({
               transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
             }}
           >
+            {leading_empty > 0 && (
+              <div
+                key="grid-leading-empty"
+                className="library-grid-leading-empty"
+                style={{ gridColumn: `span ${leading_empty}` }}
+                aria-hidden="true"
+              />
+            )}
             {row_items.map(item => (
               <GridBook
                 key={item.id}

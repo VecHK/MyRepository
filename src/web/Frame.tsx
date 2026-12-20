@@ -977,8 +977,10 @@ function FrameContent({
         }
       }
       return {
+        element,
         item_id: Number(element.dataset.libraryItemId),
         top: rect.top,
+        left: rect.left,
         bottom: rect.bottom,
         clip_top,
         clip_bottom,
@@ -987,14 +989,19 @@ function FrameContent({
       Number.isFinite(candidate.item_id)
       && candidate.bottom > candidate.clip_top
       && candidate.top < candidate.clip_bottom
-    )).sort((a, b) => a.top - b.top || a.item_id - b.item_id)
+    )).sort((a, b) => a.top - b.top || a.left - b.left || a.item_id - b.item_id)
     const anchor = candidates[0]
     if (anchor === undefined) {
       return
     }
+    const anchor_row = anchor.element.closest<HTMLElement>('.library-grid-row')
+    const anchor_column = anchor_row === null
+      ? -1
+      : Array.from(anchor_row.children).indexOf(anchor.element)
     save_listing_anchor(listing_anchor_signature, {
       item_id: anchor.item_id as ItemID,
       offset: anchor.top,
+      ...(anchor_column === -1 ? {} : { column_index: anchor_column }),
     })
   }, [
     library_view_controls.view_id,

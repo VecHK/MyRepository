@@ -32,7 +32,7 @@ test('listing anchors are stored per query without a loaded count', () => {
 
   expect(load_listing_anchor('query-a')).toEqual({ item_id: 13, offset: 0 })
   expect(load_listing_anchor('query-b')).toEqual({ item_id: 99, offset: 8 })
-  const stored = window.sessionStorage.getItem('library-listing-anchors-v1') ?? ''
+  const stored = window.sessionStorage.getItem('library-listing-anchors-v2') ?? ''
   expect(stored).not.toContain('count')
   expect(stored).not.toContain('limit')
 })
@@ -50,7 +50,22 @@ test('a deleted anchor can be discarded without touching other queries', () => {
 
 test('invalid stored anchors are ignored', () => {
   const values = install_session_storage()
-  values.set('library-listing-anchors-v1', '{"version":1,"entries":{"q":{"item_id":"x"}}}')
+  values.set('library-listing-anchors-v2', '{"version":2,"entries":{"q":{"item_id":"x"}}}')
 
   expect(load_listing_anchor('q')).toBeNull()
+})
+
+test('a Grid anchor keeps its visual column across a reload', () => {
+  install_session_storage()
+  save_listing_anchor('query-grid', {
+    item_id: 12,
+    offset: -40,
+    column_index: 5,
+  })
+
+  expect(load_listing_anchor('query-grid')).toEqual({
+    item_id: 12,
+    offset: -40,
+    column_index: 5,
+  })
 })
