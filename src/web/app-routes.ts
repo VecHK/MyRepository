@@ -15,6 +15,7 @@ export type AppBaseRoute =
   | { kind: 'query', view_id: ItemID }
   | { kind: 'tags', tag_id: TagID | null }
   | { kind: 'bulk_transform' }
+  | { kind: 'import' }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -86,6 +87,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'bulk_transform') {
     return '/bulk-transform'
   }
+  if (base.kind === 'import') {
+    return '/import'
+  }
   return buildQueryViewPath(base.view_id)
 }
 
@@ -131,6 +135,9 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   }
   if (value === '/bulk-transform') {
     return { kind: 'bulk_transform' }
+  }
+  if (value === '/import') {
+    return { kind: 'import' }
   }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {

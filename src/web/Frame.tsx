@@ -58,6 +58,8 @@ import { useQuickTags } from './hooks/useQuickTags'
 import TagManagerView from './views/TagManager'
 import { buildTagManagerFilterGroups } from './views/TagManager/filter'
 import BulkTransformView from './views/BulkTransform'
+import ImportView from './views/Import'
+import { collect_import_drop, type ImportDropPayload } from './views/Import/import-drop'
 import {
   buildBasePath,
   buildGalleryItemsPath,
@@ -396,6 +398,9 @@ function FrameContent({
     if (route_kind === 'bulk_transform') {
       return { kind: 'bulk_transform' }
     }
+    if (route_kind === 'import') {
+      return { kind: 'import' }
+    }
     return { kind: 'listing' }
   }, [rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
@@ -620,6 +625,11 @@ function FrameContent({
       setLoading(false)
       return
     }
+    if (active_query.kind === 'import') {
+      loading_ref.current = false
+      setLoading(false)
+      return
+    }
     if (loading_ref.current) {
       return
     }
@@ -688,6 +698,7 @@ function FrameContent({
         active_query.kind === 'home' ||
         active_query.kind === 'viewed' ||
         active_query.kind === 'bulk_transform' ||
+        active_query.kind === 'import' ||
         (active_query.kind === 'tags' && active_query.tag_id === null)
       ) {
         return
@@ -758,6 +769,52 @@ function FrameContent({
   const [image_detail, setImageDetail] = useState<Detail | null>(null)
   const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
   const [home_refresh_key, setHomeRefreshKey] = useState(0)
+  const [pending_import_drop, setPendingImportDrop] = useState<ImportDropPayload | null>(null)
+
+  useEffect(() => {
+    function has_files(data_transfer: DataTransfer | null) {
+      return data_transfer !== null
+        && Array.from(data_transfer.types).includes('Files')
+    }
+    function prevent_default(event: DragEvent) {
+      if (has_files(event.dataTransfer)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.dataTransfer !== null) {
+          event.dataTransfer.dropEffect = 'copy'
+        }
+      }
+    }
+    function handle_drop(event: DragEvent) {
+      if (event.dataTransfer === null || !has_files(event.dataTransfer)) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      const dropped = collect_import_drop(event.dataTransfer, {
+        x: event.clientX,
+        y: event.clientY,
+      })
+      if (active_query.kind !== 'import') {
+        flushViewSave()
+        navigate('/import')
+      }
+      dropped.then(payload => {
+        setPendingImportDrop(payload)
+      }).catch(error => {
+        console.error('读取拖入文件失败', error)
+        window.alert('读取拖入文件失败')
+      })
+    }
+    window.addEventListener('dragenter', prevent_default, true)
+    window.addEventListener('dragover', prevent_default, true)
+    window.addEventListener('drop', handle_drop, true)
+    return () => {
+      window.removeEventListener('dragenter', prevent_default, true)
+      window.removeEventListener('dragover', prevent_default, true)
+      window.removeEventListener('drop', handle_drop, true)
+    }
+  }, [active_query.kind, flushViewSave, navigate])
 
   const markItemReaded = useCallback(async (item: Item) => {
     if (getBookTexture(item) === null) {
@@ -1107,6 +1164,13 @@ function FrameContent({
         flushViewSave()
         navigate('/bulk-transform')
       }}
+      on_select_import={() => {
+        if (active_query.kind === 'import') {
+          return
+        }
+        flushViewSave()
+        navigate('/import')
+      }}
       on_add_view={addQueryView}
       on_delete_view={deleteQueryView}
     />
@@ -1164,12 +1228,17 @@ function FrameContent({
         onUpdateTag={() => console.log('onUpdateTag')}
         content_policy={content_policy}
         on_content_policy_change={set_content_policy}
-        content_policy_unavailable={active_query.kind === 'bulk_transform'}
+        content_policy_unavailable={
+          active_query.kind === 'bulk_transform'
+          || active_query.kind === 'import'
+        }
       />
       {
-        // 批量转换不应用内容策略；内容策略正在刷新时也不能把整页卸载，
-        // 否则页面内的筛选器和批量操作状态会丢失。
-        !content_policy_ready && active_query.kind !== 'bulk_transform'
+        // 批量转换、导入不应用内容策略；内容策略正在刷新时也不能把整页卸载，
+        // 否则页面内的筛选器、批量操作和导入白板状态会丢失。
+        !content_policy_ready
+        && active_query.kind !== 'bulk_transform'
+        && active_query.kind !== 'import'
           ? <Spinner />
           : related_item_id !== null
             ? (
@@ -1253,6 +1322,13 @@ function FrameContent({
                 ? (
                   <BulkTransformView
                     quick_tags={quick_tags}
+                  />
+                )
+              : active_query.kind === 'import'
+                ? (
+                  <ImportView
+                    pending_drop={pending_import_drop}
+                    on_pending_drop_consumed={() => setPendingImportDrop(null)}
                   />
                 )
               : main_view_node

@@ -16,6 +16,7 @@ type Props = {
   on_select_rank: () => void
   on_select_tags: () => void
   on_select_bulk_transform: () => void
+  on_select_import: () => void
   on_add_view: () => void
   on_delete_view: (view: QueryView) => void
 }
@@ -145,6 +146,7 @@ export default function QueryViews({
   on_select_rank,
   on_select_tags,
   on_select_bulk_transform,
+  on_select_import,
   on_add_view,
   on_delete_view,
 }: Props) {
@@ -182,6 +184,12 @@ export default function QueryViews({
           active={active_query.kind === 'bulk_transform'}
           deletable={false}
           on_select={on_select_bulk_transform}
+        />
+        <QueryViewRow
+          name="导入"
+          active={active_query.kind === 'import'}
+          deletable={false}
+          on_select={on_select_import}
         />
       </div>
 

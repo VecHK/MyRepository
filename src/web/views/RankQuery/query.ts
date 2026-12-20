@@ -1,6 +1,7 @@
 import type { TagID } from 'server/core/Tag'
 import type { FilterGroup, FilterRule } from 'server/core/ItemPool'
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
+import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'
 
 export const RANK_VALUES = ['💘💘💘', '💘💘', '💘'] as const
 export type RankValue = typeof RANK_VALUES[number]
@@ -13,6 +14,7 @@ export type FrameQuery =
   | { kind: 'viewed' }
   | { kind: 'tags', tag_id: TagID | null }
   | { kind: 'bulk_transform' }
+  | { kind: 'import' }
 
 export function isRankValue(value: unknown): value is RankValue {
   return (
@@ -27,6 +29,11 @@ export function buildQueryViewExclusion(): FilterGroup {
     logic: 'and',
     rules: [{
       input: QUERY_VIEW_TAG_NAME,
+      logic: 'and',
+      invert: true,
+      name: '__tagname_contains',
+    }, {
+      input: IMPORT_OPTIONS_TAG_NAME,
       logic: 'and',
       invert: true,
       name: '__tagname_contains',

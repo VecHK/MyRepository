@@ -1,6 +1,7 @@
 import { tagID } from '../../src/server/core/Tag'
 import { buildTagManagerFilterGroups } from '../../src/web/views/TagManager/filter'
 import { QUERY_VIEW_TAG_NAME } from '../../src/web/views/QueryViews/query-view-data'
+import { IMPORT_OPTIONS_TAG_NAME } from '../../src/web/views/Import/import-option-data'
 
 test('tag manager filters items by exact tag and excludes query views', () => {
   const groups = buildTagManagerFilterGroups(tagID(12))
@@ -21,6 +22,11 @@ test('tag manager filters items by exact tag and excludes query views', () => {
     rules: [{
       name: '__tagname_contains',
       input: QUERY_VIEW_TAG_NAME,
+      logic: 'and',
+      invert: true,
+    }, {
+      name: '__tagname_contains',
+      input: IMPORT_OPTIONS_TAG_NAME,
       logic: 'and',
       invert: true,
     }],

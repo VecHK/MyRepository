@@ -53,6 +53,14 @@ test('parses base routes', () => {
       related_item_id: null,
     },
   })
+  expect(parseAppRoute('/import', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'import' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
 })
 
 test('parses nested manga viewer routes', () => {
@@ -135,6 +143,7 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildTagManagerPath(tagID(12))).toBe('/tags/12')
   expect(buildBasePath({ kind: 'tags', tag_id: tagID(12) })).toBe('/tags/12')
   expect(buildBasePath({ kind: 'bulk_transform' })).toBe('/bulk-transform')
+  expect(buildBasePath({ kind: 'import' })).toBe('/import')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
   )
