@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { itemID, parseRawItem } from '../../src/server/core/Item'
-import type { Item_raw } from '../../src/server/core/Item'
+import {
+  itemID,
+  parseRawItem,
+  type Item,
+  type ItemID,
+  type Item_raw,
+} from '../../src/server/core/Item'
+import {
+  REPO_EXPORT_FORMAT,
+  REPO_EXPORT_VERSION,
+  type RepoExportStructure,
+} from '../../src/shared/repo-export'
 import { requestAction } from '../../src/web/api/action'
 import {
+  get_download_label,
   start_download_item_as_tar,
   type TarDownloadProgress,
   type TarDownloadTask,
@@ -84,7 +95,7 @@ function install_download_dom() {
   }
   const create_element = vi.fn(() => link)
   const append_child = vi.fn()
-  const create_object_url = vi.fn(() => 'blob:download-test')
+  const create_object_url = vi.fn((_blob: Blob) => 'blob:download-test')
   vi.stubGlobal('document', {
     createElement: create_element,
     body: { appendChild: append_child },
@@ -102,11 +113,25 @@ function install_download_dom() {
   return { link, create_element, append_child, create_object_url }
 }
 
-function make_fixture(child_count: number) {
+function install_request_mock(items: Item[]) {
+  const by_id = new Map(items.map(item => [item.id, item]))
+  mocked_request.mockImplementation((async (action: string, payload?: ItemID[]) => {
+    if (action === 'getItems') {
+      return (payload ?? []).map(id => by_id.get(id)).filter(item => item !== undefined)
+    }
+    if (action === 'searchTagPage') {
+      return { tags: [], has_more: false }
+    }
+    return []
+  }) as never)
+}
+
+function make_fixture(child_count: number): Item {
   const children: Item_raw[] = Array.from({ length: child_count }, (_, index) => ({
     ...initPlainRawItem(index + 2),
     title: `File ${index + 1}`,
     original: `file-${index + 1}.jpg` as never,
+    parent: itemID(1),
   }))
   const root_raw: Item_raw = {
     ...initPlainRawItem(1),
@@ -114,13 +139,87 @@ function make_fixture(child_count: number) {
     original: children.map(child => itemID(child.id)),
   }
   const root = parseRawItem(root_raw)
-  mocked_request.mockImplementation((async (action: string, ids?: number[]) => {
-    if (action !== 'getItems') {
-      return []
-    }
-    return (ids ?? []).map(id => children.find(child => child.id === id))
-  }) as never)
+  install_request_mock([root, ...children.map(parseRawItem)])
   return root
+}
+
+function make_nested_fixture(): { items: Item[]; chapter: Item } {
+  const root = parseRawItem({
+    ...initPlainRawItem(1),
+    title: 'Whole Tree',
+    original: [itemID(2), itemID(3)],
+  })
+  const chapter = parseRawItem({
+    ...initPlainRawItem(2),
+    title: 'Chapter',
+    original: [itemID(4)],
+    parent: itemID(1),
+  })
+  const sibling = parseRawItem({
+    ...initPlainRawItem(3),
+    title: 'Sibling',
+    original: 'sibling.jpg' as never,
+    parent: itemID(1),
+  })
+  const chapter_page = parseRawItem({
+    ...initPlainRawItem(4),
+    title: 'Chapter page',
+    original: 'nested.jpg' as never,
+    parent: itemID(2),
+  })
+  const items = [root, chapter, sibling, chapter_page]
+  install_request_mock(items)
+  return { items, chapter }
+}
+
+type ParsedTarEntry = {
+  name: string
+  type: string
+  data: Uint8Array
+}
+
+function parse_octal(bytes: Uint8Array, offset: number, length: number): number {
+  const text = new TextDecoder().decode(bytes.subarray(offset, offset + length))
+    .replace(/\0.*$/, '')
+    .trim()
+  return parseInt(text, 8)
+}
+
+async function parse_tar(blob: Blob): Promise<ParsedTarEntry[]> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const entries: ParsedTarEntry[] = []
+  let offset = 0
+  let pax_path: string | null = null
+
+  while (offset + 512 <= bytes.length) {
+    const header = bytes.subarray(offset, offset + 512)
+    const name = new TextDecoder().decode(header.subarray(0, 100))
+      .replace(/\0.*$/, '')
+    const size = parse_octal(header, 124, 12)
+    const type = String.fromCharCode(header[156])
+    const data_start = offset + 512
+    const data = bytes.subarray(data_start, data_start + size)
+    offset = data_start + Math.ceil(size / 512) * 512
+
+    if (type === 'x') {
+      const match = / path=([^\n]+)\n/.exec(new TextDecoder().decode(data))
+      pax_path = match?.[1] ?? null
+      continue
+    }
+    if (type === '0' || type === '5') {
+      entries.push({ name: pax_path ?? name, type, data })
+      pax_path = null
+    }
+  }
+  return entries
+}
+
+function structure_of(entries: ParsedTarEntry[]): RepoExportStructure {
+  const structure_entry = entries.find(entry => entry.name === 'structure.json')
+  if (structure_entry === undefined) {
+    throw new Error('structure.json missing')
+  }
+  return JSON.parse(new TextDecoder().decode(structure_entry.data)) as RepoExportStructure
 }
 
 async function wait_for(predicate: () => boolean, timeout_ms = 1000) {
@@ -147,12 +246,13 @@ describe('start_download_item_as_tar', () => {
     vi.unstubAllGlobals()
   })
 
-  it('downloads with bounded concurrency and reports progress through packing and done', async () => {
+  it('downloads a full-tree repo archive with bounded concurrency and reports progress', async () => {
     const fetch_control = install_fetch_controller()
     const dom = install_download_dom()
     const root = make_fixture(4)
     const progress: TarDownloadProgress[] = []
 
+    expect(get_download_label(root)).toBe('导出')
     const task = start_download_item_as_tar(root, {
       concurrency: 2,
       on_progress: next => progress.push(next),
@@ -185,9 +285,86 @@ describe('start_download_item_as_tar', () => {
     expect(progress.filter(item => item.phase === 'downloading').map(item => item.completed))
       .toEqual([0, 1, 2, 3, 4])
     expect(dom.create_element).toHaveBeenCalledWith('a')
-    expect(dom.link.download).toBe('Root.tar')
+    expect(dom.link.download).toBe('Root.repo.tar')
     expect(dom.link.click).toHaveBeenCalledTimes(1)
     expect(dom.create_object_url).toHaveBeenCalledTimes(1)
+    expect(mocked_request).toHaveBeenCalledWith('searchTagPage', {
+      query: '',
+      offset: 0,
+      limit: 100,
+    })
+
+    const archive = dom.create_object_url.mock.calls[0]?.[0]
+    expect(archive).toBeInstanceOf(Blob)
+    const entries = await parse_tar(archive)
+    expect(entries.map(entry => entry.name)).toEqual([
+      'structure.json',
+      'file_pool/',
+      'file_pool/file-1.jpg',
+      'file_pool/file-2.jpg',
+      'file_pool/file-3.jpg',
+      'file_pool/file-4.jpg',
+    ])
+    expect(entries[1]?.type).toBe('5')
+    expect(entries[2]?.type).toBe('0')
+    expect(new TextDecoder().decode(entries[2]?.data)).toBe('a')
+
+    const structure = structure_of(entries)
+    expect(structure.format).toBe(REPO_EXPORT_FORMAT)
+    expect(structure.version).toBe(REPO_EXPORT_VERSION)
+    expect(structure.root).toBe('item-1')
+    expect(structure.items).toHaveLength(5)
+    expect(structure.items[0]).toMatchObject({
+      key: 'item-1',
+      source_id: 1,
+      title: 'Root',
+      children: ['item-2', 'item-3', 'item-4', 'item-5'],
+      file: null,
+    })
+    expect(structure.items[1]).toMatchObject({
+      key: 'item-2',
+      source_id: 2,
+      title: 'File 1',
+      file: 'file_pool/file-1.jpg',
+      children: [],
+    })
+    expect(structure.tags).toEqual([])
+  })
+
+  it('exports the top-level ancestor tree when started from a nested chapter and names the file after that root', async () => {
+    const fetch_control = install_fetch_controller()
+    const dom = install_download_dom()
+    const { chapter } = make_nested_fixture()
+
+    expect(get_download_label(chapter)).toBe('导出')
+    const task = start_download_item_as_tar(chapter, { concurrency: 2 }) as TarDownloadTask
+    await wait_for(() => fetch_control.pending.length === 2)
+    for (const pending of fetch_control.pending) {
+      pending.resolve('data')
+    }
+    await task.promise
+
+    expect(dom.link.download).toBe('Whole Tree.repo.tar')
+    const archive = dom.create_object_url.mock.calls[0]?.[0]
+    const entries = await parse_tar(archive as Blob)
+    expect(entries.map(entry => entry.name)).toEqual([
+      'structure.json',
+      'file_pool/',
+      'file_pool/nested.jpg',
+      'file_pool/sibling.jpg',
+    ])
+
+    const structure = structure_of(entries)
+    expect(structure.root).toBe('item-1')
+    expect(structure.items.map(item => item.source_id)).toEqual([1, 2, 4, 3])
+    expect(structure.items[0]?.children).toEqual(['item-2', 'item-4'])
+    expect(structure.items[1]?.children).toEqual(['item-3'])
+    expect(structure.items.some(item => item.title === 'Sibling')).toBe(true)
+    expect(structure.items[1]).toMatchObject({
+      title: 'Chapter',
+      file: null,
+      children: ['item-3'],
+    })
   })
 
   it('aborts in-flight fetches and never triggers a download after cancel', async () => {

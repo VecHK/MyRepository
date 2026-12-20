@@ -237,7 +237,7 @@ export default function TarDownloadPopover({
           : 'item-tar-download-popover'
       }
       role="dialog"
-      aria-label="下载为 tar"
+      aria-label="导出"
       style={style}
       onClick={event => event.stopPropagation()}
       onPointerDown={event => {
@@ -253,13 +253,13 @@ export default function TarDownloadPopover({
         <button
           type="button"
           className="item-tar-download-cancel"
-          aria-label={status === 'running' ? '取消下载' : '关闭下载浮层'}
-          title={status === 'running' ? '取消下载' : '关闭'}
+          aria-label={status === 'running' ? '取消导出' : '关闭导出浮层'}
+          title={status === 'running' ? '取消导出' : '关闭'}
           onClick={on_cancel}
         >
           <span className="item-tar-download-cancel-x" aria-hidden="true">×</span>
         </button>
-        <span className="item-tar-download-title">正在下载 tar</span>
+        <span className="item-tar-download-title">正在导出</span>
         <span className="item-tar-download-count">
           <TabularNumber value={progress.completed} />
           {' / '}
@@ -270,7 +270,7 @@ export default function TarDownloadPopover({
       <div
         className="item-tar-download-meter"
         role="progressbar"
-        aria-label="tar 下载进度"
+        aria-label="导出进度"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -278,7 +278,7 @@ export default function TarDownloadPopover({
         <SegmentLCDProgress progress={percent} height={PROGRESS_HEIGHT_PX} showFrame={false} />
       </div>
       <div className="item-tar-download-concurrency">
-        <span className="item-tar-download-concurrency-label">并发下载</span>
+        <span className="item-tar-download-concurrency-label">导出并发</span>
         <div
           ref={slider_slot_ref}
           className="item-tar-download-slider-slot"
@@ -289,7 +289,7 @@ export default function TarDownloadPopover({
               value={concurrency}
               onChange={on_concurrency_change}
               disabled={status !== 'running'}
-              ariaLabel="下载并发"
+              ariaLabel="导出并发"
               trackWidth={Math.floor(slider_slot_dimensions.width)}
             />
           )}

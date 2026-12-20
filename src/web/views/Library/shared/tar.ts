@@ -28,6 +28,7 @@ const TAR_DEVMAJOR_LENGTH = 8
 const TAR_DEVMINOR_OFFSET = 337
 const TAR_DEVMINOR_LENGTH = 8
 const TAR_DEFAULT_FILE_MODE = 0o644
+const TAR_DEFAULT_DIRECTORY_MODE = 0o755
 const TAR_SPACE_BYTE = 0x20
 const TAR_OCTAL_RADIX = 8
 const TAR_CHECKSUM_TRAILER_LENGTH = 2
@@ -41,6 +42,7 @@ export type TarEntry = {
   data: Blob
   birth_time: number
   mtime: number
+  kind?: 'file' | 'directory'
 }
 
 function concat_bytes(parts: Uint8Array[]): Uint8Array {
@@ -69,12 +71,13 @@ function make_header(
   name: string,
   size: number,
   mtime: number,
-  typeflag: '0' | 'x',
+  typeflag: '0' | '5' | 'x',
+  mode: number = TAR_DEFAULT_FILE_MODE,
 ): Uint8Array {
   const header = new Uint8Array(BLOCK_SIZE)
 
   write_text(header, TAR_NAME_OFFSET, name, TAR_NAME_LENGTH)
-  write_octal(header, TAR_MODE_OFFSET, TAR_DEFAULT_FILE_MODE, TAR_MODE_LENGTH)
+  write_octal(header, TAR_MODE_OFFSET, mode, TAR_MODE_LENGTH)
   write_octal(header, TAR_UID_OFFSET, 0, TAR_UID_LENGTH)
   write_octal(header, TAR_GID_OFFSET, 0, TAR_GID_LENGTH)
   write_octal(header, TAR_SIZE_OFFSET, size, TAR_SIZE_LENGTH)
@@ -151,11 +154,13 @@ export function create_tar(entries: TarEntry[]): Blob {
     parts.push(new Uint8Array(padding_length(pax_payload.length)))
 
     const header_name = safe_header_name(entry.name)
+    const is_directory = entry.kind === 'directory'
     const file_header = make_header(
       header_name,
       entry.data.size,
       entry.mtime,
-      '0',
+      is_directory ? '5' : '0',
+      is_directory ? TAR_DEFAULT_DIRECTORY_MODE : TAR_DEFAULT_FILE_MODE,
     )
     parts.push(file_header, entry.data)
     parts.push(new Uint8Array(padding_length(entry.data.size)))

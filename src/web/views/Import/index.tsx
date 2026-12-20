@@ -1574,7 +1574,7 @@ export default function ImportView({
           }}
           on_download={point => {
             setItemMenuState(null)
-            if (menu_download_label === '下载为tar') {
+            if (menu_download_label === '导出') {
               useTarDownloadStore.getState().start(menu_item, point)
             } else {
               download_single_item(menu_item)

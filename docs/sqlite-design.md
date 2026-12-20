@@ -106,7 +106,7 @@ Item → blob_id → blobs 表
 
 ## 5. 迁移阶段
 
-1. **当前阶段**：保持 JSON 存储不动；先把导出做成自描述的 `*.repo.tar`，用 `structure.json` 保留完整 Item 树、tag 名、attributes 和文件引用，作为新结构的导入桥。
+1. **当前阶段**：保持 JSON 存储不动；先把导出做成自描述的 `*.repo.tar`，用 `structure.json` 保留完整 Item 树、tag 名、attributes 和文件引用，作为新结构的导入桥（格式见 [repo-export.md](./repo-export.md)）。
 2. 建 SQLite schema、迁移脚本和最小 repo；导入旧 JSON 并做完整计数/引用校验。
 3. 把 Item 读写和树操作切成 SQLite；移除 In-Memory Pool + diff 写盘作为事实源。
 4. 迁移 listing/filter；迁移文件池到内容寻址 blob 与派生缩略图；最后清掉旧 `FileID` 链路。

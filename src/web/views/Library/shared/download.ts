@@ -1,17 +1,27 @@
 import { Executor } from 'vait'
 import { parseRawItems } from 'server/core/Item'
 import type { Item, ItemID, Item_raw } from 'server/core/Item'
+import type { Tag } from 'server/core/Tag'
 import { fileId2Url, requestAction } from 'web/api/action'
-import { collect_download_entries } from './download-entries'
 import {
   make_tar_name,
   make_unique_file_name,
 } from './download-filename'
 import { create_tar, type TarEntry } from './tar'
+import {
+  REPO_EXPORT_FILE_POOL_DIR,
+  REPO_EXPORT_STRUCTURE_PATH,
+  repo_export_file_path,
+} from '../../../../shared/repo-export'
+import {
+  build_repo_export_structure,
+  collect_export_tree,
+  resolve_export_root,
+} from './repo-export'
 
 const OBJECT_URL_REVOKE_DELAY_MS = 1000
 
-export type DownloadLabel = '下载' | '下载为tar'
+export type DownloadLabel = '下载' | '导出'
 
 export const TAR_DOWNLOAD_CONCURRENCY_TICKS = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23] as const
 export const DEFAULT_TAR_DOWNLOAD_CONCURRENCY = 1
@@ -42,7 +52,7 @@ function normalize_concurrency(concurrency: number): number {
 }
 
 function tar_download_aborted_error(): Error {
-  const error = new Error('下载已取消')
+  const error = new Error('导出已取消')
   error.name = 'AbortError'
   return error
 }
@@ -52,7 +62,7 @@ export function get_download_label(item: Item): DownloadLabel | null {
     return '下载'
   }
   if (Array.isArray(item.original) && item.original.length > 0) {
-    return '下载为tar'
+    return '导出'
   }
   return null
 }
@@ -63,6 +73,24 @@ async function load_items(ids: ItemID[]): Promise<Item[]> {
   }
   const raw_items = await requestAction('getItems', ids)
   return parseRawItems(raw_items as any as Item_raw[])
+}
+
+async function load_all_tags(): Promise<Tag[]> {
+  const tags: Tag[] = []
+  let offset = 0
+  while (true) {
+    const page = await requestAction('searchTagPage', {
+      query: '',
+      offset,
+      limit: 100,
+    })
+    tags.push(...page.tags)
+    if (!page.has_more || page.tags.length === 0) {
+      break
+    }
+    offset += page.tags.length
+  }
+  return tags
 }
 
 function trigger_link_download(url: string, filename: string) {
@@ -138,31 +166,36 @@ export function start_download_item_as_tar(
 
     try {
       report('collecting')
-      const entries = await collect_download_entries(item, async ids => {
-        throw_if_cancelled()
-        const children = await load_items(ids)
-        throw_if_cancelled()
-        return children
-      })
+      const root_item = await resolve_export_root(item, load_items)
       throw_if_cancelled()
-      if (entries.length === 0) {
-        throw new Error('没有可下载的文件')
+      if (!Array.isArray(root_item.original) || root_item.original.length === 0) {
+        throw new Error('根 Item 没有可导出的子Item')
+      }
+      const tree = await collect_export_tree(root_item, load_items)
+      throw_if_cancelled()
+      const export_tags = await load_all_tags()
+      throw_if_cancelled()
+      if (tree.files.length === 0) {
+        throw new Error('没有可导出的文件')
       }
 
-      total = entries.length
+      const exported_at = new Date()
+      const structure = build_repo_export_structure({
+        root: root_item,
+        items: tree.items,
+        tags: export_tags,
+        exported_at: exported_at.toISOString(),
+      })
+      total = tree.files.length
       report('downloading')
 
-      const used_names = new Set<string>()
-      const names = entries.map(entry => (
-        make_unique_file_name(entry.title, entry.file_id, used_names)
-      ))
       const data_list: Blob[] = []
 
-      await Promise.all(entries.map((entry, index) => execute(async () => {
+      await Promise.all(tree.files.map((entry, index) => execute(async () => {
         throw_if_cancelled()
         const response = await fetch(fileId2Url(entry.file_id), { signal })
         if (!response.ok) {
-          throw new Error(`文件下载失败: ${entry.file_id}`)
+          throw new Error(`文件读取失败: ${entry.file_id}`)
         }
         const data = await response.blob()
         throw_if_cancelled()
@@ -173,20 +206,38 @@ export function start_download_item_as_tar(
 
       throw_if_cancelled()
       report('packing')
-      const tar_entries: TarEntry[] = entries.map((entry, index) => ({
-        name: names[index],
-        data: data_list[index],
-        birth_time: entry.birth_time,
-        mtime: entry.mtime,
-      }))
+      const exported_at_seconds = Math.floor(exported_at.getTime() / 1000)
+      const tar_entries: TarEntry[] = [
+        {
+          name: REPO_EXPORT_STRUCTURE_PATH,
+          data: new Blob([JSON.stringify(structure, null, 2)], {
+            type: 'application/json',
+          }),
+          birth_time: exported_at_seconds,
+          mtime: exported_at_seconds,
+        },
+        {
+          name: `${REPO_EXPORT_FILE_POOL_DIR}/`,
+          data: new Blob(),
+          birth_time: exported_at_seconds,
+          mtime: exported_at_seconds,
+          kind: 'directory',
+        },
+        ...tree.files.map((entry, index) => ({
+          name: repo_export_file_path(entry.file_id),
+          data: data_list[index],
+          birth_time: entry.birth_time,
+          mtime: entry.mtime,
+        })),
+      ]
       const blob = create_tar(tar_entries)
       throw_if_cancelled()
-      trigger_blob_download(blob, make_tar_name(item.title))
+      trigger_blob_download(blob, make_tar_name(root_item.title))
       report('done')
     } catch (error) {
       if (!cancelled) {
         abort_controller.abort()
-        console.error('下载 tar 失败', error)
+        console.error('导出失败', error)
         throw error
       }
     } finally {

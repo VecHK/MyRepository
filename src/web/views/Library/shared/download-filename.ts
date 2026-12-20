@@ -76,5 +76,5 @@ export function make_unique_file_name(
 
 export function make_tar_name(title: string): string {
   const base_name = sanitize_filename_part(title) || 'untitled'
-  return `${base_name}.tar`
+  return `${base_name}.repo.tar`
 }

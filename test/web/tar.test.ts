@@ -69,3 +69,20 @@ test('writes two zero blocks at the end', async () => {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   expect(bytes).toEqual(new Uint8Array(1024))
 })
+
+test('writes directory entries with a trailing slash', async () => {
+  const blob = create_tar([{
+    name: 'file_pool/',
+    data: new Blob(),
+    birth_time: 1,
+    mtime: 2,
+    kind: 'directory',
+  }])
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  expect(String.fromCharCode(block_at(bytes, 0)[156])).toBe('x')
+  const pax_size = parse_octal(block_at(bytes, 0), 124, 12)
+  const header_offset = 512 + Math.ceil(pax_size / 512) * 512
+  const header = block_at(bytes, header_offset)
+  expect(String.fromCharCode(header[156])).toBe('5')
+  expect(parse_octal(header, 100, 8)).toBe(0o755)
+})

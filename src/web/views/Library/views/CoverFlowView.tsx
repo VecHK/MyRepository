@@ -377,7 +377,7 @@ export default function CoverFlowView({
             on_browse_children={() => actions.onBrowseChildren(active_item)}
             on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
             on_download={point => {
-              if (download_label === '下载为tar') {
+              if (download_label === '导出') {
                 actions.onDownloadTar(active_item, point)
               } else {
                 download_single_item(active_item)

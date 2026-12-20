@@ -99,7 +99,7 @@ export const useTarDownloadStore = create<TarDownloadStore>((set, get) => ({
       update_session(session_id, current => ({
         ...current,
         status: 'error',
-        error_message: '这个 item 正在下载',
+        error_message: '这个 item 正在导出',
       }))
       return session_id
     }
@@ -134,7 +134,7 @@ export const useTarDownloadStore = create<TarDownloadStore>((set, get) => ({
             ? {
               ...current,
               status: 'error',
-              error_message: error instanceof Error ? error.message : '下载失败',
+              error_message: error instanceof Error ? error.message : '导出失败',
             }
             : current
         ))

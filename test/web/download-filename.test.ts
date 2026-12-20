@@ -26,7 +26,7 @@ test('makes file and tar names', () => {
   expect(make_file_name('Hello', '123.jpg')).toBe('Hello.jpg')
   expect(make_file_name('Hello', '123')).toBe('Hello')
   expect(make_file_name('???', '123.jpg')).toBe('untitled.jpg')
-  expect(make_tar_name('???')).toBe('untitled.tar')
+  expect(make_tar_name('???')).toBe('untitled.repo.tar')
 })
 
 test('does not append a suffix that is already present', () => {

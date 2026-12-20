@@ -132,7 +132,7 @@ function ListBook({
             on_open_related_items={() => actions.onOpenRelatedItems(item)}
             on_browse_children={() => actions.onBrowseChildren(item)}
             on_download={point => {
-              if (download_label === '下载为tar') {
+              if (download_label === '导出') {
                 actions.onDownloadTar(item, point)
               } else {
                 download_single_item(item)
