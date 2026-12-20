@@ -256,6 +256,9 @@ function MainView({
           <div
             className="items-view"
             onClick={event => {
+              if (view_id === 'coverflow') {
+                return
+              }
               const target = event.target as Element
               if (target.closest('.library-grid-item, .library-list-item, .library-view-menu, .library-item-menu, button')) {
                 return
