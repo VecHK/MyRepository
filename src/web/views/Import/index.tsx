@@ -295,7 +295,7 @@ function ImportDeleteControl({
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const [anchor_point, setAnchorPoint] = useState<{ x: number; y: number } | null>(null)
-  const is_armed = useConfirmActionArm(
+  const { is_armed, restart: restart_confirm_arm } = useConfirmActionArm(
     open && position !== null,
     `${title}:${anchor_point?.x ?? ''}:${anchor_point?.y ?? ''}`,
   )
@@ -410,6 +410,7 @@ function ImportDeleteControl({
 
   function confirm_delete() {
     if (!is_armed) {
+      restart_confirm_arm()
       return
     }
     close()

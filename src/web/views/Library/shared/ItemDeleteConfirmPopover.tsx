@@ -32,7 +32,7 @@ export default function ItemDeleteConfirmPopover({
   const cancel_ref = useRef<HTMLButtonElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const is_armed = useConfirmActionArm(
+  const { is_armed, restart: restart_confirm_arm } = useConfirmActionArm(
     position !== null,
     `${point.x}:${point.y}:${message}`,
   )
@@ -142,6 +142,7 @@ export default function ItemDeleteConfirmPopover({
           title="确认"
           onClick={() => {
             if (!is_armed) {
+              restart_confirm_arm()
               return
             }
             on_confirm()

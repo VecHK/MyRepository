@@ -30,7 +30,7 @@ export default function ItemRenamePopover({
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [title, setTitle] = useState(item.title)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const is_armed = useConfirmActionArm(
+  const { is_armed, restart: restart_confirm_arm } = useConfirmActionArm(
     position !== null,
     `${item.id}:${point.x}:${point.y}`,
   )
@@ -130,6 +130,7 @@ export default function ItemRenamePopover({
 
   function submit() {
     if (!is_armed) {
+      restart_confirm_arm()
       return
     }
     if (trimmed === '') {
