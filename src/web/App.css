@@ -46,9 +46,8 @@
    * that width in the top bar too, otherwise its horizontally scrollable
    * filter row ends underneath the sidebar and cannot be scrolled into view. */
   .main-top-bar--coverflow .main-top-bar-content {
-    padding-right: calc(
-      var(--coverflow-sidebar-width) + var(--screen-edge-gutter)
-    );
+    width: calc(100% - var(--coverflow-sidebar-width));
+    padding-right: var(--screen-edge-gutter);
   }
 }
 
