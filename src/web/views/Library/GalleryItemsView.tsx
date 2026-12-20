@@ -10,6 +10,7 @@ import Library from './index'
 import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import { orderGalleryChildItems } from './shared/gallery-items'
+import { subscribe_item_updates } from './shared/item-updates'
 import type { CoverClickEvent } from './types'
 
 export default function GalleryItemsView({
@@ -55,6 +56,15 @@ export default function GalleryItemsView({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
+
+  useEffect(() => subscribe_item_updates(updated_item => {
+    setItems(current => current.map(item => (
+      item.id === updated_item.id ? updated_item : item
+    )))
+    setSourceItem(current => (
+      current !== null && current.id === updated_item.id ? updated_item : current
+    ))
+  }), [])
 
   useEffect(() => {
     let active = true

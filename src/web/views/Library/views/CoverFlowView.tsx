@@ -13,6 +13,7 @@ import {
 } from '../shared/download'
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
+import { set_item_drag_data } from '../shared/item-drag'
 import type { LibraryViewProps } from '../types'
 import { CoverFlowTagEditorContext } from '../coverflow-tag-editor-context'
 import './CoverFlowView.scss'
@@ -32,6 +33,7 @@ export default function CoverFlowView({
   quick_tags,
   selected_id_list,
   multi_select,
+  item_drag_enabled,
   preview_mode = false,
   onReachEnd,
   onReachStart,
@@ -273,6 +275,12 @@ export default function CoverFlowView({
           className="coverflow-preview"
           role="button"
           tabIndex={0}
+          draggable={item_drag_enabled}
+          onDragStart={event => {
+            if (item_drag_enabled) {
+              set_item_drag_data(event.dataTransfer, active_item)
+            }
+          }}
           onClick={open_active}
           onKeyDown={event => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -327,6 +335,12 @@ export default function CoverFlowView({
                   aria-pressed={selected}
                   aria-current={active ? 'true' : undefined}
                   style={{ left: index * stride }}
+                  draggable={item_drag_enabled}
+                  onDragStart={event => {
+                    if (item_drag_enabled) {
+                      set_item_drag_data(event.dataTransfer, item)
+                    }
+                  }}
                   onClick={() => {
                     if (multi_select) {
                       actions.onToggleSelect(item.id)

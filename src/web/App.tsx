@@ -10,6 +10,7 @@ import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
 import { useMenuChoiceFeedback } from './utils/menu-choice-feedback'
 import TarDownloadLayer from './views/Library/shared/TarDownloadLayer'
+import ItemChildrenWindowLayer from './views/Library/shared/ItemChildrenWindowLayer'
 
 const err_sig = Signal<string>()
 
@@ -79,6 +80,7 @@ function AppInner() {
     </BrowserRouter>
 
     <TarDownloadLayer />
+    <ItemChildrenWindowLayer />
 
     {/* <GalleryHome /> */}
 

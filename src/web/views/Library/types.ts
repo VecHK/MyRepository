@@ -41,6 +41,7 @@ export type LibraryViewProps = {
   quick_tags: Tag[]
   selected_id_list: ItemID[]
   multi_select: boolean
+  item_drag_enabled: boolean
   preview_mode?: boolean
   menu_item_id: ItemID | null
   menu_point: MenuPoint | null

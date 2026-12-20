@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -20,6 +21,8 @@ export function useItemInteraction({
   on_select_only,
   on_toggle_select,
   on_open_context_menu,
+  item_drag_enabled = false,
+  on_drag_start,
 }: {
   item_id: ItemID
   multi_select: boolean
@@ -27,11 +30,14 @@ export function useItemInteraction({
   on_select_only: (item_id: ItemID) => void
   on_toggle_select: (item_id: ItemID) => void
   on_open_context_menu: (point: MenuPoint) => void
+  item_drag_enabled?: boolean
+  on_drag_start?: (event: ReactDragEvent<HTMLElement>) => void
 }) {
   const pointer_type_ref = useRef<string>('mouse')
   const long_press_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number; y: number } | null>(null)
   const suppress_click_ref = useRef(false)
+  const pointer_down_target_ref = useRef<EventTarget | null>(null)
 
   function clear_long_press() {
     if (long_press_timer_ref.current !== null) {
@@ -55,6 +61,7 @@ export function useItemInteraction({
   function on_pointer_down(event: ReactPointerEvent<HTMLElement>) {
     pointer_type_ref.current = event.pointerType
     suppress_click_ref.current = false
+    pointer_down_target_ref.current = event.target
     if (event.button === RIGHT_MOUSE_BUTTON) {
       event.preventDefault()
       on_open_context_menu({
@@ -118,6 +125,21 @@ export function useItemInteraction({
     event.preventDefault()
   }
 
+  function on_drag_start_handler(event: ReactDragEvent<HTMLElement>) {
+    const target = pointer_down_target_ref.current
+    if (
+      !item_drag_enabled
+      || (
+        target instanceof Element
+        && target.closest('button, a, input, textarea, select, [role="button"], [contenteditable="true"]') !== null
+      )
+    ) {
+      event.preventDefault()
+      return
+    }
+    on_drag_start?.(event)
+  }
+
   function on_click(event: ReactMouseEvent<HTMLElement>) {
     if (pointer_type_ref.current === 'touch') {
       if (suppress_click_ref.current) {
@@ -151,6 +173,8 @@ export function useItemInteraction({
   }
 
   return {
+    draggable: item_drag_enabled ? true : undefined,
+    onDragStart: item_drag_enabled ? on_drag_start_handler : undefined,
     onPointerDown: on_pointer_down,
     onPointerMove: on_pointer_move,
     onPointerUp: on_pointer_up,

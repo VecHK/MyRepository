@@ -930,3 +930,18 @@
     padding-left: 12px;
   }
 }
+
+
+.library-view--item-drag-enabled .library-grid-item,
+.library-view--item-drag-enabled .library-list-item,
+.library-view--item-drag-enabled .coverflow-preview,
+.library-view--item-drag-enabled .coverflow-strip-item {
+  cursor: grab;
+}
+
+.library-view--item-drag-enabled .library-grid-item:active,
+.library-view--item-drag-enabled .library-list-item:active,
+.library-view--item-drag-enabled .coverflow-preview:active,
+.library-view--item-drag-enabled .coverflow-strip-item:active {
+  cursor: grabbing;
+}

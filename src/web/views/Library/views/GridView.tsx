@@ -18,6 +18,7 @@ import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import RelatedItemsLink from '../shared/RelatedItemsLink'
 import { useItemInteraction } from '../shared/useItemInteraction'
+import { set_item_drag_data } from '../shared/item-drag'
 import { GridMeasurementReadinessContext } from '../shared/grid-measurement-readiness'
 import type { GridMeasurementReadiness } from '../shared/grid-measurement-readiness'
 import { wait_for_grid_measurement } from '../shared/grid-measurement'
@@ -32,6 +33,7 @@ function GridBook({
   menu_open,
   menu_point,
   actions,
+  item_drag_enabled = false,
   measurement = false,
   style,
 }: {
@@ -42,6 +44,7 @@ function GridBook({
   menu_open: boolean
   menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
+  item_drag_enabled?: boolean
   measurement?: boolean
   style?: CSSProperties
 }) {
@@ -76,6 +79,8 @@ function GridBook({
     on_select_only: actions.onSelectOnly,
     on_toggle_select: actions.onToggleSelect,
     on_open_context_menu: point => actions.onOpenMenu(item.id, point),
+    item_drag_enabled,
+    on_drag_start: event => set_item_drag_data(event.dataTransfer, item),
   })
 
   return (
@@ -229,6 +234,7 @@ export default function GridView({
   multi_select,
   menu_item_id,
   menu_point,
+  item_drag_enabled,
   restore_anchor = null,
   on_anchor_restored,
   actions,
@@ -764,6 +770,7 @@ export default function GridView({
                     menu_open={menu_item_id === item.id}
                     menu_point={menu_point}
                     actions={actions}
+                    item_drag_enabled={item_drag_enabled}
                     style={size === undefined
                       ? undefined
                       : { width: size.width, height: size.height }}

@@ -34,6 +34,8 @@ import {
   hasChildItems,
 } from './views/Library/selection'
 import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
+import { subscribe_item_updates } from './views/Library/shared/item-updates'
+import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
 import LibraryViewActions from './views/Library/LibraryViewActions'
@@ -625,6 +627,12 @@ function FrameContent({
 
   const [is_loading, setLoading] = useState(true)
   const [items, setItems] = useState<Item[]>([])
+
+  useEffect(() => subscribe_item_updates(updated_item => {
+    setItems(current => current.map(item => (
+      item.id === updated_item.id ? updated_item : item
+    )))
+  }), [])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)
   const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
@@ -1126,7 +1134,11 @@ function FrameContent({
     }
 
     function drag_kind_for(data_transfer: DataTransfer | null) {
-      if (data_transfer === null || internal_drag_transfers.has(data_transfer)) {
+      if (
+        data_transfer === null
+        || internal_drag_transfers.has(data_transfer)
+        || has_item_drag_data(data_transfer)
+      ) {
         return null
       }
       return get_import_drag_kind(data_transfer)

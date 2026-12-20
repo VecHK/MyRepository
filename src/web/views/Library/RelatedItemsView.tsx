@@ -13,6 +13,7 @@ import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import type { CoverClickEvent } from './types'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
+import { subscribe_item_updates } from './shared/item-updates'
 import {
   buildRelatedItemsFilterGroups,
   getItemRelatedTagIds,
@@ -68,6 +69,15 @@ export default function RelatedItemsView({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
+
+  useEffect(() => subscribe_item_updates(updated_item => {
+    setItems(current => current.map(item => (
+      item.id === updated_item.id ? updated_item : item
+    )))
+    setSourceItem(current => (
+      current !== null && current.id === updated_item.id ? updated_item : current
+    ))
+  }), [])
 
   useEffect(() => {
     if (tag_info === null) {

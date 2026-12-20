@@ -10,7 +10,7 @@ import type { CoverClickEvent, LibraryViewProps, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import ItemRawDataDialog from './shared/ItemRawDataDialog'
-import ItemChildrenDialog from './shared/ItemChildrenDialog'
+import { useItemChildrenWindowStore } from './shared/item-children-window-store'
 import ItemRenamePopover from './shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from './shared/ItemDeleteConfirmPopover'
 import { useTarDownloadStore } from './shared/tar-download-store'
@@ -69,7 +69,6 @@ export default function Library({
     point: MenuPoint | null
   } | null>(null)
   const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
-  const [children_browser_item, setChildrenBrowserItem] = useState<Item | null>(null)
   const [rename_state, setRenameState] = useState<{
     item: Item
     point: MenuPoint
@@ -82,6 +81,7 @@ export default function Library({
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
+  const item_drag_enabled = useItemChildrenWindowStore(state => state.windows.length > 0)
   const all_item_ids = useMemo(() => items.map(item => item.id), [items])
   useLibraryArrowNavigation({
     root_ref,
@@ -139,7 +139,7 @@ export default function Library({
     },
     onBrowseChildren: (item: Item) => {
       setMenuState(null)
-      setChildrenBrowserItem(item)
+      useItemChildrenWindowStore.getState().open_window(item)
     },
     onOpenRelatedItems,
     onOpenGalleryItems,
@@ -152,6 +152,7 @@ export default function Library({
       className={[
         'library-view',
         active_view.id === 'coverflow' ? 'library-view--coverflow' : '',
+        item_drag_enabled ? 'library-view--item-drag-enabled' : '',
         preview_mode ? 'library-view--preview' : '',
       ].filter(Boolean).join(' ')}
     >
@@ -167,6 +168,7 @@ export default function Library({
                 quick_tags={quick_tags}
                 selected_id_list={selected_id_list}
                 multi_select={multi_select}
+                item_drag_enabled={item_drag_enabled}
                 preview_mode={preview_mode}
                 menu_item_id={menu_item_id}
                 menu_point={menu_point}
@@ -183,12 +185,6 @@ export default function Library({
         <ItemRawDataDialog
           item={raw_data_item}
           on_close={() => setRawDataItem(null)}
-        />
-      )}
-      {children_browser_item !== null && (
-        <ItemChildrenDialog
-          item={children_browser_item}
-          on_close={() => setChildrenBrowserItem(null)}
         />
       )}
       {delete_state !== null && (
