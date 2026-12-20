@@ -82,3 +82,38 @@
   width: 100%;
   box-sizing: border-box;
 }
+
+.library-grid-placeholder {
+  border: 1px dashed rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+  background: #fafafa;
+}
+
+.library-grid-placeholder-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a8a8a;
+  font-size: 13px;
+}
+
+.library-grid-leading-empty {
+  visibility: hidden;
+}
+
+.library-grid-measure-host {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.library-grid-measure-row {
+  display: grid;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: 100%;
+}

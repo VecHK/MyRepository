@@ -3,6 +3,7 @@ import { useCallback, useRef } from 'react'
 import type { Item } from 'server/core/Item'
 import { fileId2Url } from 'web/api/action'
 import { useQueueload } from 'web/utils/queue-load'
+import { useGridMeasurementPending } from './grid-measurement-readiness'
 import {
   shouldUseFallbackCover,
   useBookFrontCover,
@@ -29,6 +30,12 @@ export function useBookCover(item: Item, prefer_book_front = true) {
     : front.url !== null || (
       shouldUseFallbackCover(front) && item.cover !== null
     )
+  const cover_load_pending = front.pending || (
+    shouldUseFallbackCover(front)
+    && item.cover !== null
+    && fallback_status === 'LOADING'
+  )
+  useGridMeasurementPending(cover_load_pending)
 
   const get_click_event = useCallback((): CoverClickEvent | null => {
     const cover = cover_ref.current

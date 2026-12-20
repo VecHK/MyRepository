@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
-import { align_window_to_anchor } from '../shared/anchor-scroll'
 
 import type { Item } from 'server/core/Item'
 import ItemMenu from '../ItemMenu'
@@ -19,6 +19,9 @@ import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import RelatedItemsLink from '../shared/RelatedItemsLink'
 import { useItemInteraction } from '../shared/useItemInteraction'
+import { GridMeasurementReadinessContext } from '../shared/grid-measurement-readiness'
+import type { GridMeasurementReadiness } from '../shared/grid-measurement-readiness'
+import { wait_for_grid_measurement } from '../shared/grid-measurement'
 import type { LibraryViewProps } from '../types'
 import './GridView.scss'
 
@@ -30,6 +33,8 @@ function GridBook({
   menu_open,
   menu_point,
   actions,
+  measurement = false,
+  style,
 }: {
   item: Item
   quick_tags: LibraryViewProps['quick_tags']
@@ -38,6 +43,8 @@ function GridBook({
   menu_open: boolean
   menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
+  measurement?: boolean
+  style?: CSSProperties
 }) {
   const cover_ref = useRef<CoverShowerHandle>(null)
   const more_button_ref = useRef<HTMLDivElement>(null)
@@ -75,7 +82,8 @@ function GridBook({
   return (
     <article
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
-      data-library-item-id={item.id}
+      data-library-item-id={measurement ? undefined : item.id}
+      style={style}
       {...interaction}
     >
       {cover_shower_kind !== null && (
@@ -144,6 +152,43 @@ function GridBook({
   )
 }
 
+const GRID_SHADOW_PLACEHOLDER_HEIGHT = 280
+
+type GridRowModel = {
+  key: string
+  items: Item[]
+  leading_empty: number
+}
+
+type GridRowMeasurement = {
+  height: number
+  layout_key: string
+  item_sizes: Array<{ width: number; height: number }>
+}
+
+type GridLayoutEntry = GridRowModel & {
+  kind: 'row' | 'placeholder'
+  height: number
+  item_sizes?: Array<{ width: number; height: number }>
+}
+
+type GridShadowResult = {
+  batch_key: string
+  rows: Record<string, GridRowMeasurement>
+}
+
+function grid_row_key(items: Item[]): string {
+  return `grid-row:${items.map(item => item.id).join(',')}`
+}
+
+function GridLoadingPlaceholderRow() {
+  return (
+    <div className="library-grid-placeholder-row" role="status" aria-label="内容加载中">
+      <span>加载中…</span>
+    </div>
+  )
+}
+
 export default function GridView({
   items,
   quick_tags,
@@ -156,6 +201,7 @@ export default function GridView({
   actions,
 }: LibraryViewProps) {
   const grid_ref = useRef<HTMLDivElement>(null)
+  const shadow_host_ref = useRef<HTMLDivElement>(null)
   const [grid_metrics, setGridMetrics] = useState({
     columns: 1,
     gap_x: 22,
@@ -165,11 +211,43 @@ export default function GridView({
   })
   const [scroll_margin, setScrollMargin] = useState<number | null>(null)
   const [scroll_parent, setScrollParent] = useState<HTMLElement | null>(null)
+  const [shown_items, setShownItems] = useState(items)
+  const [committed_measurements, setCommittedMeasurements] = useState<Record<string, GridRowMeasurement>>({})
+  const [shadow_result, setShadowResult] = useState<GridShadowResult | null>(null)
+  const [scroll_idle_tick, setScrollIdleTick] = useState(0)
+  const last_scroll_at_ref = useRef(Number.NEGATIVE_INFINITY)
+  const pending_scroll_delta_ref = useRef<number | null>(null)
+  const readiness_ref = useRef<GridMeasurementReadiness>({ pending: new Set() })
   const layout_anchor_ref = useRef<{
     item_id: Item['id']
     column_index: number
     columns: number
   } | null>(null)
+
+  useEffect(() => {
+    let timer: number | null = null
+    function on_scroll() {
+      last_scroll_at_ref.current = performance.now()
+      if (timer !== null) {
+        window.clearTimeout(timer)
+      }
+      timer = window.setTimeout(() => {
+        timer = null
+        setScrollIdleTick(tick => tick + 1)
+      }, 100)
+    }
+    window.addEventListener('scroll', on_scroll, { capture: true, passive: true })
+    return () => {
+      window.removeEventListener('scroll', on_scroll, { capture: true })
+      if (timer !== null) {
+        window.clearTimeout(timer)
+      }
+    }
+  }, [])
+
+  function is_scroll_idle(): boolean {
+    return performance.now() - last_scroll_at_ref.current >= 100
+  }
 
   useLayoutEffect(() => {
     function measure() {
@@ -227,12 +305,22 @@ export default function GridView({
     }
   }, [])
 
-  const columns = grid_metrics.columns
+  // New pages may arrive while the user is scrolling. Keep them out of the
+  // visible list until a 100ms scroll-idle window has elapsed.
+  useEffect(() => {
+    if (!is_scroll_idle()) {
+      return
+    }
+    if (shown_items !== items) {
+      setShownItems(items)
+    }
+  }, [items, scroll_idle_tick, shown_items])
 
-  // A reload window starts at `after_id - 100`, which is not necessarily the
-  // same column phase as the original list. Anchor records now carry the
-  // item's visual column; using that item as a stable column reference keeps
-  // every row membership intact while older pages are prepended around it.
+  const columns = grid_metrics.columns
+  const layout_key = grid_metrics.ready
+    ? `${columns}:${grid_metrics.width}:${grid_metrics.gap_x}:${grid_metrics.gap_y}`
+    : ''
+
   if (
     grid_metrics.ready
     && restore_anchor !== null
@@ -260,7 +348,7 @@ export default function GridView({
   }
   let grid_phase = 0
   if (layout_anchor_ref.current !== null) {
-    const anchor_index = items.findIndex(
+    const anchor_index = shown_items.findIndex(
       item => item.id === layout_anchor_ref.current?.item_id,
     )
     if (anchor_index !== -1) {
@@ -270,43 +358,203 @@ export default function GridView({
       ) % columns
     }
   }
-  const grid_rows = useMemo(() => {
+
+  const grid_row_models = useMemo<GridRowModel[]>(() => {
     const rows: Item[][] = []
     if (grid_phase > 0) {
-      // These items are the tail of a row whose beginning is outside the
-      // loaded window; keep them at the right side of that clipped row.
-      rows.push(items.slice(0, grid_phase))
+      rows.push(shown_items.slice(0, grid_phase))
     }
-    for (let index = grid_phase; index < items.length; index += columns) {
-      rows.push(items.slice(index, index + columns))
+    for (let index = grid_phase; index < shown_items.length; index += columns) {
+      rows.push(shown_items.slice(index, index + columns))
     }
-    return rows
-  }, [columns, grid_phase, items])
-  const row_count = grid_rows.length
+    return rows.map((row_items, index) => ({
+      key: grid_row_key(row_items),
+      items: row_items,
+      leading_empty: index === 0 && grid_phase > 0
+        ? columns - grid_phase
+        : 0,
+    }))
+  }, [columns, grid_phase, shown_items])
+
+  const layout_entries = useMemo<GridLayoutEntry[]>(() => (
+    grid_row_models.map(row => {
+      const measured = committed_measurements[row.key]
+      if (
+        measured !== undefined
+        && measured.layout_key === layout_key
+      ) {
+        return {
+          ...row,
+          kind: 'row',
+          height: measured.height,
+          item_sizes: measured.item_sizes,
+        }
+      }
+      return {
+        ...row,
+        kind: 'placeholder',
+        height: GRID_SHADOW_PLACEHOLDER_HEIGHT,
+      }
+    })
+  ), [committed_measurements, grid_row_models, layout_key])
+
+  const pending_rows = useMemo(
+    () => layout_entries.filter(entry => entry.kind === 'placeholder'),
+    [layout_entries],
+  )
+  const shadow_batch_key = grid_metrics.ready && pending_rows.length > 0
+    ? `${layout_key}|${pending_rows.map(entry => entry.key).join('|')}`
+    : ''
+  // Measure the shadow rows. They may finish at any time (including while the
+  // user scrolls); the result is only recorded, never applied to the real list.
+  useEffect(() => {
+    const host = shadow_host_ref.current
+    if (shadow_batch_key === '' || host === null) {
+      return
+    }
+    let cancelled = false
+    void wait_for_grid_measurement(
+      host,
+      readiness_ref.current,
+      () => cancelled,
+    ).then(heights => {
+      if (cancelled || heights === null) {
+        return
+      }
+      const row_nodes = Array.from(
+        host.querySelectorAll<HTMLElement>('[data-grid-shadow-row]'),
+      )
+      if (row_nodes.length !== pending_rows.length) {
+        return
+      }
+      const rows: Record<string, GridRowMeasurement> = {}
+      for (const node of row_nodes) {
+        const key = node.dataset.gridShadowRow
+        if (key === undefined) {
+          continue
+        }
+        rows[key] = {
+          height: node.getBoundingClientRect().height,
+          layout_key: layout_key,
+          item_sizes: Array.from(
+            node.querySelectorAll<HTMLElement>('.library-grid-item'),
+          ).map(item_node => {
+            const rect = item_node.getBoundingClientRect()
+            return { width: rect.width, height: rect.height }
+          }),
+        }
+      }
+      setShadowResult({ batch_key: shadow_batch_key, rows })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [layout_key, pending_rows, shadow_batch_key])
+
+  const commit_key = shadow_result === null
+    ? ''
+    : shadow_result.batch_key
+  useLayoutEffect(() => {
+    if (
+      shadow_result === null
+      || commit_key !== shadow_batch_key
+      || !is_scroll_idle()
+    ) {
+      return
+    }
+    const index_by_key = new Map(
+      layout_entries.map((entry, index) => [entry.key, index]),
+    )
+    const first_visible = () => {
+      const grid = grid_ref.current
+      if (grid === null) {
+        return null
+      }
+      const viewport_top = scroll_parent === null
+        ? 0
+        : scroll_parent.getBoundingClientRect().top
+      const viewport_bottom = scroll_parent === null
+        ? window.innerHeight
+        : scroll_parent.getBoundingClientRect().bottom
+      let best: { key: string; top: number } | null = null
+      for (const row of Array.from(
+        grid.querySelectorAll<HTMLElement>('[data-grid-row-key]'),
+      )) {
+        const rect = row.getBoundingClientRect()
+        if (rect.bottom <= viewport_top || rect.top >= viewport_bottom) {
+          continue
+        }
+        const key = row.dataset.gridRowKey
+        if (key === undefined) {
+          continue
+        }
+        if (best === null || rect.top < best.top) {
+          best = { key, top: rect.top }
+        }
+      }
+      return best
+    }
+
+    const anchor = first_visible()
+    let scroll_adjustment = 0
+    if (anchor !== null) {
+      const anchor_index = index_by_key.get(anchor.key)
+      if (anchor_index !== undefined) {
+        for (let index = 0; index < anchor_index; index += 1) {
+          const entry = layout_entries[index]
+          if (entry === undefined) {
+            continue
+          }
+          const next_height = shadow_result.rows[entry.key]?.height
+          if (next_height !== undefined) {
+            scroll_adjustment += next_height - entry.height
+          }
+        }
+      }
+    }
+    pending_scroll_delta_ref.current = scroll_adjustment
+    setCommittedMeasurements(current => ({
+      ...current,
+      ...shadow_result.rows,
+    }))
+    setShadowResult(null)
+  }, [
+    commit_key,
+    layout_entries,
+    scroll_idle_tick,
+    scroll_parent,
+    shadow_batch_key,
+    shadow_result,
+  ])
+
+  function scroll_by(delta: number): void {
+    if (Math.abs(delta) <= 0.5) {
+      return
+    }
+    if (scroll_parent !== null) {
+      scroll_parent.scrollBy(0, delta)
+    } else {
+      window.scrollBy(0, delta)
+    }
+  }
+
+  useLayoutEffect(() => {
+    const delta = pending_scroll_delta_ref.current
+    if (delta === null) {
+      return
+    }
+    pending_scroll_delta_ref.current = null
+    scroll_by(delta)
+  }, [layout_entries, scroll_parent])
+
   const virtualizer_options = {
-    count: row_count,
-    estimateSize: () => 280,
+    count: layout_entries.length,
+    estimateSize: (index: number) => layout_entries[index]?.height ?? 0,
     gap: grid_metrics.gap_y,
     overscan: 3,
     scrollMargin: scroll_margin ?? 0,
-    getItemKey: (index: number) => grid_rows[index]?.[0]?.id ?? index,
+    getItemKey: (index: number) => layout_entries[index]?.key ?? index,
   }
-  // The virtualizer observes row heights with ResizeObserver and calls this
-  // before applying its own scrollTop adjustment. A row whose top is before
-  // the current scroll offset is treated as above the fold (even if it spans
-  // the fold). While scrolling backward, however, new rows entering from the
-  // top are being measured continuously; applying every delta then fights
-  // trackpad inertia and can pin the scroll position. Do not apply those
-  // corrections during that motion.
-  const should_adjust_scroll_position = (
-    item: { start: number },
-    scroll_offset: number | null,
-    scroll_direction: string | null,
-  ) => (
-    scroll_direction !== 'backward'
-    && scroll_offset !== null
-    && item.start < scroll_offset
-  )
   const window_virtualizer = useWindowVirtualizer({
     ...virtualizer_options,
     enabled: scroll_parent === null,
@@ -316,24 +564,6 @@ export default function GridView({
     getScrollElement: () => scroll_parent,
     enabled: scroll_parent !== null,
   })
-  window_virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
-    item,
-    _delta,
-    instance,
-  ) => should_adjust_scroll_position(
-    item,
-    instance.scrollOffset,
-    instance.scrollDirection,
-  )
-  element_virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
-    item,
-    _delta,
-    instance,
-  ) => should_adjust_scroll_position(
-    item,
-    instance.scrollOffset,
-    instance.scrollDirection,
-  )
   const virtualizer = scroll_parent === null ? window_virtualizer : element_virtualizer
 
   const on_anchor_restored_ref = useRef(on_anchor_restored)
@@ -341,32 +571,39 @@ export default function GridView({
   useLayoutEffect(() => {
     if (
       restore_anchor === null
-      || scroll_margin === null
       || !grid_metrics.ready
+      || scroll_margin === null
     ) {
       return
     }
-    const row_index = grid_rows.findIndex(row => (
-      row.some(item => item.id === restore_anchor.item_id)
+    const entry_index = layout_entries.findIndex(entry => (
+      entry.kind === 'row'
+      && entry.items.some(item => item.id === restore_anchor.item_id)
     ))
-    if (row_index === -1) {
+    if (entry_index === -1) {
       return
     }
-    let cancel_alignment: (() => void) | null = null
-    virtualizer.scrollToIndex(row_index, {
-      align: 'start',
-      onSettled: () => {
-        cancel_alignment = align_window_to_anchor(
-          restore_anchor,
-          () => on_anchor_restored_ref.current?.(),
-          scroll_parent ?? window,
-        )
-      },
-    })
-    return () => {
-      cancel_alignment?.()
+    const offset_info = virtualizer.getOffsetForIndex(entry_index, 'start')
+    if (offset_info === undefined) {
+      return
     }
-  }, [grid_metrics.ready, grid_rows, restore_anchor, scroll_margin, virtualizer])
+    // offset_info is the item's absolute scroll coordinate; a saved negative
+    // viewport offset means the row starts above the viewport top.
+    const target = Math.max(0, offset_info[0] - restore_anchor.offset)
+    if (scroll_parent === null) {
+      window.scrollTo({ top: target })
+    } else {
+      scroll_parent.scrollTo({ top: target })
+    }
+    on_anchor_restored_ref.current?.()
+  }, [
+    grid_metrics.ready,
+    layout_entries,
+    restore_anchor,
+    scroll_margin,
+    scroll_parent,
+    virtualizer,
+  ])
 
   const only_selected_id = selected_id_list.length === 1
     ? selected_id_list[0]
@@ -375,8 +612,8 @@ export default function GridView({
     if (only_selected_id === null || restore_anchor !== null) {
       return
     }
-    const row_index = grid_rows.findIndex(row => (
-      row.some(item => item.id === only_selected_id)
+    const row_index = layout_entries.findIndex(entry => (
+      entry.items.some(item => item.id === only_selected_id)
     ))
     if (row_index === -1) {
       return
@@ -387,55 +624,121 @@ export default function GridView({
       return
     }
     virtualizer.scrollToIndex(row_index, { align: 'auto' })
-  }, [grid_rows, only_selected_id, restore_anchor, virtualizer])
+  }, [layout_entries, only_selected_id, restore_anchor, virtualizer])
 
   return (
-    <div
-      ref={grid_ref}
-      className="library-grid is-virtualized"
-      style={{
-        height: virtualizer.getTotalSize(),
-        rowGap: grid_metrics.gap_y,
-      }}
-    >
-      {virtualizer.getVirtualItems().map(virtual_row => {
-        const row_items = grid_rows[virtual_row.index] ?? []
-        const leading_empty = virtual_row.index === 0 ? columns - grid_phase : 0
-        return (
-          <div
-            key={virtual_row.key}
-            ref={virtualizer.measureElement}
-            data-index={virtual_row.index}
-            className="library-grid-row"
-            style={{
-              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              columnGap: grid_metrics.gap_x,
-              transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
-            }}
-          >
-            {leading_empty > 0 && (
+    <>
+      <div
+        ref={grid_ref}
+        className="library-grid is-virtualized"
+        style={{ height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(virtual_row => {
+          const entry = layout_entries[virtual_row.index]
+          if (entry === undefined) {
+            return null
+          }
+          if (entry.kind === 'placeholder') {
+            return (
               <div
-                key="grid-leading-empty"
-                className="library-grid-leading-empty"
-                style={{ gridColumn: `span ${leading_empty}` }}
-                aria-hidden="true"
-              />
-            )}
-            {row_items.map(item => (
-              <GridBook
-                key={item.id}
-                item={item}
-                quick_tags={quick_tags}
-                selected={selected_id_list.includes(item.id)}
-                multi_select={multi_select}
-                menu_open={menu_item_id === item.id}
-                menu_point={menu_point}
-                actions={actions}
-              />
+                key={virtual_row.key}
+                data-grid-row-key={entry.key}
+                className="library-grid-row library-grid-placeholder"
+                style={{
+                  height: virtual_row.size,
+                  transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
+                }}
+              >
+                <GridLoadingPlaceholderRow />
+              </div>
+            )
+          }
+          return (
+            <div
+              key={virtual_row.key}
+              data-grid-row-key={entry.key}
+              className="library-grid-row"
+              style={{
+                height: virtual_row.size,
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                columnGap: grid_metrics.gap_x,
+                transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
+              }}
+            >
+              {entry.leading_empty > 0 && (
+                <div
+                  className="library-grid-leading-empty"
+                  style={{ gridColumn: `span ${entry.leading_empty}` }}
+                  aria-hidden="true"
+                />
+              )}
+              {entry.items.map((item, index) => {
+                const size = entry.item_sizes?.[index]
+                return (
+                  <GridBook
+                    key={item.id}
+                    item={item}
+                    quick_tags={quick_tags}
+                    selected={selected_id_list.includes(item.id)}
+                    multi_select={multi_select}
+                    menu_open={menu_item_id === item.id}
+                    menu_point={menu_point}
+                    actions={actions}
+                    style={size === undefined
+                      ? undefined
+                      : { width: size.width, height: size.height }}
+                  />
+                )
+              })}
+            </div>
+          )
+        })}
+      </div>
+
+      {shadow_batch_key !== '' && (
+        <GridMeasurementReadinessContext.Provider value={readiness_ref.current}>
+          <div
+            ref={shadow_host_ref}
+            className="library-grid-measure-host"
+            style={{ width: grid_metrics.width }}
+            aria-hidden="true"
+          >
+            {pending_rows.map(row => (
+              <div
+                key={row.key}
+                data-grid-shadow-row={row.key}
+                data-grid-measure-row={row.key}
+                className="library-grid-measure-row"
+                style={{
+                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                  columnGap: grid_metrics.gap_x,
+                }}
+              >
+                {row.leading_empty > 0 && (
+                  <div
+                    className="library-grid-leading-empty"
+                    style={{ gridColumn: `span ${row.leading_empty}` }}
+                    aria-hidden="true"
+                  />
+                )}
+                {row.items.map(item => (
+                  <GridBook
+                    key={item.id}
+                    item={item}
+                    quick_tags={quick_tags}
+                    selected={selected_id_list.includes(item.id)}
+                    multi_select={multi_select}
+                    menu_open={false}
+                    menu_point={null}
+                    actions={actions}
+                    measurement
+                  />
+                ))}
+              </div>
             ))}
           </div>
-        )
-      })}
-    </div>
+        </GridMeasurementReadinessContext.Provider>
+      )}
+    </>
   )
 }

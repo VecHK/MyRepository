@@ -889,7 +889,10 @@ function FrameContent({
         && first_element.isConnected
         && Math.abs(first_element.getBoundingClientRect().top - first_offset) <= 0.5
       )
-      if (anchor_is_still_at_start) {
+      // Grid preserves the viewport across its placeholder-to-measured-row
+      // commit itself. Restoring the pre-request anchor here as well would
+      // create a second scroll writer during upward loading.
+      if (anchor_is_still_at_start && library_view_controls.view_id !== 'grid') {
         setPendingAnchorRestore({
           item_id: first_item.id,
           offset: first_offset,
@@ -905,6 +908,7 @@ function FrameContent({
     filter_groups,
     has_more_before,
     items,
+    library_view_controls.view_id,
     listing_anchor_enabled,
     sort_by,
   ])
