@@ -139,7 +139,7 @@ export default function Library({
     },
     onBrowseChildren: (item: Item) => {
       setMenuState(null)
-      useItemChildrenWindowStore.getState().open_window(item)
+      useItemChildrenWindowStore.getState().open_window(item, quick_tags)
     },
     onOpenRelatedItems,
     onOpenGalleryItems,

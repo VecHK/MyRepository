@@ -14,6 +14,10 @@ import type { Item, ItemID, Item_raw } from 'server/core/Item'
 import { fileId2Url, requestAction } from 'web/api/action'
 
 import { getChildrenCount } from '../display'
+import { GridBook } from '../views/GridView'
+import type { LibraryItemActions } from '../types'
+import { LibraryTagContext } from './LibraryTagContext'
+import { useLibraryTagInfo as loadLibraryTagInfo } from './useLibraryTagInfo'
 import { orderGalleryChildItems } from './gallery-items'
 import { get_item_drag_id, has_item_drag_data } from './item-drag'
 import { notify_item_updated } from './item-updates'
@@ -22,6 +26,25 @@ import './ItemChildrenWindow.scss'
 
 const VIEWPORT_MARGIN_PX = 8
 const WINDOW_DRAG_BODY_CLASS = 'is-item-children-window-dragging'
+
+const PARENT_ITEM_ACTIONS: LibraryItemActions = {
+  onClickCover: () => {},
+  onSelectOnly: () => {},
+  onToggleSelect: () => {},
+  onOpenMenu: () => {},
+  onCloseMenu: () => {},
+  onRename: () => {},
+  onSetupBookTexture: () => {},
+  onMarkReaded: () => {},
+  onRebuildThumb: () => {},
+  onViewRawData: () => {},
+  onDelete: () => {},
+  onDownloadTar: () => {},
+  onOpenRelatedItems: () => {},
+  onOpenGalleryItems: () => {},
+  onBrowseChildren: () => {},
+  onToggleItemTag: () => {},
+}
 
 function clamp_window_position(
   window_node: HTMLElement,
@@ -82,6 +105,7 @@ export default function ItemChildrenWindow({
   const adding_ref = useRef(false)
   const [window_position, setWindowPosition] = useState<{ left: number; top: number } | null>(null)
   const [is_dragging, setIsDragging] = useState(false)
+  const [parent_item, setParentItem] = useState<Item | null>(null)
   const [children, setChildren] = useState<Item[] | null>(null)
   const [load_error, setLoadError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
@@ -91,6 +115,7 @@ export default function ItemChildrenWindow({
     kind: 'success' | 'error'
     text: string
   } | null>(null)
+  const library_tag_info = loadLibraryTagInfo()
 
   useEffect(() => {
     previous_focus_ref.current = document.activeElement instanceof HTMLElement
@@ -131,6 +156,7 @@ export default function ItemChildrenWindow({
     load_sequence_ref.current = load_sequence
     const is_current = () => active && load_sequence_ref.current === load_sequence
 
+    setParentItem(null)
     setChildren(null)
     setLoadError(null)
     setNotice(null)
@@ -143,6 +169,7 @@ export default function ItemChildrenWindow({
         if (!is_current()) {
           return
         }
+        setParentItem(parent)
         const child_ids = Array.isArray(parent.original) ? parent.original : []
         if (child_ids.length === 0) {
           setChildren([])
@@ -213,6 +240,7 @@ export default function ItemChildrenWindow({
         : []
       const raw_children = await requestAction('getItems', child_ids)
       load_sequence_ref.current += 1
+      setParentItem(fresh_parent)
       setChildren(orderGalleryChildItems(
         child_ids,
         parseRawItems(raw_children as unknown as Item_raw[]),
@@ -395,55 +423,83 @@ export default function ItemChildrenWindow({
       </div>
 
       <div className="item-children-body">
-        {children === null && load_error === null
-          ? <div className="item-children-message">加载中…</div>
-          : load_error !== null
+        <section className="item-children-parent-section" aria-label="父项">
+          <div className="item-children-section-label">父项：</div>
+          {parent_item !== null
             ? (
-              <div className="item-children-message is-error" role="alert">
-                <span>{load_error}</span>
-                <button
-                  type="button"
-                  className="item-children-retry"
-                  onClick={() => setReloadKey(key => key + 1)}
-                >重试</button>
+              <div className="item-children-parent-grid">
+                <LibraryTagContext.Provider value={library_tag_info}>
+                  <GridBook
+                    item={parent_item}
+                    quick_tags={window_record.quick_tags}
+                    selected={false}
+                    multi_select={false}
+                    menu_open={false}
+                    menu_point={null}
+                    actions={PARENT_ITEM_ACTIONS}
+                    omit_item_id_data
+                  />
+                </LibraryTagContext.Provider>
               </div>
             )
-            : children !== null && children.length === 0
-              ? <div className="item-children-message">没有子Item</div>
-              : children !== null && (
-                <ol className="item-children-list" aria-label="子Item列表">
-                  {children.map((child, index) => {
-                    const children_count = getChildrenCount(child)
-                    return (
-                      <li className="item-children-row" key={child.id}>
-                        <span className="item-children-index">{index + 1}</span>
-                        {child.cover !== null
-                          ? (
-                            <img
-                              className="item-children-cover"
-                              src={fileId2Url(child.cover)}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                            />
-                          )
-                          : <div className="item-children-cover is-placeholder" aria-hidden="true" />}
-                        <div className="item-children-info">
-                          <div className="item-children-title" title={child.title}>
-                            {child.title}
+            : (
+              <div className="item-children-parent-loading">
+                {load_error === null ? '加载中…' : '加载失败'}
+              </div>
+            )}
+        </section>
+        <section className="item-children-children-section" aria-label="子项目">
+          <div className="item-children-section-label">子项目：</div>
+          {children === null && load_error === null
+            ? <div className="item-children-message">加载中…</div>
+            : load_error !== null
+              ? (
+                <div className="item-children-message is-error" role="alert">
+                  <span>{load_error}</span>
+                  <button
+                    type="button"
+                    className="item-children-retry"
+                    onClick={() => setReloadKey(key => key + 1)}
+                  >重试</button>
+                </div>
+              )
+              : children !== null && children.length === 0
+                ? <div className="item-children-message">没有子Item</div>
+                : children !== null && (
+                  <ol className="item-children-list" aria-label="子Item列表">
+                    {children.map((child, index) => {
+                      const children_count = getChildrenCount(child)
+                      return (
+                        <li className="item-children-row" key={child.id}>
+                          <span className="item-children-index">{index + 1}</span>
+                          {child.cover !== null
+                            ? (
+                              <img
+                                className="item-children-cover"
+                                src={fileId2Url(child.cover)}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            )
+                            : <div className="item-children-cover is-placeholder" aria-hidden="true" />}
+                          <div className="item-children-info">
+                            <div className="item-children-title" title={child.title}>
+                              {child.title}
+                            </div>
+                            <div className="item-children-meta">
+                              <span>ID {child.id}</span>
+                              {children_count > 0 && (
+                                <span>{children_count} 个子Item</span>
+                              )}
+                            </div>
                           </div>
-                          <div className="item-children-meta">
-                            <span>ID {child.id}</span>
-                            {children_count > 0 && (
-                              <span>{children_count} 个子Item</span>
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+        </section>
       </div>
 
       {notice !== null && (

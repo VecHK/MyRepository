@@ -25,7 +25,7 @@ import { wait_for_grid_measurement } from '../shared/grid-measurement'
 import type { LibraryViewProps } from '../types'
 import './GridView.scss'
 
-function GridBook({
+export function GridBook({
   item,
   quick_tags,
   selected,
@@ -35,6 +35,7 @@ function GridBook({
   actions,
   item_drag_enabled = false,
   measurement = false,
+  omit_item_id_data = false,
   style,
 }: {
   item: Item
@@ -46,6 +47,7 @@ function GridBook({
   actions: LibraryViewProps['actions']
   item_drag_enabled?: boolean
   measurement?: boolean
+  omit_item_id_data?: boolean
   style?: CSSProperties
 }) {
   const cover_ref = useRef<CoverShowerHandle>(null)
@@ -86,7 +88,7 @@ function GridBook({
   return (
     <article
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
-      data-library-item-id={measurement ? undefined : item.id}
+      data-library-item-id={measurement || omit_item_id_data ? undefined : item.id}
       style={style}
       {...interaction}
     >
