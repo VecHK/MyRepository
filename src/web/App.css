@@ -2,6 +2,7 @@
   --side-bar-width: 264px;
   --top-bar-height: 56px;
   --screen-edge-gutter: 24px;
+  --coverflow-sidebar-width: 280px;
 }
 
 .frame {
@@ -38,6 +39,17 @@
   box-sizing: border-box;
   min-height: var(--top-bar-height);
   padding: 0 16px;
+}
+
+@media (min-width: 901px) {
+  /* The CoverFlow sidebar is fixed over the viewport's right edge. Reserve
+   * that width in the top bar too, otherwise its horizontally scrollable
+   * filter row ends underneath the sidebar and cannot be scrolled into view. */
+  .main-top-bar--coverflow .main-top-bar-content {
+    padding-right: calc(
+      var(--coverflow-sidebar-width) + var(--screen-edge-gutter)
+    );
+  }
 }
 
 .main-top-bar-left {

@@ -201,7 +201,7 @@ function MainView({
 
   return (
     <main className="main-view">
-      <section className="main-top-bar">
+      <section className={`main-top-bar${view_id === 'coverflow' ? ' main-top-bar--coverflow' : ''}`}>
         <div className="main-top-bar-content">
           {!multi_select && (
             <div className="main-top-bar-leading-actions">
