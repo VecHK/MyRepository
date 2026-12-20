@@ -31,17 +31,20 @@ export default function TarDownloadPopover({
   item,
   point,
   on_close,
+  preview_progress,
 }: {
   item: Item
   point: MenuPoint
   on_close: () => void
+  /** Static preview data; provided only by the styling preview page. */
+  preview_progress?: TarDownloadProgress
 }) {
   const popover_ref = useRef<HTMLDivElement>(null)
   const task_ref = useRef<TarDownloadTask | null>(null)
   const cancelled_ref = useRef(false)
   const completion_timer_ref = useRef<number | null>(null)
   const [concurrency, setConcurrency] = useState<number>(DEFAULT_TAR_DOWNLOAD_CONCURRENCY)
-  const [progress, setProgress] = useState<TarDownloadProgress>({
+  const [progress, setProgress] = useState<TarDownloadProgress>(preview_progress ?? {
     phase: 'collecting',
     completed: 0,
     total: 0,
@@ -51,6 +54,9 @@ export default function TarDownloadPopover({
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
   useEffect(() => {
+    if (preview_progress !== undefined) {
+      return
+    }
     let active = true
     cancelled_ref.current = false
     const task = start_download_item_as_tar(item, {
@@ -97,7 +103,7 @@ export default function TarDownloadPopover({
     }
     // Only start one task per popover; changing the slider updates it separately.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item])
+  }, [item, preview_progress])
 
   useEffect(() => {
     task_ref.current?.set_concurrency(concurrency)

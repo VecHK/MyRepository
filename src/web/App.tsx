@@ -9,6 +9,7 @@ import './App.css'
 import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
 import { useMenuChoiceFeedback } from './utils/menu-choice-feedback'
+import TarDownloadPreviewPage from './views/Library/shared/TarDownloadPreviewPage'
 
 const err_sig = Signal<string>()
 
@@ -73,6 +74,7 @@ function AppInner() {
       basename={normalizeRouterBasename(import.meta.env.BASE_URL)}
     >
       <Routes>
+        <Route path="/__tar-download-preview" element={<TarDownloadPreviewPage />} />
         <Route path="*" element={<Frame />} />
       </Routes>
     </BrowserRouter>
