@@ -46,8 +46,9 @@
    * that width in the top bar too, otherwise its horizontally scrollable
    * filter row ends underneath the sidebar and cannot be scrolled into view. */
   .main-top-bar--coverflow .main-top-bar-content {
-    width: calc(100% - var(--coverflow-sidebar-width));
-    /* Keep the top bar's normal 0 16px padding; only the width changes. */
+    /* border-box width includes the normal 16px right padding, so add it back
+     * after subtracting the sidebar: the content area ends at the sidebar. */
+    width: calc(100% - var(--coverflow-sidebar-width) + 16px);
   }
 }
 
