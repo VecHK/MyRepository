@@ -185,7 +185,11 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
       const next = computePopoverPosition({
         trigger: anchor_rect,
         panel: {
-          ...tooltip_rect,
+          top: tooltip_rect.top,
+          right: tooltip_rect.right,
+          bottom: tooltip_rect.bottom,
+          left: tooltip_rect.left,
+          width: tooltip_rect.width,
           height: prefer_top ? Math.min(natural_height, top_space) : natural_height,
         },
         viewport: {
