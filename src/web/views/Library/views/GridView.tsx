@@ -1,10 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 import { align_window_to_anchor } from '../shared/anchor-scroll'
-import Spinner from '../../../components/Spinner'
-import { GridMeasurementReadinessContext } from '../shared/grid-measurement-readiness'
-import type { GridMeasurementReadiness } from '../shared/grid-measurement-readiness'
-import { wait_for_grid_measurement } from '../shared/grid-measurement'
 
 import type { Item } from 'server/core/Item'
 import ItemMenu from '../ItemMenu'
@@ -34,7 +30,6 @@ function GridBook({
   menu_open,
   menu_point,
   actions,
-  measurement = false,
 }: {
   item: Item
   quick_tags: LibraryViewProps['quick_tags']
@@ -43,7 +38,6 @@ function GridBook({
   menu_open: boolean
   menu_point: LibraryViewProps['menu_point']
   actions: LibraryViewProps['actions']
-  measurement?: boolean
 }) {
   const cover_ref = useRef<CoverShowerHandle>(null)
   const more_button_ref = useRef<HTMLDivElement>(null)
@@ -81,7 +75,7 @@ function GridBook({
   return (
     <article
       className={`library-grid-item ${selected ? 'is-selected' : ''}`}
-      data-library-item-id={measurement ? undefined : item.id}
+      data-library-item-id={item.id}
       {...interaction}
     >
       {cover_shower_kind !== null && (
@@ -150,70 +144,6 @@ function GridBook({
   )
 }
 
-const GRID_PLACEHOLDER_HEIGHT = 300
-
-type GridMeasuredRow = {
-  key: string
-  items: Item[]
-  height: number
-}
-
-type PendingGridRows = {
-  kind: 'replace' | 'before' | 'after'
-  rows: Item[][]
-  layout_key: string
-  columns: number
-  gap_x: number
-  gap_y: number
-}
-
-type GridLayoutEntry = (
-  | { kind: 'row'; key: string; items: Item[]; height: number }
-  | { kind: 'placeholder'; key: string; height: number }
-)
-
-function chunk_grid_rows(items: Item[], columns: number): Item[][] {
-  const rows: Item[][] = []
-  for (let index = 0; index < items.length; index += columns) {
-    rows.push(items.slice(index, index + columns))
-  }
-  return rows
-}
-
-function grid_row_key(items: Item[]): string {
-  const first = items[0]
-  const last = items[items.length - 1]
-  return `grid-row:${first?.id ?? 'none'}:${last?.id ?? 'none'}:${items.length}`
-}
-
-function first_visible_grid_item(grid: HTMLElement | null): {
-  item_id: Item['id']
-  offset: number
-} | null {
-  if (grid === null) {
-    return null
-  }
-  const viewport_top = 0
-  const viewport_bottom = window.innerHeight
-  let found: { item_id: Item['id']; offset: number; top: number } | null = null
-  for (const element of Array.from(
-    grid.querySelectorAll<HTMLElement>('.library-grid-item[data-library-item-id]'),
-  )) {
-    const rect = element.getBoundingClientRect()
-    if (rect.bottom <= viewport_top || rect.top >= viewport_bottom) {
-      continue
-    }
-    if (found === null || rect.top < found.top) {
-      found = {
-        item_id: Number(element.dataset.libraryItemId) as Item['id'],
-        offset: rect.top,
-        top: rect.top,
-      }
-    }
-  }
-  return found === null ? null : { item_id: found.item_id, offset: found.offset }
-}
-
 export default function GridView({
   items,
   quick_tags,
@@ -223,11 +153,9 @@ export default function GridView({
   menu_point,
   restore_anchor = null,
   on_anchor_restored,
-  is_loading_before = false,
   actions,
 }: LibraryViewProps) {
   const grid_ref = useRef<HTMLDivElement>(null)
-  const measure_host_ref = useRef<HTMLDivElement>(null)
   const [grid_metrics, setGridMetrics] = useState({
     columns: 1,
     gap_x: 22,
@@ -237,13 +165,6 @@ export default function GridView({
   })
   const [scroll_margin, setScrollMargin] = useState<number | null>(null)
   const [scroll_parent, setScrollParent] = useState<HTMLElement | null>(null)
-  const [measured_rows, setMeasuredRows] = useState<GridMeasuredRow[]>([])
-  const [pending_rows, setPendingRows] = useState<PendingGridRows | null>(null)
-  const committed_layout_key_ref = useRef('')
-  const readiness_ref = useRef<GridMeasurementReadiness>({ pending: new Set() })
-  const previous_placeholder_ref = useRef(false)
-  const placeholder_scroll_correction_ref = useRef<number | null>(null)
-  const message_ref = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
     function measure() {
@@ -302,167 +223,24 @@ export default function GridView({
   }, [])
 
   const columns = grid_metrics.columns
-  const layout_key = grid_metrics.ready
-    ? `${columns}:${grid_metrics.width}:${grid_metrics.gap_x}:${grid_metrics.gap_y}`
-    : ''
-
-  function make_pending(
-    kind: PendingGridRows['kind'],
-    group_items: Item[],
-  ): PendingGridRows {
-    return {
-      kind,
-      rows: chunk_grid_rows(group_items, columns),
-      layout_key,
-      columns,
-      gap_x: grid_metrics.gap_x,
-      gap_y: grid_metrics.gap_y,
-    }
-  }
-
-  useEffect(() => {
-    if (!grid_metrics.ready || pending_rows !== null) {
-      return
-    }
-    const committed_items = measured_rows.flatMap(row => row.items)
-    if (
-      measured_rows.length > 0
-      && committed_layout_key_ref.current !== layout_key
-    ) {
-      setPendingRows(make_pending('replace', items))
-      return
-    }
-    if (committed_items.length === 0) {
-      if (items.length > 0) {
-        setPendingRows(make_pending('replace', items))
-      }
-      return
-    }
-
-    const old_first_id = committed_items[0].id
-    const start = items.findIndex(item => item.id === old_first_id)
-    const contained = start !== -1
-      && items.length >= committed_items.length
-      && committed_items.every(
-        (item, index) => items[start + index]?.id === item.id,
-      )
-    if (!contained) {
-      setPendingRows(make_pending('replace', items))
-      return
-    }
-    if (start > 0) {
-      setPendingRows(make_pending('before', items.slice(0, start)))
-      return
-    }
-    const after = items.slice(start + committed_items.length)
-    if (after.length > 0) {
-      setPendingRows(make_pending('after', after))
-    }
-  }, [
-    columns,
-    grid_metrics.gap_x,
-    grid_metrics.gap_y,
-    grid_metrics.ready,
-    grid_metrics.width,
-    items,
-    layout_key,
-    measured_rows,
-    pending_rows,
-  ])
-
-  useEffect(() => {
-    const pending = pending_rows
-    const host = measure_host_ref.current
-    if (
-      pending === null
-      || host === null
-      || !grid_metrics.ready
-      || pending.layout_key !== layout_key
-    ) {
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      const heights = await wait_for_grid_measurement(
-        host,
-        readiness_ref.current,
-        () => cancelled,
-      )
-      if (
-        cancelled
-        || heights === null
-        || heights.length !== pending.rows.length
-      ) {
-        return
-      }
-      const new_rows: GridMeasuredRow[] = pending.rows.map((row_items, index) => ({
-        key: grid_row_key(row_items),
-        items: row_items,
-        height: heights[index],
-      }))
-      if (pending.kind === 'before') {
-        const anchor = first_visible_grid_item(grid_ref.current)
-        const group_height = heights.reduce((sum, height) => sum + height, 0)
-          + Math.max(0, heights.length - 1) * pending.gap_y
-        placeholder_scroll_correction_ref.current = anchor === null
-          ? 0
-          : group_height - GRID_PLACEHOLDER_HEIGHT
-      }
-      committed_layout_key_ref.current = pending.layout_key
-      setMeasuredRows(current => {
-        if (pending.kind === 'replace') {
-          return new_rows
-        }
-        if (pending.kind === 'before') {
-          return [...new_rows, ...current]
-        }
-        return [...current, ...new_rows]
-      })
-      setPendingRows(null)
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [grid_metrics.ready, layout_key, pending_rows])
-
-  const has_unmeasured_prefix = (
-    measured_rows.length > 0
-    && items[0]?.id !== measured_rows[0]?.items[0]?.id
-  )
-  const show_before_placeholder = (
-    is_loading_before
-    || pending_rows?.kind === 'before'
-    || has_unmeasured_prefix
-  )
-
-  const layout_entries = useMemo<GridLayoutEntry[]>(() => {
-    const entries: GridLayoutEntry[] = []
-    if (show_before_placeholder) {
-      entries.push({
-        kind: 'placeholder',
-        key: 'grid-before-placeholder',
-        height: GRID_PLACEHOLDER_HEIGHT,
-      })
-    }
-    for (const row of measured_rows) {
-      entries.push({
-        kind: 'row',
-        key: row.key,
-        items: row.items,
-        height: row.height,
-      })
-    }
-    return entries
-  }, [measured_rows, show_before_placeholder])
-
+  const row_count = Math.ceil(items.length / columns)
   const virtualizer_options = {
-    count: layout_entries.length,
-    estimateSize: (index: number) => layout_entries[index]?.height ?? 0,
+    count: row_count,
+    estimateSize: () => 280,
     gap: grid_metrics.gap_y,
     overscan: 3,
     scrollMargin: scroll_margin ?? 0,
-    getItemKey: (index: number) => layout_entries[index]?.key ?? index,
+    getItemKey: (index: number) => items[index * columns]?.id ?? index,
   }
+  // The virtualizer observes row heights with ResizeObserver and calls this
+  // before applying its own scrollTop adjustment. Treat every row whose top
+  // is before the current scroll offset as above the fold. In particular a
+  // row that spans the fold and grows while its image loads must still be
+  // compensated, otherwise the content below it jumps.
+  const should_adjust_scroll_position = (
+    item: { start: number },
+    scroll_offset: number | null,
+  ) => scroll_offset !== null && item.start < scroll_offset
   const window_virtualizer = useWindowVirtualizer({
     ...virtualizer_options,
     enabled: scroll_parent === null,
@@ -472,41 +250,17 @@ export default function GridView({
     getScrollElement: () => scroll_parent,
     enabled: scroll_parent !== null,
   })
+  window_virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => should_adjust_scroll_position(item, instance.scrollOffset)
+  element_virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => should_adjust_scroll_position(item, instance.scrollOffset)
   const virtualizer = scroll_parent === null ? window_virtualizer : element_virtualizer
-
-  function scroll_by(delta: number): void {
-    if (delta === 0) {
-      return
-    }
-    if (scroll_parent !== null) {
-      scroll_parent.scrollBy(0, delta)
-    } else {
-      window.scrollBy(0, delta)
-    }
-  }
-
-  useLayoutEffect(() => {
-    const was = previous_placeholder_ref.current
-    previous_placeholder_ref.current = show_before_placeholder
-    if (was === show_before_placeholder) {
-      return
-    }
-    if (show_before_placeholder) {
-      // The virtualizer also inserts a gap between the new placeholder and
-      // the first real row, so include it in the offset compensation.
-      scroll_by(GRID_PLACEHOLDER_HEIGHT + grid_metrics.gap_y)
-      return
-    }
-    const correction = placeholder_scroll_correction_ref.current
-    placeholder_scroll_correction_ref.current = null
-    if (correction !== null) {
-      scroll_by(correction)
-    } else {
-      // The request was cancelled or failed before a measured row replaced
-      // the placeholder. Put the anchored items back where they were.
-      scroll_by(-GRID_PLACEHOLDER_HEIGHT)
-    }
-  }, [grid_metrics.gap_y, scroll_parent, show_before_placeholder])
 
   const on_anchor_restored_ref = useRef(on_anchor_restored)
   on_anchor_restored_ref.current = on_anchor_restored
@@ -518,15 +272,13 @@ export default function GridView({
     ) {
       return
     }
-    const entry_index = layout_entries.findIndex(entry => (
-      entry.kind === 'row'
-      && entry.items.some(item => item.id === restore_anchor.item_id)
-    ))
-    if (entry_index === -1) {
+    const index = items.findIndex(item => item.id === restore_anchor.item_id)
+    if (index === -1) {
       return
     }
+    const row_index = Math.floor(index / columns)
     let cancel_alignment: (() => void) | null = null
-    virtualizer.scrollToIndex(entry_index, {
+    virtualizer.scrollToIndex(row_index, {
       align: 'start',
       onSettled: () => {
         cancel_alignment = align_window_to_anchor(
@@ -539,13 +291,7 @@ export default function GridView({
     return () => {
       cancel_alignment?.()
     }
-  }, [
-    layout_entries,
-    restore_anchor,
-    scroll_margin,
-    scroll_parent,
-    virtualizer,
-  ])
+  }, [columns, grid_metrics.ready, items, restore_anchor, scroll_margin, virtualizer])
 
   const only_selected_id = selected_id_list.length === 1
     ? selected_id_list[0]
@@ -554,129 +300,58 @@ export default function GridView({
     if (only_selected_id === null || restore_anchor !== null) {
       return
     }
-    const entry_index = layout_entries.findIndex(entry => (
-      entry.kind === 'row'
-      && entry.items.some(item => item.id === only_selected_id)
-    ))
-    if (entry_index === -1) {
+    const index = items.findIndex(item => item.id === only_selected_id)
+    if (index === -1) {
       return
     }
+    const row_index = Math.floor(index / columns)
     if (
-      virtualizer.getVirtualItems().some(item => item.index === entry_index)
+      virtualizer.getVirtualItems().some(item => item.index === row_index)
     ) {
       return
     }
-    virtualizer.scrollToIndex(entry_index, { align: 'auto' })
-  }, [
-    layout_entries,
-    only_selected_id,
-    restore_anchor,
-    virtualizer,
-  ])
-
-  const initial_measuring = (
-    measured_rows.length === 0 && pending_rows?.kind === 'replace'
-  )
+    virtualizer.scrollToIndex(row_index, { align: 'auto' })
+  }, [columns, items, only_selected_id, restore_anchor, virtualizer])
 
   return (
-    <>
-      <div
-        ref={grid_ref}
-        className="library-grid is-virtualized"
-        style={{ height: virtualizer.getTotalSize() }}
-      >
-        {virtualizer.getVirtualItems().map(virtual_row => {
-          const entry = layout_entries[virtual_row.index]
-          if (entry === undefined) {
-            return null
-          }
-          if (entry.kind === 'placeholder') {
-            return (
-              <div
-                key={virtual_row.key}
-                data-grid-library-placeholder="before"
-                className="library-grid-placeholder"
-                style={{
-                  height: virtual_row.size,
-                  transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
-                }}
-              >
-                <Spinner />
-                <span>正在准备更多项目…</span>
-              </div>
-            )
-          }
-          return (
-            <div
-              key={virtual_row.key}
-              data-grid-row-key={entry.key}
-              className="library-grid-row"
-              style={{
-                height: virtual_row.size,
-                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                columnGap: grid_metrics.gap_x,
-                transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
-              }}
-            >
-              {entry.items.map(item => (
-                <GridBook
-                  key={item.id}
-                  item={item}
-                  quick_tags={quick_tags}
-                  selected={selected_id_list.includes(item.id)}
-                  multi_select={multi_select}
-                  menu_open={menu_item_id === item.id}
-                  menu_point={menu_point}
-                  actions={actions}
-                />
-              ))}
-            </div>
-          )
-        })}
-      </div>
-
-      {initial_measuring && (
-        <div ref={message_ref} className="library-grid-loading">
-          <Spinner />
-        </div>
-      )}
-
-      {pending_rows !== null && (
-        <GridMeasurementReadinessContext.Provider value={readiness_ref.current}>
+    <div
+      ref={grid_ref}
+      className="library-grid is-virtualized"
+      style={{
+        height: virtualizer.getTotalSize(),
+        rowGap: grid_metrics.gap_y,
+      }}
+    >
+      {virtualizer.getVirtualItems().map(virtual_row => {
+        const start = virtual_row.index * columns
+        const row_items = items.slice(start, start + columns)
+        return (
           <div
-            ref={measure_host_ref}
-            className="library-grid-measure-host"
-            style={{ width: grid_metrics.width }}
-            aria-hidden="true"
+            key={virtual_row.key}
+            ref={virtualizer.measureElement}
+            data-index={virtual_row.index}
+            className="library-grid-row"
+            style={{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              columnGap: grid_metrics.gap_x,
+              transform: `translateY(${virtual_row.start - (scroll_margin ?? 0)}px)`,
+            }}
           >
-            {pending_rows.rows.map((row_items, index) => (
-              <div
-                key={index}
-                data-grid-measure-row={index}
-                className="library-grid-measure-row"
-                style={{
-                  gridTemplateColumns: `repeat(${pending_rows.columns}, minmax(0, 1fr))`,
-                  columnGap: pending_rows.gap_x,
-                }}
-              >
-                {row_items.map(item => (
-                  <GridBook
-                    key={item.id}
-                    item={item}
-                    quick_tags={quick_tags}
-                    selected={selected_id_list.includes(item.id)}
-                    multi_select={multi_select}
-                    menu_open={false}
-                    menu_point={null}
-                    actions={actions}
-                    measurement
-                  />
-                ))}
-              </div>
+            {row_items.map(item => (
+              <GridBook
+                key={item.id}
+                item={item}
+                quick_tags={quick_tags}
+                selected={selected_id_list.includes(item.id)}
+                multi_select={multi_select}
+                menu_open={menu_item_id === item.id}
+                menu_point={menu_point}
+                actions={actions}
+              />
             ))}
           </div>
-        </GridMeasurementReadinessContext.Provider>
-      )}
-    </>
+        )
+      })}
+    </div>
   )
 }

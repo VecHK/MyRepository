@@ -32,7 +32,6 @@ export default function Library({
   onReachEnd,
   restore_anchor = null,
   on_anchor_restored,
-  is_loading_before = false,
   preview_mode = false,
 }: {
   items: Item[]
@@ -55,7 +54,6 @@ export default function Library({
   onReachEnd?: () => void
   restore_anchor?: LibraryViewProps['restore_anchor']
   on_anchor_restored?: () => void
-  is_loading_before?: boolean
   preview_mode?: boolean
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
@@ -146,7 +144,6 @@ export default function Library({
                 onReachEnd={onReachEnd}
                 restore_anchor={restore_anchor}
                 on_anchor_restored={on_anchor_restored}
-                is_loading_before={is_loading_before}
                 actions={actions}
               />
             </LibraryTagContext.Provider>
