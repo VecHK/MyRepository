@@ -1,3 +1,4 @@
+import { itemID } from '../../src/server/core/Item'
 import { collect_import_drop, is_image_file } from '../../src/web/views/Import/import-drop'
 
 function file_entry(name: string, full_path: string, body = 'test'): FileSystemFileEntry {
@@ -83,8 +84,19 @@ test('falls back to the flat file list when entries are unavailable', async () =
   }])
 })
 
-test('recognizes image files by MIME type or extension', () => {
+test('recognizes images only from an explicit image Content-Type, without guessing extensions', () => {
   expect(is_image_file(new File([], 'a.png', { type: 'image/png' }))).toBe(true)
-  expect(is_image_file(new File([], 'A.JPEG'))).toBe(true)
+  expect(is_image_file(new File([], 'A.JPEG'))).toBe(false)
+  expect(is_image_file(new File([], 'a.jpeg', { type: 'application/octet-stream' }))).toBe(false)
+  expect(is_image_file(new File([], 'book.djvu', { type: 'image/vnd.djvu' }))).toBe(false)
   expect(is_image_file(new File([], 'notes.txt', { type: 'text/plain' }))).toBe(false)
+})
+
+test('carries the upload-option drop target into the payload', async () => {
+  const file = new File(['content'], 'option-target.png', { type: 'image/png' })
+  const payload = await collect_import_drop({
+    items: [],
+    files: [file],
+  } as unknown as DataTransfer, { x: 1, y: 2 }, itemID(417))
+  expect(payload.option_id).toBe(417)
 })

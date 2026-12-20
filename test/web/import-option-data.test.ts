@@ -8,6 +8,7 @@ import {
   serializeImportOptionAttributes,
   type ImportUploadOption,
 } from '../../src/web/views/Import/import-option-data'
+import type { ImportWhiteboardPosition } from '../../src/web/views/Import/import-whiteboard-data'
 
 const manga_tag: Tag = {
   id: tagID(11),
@@ -20,12 +21,15 @@ const picture_tag: Tag = {
   attributes: {},
 }
 
-function option_item(steps: ImportUploadOption['steps']): Item {
+function option_item(
+  steps: ImportUploadOption['steps'],
+  position: ImportWhiteboardPosition | null = null,
+): Item {
   return {
     id: itemID(91),
     title: '上传为漫画',
     tags: [tagID(90)],
-    attributes: serializeImportOptionAttributes(steps),
+    attributes: serializeImportOptionAttributes(steps, position),
     cover: null,
     cover_width: 0,
     cover_height: 0,
@@ -49,7 +53,7 @@ test('import option steps survive repository attribute serialization', () => {
     },
     { id: 3, kind: 'remove', tag: picture_tag },
   ]
-  expect(parseImportOptionSteps(serializeImportOptionAttributes(steps).steps))
+  expect(parseImportOptionSteps(serializeImportOptionAttributes(steps, null).steps))
     .toEqual(steps)
 })
 
@@ -57,10 +61,11 @@ test('parses an upload-option item from its title and attributes', () => {
   const steps: ImportUploadOption['steps'] = [
     { id: 1, kind: 'append', tag: manga_tag },
   ]
-  expect(parseImportUploadOption(option_item(steps))).toEqual({
+  expect(parseImportUploadOption(option_item(steps, { x: 48, y: 96 }))).toEqual({
     id: itemID(91),
     name: '上传为漫画',
     steps,
+    position: { x: 48, y: 96 },
   })
 })
 
@@ -83,6 +88,7 @@ test('upload option tags start from an empty list and apply the configured steps
       { id: 1, kind: 'append', tag: manga_tag },
       { id: 2, kind: 'append', tag: picture_tag },
     ],
+    position: null,
   }
   expect(getImportOptionTagIds(option)).toEqual([manga_tag.id, picture_tag.id])
   expect(getImportOptionTagIds({ ...option, steps: [] })).toEqual([])

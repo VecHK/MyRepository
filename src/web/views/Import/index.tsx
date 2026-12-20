@@ -5,7 +5,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
+import type { Item, ItemID } from 'server/core/Item'
 import type { TagID } from 'server/core/Tag'
+import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
+import { fileId2Url, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import {
   BulkStepRow,
@@ -16,27 +19,64 @@ import {
 } from '../BulkTransform/BulkStepEditor'
 import type { ImportDropPayload, ImportDropSource } from './import-drop'
 import { is_image_file } from './import-drop'
-import { getImportOptionTagIds, type ImportUploadOption } from './import-option-data'
+import type { ImportUploadOption } from './import-option-data'
+import {
+  getImportMediaKind,
+  IMPORT_MEDIA_TAG_NAMES,
+  type ImportMediaKind,
+} from './import-media-type'
 import { upload_import_source, type ImportUploadProgress } from './import-upload'
+import {
+  IMPORTED_IN_WHITEBOARD_TAG_NAME,
+  defaultImportWhiteboardPosition,
+  parseImportWhiteboardPosition,
+  withImportWhiteboardPosition,
+  withoutImportWhiteboardPosition,
+  type ImportWhiteboardPosition,
+} from './import-whiteboard-data'
 import { useImportOptions } from './useImportOptions'
+import {
+  useImportWhiteboardItems,
+  type ImportWhiteboardEntry,
+} from './useImportWhiteboardItems'
 import './index.scss'
 
 const NODE_WIDTH_PX = 188
-const GUIDE_WIDTH_PX = 250
-const GUIDE_GAP_PX = 14
+const OPTION_NODE_WIDTH_PX = 224
 const NODE_EDGE_PADDING_PX = 12
 const DROP_CASCADE_PX = 22
+const DRAG_MOVE_THRESHOLD_PX = 4
 
-type ImportNodeStatus = 'idle' | 'uploading' | 'success' | 'error'
-
-type ImportBoardNode = {
+type LocalUploadNode = {
   id: string
   source: ImportDropSource
   x: number
   y: number
-  status: ImportNodeStatus
+  status: 'uploading' | 'error'
   progress: ImportUploadProgress | null
   error: string | null
+  upload_option: ImportUploadOption | null
+}
+
+type DragView = {
+  kind: 'item' | 'option'
+  id: ItemID
+  x: number
+  y: number
+  hovered_option_id: ItemID | null
+}
+
+type BoardDragState = {
+  kind: 'item' | 'option'
+  id: ItemID
+  pointer_id: number
+  start_client_x: number
+  start_client_y: number
+  start_x: number
+  start_y: number
+  current_x: number
+  current_y: number
+  moved: boolean
 }
 
 let next_node_number = 0
@@ -91,46 +131,23 @@ function option_summary(option: ImportUploadOption): string {
   return option.steps.map(describe_bulk_step).join('；')
 }
 
-function ImportNode({
+function LocalUploadNodeView({
   node,
-  guide_on_left,
-  options,
-  options_loading,
-  options_error,
-  on_start_upload,
+  on_retry,
   on_remove,
-  on_open_options,
-  on_pointer_down,
-  on_pointer_move,
-  on_pointer_up,
 }: {
-  node: ImportBoardNode
-  guide_on_left: boolean
-  options: ImportUploadOption[]
-  options_loading: boolean
-  options_error: string | null
-  on_start_upload: (option: ImportUploadOption | null) => void
+  node: LocalUploadNode
+  on_retry: () => void
   on_remove: () => void
-  on_open_options: () => void
-  on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
-  on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
-  on_pointer_up: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
   const preview_url = use_object_url(preview_file_for_source(node.source))
   const is_folder = node.source.kind === 'folder'
-  const uploading = node.status === 'uploading'
-  const succeeded = node.status === 'success'
-
   return (
     <article
-      className={`import-node import-node-${node.source.kind}${guide_on_left ? ' is-guide-left' : ''}`}
+      className={`import-node import-node-${node.source.kind}`}
       style={{ left: node.x, top: node.y, width: NODE_WIDTH_PX }}
-      onPointerDown={on_pointer_down}
-      onPointerMove={on_pointer_move}
-      onPointerUp={on_pointer_up}
-      onPointerCancel={on_pointer_up}
     >
-      <div className="import-node-card" title="按住拖动改变位置">
+      <div className="import-node-card">
         <div className="import-node-preview">
           {preview_url !== null
             ? <img src={preview_url} alt="" draggable={false} />
@@ -144,79 +161,138 @@ function ImportNode({
           {is_folder ? `文件夹 · ${node.source.files.length} 个文件` : '单个文件'}
         </div>
       </div>
-
-      <aside
-        className="import-wizard"
-        aria-label={`${node.source.name} 的导入向导`}
-      >
-        {succeeded
+      <div className={`import-node-status${node.status === 'error' ? ' is-error' : ''}`}>
+        {node.status === 'uploading'
           ? (
-            <div className="import-wizard-done">
-              <strong>上传完成</strong>
-              <span>{is_folder ? `已创建父项目和 ${node.source.files.length} 个子项目` : '已创建 1 个 Item'}</span>
-              <button type="button" className="import-wizard-link" onClick={on_remove}>移出白板</button>
-            </div>
+            <>
+              <strong>正在上传…</strong>
+              <span>
+                {node.progress === null || node.progress.total === 0
+                  ? '请稍候'
+                  : `${node.progress.done} / ${node.progress.total}`}
+              </span>
+              {node.upload_option !== null && (
+                <span>上传选项：{node.upload_option.name}</span>
+              )}
+            </>
           )
-          : uploading
-            ? (
-              <div className="import-wizard-uploading">
-                <strong>正在上传…</strong>
-                <span>
-                  {node.progress === null || node.progress.total === 0
-                    ? '请稍候'
-                    : `${node.progress.done} / ${node.progress.total}`}
-                </span>
+          : (
+            <>
+              <strong>上传失败</strong>
+              <span>{node.error ?? '请重试'}</span>
+              <div className="import-node-status-actions">
+                <button type="button" onClick={on_retry}>重试</button>
+                <button type="button" onClick={on_remove}>移除</button>
               </div>
-            )
-            : (
-              <>
-                <div className="import-wizard-title">要怎么做？</div>
-                <div className="import-wizard-options">
-                  <button
-                    type="button"
-                    className="import-option-button is-builtin"
-                    disabled={uploading}
-                    onClick={() => on_start_upload(null)}
-                  >
-                    普通上传
-                    <small>不加标签</small>
-                  </button>
-                  {options.map(option => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className="import-option-button"
-                      title={option_summary(option)}
-                      disabled={uploading}
-                      onClick={() => on_start_upload(option)}
-                    >
-                      {option.name}
-                    </button>
-                  ))}
-                </div>
-                {options_loading && <div className="import-wizard-note">正在加载上传选项…</div>}
-                {!options_loading && options_error !== null && (
-                  <div className="import-wizard-error">{options_error}</div>
-                )}
-                {!options_loading && options_error === null && options.length === 0 && (
-                  <div className="import-wizard-note">还没有自定义上传选项。</div>
-                )}
-                {node.status === 'error' && (
-                  <div className="import-wizard-error" role="alert">
-                    上传失败：{node.error}
-                  </div>
-                )}
-                <div className="import-wizard-actions">
-                  <button type="button" className="import-wizard-link" onClick={on_open_options}>
-                    管理上传选项…
-                  </button>
-                  <button type="button" className="import-wizard-link" disabled={uploading} onClick={on_remove}>
-                    移出白板
-                  </button>
-                </div>
-              </>
-            )}
-      </aside>
+            </>
+          )}
+      </div>
+    </article>
+  )
+}
+
+function WhiteboardItemNodeView({
+  entry,
+  x,
+  y,
+  is_dragging,
+  is_busy,
+  on_remove,
+  on_pointer_down,
+  on_pointer_move,
+  on_pointer_up,
+  on_pointer_cancel,
+}: {
+  entry: ImportWhiteboardEntry
+  x: number
+  y: number
+  is_dragging: boolean
+  is_busy: boolean
+  on_remove: () => void
+  on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_up: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_cancel: (event: ReactPointerEvent<HTMLElement>) => void
+}) {
+  const item = entry.item
+  const child_ids = Array.isArray(item.original) ? item.original : null
+  const is_folder = child_ids !== null
+  const cover_url = item.cover === null ? null : fileId2Url(item.cover)
+  return (
+    <article
+      className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
+      style={{ left: x, top: y, width: NODE_WIDTH_PX }}
+      onPointerDown={on_pointer_down}
+      onPointerMove={on_pointer_move}
+      onPointerUp={on_pointer_up}
+      onPointerCancel={on_pointer_cancel}
+    >
+      <div className="import-node-card" title="按住拖动；拖到上传选项上应用上传选项">
+        <div className="import-node-preview">
+          {cover_url === null
+            ? <span className="import-node-placeholder">{is_folder ? '文件夹' : file_extension(item.title)}</span>
+            : <img src={cover_url} alt="" draggable={false} />}
+          {is_folder && (
+            <span className="import-node-file-count">{child_ids.length}</span>
+          )}
+        </div>
+        <div className="import-node-name" title={item.title}>{item.title}</div>
+        <div className="import-node-kind">
+          {is_folder ? `文件夹 · ${child_ids.length} 个文件` : '已上传项目'}
+        </div>
+      </div>
+      <div className="import-node-footer">
+        <span>{is_busy ? '正在应用…' : '白板项目'}</span>
+        <button
+          type="button"
+          className="import-node-remove"
+          disabled={is_busy}
+          onClick={on_remove}
+        >删除</button>
+      </div>
+    </article>
+  )
+}
+
+function UploadOptionNodeView({
+  option,
+  x,
+  y,
+  is_hovered,
+  is_dragging,
+  on_pointer_down,
+  on_pointer_move,
+  on_pointer_up,
+  on_pointer_cancel,
+}: {
+  option: ImportUploadOption
+  x: number
+  y: number
+  is_hovered: boolean
+  is_dragging: boolean
+  on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_up: (event: ReactPointerEvent<HTMLElement>) => void
+  on_pointer_cancel: (event: ReactPointerEvent<HTMLElement>) => void
+}) {
+  return (
+    <article
+      className={`import-node import-option-node${is_hovered ? ' is-drop-hover' : ''}${is_dragging ? ' is-dragging' : ''}`}
+      style={{ left: x, top: y, width: OPTION_NODE_WIDTH_PX }}
+      data-import-option-id={option.id}
+      onPointerDown={on_pointer_down}
+      onPointerMove={on_pointer_move}
+      onPointerUp={on_pointer_up}
+      onPointerCancel={on_pointer_cancel}
+    >
+      <div className="import-option-node-card">
+        <span className="import-option-node-kicker">上传选项</span>
+        <strong>{option.name}</strong>
+        <span className="import-option-node-steps">
+          {option_summary(option) || '不配置标签步骤'}
+        </span>
+        <span className="import-option-node-hint">拖文件到这里</span>
+      </div>
     </article>
   )
 }
@@ -376,7 +452,7 @@ function ImportOptionsPanel({
                 {error !== null && (
                   <div className="import-options-error">
                     {error}
-                    <button type="button" className="import-wizard-link" onClick={on_reload}>重试</button>
+                    <button type="button" className="import-text-button" onClick={on_reload}>重试</button>
                   </div>
                 )}
                 <button
@@ -388,7 +464,7 @@ function ImportOptionsPanel({
                 {loading
                   ? <p className="import-options-note">正在加载…</p>
                   : options.length === 0
-                    ? <p className="import-options-note">还没有自定义上传选项。可以使用向导里的「普通上传」。</p>
+                    ? <p className="import-options-note">还没有自定义上传选项。也可以把文件直接拖到白板空白处。</p>
                     : (
                       <ul className="import-options-list">
                         {options.map(option => (
@@ -462,20 +538,17 @@ export default function ImportView({
   pending_drop: ImportDropPayload | null
   on_pending_drop_consumed: () => void
 }) {
-  const [nodes, setNodes] = useState<ImportBoardNode[]>([])
-  const [options_open, setOptionsOpen] = useState(false)
-  const [board_width, setBoardWidth] = useState(0)
+  const [local_nodes, setLocalNodes] = useState<LocalUploadNode[]>([])
+  const [drag_view, setDragView] = useState<DragView | null>(null)
   const [drop_notice, setDropNotice] = useState<string | null>(null)
+  const [options_open, setOptionsOpen] = useState(false)
+  const [applying_item_ids, setApplyingItemIds] = useState<ItemID[]>([])
   const board_ref = useRef<HTMLDivElement>(null)
-  const drag_ref = useRef<{
-    id: string
-    pointer_id: number
-    start_client_x: number
-    start_client_y: number
-    start_x: number
-    start_y: number
-  } | null>(null)
+  const drag_ref = useRef<BoardDragState | null>(null)
   const uploading_ids_ref = useRef(new Set<string>())
+  const applying_item_ids_ref = useRef(new Set<ItemID>())
+  const whiteboard_tag_promise_ref = useRef<Promise<TagID> | null>(null)
+  const media_tag_promise_ref = useRef(new Map<ImportMediaKind, Promise<TagID>>())
   const {
     options,
     loading: options_loading,
@@ -483,24 +556,381 @@ export default function ImportView({
     reload: reload_options,
     createOption,
     updateOption,
+    setOptionPosition,
     deleteOption,
   } = useImportOptions()
+  const {
+    entries,
+    setEntries,
+    loading: whiteboard_loading,
+    error: whiteboard_error,
+    reload: reload_whiteboard,
+  } = useImportWhiteboardItems()
 
-  useEffect(() => {
-    const board = board_ref.current
-    if (board === null) {
+  function get_whiteboard_tag_id(): Promise<TagID> {
+    const cached = whiteboard_tag_promise_ref.current
+    if (cached !== null) {
+      return cached
+    }
+    const promise = requestAction(
+      'getTagIfNoexistsWillCreateIt',
+      IMPORTED_IN_WHITEBOARD_TAG_NAME,
+    ).then(tag => tag.id)
+    whiteboard_tag_promise_ref.current = promise
+    promise.catch(() => {
+      if (whiteboard_tag_promise_ref.current === promise) {
+        whiteboard_tag_promise_ref.current = null
+      }
+    })
+    return promise
+  }
+
+  function get_import_media_tag_id(kind: ImportMediaKind): Promise<TagID> {
+    const cached = media_tag_promise_ref.current.get(kind)
+    if (cached !== undefined) {
+      return cached
+    }
+    const promise = requestAction(
+      'getTagIfNoexistsWillCreateIt',
+      IMPORT_MEDIA_TAG_NAMES[kind],
+    ).then(tag => tag.id)
+    media_tag_promise_ref.current.set(kind, promise)
+    promise.catch(() => {
+      if (media_tag_promise_ref.current.get(kind) === promise) {
+        media_tag_promise_ref.current.delete(kind)
+      }
+    })
+    return promise
+  }
+
+  async function start_upload(
+    node: LocalUploadNode,
+    option: ImportUploadOption | null,
+  ) {
+    if (uploading_ids_ref.current.has(node.id)) {
       return
     }
-    const update = () => setBoardWidth(board.clientWidth)
-    update()
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', update)
-      return () => window.removeEventListener('resize', update)
+    uploading_ids_ref.current.add(node.id)
+    setLocalNodes(current => current.map(item => item.id === node.id
+      ? {
+          ...item,
+          status: 'uploading',
+          progress: { done: 0, total: node.source.files.length },
+          error: null,
+        }
+      : item))
+
+    try {
+      const on_progress = (progress: ImportUploadProgress) => {
+        setLocalNodes(current => current.map(item => item.id === node.id
+          ? { ...item, progress }
+          : item))
+      }
+
+      const media_tags_by_file = await Promise.all(
+        node.source.files.map(async item => {
+          const kind = getImportMediaKind(item.file.type)
+          return kind === null ? [] : [await get_import_media_tag_id(kind)]
+        }),
+      )
+      const apply_option = (tags: readonly TagID[]) => (
+        option === null ? [...tags] : apply_bulk_tag_steps(tags, option.steps)
+      )
+      const file_tags = media_tags_by_file.map(apply_option)
+      const root_media_tags = node.source.kind === 'file'
+        ? media_tags_by_file[0] ?? []
+        : []
+      const root_tags = apply_option(root_media_tags)
+
+      if (option === null) {
+        const whiteboard_tag_id = await get_whiteboard_tag_id()
+        const position = { x: node.x, y: node.y }
+        const top_level_tags = [...new Set([...root_tags, whiteboard_tag_id])]
+        const result = await upload_import_source(node.source, {
+          file_tags,
+          top_level_tags,
+          top_level_attributes: withImportWhiteboardPosition({}, position),
+        }, on_progress)
+        const saved_position = parseImportWhiteboardPosition(
+          result.root_item.attributes,
+        )
+        const entry: ImportWhiteboardEntry = {
+          item: result.root_item,
+          x: saved_position?.x ?? position.x,
+          y: saved_position?.y ?? position.y,
+          has_position: saved_position !== null,
+        }
+        setEntries(current => (
+          current.some(item => item.item.id === entry.item.id)
+            ? current
+            : [...current, entry]
+        ))
+      } else {
+        await upload_import_source(node.source, {
+          file_tags,
+          top_level_tags: root_tags,
+        }, on_progress)
+        setDropNotice(`已通过上传选项「${option.name}」上传`)
+      }
+      setLocalNodes(current => current.filter(item => item.id !== node.id))
+    } catch (upload_error) {
+      console.error('导入上传失败', upload_error)
+      setLocalNodes(current => current.map(item => item.id === node.id
+        ? {
+            ...item,
+            status: 'error',
+            progress: null,
+            error: error_message(upload_error),
+          }
+        : item))
+    } finally {
+      uploading_ids_ref.current.delete(node.id)
     }
-    const observer = new ResizeObserver(update)
-    observer.observe(board)
-    return () => observer.disconnect()
-  }, [])
+  }
+
+  async function persist_whiteboard_entry_position(
+    entry: ImportWhiteboardEntry,
+    position: ImportWhiteboardPosition,
+  ): Promise<ImportWhiteboardEntry | null> {
+    const attributes = withImportWhiteboardPosition(entry.item.attributes, position)
+    const next: ImportWhiteboardEntry = {
+      ...entry,
+      ...position,
+      has_position: true,
+      item: { ...entry.item, attributes },
+    }
+    setEntries(current => current.map(item => (
+      item.item.id === entry.item.id ? next : item
+    )))
+    try {
+      await requestAction('updateItem', {
+        id: entry.item.id,
+        data: { attributes },
+      })
+      return next
+    } catch (save_error) {
+      console.error('保存白板坐标失败', save_error)
+      setDropNotice(`保存白板坐标失败：${error_message(save_error)}`)
+      return null
+    }
+  }
+
+  async function apply_option_to_whiteboard_entry(
+    entry: ImportWhiteboardEntry,
+    option: ImportUploadOption,
+  ) {
+    if (applying_item_ids_ref.current.has(entry.item.id)) {
+      return
+    }
+    applying_item_ids_ref.current.add(entry.item.id)
+    setApplyingItemIds(current => [...current, entry.item.id])
+    try {
+      const whiteboard_tag_id = await get_whiteboard_tag_id()
+      const next_tags = (tags: readonly TagID[]) => (
+        apply_bulk_tag_steps(tags, option.steps).filter(tag_id => (
+          tag_id !== whiteboard_tag_id
+        ))
+      )
+
+      if (Array.isArray(entry.item.original)) {
+        const children = await requestAction('getItems', entry.item.original)
+        for (const child of children) {
+          await requestAction('updateItem', {
+            id: child.id,
+            data: { tags: next_tags(child.tags) },
+          })
+        }
+      }
+      await requestAction('updateItem', {
+        id: entry.item.id,
+        data: {
+          tags: next_tags(entry.item.tags),
+          attributes: withoutImportWhiteboardPosition(entry.item.attributes),
+        },
+      })
+      setEntries(current => current.filter(item => item.item.id !== entry.item.id))
+      setDropNotice(`已应用上传选项「${option.name}」`)
+    } catch (apply_error) {
+      console.error('应用上传选项失败', apply_error)
+      setDropNotice(`应用上传选项失败：${error_message(apply_error)}`)
+    } finally {
+      applying_item_ids_ref.current.delete(entry.item.id)
+      setApplyingItemIds(current => current.filter(id => id !== entry.item.id))
+    }
+  }
+
+  async function delete_whiteboard_entry(entry: ImportWhiteboardEntry) {
+    if (applying_item_ids_ref.current.has(entry.item.id)) {
+      return
+    }
+    const has_children = Array.isArray(entry.item.original)
+      && entry.item.original.length > 0
+    const message = has_children
+      ? `确定删除「${entry.item.title}」吗？文件夹内的子项目也会一起删除。`
+      : `确定删除「${entry.item.title}」吗？`
+    if (!window.confirm(message)) {
+      return
+    }
+    applying_item_ids_ref.current.add(entry.item.id)
+    setApplyingItemIds(current => [...current, entry.item.id])
+    try {
+      const result = await requestAction('deleteItemRecursive', entry.item.id)
+      const deleted_ids = new Set(result.deleted_ids)
+      setEntries(current => current.filter(item => !deleted_ids.has(item.item.id)))
+      setDropNotice(`已删除「${entry.item.title}」`)
+    } catch (delete_error) {
+      console.error('删除白板项目失败', delete_error)
+      setDropNotice(`删除失败：${error_message(delete_error)}`)
+    } finally {
+      applying_item_ids_ref.current.delete(entry.item.id)
+      setApplyingItemIds(current => current.filter(id => id !== entry.item.id))
+    }
+  }
+
+  function remove_local_node(node_id: string) {
+    setLocalNodes(current => current.filter(node => node.id !== node_id))
+  }
+
+  function option_at_point(client_x: number, client_y: number): ItemID | null {
+    for (const element of document.elementsFromPoint(client_x, client_y)) {
+      if (!(element instanceof Element)) {
+        continue
+      }
+      const option_element = element.closest<HTMLElement>('[data-import-option-id]')
+      if (option_element === null || option_element === undefined) {
+        continue
+      }
+      const raw_id = option_element.dataset.importOptionId
+      if (raw_id === undefined) {
+        continue
+      }
+      const id = Number(raw_id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        return id as ItemID
+      }
+    }
+    return null
+  }
+
+  function begin_node_drag(
+    event: ReactPointerEvent<HTMLElement>,
+    kind: 'item' | 'option',
+    id: ItemID,
+    start: ImportWhiteboardPosition,
+  ) {
+    if (event.button !== 0) {
+      return
+    }
+    if (kind === 'item' && applying_item_ids_ref.current.has(id)) {
+      return
+    }
+    if (
+      event.target instanceof Element
+      && event.target.closest('button, input, select, textarea, a') !== null
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag_ref.current = {
+      kind,
+      id,
+      pointer_id: event.pointerId,
+      start_client_x: event.clientX,
+      start_client_y: event.clientY,
+      start_x: start.x,
+      start_y: start.y,
+      current_x: start.x,
+      current_y: start.y,
+      moved: false,
+    }
+    setDragView({ kind, id, x: start.x, y: start.y, hovered_option_id: null })
+  }
+
+  function move_node_drag(event: ReactPointerEvent<HTMLElement>) {
+    const drag = drag_ref.current
+    if (drag === null || drag.pointer_id !== event.pointerId) {
+      return
+    }
+    const x = Math.max(0, drag.start_x + event.clientX - drag.start_client_x)
+    const y = Math.max(0, drag.start_y + event.clientY - drag.start_client_y)
+    drag.current_x = x
+    drag.current_y = y
+    drag.moved = drag.moved || Math.hypot(
+      event.clientX - drag.start_client_x,
+      event.clientY - drag.start_client_y,
+    ) >= DRAG_MOVE_THRESHOLD_PX
+    const hovered_option_id = drag.kind === 'item' && drag.moved
+      ? option_at_point(event.clientX, event.clientY)
+      : null
+    setDragView({
+      kind: drag.kind,
+      id: drag.id,
+      x,
+      y,
+      hovered_option_id,
+    })
+  }
+
+  function release_drag_pointer(event: ReactPointerEvent<HTMLElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  function cancel_node_drag(event: ReactPointerEvent<HTMLElement>) {
+    const drag = drag_ref.current
+    if (drag === null || drag.pointer_id !== event.pointerId) {
+      return
+    }
+    drag_ref.current = null
+    setDragView(null)
+    release_drag_pointer(event)
+  }
+
+  function end_node_drag(event: ReactPointerEvent<HTMLElement>) {
+    const drag = drag_ref.current
+    if (drag === null || drag.pointer_id !== event.pointerId) {
+      return
+    }
+    drag_ref.current = null
+    setDragView(null)
+    release_drag_pointer(event)
+    if (!drag.moved) {
+      return
+    }
+
+    if (drag.kind === 'option') {
+      const option = options.find(candidate => candidate.id === drag.id)
+      if (option === undefined) {
+        return
+      }
+      void setOptionPosition(option, {
+        x: drag.current_x,
+        y: drag.current_y,
+      }).catch(error => {
+        console.error('保存上传选项位置失败', error)
+        setDropNotice(`保存上传选项位置失败：${error_message(error)}`)
+      })
+      return
+    }
+
+    const entry = entries.find(candidate => candidate.item.id === drag.id)
+    if (entry === undefined) {
+      return
+    }
+    const position = { x: drag.current_x, y: drag.current_y }
+    const target_id = option_at_point(event.clientX, event.clientY)
+    const target_option = target_id === null
+      ? null
+      : options.find(option => option.id === target_id) ?? null
+    void (async () => {
+      const moved_entry = await persist_whiteboard_entry_position(entry, position)
+      if (moved_entry !== null && target_option !== null) {
+        await apply_option_to_whiteboard_entry(moved_entry, target_option)
+      }
+    })()
+  }
 
   useEffect(() => {
     if (pending_drop === null) {
@@ -510,128 +940,43 @@ export default function ImportView({
     if (board === null) {
       return
     }
+    const option_id = pending_drop.option_id
+    const target_option = option_id === null
+      ? null
+      : options.find(option => option.id === option_id) ?? null
+    if (option_id !== null && target_option === null) {
+      setDropNotice('这个上传选项已经不存在，未上传。')
+      on_pending_drop_consumed()
+      return
+    }
+    if (pending_drop.sources.length === 0) {
+      setDropNotice('没有找到可以导入的文件。')
+      on_pending_drop_consumed()
+      return
+    }
+
     const rect = board.getBoundingClientRect()
     const max_x = Math.max(NODE_EDGE_PADDING_PX, board.clientWidth - NODE_WIDTH_PX - NODE_EDGE_PADDING_PX)
     const max_y = Math.max(NODE_EDGE_PADDING_PX, board.clientHeight - 150)
     const anchor_x = clamp(pending_drop.point.x - rect.left, NODE_EDGE_PADDING_PX, max_x)
     const anchor_y = clamp(pending_drop.point.y - rect.top, NODE_EDGE_PADDING_PX, max_y)
-    if (pending_drop.sources.length === 0) {
-      setDropNotice('没有找到可以导入的文件。')
-    } else {
-      setDropNotice(null)
-    }
-    setNodes(current => [
-      ...current,
-      ...pending_drop.sources.map((source, index) => ({
-        id: create_node_id(),
-        source,
-        x: clamp(anchor_x + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_x),
-        y: clamp(anchor_y + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_y),
-        status: 'idle' as const,
-        progress: null,
-        error: null,
-      })),
-    ])
+    const new_nodes: LocalUploadNode[] = pending_drop.sources.map((source, index) => ({
+      id: create_node_id(),
+      source,
+      x: clamp(anchor_x + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_x),
+      y: clamp(anchor_y + index * DROP_CASCADE_PX, NODE_EDGE_PADDING_PX, max_y),
+      status: 'uploading',
+      progress: { done: 0, total: source.files.length },
+      error: null,
+      upload_option: target_option,
+    }))
+    setDropNotice(null)
+    setLocalNodes(current => [...current, ...new_nodes])
     on_pending_drop_consumed()
-  }, [pending_drop, on_pending_drop_consumed])
-
-  async function start_upload(node: ImportBoardNode, option: ImportUploadOption | null) {
-    if (uploading_ids_ref.current.has(node.id)) {
-      return
+    for (const node of new_nodes) {
+      void start_upload(node, target_option)
     }
-    uploading_ids_ref.current.add(node.id)
-    setNodes(current => current.map(item => item.id === node.id
-      ? {
-          ...item,
-          status: 'uploading',
-          progress: { done: 0, total: node.source.files.length },
-          error: null,
-        }
-      : item))
-    try {
-      const tags: TagID[] = option === null ? [] : getImportOptionTagIds(option)
-      await upload_import_source(node.source, tags, progress => {
-        setNodes(current => current.map(item => item.id === node.id
-          ? { ...item, progress }
-          : item))
-      })
-      setNodes(current => current.map(item => item.id === node.id
-        ? { ...item, status: 'success', progress: null, error: null }
-        : item))
-    } catch (upload_error) {
-      console.error('导入上传失败', upload_error)
-      setNodes(current => current.map(item => item.id === node.id
-        ? { ...item, status: 'error', progress: null, error: error_message(upload_error) }
-        : item))
-    } finally {
-      uploading_ids_ref.current.delete(node.id)
-    }
-  }
-
-  function remove_node(node_id: string) {
-    if (uploading_ids_ref.current.has(node_id)) {
-      return
-    }
-    setNodes(current => current.filter(node => node.id !== node_id))
-  }
-
-  function start_node_drag(
-    event: ReactPointerEvent<HTMLElement>,
-    node: ImportBoardNode,
-  ) {
-    if (event.button !== 0) {
-      return
-    }
-    const target = event.target
-    if (!(target instanceof Element) || target.closest('.import-wizard') !== null) {
-      return
-    }
-    if (target.closest('.import-node-card') === null) {
-      return
-    }
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag_ref.current = {
-      id: node.id,
-      pointer_id: event.pointerId,
-      start_client_x: event.clientX,
-      start_client_y: event.clientY,
-      start_x: node.x,
-      start_y: node.y,
-    }
-    setNodes(current => {
-      const dragged = current.find(item => item.id === node.id)
-      if (dragged === undefined) {
-        return current
-      }
-      return [...current.filter(item => item.id !== node.id), dragged]
-    })
-  }
-
-  function move_node(event: ReactPointerEvent<HTMLElement>) {
-    const drag = drag_ref.current
-    if (drag === null || drag.pointer_id !== event.pointerId) {
-      return
-    }
-    setNodes(current => current.map(node => node.id === drag.id
-      ? {
-          ...node,
-          x: Math.max(0, drag.start_x + event.clientX - drag.start_client_x),
-          y: Math.max(0, drag.start_y + event.clientY - drag.start_client_y),
-        }
-      : node))
-  }
-
-  function end_node_drag(event: ReactPointerEvent<HTMLElement>) {
-    const drag = drag_ref.current
-    if (drag === null || drag.pointer_id !== event.pointerId) {
-      return
-    }
-    drag_ref.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }
+  }, [pending_drop, options, on_pending_drop_consumed])
 
   async function save_option(
     existing: ImportUploadOption | null,
@@ -639,11 +984,13 @@ export default function ImportView({
     steps: ReturnType<typeof to_complete_steps>,
   ) {
     if (existing === null) {
-      await createOption(name, steps)
+      await createOption(name, steps, defaultImportWhiteboardPosition(options.length))
     } else {
       await updateOption(existing, name, steps)
     }
   }
+
+  const board_has_content = entries.length > 0 || local_nodes.length > 0
 
   return (
     <main className="import-view">
@@ -651,39 +998,83 @@ export default function ImportView({
         <header className="import-top-bar">
           <div className="import-top-bar-main">
             <h1 className="import-title">导入</h1>
-            <p className="import-description">把文件或文件夹拖到白板上的任意位置，再选择上传选项。</p>
+            <p className="import-description">
+              拖到空白处直接上传；拖到上传选项上执行上传选项。
+            </p>
           </div>
           <button type="button" className="import-options-open" onClick={() => setOptionsOpen(true)}>
-            上传选项
+            管理上传选项
             {!options_loading && options.length > 0 && <span>{options.length}</span>}
           </button>
         </header>
         {drop_notice !== null && <div className="import-drop-notice" role="status">{drop_notice}</div>}
         <div className="import-board-scroll">
           <div className="import-board" ref={board_ref}>
-            {nodes.length === 0 && (
-              <div className="import-empty">
-                <div className="import-empty-title">把文件或文件夹拖到这里</div>
-                <div>拖拽到白板上的位置，就会放在那个位置。</div>
+            {whiteboard_loading && (
+              <div className="import-board-message" role="status">正在加载白板…</div>
+            )}
+            {whiteboard_error !== null && (
+              <div className="import-board-message is-error" role="alert">
+                {whiteboard_error}
+                <button
+                  type="button"
+                  className="import-text-button"
+                  onClick={() => { void reload_whiteboard() }}
+                >重试</button>
               </div>
             )}
-            {nodes.map(node => {
-              const guide_on_left = board_width > 0
-                && node.x + NODE_WIDTH_PX + GUIDE_GAP_PX + GUIDE_WIDTH_PX > board_width
+            {!whiteboard_loading && whiteboard_error === null && !board_has_content && (
+              <div className="import-empty">
+                <div className="import-empty-title">把文件或文件夹拖到这里</div>
+                <div>拖到空白处直接上传，拖到上传选项上执行对应选项。</div>
+              </div>
+            )}
+            {entries.map(entry => {
+              const dragging = drag_view?.kind === 'item' && drag_view.id === entry.item.id
+              const x = dragging ? drag_view.x : entry.x
+              const y = dragging ? drag_view.y : entry.y
+              const is_busy = applying_item_ids.includes(entry.item.id)
               return (
-                <ImportNode
-                  key={node.id}
-                  node={node}
-                  guide_on_left={guide_on_left}
-                  options={options}
-                  options_loading={options_loading}
-                  options_error={options_error}
-                  on_start_upload={option => { void start_upload(node, option) }}
-                  on_remove={() => remove_node(node.id)}
-                  on_open_options={() => setOptionsOpen(true)}
-                  on_pointer_down={event => start_node_drag(event, node)}
-                  on_pointer_move={move_node}
+                <WhiteboardItemNodeView
+                  key={entry.item.id}
+                  entry={entry}
+                  x={x}
+                  y={y}
+                  is_dragging={dragging}
+                  is_busy={is_busy}
+                  on_remove={() => { void delete_whiteboard_entry(entry) }}
+                  on_pointer_down={event => begin_node_drag(event, 'item', entry.item.id, entry)}
+                  on_pointer_move={move_node_drag}
                   on_pointer_up={end_node_drag}
+                  on_pointer_cancel={cancel_node_drag}
+                />
+              )
+            })}
+            {local_nodes.map(node => (
+              <LocalUploadNodeView
+                key={node.id}
+                node={node}
+                on_retry={() => { void start_upload(node, node.upload_option) }}
+                on_remove={() => remove_local_node(node.id)}
+              />
+            ))}
+            {options.map((option, index) => {
+              const base_position = option.position ?? defaultImportWhiteboardPosition(index)
+              const dragging = drag_view?.kind === 'option' && drag_view.id === option.id
+              const x = dragging ? drag_view.x : base_position.x
+              const y = dragging ? drag_view.y : base_position.y
+              return (
+                <UploadOptionNodeView
+                  key={option.id}
+                  option={option}
+                  x={x}
+                  y={y}
+                  is_hovered={drag_view?.hovered_option_id === option.id}
+                  is_dragging={dragging}
+                  on_pointer_down={event => begin_node_drag(event, 'option', option.id, base_position)}
+                  on_pointer_move={move_node_drag}
+                  on_pointer_up={end_node_drag}
+                  on_pointer_cancel={cancel_node_drag}
                 />
               )
             })}

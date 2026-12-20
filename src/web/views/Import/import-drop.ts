@@ -1,3 +1,7 @@
+import type { ItemID } from 'server/core/Item'
+
+import { getImportMediaKind } from './import-media-type'
+
 export type ImportDroppedFile = {
   file: File
   relative_path: string
@@ -12,6 +16,7 @@ export type ImportDropSource = {
 export type ImportDropPayload = {
   point: { x: number; y: number }
   sources: ImportDropSource[]
+  option_id: ItemID | null
 }
 
 type EntryItem = DataTransferItem & {
@@ -89,6 +94,7 @@ async function collect_entry(entry: FileSystemEntry): Promise<ImportDropSource |
 export async function collect_import_drop(
   data_transfer: DataTransfer,
   point: { x: number; y: number },
+  option_id: ItemID | null = null,
 ): Promise<ImportDropPayload> {
   const entry_items = Array.from(data_transfer.items ?? [])
     .filter(item => item.kind === 'file')
@@ -103,6 +109,7 @@ export async function collect_import_drop(
   if (entries.length === 0) {
     return {
       point,
+      option_id,
       sources: Array.from(data_transfer.files ?? []).map(file => ({
         kind: 'file',
         name: file.name,
@@ -116,12 +123,11 @@ export async function collect_import_drop(
     .map(collect_entry))
   return {
     point,
+    option_id,
     sources: sources.filter((source): source is ImportDropSource => source !== null),
   }
 }
 
 export function is_image_file(file: File): boolean {
-  return file.type.startsWith('image/') || (
-    /\.(avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/i.test(file.name)
-  )
+  return getImportMediaKind(file.type) === 'picture'
 }

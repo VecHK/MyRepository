@@ -11,6 +11,10 @@ import {
   serializeImportOptionAttributes,
   type ImportUploadOption,
 } from './import-option-data'
+import {
+  defaultImportWhiteboardPosition,
+  type ImportWhiteboardPosition,
+} from './import-whiteboard-data'
 
 const OPTION_LIST_LIMIT = 1000
 
@@ -52,7 +56,28 @@ export function useImportOptions() {
       if (parsed.some(option => option === null)) {
         setError('有上传选项配置损坏，已忽略')
       }
-      setOptions(parsed.filter((option): option is ImportUploadOption => option !== null))
+      const loaded = parsed.filter((option): option is ImportUploadOption => option !== null)
+      let fallback_count = 0
+      for (let index = 0; index < loaded.length; index += 1) {
+        const option = loaded[index]
+        if (option.position !== null) {
+          continue
+        }
+        const position = defaultImportWhiteboardPosition(loaded.length + fallback_count)
+        fallback_count += 1
+        try {
+          await requestAction('updateItem', {
+            id: option.id,
+            data: {
+              attributes: serializeImportOptionAttributes(option.steps, position),
+            },
+          })
+          loaded[index] = { ...option, position }
+        } catch (position_error) {
+          console.warn('补全上传选项白板坐标失败', position_error)
+        }
+      }
+      setOptions(loaded)
     } catch (load_error) {
       console.error('加载上传选项失败', load_error)
       setOptions([])
@@ -69,6 +94,7 @@ export function useImportOptions() {
   const createOption = useCallback(async (
     name: string,
     steps: BulkTagStep[],
+    position: ImportWhiteboardPosition,
   ): Promise<ImportUploadOption> => {
     const tag = await requestAction(
       'getTagIfNoexistsWillCreateIt',
@@ -77,7 +103,7 @@ export function useImportOptions() {
     const raw_item = await requestAction('addItem', {
       title: name,
       tags: [tag.id],
-      attributes: serializeImportOptionAttributes(steps),
+      attributes: serializeImportOptionAttributes(steps, position),
       cover: null,
       original: null,
       cover_width: 0,
@@ -102,11 +128,31 @@ export function useImportOptions() {
       id: option.id,
       data: {
         title: name,
-        attributes: serializeImportOptionAttributes(steps),
+        attributes: serializeImportOptionAttributes(steps, option.position),
       },
     })
-    const next = { id: option.id, name, steps }
+    const next = { id: option.id, name, steps, position: option.position }
     setOptions(current => current.map(item => item.id === next.id ? next : item))
+    return next
+  }, [])
+
+  const setOptionPosition = useCallback(async (
+    option: ImportUploadOption,
+    position: ImportWhiteboardPosition,
+  ): Promise<ImportUploadOption> => {
+    const next = { ...option, position }
+    setOptions(current => current.map(item => item.id === next.id ? next : item))
+    try {
+      await requestAction('updateItem', {
+        id: option.id,
+        data: {
+          attributes: serializeImportOptionAttributes(option.steps, position),
+        },
+      })
+    } catch (error) {
+      setOptions(current => current.map(item => item.id === option.id ? option : item))
+      throw error
+    }
     return next
   }, [])
 
@@ -122,6 +168,7 @@ export function useImportOptions() {
     reload,
     createOption,
     updateOption,
+    setOptionPosition,
     deleteOption,
   }
 }

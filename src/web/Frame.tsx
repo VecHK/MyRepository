@@ -791,10 +791,21 @@ function FrameContent({
       }
       event.preventDefault()
       event.stopPropagation()
+      const option_target = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-import-option-id]')
+        : null
+      const option_id_text = option_target?.dataset.importOptionId
+      const option_id_number = option_id_text === undefined
+        ? null
+        : Number(option_id_text)
       const dropped = collect_import_drop(event.dataTransfer, {
         x: event.clientX,
         y: event.clientY,
-      })
+      }, option_id_number !== null
+        && Number.isSafeInteger(option_id_number)
+        && option_id_number > 0
+        ? option_id_number as ItemID
+        : null)
       if (active_query.kind !== 'import') {
         flushViewSave()
         navigate('/import')

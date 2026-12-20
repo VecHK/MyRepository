@@ -4,6 +4,11 @@ import {
   apply_bulk_tag_steps,
   type BulkTagStep,
 } from '../../../shared/bulk-transform-steps'
+import {
+  IMPORT_WHITEBOARD_ATTRIBUTE,
+  parseImportWhiteboardPosition,
+  type ImportWhiteboardPosition,
+} from './import-whiteboard-data'
 
 export const IMPORT_OPTIONS_TAG_NAME = 'sys/repository_import_options'
 const IMPORT_OPTION_STEPS_ATTRIBUTE = 'steps'
@@ -12,6 +17,7 @@ export type ImportUploadOption = {
   id: ItemID
   name: string
   steps: BulkTagStep[]
+  position: ImportWhiteboardPosition | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,14 +107,23 @@ export function parseImportUploadOption(item: Item): ImportUploadOption | null {
   if (steps === null) {
     return null
   }
-  return { id: item.id, name, steps }
+  return {
+    id: item.id,
+    name,
+    steps,
+    position: parseImportWhiteboardPosition(item.attributes),
+  }
 }
 
 export function serializeImportOptionAttributes(
   steps: readonly BulkTagStep[],
+  position: ImportWhiteboardPosition | null,
 ): Item['attributes'] {
   return {
     [IMPORT_OPTION_STEPS_ATTRIBUTE]: serializeImportOptionSteps(steps),
+    ...(position === null ? {} : {
+      [IMPORT_WHITEBOARD_ATTRIBUTE]: { x: position.x, y: position.y },
+    }),
   }
 }
 
