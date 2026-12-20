@@ -4,19 +4,38 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-sizing: border-box;
   width: min(360px, calc(100vw - 16px));
-  padding: 10px 12px 12px;
+  padding: 0px 4px 0px;
   border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.99);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+  background: linear-gradient(#e7e7e7 0%, rgb(199 199 199) 100%);
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(153, 153, 153) rgb(153, 153, 153) rgb(102, 102, 102);
+  border-image: none;
+  border-radius: 6px;
+  box-shadow: rgba(255, 255, 255, 0.9) 0px 1px 0px inset, rgba(255, 255, 255, 0.5) 1px 0px 0px inset, rgba(255, 255, 255, 0.5) -1px 0px 0px inset, rgba(0, 0, 0, 0.15) 0px 8px 4px -4px;
+  text-shadow: 0 1px white;
+  font-weight: 500;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.item-tar-download-popover.is-dragging {
+  cursor: grabbing;
+}
+
+body.is-tar-download-dragging,
+body.is-tar-download-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 .item-tar-download-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   min-height: 24px;
 }
 
@@ -30,21 +49,65 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
   padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #d93025;
-  font: inherit;
-  font-size: 18px;
-  line-height: 1;
+  border-radius: 50%;
+  position: relative;
   cursor: pointer;
+  appearance: none;
+  background: hsl(0 98% 60% / 1);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
-.item-tar-download-cancel:hover {
-  background: rgba(0, 0, 0, 0.06);
+.item-tar-download-cancel::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.item-tar-download-cancel::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    white, rgba(255, 255, 255, .9) 2%,
+    white, rgba(255, 255, 255, .4) 16%,
+    rgba(255, 255, 255, 0) 43%,
+    rgba(255, 255, 255, .74),
+    rgba(255, 255, 255, .7) 122%,
+    rgba(255, 255, 255, .7)
+  );
+}
+
+.item-tar-download-cancel-x {
+  color: rgba(62, 0, 0, 0.5);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.item-tar-download-cancel:hover .item-tar-download-cancel-x,
+.item-tar-download-cancel:focus-visible .item-tar-download-cancel-x {
+  opacity: 1;
+}
+
+.item-tar-download-cancel:active {
+  background: #c72f2b;
 }
 
 .item-tar-download-cancel:focus-visible {
@@ -65,12 +128,16 @@
 
 .item-tar-download-count {
   flex: 0 0 auto;
+  margin-left: auto;
   color: #555;
   font-size: 12px;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .item-tar-download-meter {
-  margin-top: 1px;
+  padding: 0 2px;
 }
 
 .item-tar-download-concurrency {
@@ -81,8 +148,16 @@
   padding-top: 2px;
   color: #333;
   font-size: 13px;
+  padding: 0 2px;
 }
 
 .item-tar-download-concurrency-label {
   flex: 0 0 auto;
+}
+
+.item-tar-download-slider-slot {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
 }
