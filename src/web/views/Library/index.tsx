@@ -10,6 +10,7 @@ import type { CoverClickEvent, LibraryViewProps, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
 import ItemRawDataDialog from './shared/ItemRawDataDialog'
+import ItemRenamePopover from './shared/ItemRenamePopover'
 import './index.scss'
 
 export default function Library({
@@ -44,7 +45,7 @@ export default function Library({
   onClickCover: (event: CoverClickEvent, item_id: Item['id']) => void
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
-  onRenameItem: (item: Item) => void
+  onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void
   onRebuildItemThumb: (item: Item) => void
@@ -65,6 +66,10 @@ export default function Library({
     point: MenuPoint | null
   } | null>(null)
   const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
+  const [rename_state, setRenameState] = useState<{
+    item: Item
+    point: MenuPoint
+  } | null>(null)
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
@@ -95,9 +100,9 @@ export default function Library({
       setMenuState({ item_id, point: point ?? null })
     },
     onCloseMenu: () => setMenuState(null),
-    onRename: (item: Item) => {
+    onRename: (item: Item, point: MenuPoint) => {
       setMenuState(null)
-      onRenameItem(item)
+      setRenameState({ item, point })
     },
     onSetupBookTexture: (item: Item) => {
       setMenuState(null)
@@ -161,6 +166,20 @@ export default function Library({
         <ItemRawDataDialog
           item={raw_data_item}
           on_close={() => setRawDataItem(null)}
+        />
+      )}
+      {rename_state !== null && (
+        <ItemRenamePopover
+          item={rename_state.item}
+          point={rename_state.point}
+          on_cancel={() => setRenameState(null)}
+          on_submit={title => {
+            const target = rename_state.item
+            setRenameState(null)
+            void Promise.resolve(onRenameItem(target, title)).catch(error => {
+              console.error('重新命名失败', error)
+            })
+          }}
         />
       )}
     </div>

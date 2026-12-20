@@ -36,7 +36,7 @@ export default function GalleryItemsView({
   on_view_change: (view_id: LibraryViewId) => void
   on_back: () => void
   on_open_item: (item: Item, event: CoverClickEvent) => void
-  on_rename_item: (item: Item) => void | Promise<void>
+  on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
   on_mark_readed: (item: Item) => void | Promise<void>
   on_rebuild_item_thumb: (item: Item) => void | Promise<void>
@@ -237,7 +237,7 @@ export default function GalleryItemsView({
                         }}
                         onSelectOnly={item_id => setSelectedIdList([item_id])}
                         onToggleSelect={toggle_item_selection}
-                        onRenameItem={item => mutate_then_reload(() => on_rename_item(item))}
+                        onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
                         onSetupBookTexture={on_setup_book_texture}
                         onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
                         onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}

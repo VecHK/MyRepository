@@ -117,7 +117,7 @@ type ItemsViewProps = {
   selected: ItemID[]
   onSelect(ids: ItemID[]): void
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
-  onRenameItem(item: Item): void
+  onRenameItem(item: Item, title: string): void
   onSetupBookTexture(item: Item): void
   onMarkReaded(item: Item): void
   onRebuildItemThumb(item: Item): void
@@ -1475,11 +1475,7 @@ function FrameContent({
     }
   }, [])
 
-  const renameItem = useCallback(async (item: Item) => {
-    const raw_title = window.prompt('重新命名', item.title)
-    if (raw_title === null) {
-      return
-    }
+  const renameItem = useCallback(async (item: Item, raw_title: string) => {
     const title = raw_title.trim()
     if (title === '' || title === item.title) {
       return

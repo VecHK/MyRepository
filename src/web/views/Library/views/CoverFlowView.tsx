@@ -369,7 +369,7 @@ export default function CoverFlowView({
                 download_single_item(active_item)
               }
             }}
-            on_rename={() => actions.onRename(active_item)}
+            on_rename={point => actions.onRename(active_item, point)}
             on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
             on_mark_readed={() => actions.onMarkReaded(active_item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}

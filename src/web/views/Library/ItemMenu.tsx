@@ -63,7 +63,7 @@ export default function ItemMenu({
   on_open_related_items: () => void
   on_toggle_tag: (tag: Tag) => void | Promise<void>
   on_download: () => void
-  on_rename: () => void
+  on_rename: (point: MenuPoint) => void
   on_setup_book_texture: () => void
   on_mark_readed: () => void
   on_rebuild_thumb: () => void
@@ -76,6 +76,7 @@ export default function ItemMenu({
   const pointer_started_in_menu_ref = useRef(false)
   const pressed_action_ref = useRef<HTMLElement | null>(null)
   const pointer_type_ref = useRef<string>('mouse')
+  const last_pointer_point_ref = useRef<MenuPoint | null>(null)
   const menu_opened_at_ref = useRef(Date.now())
   const previous_point_ref = useRef(point)
   if (previous_point_ref.current !== point) {
@@ -178,6 +179,7 @@ export default function ItemMenu({
         '.library-item-menu button',
       ) as HTMLButtonElement | null
       if (action !== null && menu_ref.current?.contains(action)) {
+        last_pointer_point_ref.current = { x: event.clientX, y: event.clientY }
         action.click()
       } else if (isMenuDragGesture(
         menu_opened_at_ref.current,
@@ -230,6 +232,7 @@ export default function ItemMenu({
       }
       const action = menu_action_from(event.target)
       if (action !== null) {
+        last_pointer_point_ref.current = { x: event.clientX, y: event.clientY }
         const pressed_action = pressed_action_ref.current
         pressed_action_ref.current = null
         pointer_started_in_menu_ref.current = false
@@ -379,9 +382,22 @@ export default function ItemMenu({
       <button
         type="button"
         role="menuitem"
-        onClick={() => {
+        onClick={event => {
           on_close?.()
-          on_rename()
+          const last_pointer_point = last_pointer_point_ref.current
+          if (event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)) {
+            on_rename({ x: event.clientX, y: event.clientY })
+            return
+          }
+          if (last_pointer_point !== null) {
+            on_rename(last_pointer_point)
+            return
+          }
+          const rect = event.currentTarget.getBoundingClientRect()
+          on_rename({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          })
         }}
       >重新命名…</button>
       <button

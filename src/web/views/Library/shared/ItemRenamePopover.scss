@@ -1,0 +1,81 @@
+.item-rename-popover {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.99);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.item-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid #b8c0ca;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.item-rename-input:focus {
+  border-color: #0b57d0;
+  box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.16);
+}
+
+.item-rename-confirm,
+.item-rename-cancel {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.item-rename-confirm {
+  color: #2e7d32;
+}
+
+.item-rename-cancel {
+  color: #d93025;
+}
+
+.item-rename-confirm:hover,
+.item-rename-cancel:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.item-rename-confirm:disabled {
+  color: rgba(46, 125, 50, 0.38);
+  cursor: default;
+}
+
+.item-rename-confirm:disabled:hover {
+  background: transparent;
+}
+
+.item-rename-confirm:focus-visible,
+.item-rename-cancel:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 1px;
+}

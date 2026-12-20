@@ -133,7 +133,7 @@ function ListBook({
                 download_single_item(item)
               }
             }}
-            on_rename={() => actions.onRename(item)}
+            on_rename={point => actions.onRename(item, point)}
             on_setup_book_texture={() => actions.onSetupBookTexture(item)}
             on_mark_readed={() => actions.onMarkReaded(item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(item)}
