@@ -10,16 +10,14 @@
   border: 1px solid #999;
   border-bottom-color: #666;
   border-radius: 6px;
-  background: linear-gradient(rgb(226, 226, 226) 0%, rgb(184, 184, 184) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    inset 1px 0 0 rgba(255, 255, 255, 0.5),
-    inset -1px 0 0 rgba(255, 255, 255, 0.5),
-    rgba(0, 0, 0, 0.15) 0 8px 4px -4px;
   color: #222;
   font-weight: 500;
   text-shadow: 0 1px white;
   outline: none;
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
+  overflow: hidden;
+  box-shadow: rgba(0, 0, 0, 0.15) 0 8px 4px -4px;
 }
 
 .item-children-window.is-drop-hover {
@@ -32,10 +30,12 @@
   flex: 0 0 auto;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 10px 7px;
+  padding: 4px;
   cursor: grab;
   touch-action: none;
   user-select: none;
+  background: linear-gradient(rgb(226, 226, 226) 0%, rgb(184, 184, 184) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .item-children-window.is-dragging .item-children-titlebar {
@@ -134,10 +134,8 @@ body.is-item-children-window-dragging * {
 .item-children-body {
   flex: 1 1 auto;
   min-height: 0;
-  margin: 0 4px;
   overflow: auto;
   border-top: 1px solid rgba(0, 0, 0, 0.28);
-  border-radius: 0 0 4px 4px;
   background: #fbfbfb;
   color: #333;
   font-weight: 400;
