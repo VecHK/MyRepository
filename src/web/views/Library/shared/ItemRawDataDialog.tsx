@@ -1,0 +1,91 @@
+import { useEffect, useId, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
+
+import type { Item } from 'server/core/Item'
+import { toRawItem } from 'server/core/Item'
+import { JsonView, collapseAllNested, defaultStyles } from 'react-json-view-lite'
+import 'react-json-view-lite/dist/index.css'
+
+import './ItemRawDataDialog.scss'
+
+export default function ItemRawDataDialog({
+  item,
+  on_close,
+}: {
+  item: Item
+  on_close: () => void
+}) {
+  const title_id = useId()
+  const close_ref = useRef<HTMLButtonElement>(null)
+  const previous_focus_ref = useRef<HTMLElement | null>(null)
+  const raw_data = useMemo(() => toRawItem(item), [item])
+
+  useEffect(() => {
+    previous_focus_ref.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    close_ref.current?.focus()
+    return () => {
+      const previous = previous_focus_ref.current
+      if (previous !== null && previous.isConnected) {
+        previous.focus({ preventScroll: true })
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    function on_key_down(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+      event.preventDefault()
+      on_close()
+    }
+    window.addEventListener('keydown', on_key_down)
+    return () => window.removeEventListener('keydown', on_key_down)
+  }, [on_close])
+
+  return createPortal(
+    <div
+      className="item-raw-data-backdrop"
+      role="presentation"
+      onClick={event => {
+        event.stopPropagation()
+        on_close()
+      }}
+    >
+      <div
+        className="item-raw-data-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title_id}
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="item-raw-data-head">
+          <div className="item-raw-data-heading">
+            <h2 id={title_id}>原始数据</h2>
+            <div className="item-raw-data-subtitle">
+              {item.title} · ID {item.id}
+            </div>
+          </div>
+          <button
+            ref={close_ref}
+            type="button"
+            className="item-raw-data-close"
+            onClick={on_close}
+          >关闭</button>
+        </div>
+        <div className="item-raw-data-body">
+          <JsonView
+            data={raw_data}
+            style={defaultStyles}
+            shouldExpandNode={collapseAllNested}
+            clickToExpandNode
+            aria-label={`${item.title} 的原始数据`}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

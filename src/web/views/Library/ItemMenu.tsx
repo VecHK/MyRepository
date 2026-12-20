@@ -44,6 +44,7 @@ export default function ItemMenu({
   on_setup_book_texture,
   on_mark_readed,
   on_rebuild_thumb,
+  on_view_raw_data,
   on_delete,
   on_close,
   variant = 'popup',
@@ -66,6 +67,7 @@ export default function ItemMenu({
   on_setup_book_texture: () => void
   on_mark_readed: () => void
   on_rebuild_thumb: () => void
+  on_view_raw_data: () => void
   on_delete: () => void
   on_close?: () => void
   variant?: 'popup' | 'sidebar'
@@ -416,6 +418,14 @@ export default function ItemMenu({
           on_rebuild_thumb()
         }}
       >重建缩略图</button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          on_close?.()
+          on_view_raw_data()
+        }}
+      >查看原始数据</button>
       <button
         type="button"
         role="menuitem"

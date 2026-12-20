@@ -143,6 +143,7 @@ function GridBook({
             on_setup_book_texture={() => actions.onSetupBookTexture(item)}
             on_mark_readed={() => actions.onMarkReaded(item)}
             on_rebuild_thumb={() => actions.onRebuildThumb(item)}
+            on_view_raw_data={() => actions.onViewRawData(item)}
             on_delete={() => actions.onDelete(item)}
             on_close={actions.onCloseMenu}
           />

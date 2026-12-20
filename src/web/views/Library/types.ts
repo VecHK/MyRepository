@@ -27,6 +27,7 @@ export type LibraryItemActions = {
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void
   onRebuildThumb: (item: Item) => void
+  onViewRawData: (item: Item) => void
   onDelete: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void

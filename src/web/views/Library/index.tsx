@@ -9,6 +9,7 @@ import { LibraryTagContext } from './shared/LibraryTagContext'
 import type { CoverClickEvent, LibraryViewProps, MenuPoint } from './types'
 import { LIBRARY_VIEWS } from './view-registry'
 import LibraryFogPlaceholder from './LibraryFogPlaceholder'
+import ItemRawDataDialog from './shared/ItemRawDataDialog'
 import './index.scss'
 
 export default function Library({
@@ -63,6 +64,7 @@ export default function Library({
     item_id: ItemID
     point: MenuPoint | null
   } | null>(null)
+  const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
   const menu_item_id = menu_state?.item_id ?? null
   const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
@@ -109,6 +111,10 @@ export default function Library({
       setMenuState(null)
       onRebuildItemThumb(item)
     },
+    onViewRawData: (item: Item) => {
+      setMenuState(null)
+      setRawDataItem(item)
+    },
     onDelete: (item: Item) => {
       setMenuState(null)
       onDeleteItem(item)
@@ -151,6 +157,12 @@ export default function Library({
             </LibraryTagContext.Provider>
           )
       }
+      {raw_data_item !== null && (
+        <ItemRawDataDialog
+          item={raw_data_item}
+          on_close={() => setRawDataItem(null)}
+        />
+      )}
     </div>
   )
 }
