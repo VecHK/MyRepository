@@ -47,7 +47,7 @@
    * filter row ends underneath the sidebar and cannot be scrolled into view. */
   .main-top-bar--coverflow .main-top-bar-content {
     width: calc(100% - var(--coverflow-sidebar-width));
-    padding-right: var(--screen-edge-gutter);
+    /* Keep the top bar's normal 0 16px padding; only the width changes. */
   }
 }
 
