@@ -19,6 +19,7 @@ const MENU_CHOICE_SELECTOR = [
 ].join(', ')
 
 const FLASH_GRADIENT = 'linear-gradient(to bottom, hsl(209, 66%, 68%), hsl(220, 55%, 58%))'
+const FLASH_BOX_SHADOW = 'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.14)'
 const CLEAR_BACKGROUND = 'rgba(0, 0, 0, 0)'
 
 /**
@@ -92,6 +93,7 @@ export function useMenuChoiceFeedback() {
         {
           backgroundColor: CLEAR_BACKGROUND,
           backgroundImage: 'none',
+          boxShadow: 'none',
           color: text_color,
           offset: 0,
           easing: 'steps(1, end)',
@@ -99,12 +101,14 @@ export function useMenuChoiceFeedback() {
         {
           backgroundColor: CLEAR_BACKGROUND,
           backgroundImage: FLASH_GRADIENT,
+          boxShadow: FLASH_BOX_SHADOW,
           color: '#fff',
           offset: 1 / 3,
         },
         {
           backgroundColor: CLEAR_BACKGROUND,
           backgroundImage: FLASH_GRADIENT,
+          boxShadow: FLASH_BOX_SHADOW,
           color: '#fff',
           offset: 1,
         },
