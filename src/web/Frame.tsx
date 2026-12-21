@@ -640,6 +640,12 @@ function FrameContent({
   const loading_ref = useRef(false)
   const loading_older_ref = useRef(false)
   const listing_request_id_ref = useRef(0)
+  // Which listing signature produced the `items` currently rendered. A route
+  // change updates the signature immediately but the previous items stay in
+  // the DOM until the next listing request finishes; without this guard that
+  // transition can save the old list's anchor (e.g. row 228 from another
+  // query) under the new query's signature.
+  const items_listing_signature_ref = useRef<string | null>(null)
   const refreshItems = useCallback(async () => {
     if (!listing_ready || !content_policy_ready) {
       return
@@ -657,6 +663,7 @@ function FrameContent({
     if (active_query.kind === 'tags' && active_query.tag_id === null) {
       loading_ref.current = false
       setLoading(false)
+      items_listing_signature_ref.current = null
       setItems([])
       return
     }
@@ -722,6 +729,7 @@ function FrameContent({
             if (match_items.length === 0) {
               save_listing_anchor(listing_anchor_signature, null)
             } else {
+              items_listing_signature_ref.current = listing_anchor_signature
               setItems([
                 ...before_raw_items.reverse(),
                 anchor_item,
@@ -755,6 +763,7 @@ function FrameContent({
       if (request_id !== listing_request_id_ref.current) {
         return
       }
+      items_listing_signature_ref.current = listing_anchor_signature
       setItems(parseRawItems(new_raw_items as any as Item_raw[]))
       setHasMoreBefore(false)
       setHasMoreAfter(new_raw_items.length === limit)
@@ -788,6 +797,7 @@ function FrameContent({
     listing_request_id_ref.current += 1
     loading_ref.current = false
     loading_older_ref.current = false
+    items_listing_signature_ref.current = null
     setAppending(false)
     setPendingAnchorRestore(null)
   }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
@@ -970,6 +980,9 @@ function FrameContent({
 
   const capture_listing_anchor = useCallback(() => {
     if (!listing_anchor_enabled) {
+      return
+    }
+    if (items_listing_signature_ref.current !== listing_anchor_signature) {
       return
     }
     if (library_view_controls.view_id === 'coverflow') {

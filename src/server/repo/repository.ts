@@ -304,9 +304,15 @@ export class V3Repository {
 
     let order_by = 'items.id ASC'
     if (sort_by !== 'id') {
-      order_by = `(items.${sort_by} IS NULL) ASC, COALESCE(items.${sort_by}, 0) ASC, items.id ASC`
+      // NULL is the lowest group, matching the cursor tuple below and the old
+      // v2 ordering: ASC places NULL first, DESC places NULL last. The cursor
+      // tuple uses CASE (NULL=0, non-NULL=1); using IS NULL here would assign
+      // the opposite group numbers and break after_id exactly when a date sort
+      // crosses from NULL dates to dated items (e.g. anchor 228 in a query
+      // sorted by release_date desc).
+      order_by = `(CASE WHEN items.${sort_by} IS NULL THEN 0 ELSE 1 END) ASC, COALESCE(items.${sort_by}, 0) ASC, items.id ASC`
       if (desc) {
-        order_by = `(items.${sort_by} IS NULL) DESC, COALESCE(items.${sort_by}, 0) DESC, items.id DESC`
+        order_by = `(CASE WHEN items.${sort_by} IS NULL THEN 0 ELSE 1 END) DESC, COALESCE(items.${sort_by}, 0) DESC, items.id DESC`
       }
     } else if (desc) {
       order_by = 'items.id DESC'
