@@ -2,6 +2,8 @@
 
 “导出”把一棵完整 Item 树保存为可导入 v3 SQLite 存储的归档。v2 归档包含 role/kind 和 Tag 的 source_id；v1 归档不再被导入器接受。
 
+其他 v3 架构、数据模型、API 和存储说明见 [README.md](./README.md)。
+
 ## 入口与根节点
 
 - 文件名是 `<根 Item 标题>.repo.tar`。

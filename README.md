@@ -1,5 +1,7 @@
 # MyRepository
 
+完整的 v3 架构、数据模型、API、存储和导入/导出说明见 [docs/README.md](docs/README.md)。
+
 ## 开发
 
 ```bash
