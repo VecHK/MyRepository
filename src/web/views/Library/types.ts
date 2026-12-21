@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { Tag } from 'server/core/Tag'
 import type { ListingAnchor } from './shared/listing-anchor-storage'
 
@@ -26,7 +26,6 @@ export type LibraryItemActions = {
   onRename: (item: Item, point: MenuPoint) => void
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void
-  onRebuildThumb: (item: Item) => void
   onViewRawData: (item: Item) => void
   onDelete: (item: Item, point: MenuPoint, message: string) => void
   onDownloadTar: (item: Item, point: MenuPoint) => void

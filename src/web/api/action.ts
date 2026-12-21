@@ -1,9 +1,6 @@
 import request, { baseURL } from 'web/utils/request'
-import type { FilterRule } from 'server/core/ItemPool'
-import type { Item } from 'server/core/Item'
-import type { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
-import type { FileID } from 'server/core/File'
-import type { ImageDimession } from 'server/utils/generate-image'
+import type { FilterRule } from '../../shared/filter'
+import type { ActionName, ActionPayload, ActionRouteTable } from 'server/v3/api'
 import { parseActionResponse, type Serialized } from './action-response'
 
 Object.assign(window, { requestAction })
@@ -28,6 +25,6 @@ export function requestAction<N extends ActionName>(
   }).then(data => parseActionResponse<D>(data))
 }
 
-export function fileId2Url(f_id: FileID): string {
-  return baseURL`files/${f_id}`
+export function blobUrl(blob_id: string): string {
+  return baseURL`blobs/${encodeURIComponent(blob_id)}`
 }

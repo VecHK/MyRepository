@@ -1,76 +1,102 @@
-# `*.repo.tar` 导出格式（v1）
+# `.repo.tar` 导出格式（v2）
 
-“导出”用于把一棵完整 Item 树保存成可被新数据结构导入的归档。
+“导出”把一棵完整 Item 树保存为可导入 v3 SQLite 存储的归档。v2 归档包含 role/kind 和 Tag 的 source_id；v1 归档不再被导入器接受。
 
 ## 入口与根节点
 
-- 导出的文件名是 `<根 Item 标题>.repo.tar`。
-- 从一个有子项的 Item 触发导出时，沿着 `parent` 链找到顶层祖先；导出的是该祖先的**整棵 Item 树**（包括点击项的兄弟分支），不是点击项自己的子树。
-- 找不到父项、父链成环或根项没有可导出的子项时，导出失败。
+- 文件名是 `<根 Item 标题>.repo.tar`。
+- 从一个有子项的 `entity` 触发导出时，先沿 `parent_id` 链找到顶层祖先；导出该祖先的**整棵 Item 树**（包括点击项的兄弟分支）。
+- 找不到父项、父链成环、根项没有子项或遇到共享子项（一个 Item 被多个父项引用）时，导出失败。
+- 一个归档只包含一个顶层祖先的 Item 树；多个顶层树需要分别导出。
 
 ## 归档布局
 
 ```text
 structure.json
 file_pool/
-  <FileID>
+  <blob_id>
   ...
 ```
 
-归档根目录只有 `structure.json` 和 `file_pool`。归档不包含缩略图、封面等可再生成的派生数据；但 `structure.json` 中 Item 的 `attributes` 若引用了旧 FileID（例如 `book_texture`），对应文件也会放入 `file_pool`。
+归档根目录只有 `structure.json` 和 `file_pool/`。
+
+- 从 v3“导出”生成的 `file_pool` 使用内容寻址 blob id（64 位小写 SHA-256 hex）作为文件名；从旧 v2 存储用 `v3:export-legacy` 生成的归档则在 `file_pool` 保留旧 FileID 文件名。两种名字都只是归档内路径：导入器一律按文件内容的 SHA-256 变成 v3 blob id。
+- 包含这棵树引用的文件：`file` Item 的 `blob_id`、派生封面 `cover` 的 blob，以及 `attributes.book_texture` 中引用的 blob。
+- 文件内容是原始字节；导出读取失败会中止整个导出。
 
 ## structure.json
 
-UTF-8 JSON。v1 结构：
+UTF-8 JSON，v2 示例：
 
 ```json
 {
   "format": "myrepository-repo",
-  "version": 1,
+  "version": 2,
   "exported_at": "2026-12-21T00:00:00.000Z",
   "root": "item-1",
   "items": [
     {
       "key": "item-1",
-      "source_id": 123,
-      "title": "根 Item",
-      "attributes": {},
+      "source_id": 228,
+      "role": "entity",
+      "kind": "manga",
+      "title": "漫画标题",
+      "attributes": { "page_direction": "rtl" },
       "tags": ["type/manga"],
       "children": ["item-2", "item-3"],
       "file": null,
-      "cover": "file_pool/456.avif",
-      "cover_width": 300,
-      "cover_height": 420,
+      "cover": "file_pool/<封面缩略图blob>",
+      "cover_width": 523,
+      "cover_height": 384,
+      "release_date": null,
+      "create_date": "2026-12-01T00:00:00.000Z",
+      "update_date": "2026-12-02T00:00:00.000Z"
+    },
+    {
+      "key": "item-2",
+      "source_id": 1,
+      "role": "image",
+      "kind": null,
+      "title": "chi01-0001.jpg",
+      "attributes": { "orientation": -1 },
+      "tags": ["type/manga"],
+      "children": [],
+      "file": "file_pool/<图片blob>",
+      "cover": "file_pool/<384缩略图blob>",
+      "cover_width": 523,
+      "cover_height": 384,
       "release_date": null,
       "create_date": "2026-12-01T00:00:00.000Z",
       "update_date": "2026-12-02T00:00:00.000Z"
     }
   ],
   "tags": [
-    { "name": "type/manga", "attributes": { "color": "red" } }
+    { "source_id": 7, "name": "type/manga", "attributes": { "quick_tag_order": 1, "tag_color": "red" } }
   ]
 }
 ```
 
 字段说明：
 
-- `key`：归档内唯一 key，不是目标数据库的主键；`root` 和 `children` 都引用它。
-- `source_id`：源 ItemID，仅用于追溯/对照；新库可以重新分配 ID。
-- `tags`：按名称保存，不保存旧 TagID；顶层 `tags` 保存归档中用到的每个 Tag 的 `name` 和 `attributes`。新库导入时可按名称查找或创建 Tag Item，再写入 Item 的 tag 引用。
-- `children`：按原 `original` 顺序排列的归档 key；没有子项时为空数组。共享子项在 `items` 中只出现一次，可被多个 Item 引用；出现环时导出失败。
-- `file`：如果是旧模型的单文件 Item，则为 `file_pool/<FileID>`；否则为 `null`。
-- `cover`：旧封面文件在归档中的路径；没有则为 `null`。
-- `attributes`：原样保存当前 Item 的 attributes（JSON 对象）。
-- `release_date` / `create_date` / `update_date`：ISO 时间字符串。
+- `key`：归档内唯一 key；`root` 和 `children` 引用它，不是 v3 数据库主键。
+- `source_id`：旧 ItemID。v3 **导入时装回相同数字 ID**（`items.id = source_id`），用于保留 `attributes.last_read_position` 等内嵌 ItemID；冲突时导入报错。
+- `role`：`entity | image | file`。
+- `kind`：只有 `role='entity'` 非空，其余为 `null`；开放的小写 slug（如 `manga`、`saved-query`、`import-option`）。
+- `title`、`attributes`、日期为 v3 Item 的通用数据；日期是 ISO 字符串。
+- `tags`：Tag **名称**数组（按 Item 的 `item_tags.position` 顺序）。顶层 `tags` 保存**全部 Tag**（不仅是本树直接挂的 Tag），每项 `{source_id, name, attributes}`。v3 导入时 `tags.id = source_id`，这样 `attributes.listing`、`attributes.steps` 中嵌的旧 TagID 和浏览器本地引用仍然有效。
+- `children`：按 v3 `order_index` 顺序排列的归档 key。只允许一棵单父树；共享子项和环会被拒绝。
+- `file`：`role='image' | 'file'` 时为 `file_pool/<blob_id>`；`role='entity'` 时为 `null`。
+- `cover`、`cover_width`、`cover_height`：导出时由“可按顺序找到的第一张图片的 384 缩略图”派生的视图字段。它们**不写入 v3 Item**；导入器可以校验该路径存在，但不会创建 cover 列。`cover_width/height` 是 384 缩略图的像素尺寸。
+- `attributes`：v3 Item 的 attributes JSON。`book_texture` 内保留 `file_id` / `*_file_id` / `source_file_ids` 等字段名，但值已经是 v3 blob id；`book_texture` 自己内部的 width/height 仍保留。
 
-## `file_pool`
+## file_pool 与 blob id
 
-- 文件名使用原 FileID；同一 FileID 在归档中只放一份。
-- 包含整棵树中所有实际被引用的文件：叶子 Item 的 `original`、`cover`，以及 `attributes.book_texture` 引用的文件。
-- 文件内容按原始字节写入，不做转码；下载/读取文件失败会中止导出。
-- 解包后 `structure.json` 里的 `file` / `cover` 路径和 `attributes` 中的旧 FileID 都可以通过 `file_pool/<FileID>` 对应到实际文件。
+- v3 导出的文件名来自 blob id；legacy 导出器使用旧的 `123.jpg` 这类 FileID。导入器只信任内容 hash。
+- 导入器不按 tar 路径落盘；文件内容重新计算 SHA-256，只写到 `blobs/<hash[0:2]>/<hash[2:4]>/<hash>`。同一 blob 在归档中只放一份。
+- 导入期只存在一次 `archive_path → blob_id` 映射（用于完成 file/attributes 关联），不会持久化旧 FileID。
 
 ## 版本
 
-- `format` 固定为 `myrepository-repo`，当前 `version` 为 `1`。
-- 目标导入器遇到未知版本应明确报错，不猜测字段。
+- `format` 固定为 `myrepository-repo`，当前 `version` 为 `2`。
+- 导入器拒绝 v1；v1 缺少 `role` / `kind` 和顶层 Tag `source_id`。请用当前导出器重新导出。
+- 未知版本、未知字段、错误路径（绝对路径、`..`、符号链接、重复 entry 等）都会直接报错，不猜测。

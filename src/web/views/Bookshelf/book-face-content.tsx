@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 
 export function SyntheticSpine({ title }: { title: string }) {
   return (

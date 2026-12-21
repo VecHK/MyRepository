@@ -1,5 +1,5 @@
-import { itemID } from 'server/core/Item'
-import type { ItemID } from 'server/core/Item'
+import { itemID } from '../shared/item'
+import type { ItemID } from '../shared/item'
 import { tagID } from 'server/core/Tag'
 import type { TagID } from 'server/core/Tag'
 import {

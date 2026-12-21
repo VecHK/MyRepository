@@ -1,4 +1,4 @@
-import { parseRawItem } from '../../src/server/core/Item'
+import { itemID } from '../../src/shared/item'
 import { tagID } from '../../src/server/core/Tag'
 import {
   QUERY_VIEW_VIEW_MODE_ATTRIBUTE,
@@ -9,7 +9,7 @@ import {
   type QueryView,
 } from '../../src/web/views/QueryViews/query-view-data'
 import { serializeListingAttribute } from '../../src/web/views/ListingBar/listing-data'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
 const listing = {
   desc: true,
@@ -19,8 +19,8 @@ const listing = {
 }
 
 test('parses a query view item', () => {
-  const item = parseRawItem({
-    ...initPlainRawItem(7),
+  const item = makeItemView({
+    id: itemID(7),
     title: 'Reading',
     tags: [tagID(3)],
     attributes: {
@@ -38,8 +38,8 @@ test('parses a query view item', () => {
 })
 
 test('parses a stored query view view mode and defaults it when absent', () => {
-  const item = parseRawItem({
-    ...initPlainRawItem(7),
+  const item = makeItemView({
+    id: itemID(7),
     title: 'Reading',
     tags: [tagID(3)],
     attributes: {
@@ -57,8 +57,8 @@ test('parses a stored query view view mode and defaults it when absent', () => {
 })
 
 test('updating a query view mode preserves its listing and index attributes', () => {
-  const view = parseQueryView(parseRawItem({
-    ...initPlainRawItem(7),
+  const view = parseQueryView(makeItemView({
+    id: itemID(7),
     title: 'Reading',
     tags: [tagID(3)],
     attributes: {

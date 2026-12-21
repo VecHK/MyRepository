@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 
 export const ITEM_DRAG_MIME = 'application/x-repository-item-id'
 export const CHILD_REORDER_WINDOW_MIME = 'application/x-repository-child-reorder-window'

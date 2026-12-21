@@ -1,4 +1,4 @@
-import type { ItemIndexedField } from 'server/core/ItemPool'
+import type { ItemIndexedField } from '../../../shared/filter'
 import type { ClientFilterRule, ClientFilterValueTable } from './useFilterOption'
 
 export type ListingData = {

@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 
-import { itemID, type ItemID } from 'server/core/Item'
+import { itemID, type ItemID } from '../../../../shared/item'
 
 export type LibraryArrowDirection = 'left' | 'right' | 'up' | 'down'
 

@@ -1,5 +1,5 @@
-import { itemID } from '../../src/server/core/Item'
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
+import { makeItemView } from './item-view-fixtures'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
   collectBookTextureFileIds,
@@ -14,20 +14,11 @@ import {
 } from '../../src/web/views/Bookshelf/book-texture'
 
 function item(attributes: Item['attributes']): Item {
-  return {
+  return makeItemView({
     id: itemID(1),
     title: 'book',
-    tags: [],
     attributes,
-    cover: null,
-    original: null,
-    cover_width: 0,
-    cover_height: 0,
-    parent: null,
-    release_date: null,
-    create_date: new Date(),
-    update_date: new Date(),
-  }
+  })
 }
 
 const complete_v1: CompleteBookTexture = {

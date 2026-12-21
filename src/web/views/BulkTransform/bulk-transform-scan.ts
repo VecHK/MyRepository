@@ -1,6 +1,6 @@
-import { parseRawItems } from 'server/core/Item'
-import type { Item, ItemID, Item_raw } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
+import { parseRawItems } from '../../../shared/item'
+import type { Item, ItemID, Item_raw } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
 import type { BulkTagStep } from '../../../shared/bulk-transform-steps'
 import { requestAction } from 'web/api/action'
 

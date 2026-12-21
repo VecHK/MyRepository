@@ -78,3 +78,37 @@ export function make_tar_name(title: string): string {
   const base_name = sanitize_filename_part(title) || 'untitled'
   return `${base_name}.repo.tar`
 }
+
+const MIME_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'image/tiff': 'tiff',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'application/pdf': 'pdf',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+  'application/json': 'json',
+  'application/zip': 'zip',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/flac': 'flac',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/x-matroska': 'mkv',
+}
+
+/**
+ * Blob ids are SHA-256 hex and carry no extension. Use the blob's MIME type to
+ * keep downloaded files openable; unknown MIME types stay extension-less.
+ */
+export function blob_file_extension(mime: string | null | undefined): string {
+  if (typeof mime !== 'string') {
+    return ''
+  }
+  return MIME_EXTENSIONS[mime.toLowerCase()] ?? ''
+}

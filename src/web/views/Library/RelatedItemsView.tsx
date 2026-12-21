@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
-import { parseRawItem, parseRawItems } from 'server/core/Item'
-import type { Item, ItemID, Item_raw } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
+import { parseRawItem, parseRawItems } from '../../../shared/item'
+import type { Item, ItemID, Item_raw } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
 import type { Tag, TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 
@@ -33,7 +33,6 @@ export default function RelatedItemsView({
   on_rename_item,
   on_setup_book_texture,
   on_mark_readed,
-  on_rebuild_item_thumb,
   on_delete_item,
   on_toggle_item_tag,
   on_open_related_items,
@@ -51,7 +50,6 @@ export default function RelatedItemsView({
   on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
   on_mark_readed: (item: Item) => void | Promise<void>
-  on_rebuild_item_thumb: (item: Item) => void | Promise<void>
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
@@ -326,7 +324,6 @@ export default function RelatedItemsView({
         onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
         onSetupBookTexture={on_setup_book_texture}
         onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
-        onRebuildItemThumb={item => mutate_then_reload(() => on_rebuild_item_thumb(item))}
         onDeleteItem={item => {
           if (is_source) {
             delete_source_then_back(item)

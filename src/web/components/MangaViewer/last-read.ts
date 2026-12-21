@@ -1,5 +1,5 @@
-import { itemID } from 'server/core/Item'
-import type { ItemID } from 'server/core/Item'
+import { itemID } from '../../../shared/item'
+import type { ItemID } from '../../../shared/item'
 
 export const LAST_READ_POSITION_ATTRIBUTE = 'last_read_position'
 

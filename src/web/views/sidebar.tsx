@@ -1,6 +1,6 @@
 import { tagID } from 'server/core/Tag'
 import type { Tag, TagID } from 'server/core/Tag'
-import type { Item } from '../../server/core/Item'
+import type { Item } from '../../shared/item'
 import {
   ReactNode,
   useCallback,

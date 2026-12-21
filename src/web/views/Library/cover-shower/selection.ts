@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 
 import type { LibraryTagInfo } from '../shared/useLibraryTagInfo'
 
@@ -77,7 +77,5 @@ export function resolveCoverShower(
 }
 
 export function getCoverflowGalleryChildIds(item: Item): ItemID[] {
-  return Array.isArray(item.original)
-    ? item.original.slice(0, COVERFLOW_GALLERY_PREVIEW_COUNT)
-    : []
+  return item.children.slice(0, COVERFLOW_GALLERY_PREVIEW_COUNT)
 }

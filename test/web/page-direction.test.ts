@@ -1,27 +1,18 @@
-import { itemID } from '../../src/server/core/Item'
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
 import {
   PAGE_DIRECTION_ATTRIBUTE,
   getPageDirection,
   parsePageDirection,
   withPageDirection,
 } from '../../src/web/utils/page-direction'
+import { makeItemView } from './item-view-fixtures'
 
 function item(attributes: Item['attributes']): Item {
-  return {
+  return makeItemView({
     id: itemID(1),
     title: 'manga',
-    tags: [],
     attributes,
-    cover: null,
-    original: null,
-    cover_width: 0,
-    cover_height: 0,
-    parent: null,
-    release_date: null,
-    create_date: new Date(),
-    update_date: new Date(),
-  }
+  })
 }
 
 test('parses only rtl and ltr page directions', () => {

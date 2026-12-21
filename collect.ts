@@ -84,7 +84,7 @@ async function downloadFile(file_id: FileID) {
 
 async function bufferSha256(buf: Buffer) {
   // hash the message
-  const hashBuffer = await crypto.subtle.digest('SHA-256', buf)
+  const hashBuffer = await crypto.subtle.digest('SHA-256', new Uint8Array(buf))
 
   // convert ArrayBuffer to Array
   const hashArray = Array.from(new Uint8Array(hashBuffer))
@@ -241,7 +241,7 @@ async function uploadFile(
   const form_data = new FormData()
   // const fbuf = Buffer.from('string')
   // const arrayBuffer = await file.arrayBuffer()
-  const blob = new Blob([buf], {type })
+  const blob = new Blob([new Uint8Array(buf)], {type })
   form_data.append('file', blob, `${Date.now()}-${filename}`)
 
   const res = await fetch(`${server_api_url}/file`, {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
-import { itemID } from 'server/core/Item'
-import type { Item, ItemID } from 'server/core/Item'
-import { fileId2Url, requestAction } from 'web/api/action'
+import { itemID } from '../../../shared/item'
+import type { Item, ItemID } from '../../../shared/item'
+import { blobUrl, requestAction } from 'web/api/action'
 import { concurrentMap } from 'vait/legacy'
 
 import {
@@ -267,51 +267,27 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
     const items = await requestAction('getItems', ids)
     const collected = await concurrentMap<Item, ViewerImage>(PAGE_IMAGE_FETCH_CONCURRENCY, items, async (item) => {
-      if (Array.isArray(item.original)) {
+      if (item.role === 'entity') {
         alert('项目中含有多项目的item')
         onCancel()
         throw new Error('项目中含有多项目的item')
       }
 
-      if (item.original === null) {
+      if (item.blob_id === null || item.blob === null) {
         return failureImage(item.id, '这个item的文件好像被删除了')
       }
 
-      const { width, height } = item.attributes
-      const attribute_has_dim = Boolean(width && height)
-
-      if (attribute_has_dim) {
-        return {
-          id: item.id,
-          failure: null,
-          src: fileId2Url(item.original),
-          width: Number(width),
-          height: Number(height),
-        }
+      const { width, height } = item.blob
+      if (width === null || height === null) {
+        return failureImage(item.id, `图像尺寸有误(width=${width})(height=${height})`)
       }
 
-      const dim = await requestAction('imageDimession', item.original)
-      if (!dim.width || !dim.height) {
-        return failureImage(item.id, `图像尺寸有误(width=${dim.width})(height=${dim.height})`)
-      }
-
-      await requestAction('updateItem', {
-        id: item.id,
-        data: {
-          attributes: {
-            ...item.attributes,
-            orientation: dim.orientation === undefined ? -1 : dim.orientation,
-            width: dim.width,
-            height: dim.height,
-          }
-        }
-      })
       return {
         id: item.id,
         failure: null,
-        src: fileId2Url(item.original),
-        width: dim.width,
-        height: dim.height,
+        src: blobUrl(item.blob_id),
+        width,
+        height,
       }
     })
     setImages(collected)
@@ -489,7 +465,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       if (!active) {
         return
       }
-      if (!Array.isArray(item.original)) {
+      if (item.role !== 'entity') {
         alert('这似乎并不是一个多项目的item')
         onCancel()
         return
@@ -499,7 +475,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       setPageDirection(item_direction)
       setDirectionPromptVisible(item_direction === null)
 
-      const page_ids = item.original
+      const page_ids = item.children
       const resume_page = normalizeLastReadPosition(
         item.attributes[LAST_READ_POSITION_ATTRIBUTE],
         page_ids,

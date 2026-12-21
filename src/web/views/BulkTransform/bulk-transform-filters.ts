@@ -1,4 +1,4 @@
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { FilterGroup } from '../../../shared/filter'
 
 import { buildQueryViewExclusion } from '../RankQuery/query'
 

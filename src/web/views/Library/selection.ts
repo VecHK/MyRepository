@@ -1,7 +1,7 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 
 export function hasChildItems(item: Item): boolean {
-  return Array.isArray(item.original) && item.original.length > 0
+  return item.children.length > 0
 }
 
 export function getCoverFlowTagEditorItems(
@@ -25,7 +25,7 @@ export function getSelectedRootItems(
       return false
     }
 
-    let parent_id = item.parent
+    let parent_id = item.parent_id
     while (parent_id !== null) {
       if (selected_id_set.has(parent_id)) {
         return false
@@ -34,7 +34,7 @@ export function getSelectedRootItems(
       if (parent_item === undefined) {
         break
       }
-      parent_id = parent_item.parent
+      parent_id = parent_item.parent_id
     }
     return true
   })

@@ -1,25 +1,16 @@
-import { itemID } from '../../src/server/core/Item'
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
+import { makeItemView } from './item-view-fixtures'
 import {
   getCoverFlowTagEditorItems,
   getSelectedRootItems,
 } from '../../src/web/views/Library/selection'
 
 function item(id: number, parent: number | null = null): Item {
-  return {
+  return makeItemView({
     id: itemID(id),
     title: `item ${id}`,
-    tags: [],
-    attributes: {},
-    cover: null,
-    original: null,
-    cover_width: 0,
-    cover_height: 0,
-    parent: parent === null ? null : itemID(parent),
-    release_date: null,
-    create_date: new Date(),
-    update_date: new Date(),
-  }
+    parent_id: parent === null ? null : itemID(parent),
+  })
 }
 
 test('selected parents replace selected descendants', () => {

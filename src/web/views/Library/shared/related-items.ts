@@ -1,5 +1,5 @@
-import type { Item } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { Item } from '../../../../shared/item'
+import type { FilterGroup } from '../../../../shared/filter'
 import type { TagID } from 'server/core/Tag'
 
 export type RelatedItemGroup = {

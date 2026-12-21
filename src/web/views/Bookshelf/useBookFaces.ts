@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 
-import type { Item } from 'server/core/Item'
-import { fileId2Url } from 'web/api/action'
+import type { Item } from '../../../shared/item'
+import { blobUrl } from 'web/api/action'
 import type { PageDirection } from 'web/utils/page-direction'
 import { DEFAULT_BOOK_SPINE_RATIO } from './book-geometry'
 import {
@@ -20,7 +20,7 @@ export type BookFaces = {
 }
 
 function fileUrl(file: TextureFileRef | null): string | null {
-  return file === null ? null : fileId2Url(file.file_id)
+  return file === null ? null : blobUrl(file.file_id)
 }
 
 export function useBookFaces(

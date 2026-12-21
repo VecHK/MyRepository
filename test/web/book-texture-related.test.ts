@@ -12,7 +12,7 @@ test('recognizes only sys/related/<uuid> tags', () => {
   expect(isRelatedTagName('status/Viewed')).toBe(false)
 })
 
-test('related filter requires the relation tag and a multi-original item', () => {
+test('related filter requires the relation tag and a children item', () => {
   expect(buildRelatedMangaFilter(tagID(13))).toEqual({
     invert: false,
     logic: 'and',
@@ -22,7 +22,7 @@ test('related filter requires the relation tag and a multi-original item', () =>
       logic: 'and',
       invert: false,
     }, {
-      name: 'has_multi_original',
+      name: 'has_children',
       input: null,
       logic: 'and',
       invert: false,

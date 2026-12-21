@@ -10,10 +10,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from 'server/core/Tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
-import { fileId2Url, requestAction } from 'web/api/action'
+import { blobUrl, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
 import { useConfirmActionArm } from '../Library/shared/confirm-action-arm'
@@ -510,9 +510,9 @@ function WhiteboardItemNodeView({
   on_pointer_cancel: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
   const item = entry.item
-  const child_ids = Array.isArray(item.original) ? item.original : null
-  const is_folder = child_ids !== null
-  const cover_url = item.cover === null ? null : fileId2Url(item.cover)
+  const is_folder = item.role === 'entity'
+  const child_ids = item.children
+  const cover_url = item.cover === null ? null : blobUrl(item.cover.blob_id)
   return (
     <article
       className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
@@ -542,7 +542,7 @@ function WhiteboardItemNodeView({
         <span>{is_busy ? '正在应用…' : '白板项目'}</span>
         <ImportDeleteControl
           title={item.title}
-          child_count={child_ids === null ? null : child_ids.length}
+          child_count={is_folder ? child_ids.length : null}
           disabled={is_busy}
           on_confirm={on_delete}
         />
@@ -837,7 +837,6 @@ export default function ImportView({
   onRenameItem,
   onSetupBookTexture,
   onMarkReaded,
-  onRebuildItemThumb,
   onOpenRelatedItems,
   onOpenGalleryItems,
   onToggleItemTag,
@@ -850,7 +849,6 @@ export default function ImportView({
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void | Promise<void>
-  onRebuildItemThumb: (item: Item) => void | Promise<void>
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
@@ -1091,8 +1089,8 @@ export default function ImportView({
         ))
       )
 
-      if (Array.isArray(entry.item.original)) {
-        const children = await requestAction('getItems', entry.item.original)
+      if (entry.item.role === 'entity' && entry.item.children.length > 0) {
+        const children = await requestAction('getItems', entry.item.children)
         for (const child of children) {
           await requestAction('updateItem', {
             id: child.id,
@@ -1420,7 +1418,7 @@ export default function ImportView({
         width: rect.width,
         height: rect.height,
       },
-      thumbBlobUrl: item.cover === null ? '' : fileId2Url(item.cover),
+      thumbBlobUrl: item.cover === null ? '' : blobUrl(item.cover.blob_id),
     })
   }
 
@@ -1550,7 +1548,7 @@ export default function ImportView({
           point={item_menu_state.point}
           item_id={menu_item.id}
           item_title={menu_item.title}
-          has_children={Array.isArray(menu_item.original) && menu_item.original.length > 0}
+          has_children={menu_item.children.length > 0}
           download_label={menu_download_label}
           dates={menu_item}
           quick_tags={quick_tags}
@@ -1591,10 +1589,6 @@ export default function ImportView({
           on_mark_readed={() => {
             setItemMenuState(null)
             reload_after_item_action(() => onMarkReaded(menu_item))
-          }}
-          on_rebuild_thumb={() => {
-            setItemMenuState(null)
-            reload_after_item_action(() => onRebuildItemThumb(menu_item))
           }}
           on_view_raw_data={() => {
             setItemMenuState(null)

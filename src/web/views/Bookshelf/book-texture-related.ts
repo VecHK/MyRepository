@@ -1,4 +1,4 @@
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { FilterGroup } from '../../../shared/filter'
 import type { TagID } from 'server/core/Tag'
 
 export const RELATED_TAG_PREFIX = 'sys/related/'
@@ -18,7 +18,7 @@ export function buildRelatedMangaFilter(tag_id: TagID): FilterGroup {
       logic: 'and',
       invert: false,
     }, {
-      name: 'has_multi_original',
+      name: 'has_children',
       input: null,
       logic: 'and',
       invert: false,

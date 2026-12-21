@@ -7,7 +7,7 @@ import type {
   FilterRuleLogic,
   ItemDateField,
   TagMatchCountMode,
-} from '../../../server/core/ItemPool'
+} from '../../../shared/filter'
 
 type DefineClientFilterValue<Input, Extra extends object = {}> = {
   invert: boolean
@@ -416,7 +416,7 @@ export function buildServerFilterGroups(
       return {
         type: 'simple',
         rules: [
-          { ...value, name: 'has_multi_original' },
+          { ...value, name: 'has_children' },
           { ...value, name: 'is_child_item', invert: true },
         ],
       }

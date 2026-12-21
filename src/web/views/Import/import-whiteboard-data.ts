@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 
 export const IMPORTED_IN_WHITEBOARD_TAG_NAME = 'sys/imported_in_whiteboard'
 export const IMPORT_WHITEBOARD_ATTRIBUTE = 'import_whiteboard'

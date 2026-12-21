@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { CoverClickEvent } from '../Library/types'
 import Book3D from './Book3D'
 

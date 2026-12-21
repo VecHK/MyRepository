@@ -1,12 +1,22 @@
 import { useEffect, useId, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item } from 'server/core/Item'
-import { toRawItem } from 'server/core/Item'
+import type { Item } from '../../../../shared/item'
 import { JsonView, collapseAllNested, defaultStyles } from 'react-json-view-lite'
 import 'react-json-view-lite/dist/index.css'
 
 import './ItemRawDataDialog.scss'
+
+function toRawItem(item: Item) {
+  return {
+    ...item,
+    release_date: item.release_date === null
+      ? null
+      : item.release_date.toISOString(),
+    create_date: item.create_date.toISOString(),
+    update_date: item.update_date.toISOString(),
+  }
+}
 
 const RAW_DATA_VIEW_STYLES = {
   ...defaultStyles,

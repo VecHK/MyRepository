@@ -5,7 +5,7 @@ import type {
   UIEventHandler,
 } from 'react'
 
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../../shared/item'
 import type { PageDirection } from 'web/utils/page-direction'
 import {
   getPageImageFilterStyle,

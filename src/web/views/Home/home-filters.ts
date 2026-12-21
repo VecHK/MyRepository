@@ -1,4 +1,4 @@
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { FilterGroup } from '../../../shared/filter'
 import type { TagID } from 'server/core/Tag'
 import {
   RANK_VALUES,
@@ -170,7 +170,7 @@ export function buildDoujinshiFilters(): FilterGroup[] {
     invert: false,
     logic: 'and',
     rules: [{
-      name: 'has_multi_original',
+      name: 'has_children',
       input: null,
       logic: 'and',
       invert: false,

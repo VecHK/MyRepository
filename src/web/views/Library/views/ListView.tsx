@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 import { align_window_to_anchor } from '../shared/anchor-scroll'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../../shared/item'
 import ItemMenu from '../ItemMenu'
 import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
@@ -44,7 +44,7 @@ function ListBook({
   const cover_ref = useRef<CoverShowerHandle>(null)
   const more_button_ref = useRef<HTMLDivElement>(null)
   const download_label = get_download_label(item)
-  const has_children = Array.isArray(item.original) && item.original.length > 0
+  const has_children = item.children.length > 0
   const tag_info = useLibraryTagInfo()
   const cover_shower_kind = tag_info === null
     ? null
@@ -102,8 +102,8 @@ function ListBook({
                 on_open={() => actions.onOpenRelatedItems(item)}
               />
             )}
-            {item.parent !== null && (
-              <ParentItemButton parent_id={item.parent} />
+            {item.parent_id !== null && (
+              <ParentItemButton parent_id={item.parent_id} />
             )}
             <ItemMoreButton
               ref={more_button_ref}
@@ -141,7 +141,6 @@ function ListBook({
             on_rename={point => actions.onRename(item, point)}
             on_setup_book_texture={() => actions.onSetupBookTexture(item)}
             on_mark_readed={() => actions.onMarkReaded(item)}
-            on_rebuild_thumb={() => actions.onRebuildThumb(item)}
             on_view_raw_data={() => actions.onViewRawData(item)}
             on_delete={(point, message) => actions.onDelete(item, point, message)}
             on_close={actions.onCloseMenu}

@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 
 type ItemUpdateListener = (item: Item) => void
 type ItemDeletionListener = (item_ids: readonly ItemID[]) => void

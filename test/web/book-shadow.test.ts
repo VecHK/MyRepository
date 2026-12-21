@@ -1,4 +1,5 @@
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
+import { makeItemView } from './item-view-fixtures'
 import {
   BOOK_SHADOW_COLOR,
   BOOK_SHADOW_WEIGHT_TABLE,
@@ -8,9 +9,9 @@ import {
 } from '../../src/web/views/Bookshelf/book-shadow'
 
 function makeItem(pages: number): Item {
-  return {
-    original: Array.from({ length: pages }, (_, index) => index + 1),
-  } as unknown as Item
+  return makeItemView({
+    children: Array.from({ length: pages }, (_, index) => itemID(index + 1)),
+  })
 }
 
 function weight_at(min_pages: number): number {
@@ -52,7 +53,7 @@ test('page-count shadows use the bottom-only spread formula', () => {
   )
 })
 
-test('book item shadow style reads pages from original', () => {
+test('book item shadow style reads pages from children', () => {
   expect(getBookShadowStyle(makeItem(0))).toEqual({
     boxShadow: `0 0 2px ${BOOK_SHADOW_COLOR}`,
   })

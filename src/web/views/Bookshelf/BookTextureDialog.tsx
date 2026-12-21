@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { FileID } from 'server/core/File'
-import type { Item } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
-import { fileId2Url, requestAction } from 'web/api/action'
+import type { BlobMeta, Item } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
+import { blobUrl, requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
 import { baseURL } from 'web/utils/request'
 import {
@@ -34,7 +33,7 @@ type DialogMode = 'complete' | 'spine-no-back' | 'no-spine'
 type PickerSide = 'left' | 'right'
 
 type SourceOption = {
-  file_id: FileID
+  file_id: string
   preview_url: string
   full_url: string
   title: string
@@ -44,7 +43,7 @@ type SourceOption = {
 
 type SelectedSource = {
   key: string
-  file_id: FileID
+  file_id: string
   preview_url: string
   width: number
   height: number
@@ -159,23 +158,19 @@ function getInitialDirection(item: Item): BookDirection {
 
 function getSourceOptionsFromItems(candidates: Item[]): SourceOption[] {
   return candidates.flatMap(candidate => {
-    const file_id = (
-      !Array.isArray(candidate.original) && candidate.original !== null
-    ) ? candidate.original : null
+    const file_id = candidate.blob_id
     if (file_id === null) {
       return []
     }
-    const width = Number(candidate.attributes.width)
-    const height = Number(candidate.attributes.height)
     return [{
       file_id,
       preview_url: candidate.cover === null
-        ? fileId2Url(file_id)
-        : fileId2Url(candidate.cover),
-      full_url: fileId2Url(file_id),
+        ? blobUrl(file_id)
+        : blobUrl(candidate.cover.blob_id),
+      full_url: blobUrl(file_id),
       title: candidate.title,
-      width: Number.isFinite(width) && width > 0 ? width : 0,
-      height: Number.isFinite(height) && height > 0 ? height : 0,
+      width: candidate.blob?.width ?? 0,
+      height: candidate.blob?.height ?? 0,
     }]
   })
 }
@@ -571,7 +566,7 @@ function sourceFromConfig(
   return {
     key: nextSourceKey(),
     file_id: source.file_id,
-    preview_url: option?.full_url ?? fileId2Url(source.file_id),
+    preview_url: option?.full_url ?? blobUrl(source.file_id),
     width: source.width,
     height: source.height,
     crop: source.crop,
@@ -594,7 +589,7 @@ function legacySources(
       return {
         key: nextSourceKey(),
         file_id,
-        preview_url: option?.full_url ?? fileId2Url(file_id),
+        preview_url: option?.full_url ?? blobUrl(file_id),
         width: option?.width || config.image_width,
         height: option?.height || config.image_height,
         crop: FULL_CROP,
@@ -609,7 +604,7 @@ function legacySources(
     return {
       key: nextSourceKey(),
       file_id,
-      preview_url: option?.full_url ?? fileId2Url(file_id),
+      preview_url: option?.full_url ?? blobUrl(file_id),
       width: file_id === config.composite_file_id
         ? config.image_width
         : (option?.width || config.image_width),
@@ -667,8 +662,8 @@ export default function BookTextureDialog({
     let active = true
     ;(async () => {
       let children: Item[] = []
-      if (Array.isArray(item.original) && item.original.length > 0) {
-        children = await requestAction('getItems', item.original)
+      if (item.children.length > 0) {
+        children = await requestAction('getItems', item.children)
       }
       return getSourceOptions(item, children)
     })().then(async next_options => {
@@ -765,23 +760,30 @@ export default function BookTextureDialog({
       try {
         const form = new FormData()
         form.append('file', file, file.name)
-        const response = await fetch(baseURL`file`, {
+        const response = await fetch(baseURL`blobs`, {
           method: 'POST',
           body: form,
         })
         if (!response.ok) {
           throw new Error(`上传失败: ${response.status}`)
         }
-        const file_id = await response.json() as FileID
-        const url = fileId2Url(file_id)
-        const size = await load_image_size(url)
+        const blob = await response.json() as BlobMeta
+        const file_id = blob.id
+        const url = blobUrl(file_id)
+        let width = blob.width ?? 0
+        let height = blob.height ?? 0
+        if (width <= 0 || height <= 0) {
+          const size = await load_image_size(url)
+          width = size.width
+          height = size.height
+        }
         options.push({
           file_id,
           preview_url: url,
           full_url: url,
           title: file.name,
-          width: size.width,
-          height: size.height,
+          width,
+          height,
         })
       } catch (error) {
         console.error('上传临时图片失败', error)
@@ -891,11 +893,11 @@ export default function BookTextureDialog({
 
       const groups: SourceGroup[] = []
       for (const parent of sorted_parents) {
-        if (!Array.isArray(parent.item.original)) {
+        if (parent.item.children.length === 0) {
           continue
         }
         try {
-          const children = await requestAction('getItems', parent.item.original)
+          const children = await requestAction('getItems', parent.item.children)
           const child_options = getSourceOptionsFromItems(children)
           if (child_options.length === 0) {
             continue

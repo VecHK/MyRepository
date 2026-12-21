@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import type { CoverClickEvent } from '../Library/types'
 import HomeBook from './HomeBook'
 import type { HomeShelfState } from './useHomeShelves'

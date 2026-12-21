@@ -1,4 +1,4 @@
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../src/shared/item'
 import {
   insert_child_at_anchor,
   move_child_to_anchor,

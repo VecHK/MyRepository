@@ -1,4 +1,4 @@
-import type { FilterGroup, FilterRule } from 'server/core/ItemPool'
+import type { FilterGroup, FilterRule } from '../../../shared/filter'
 import { BOOKSHELF_TAG_NAME } from '../Bookshelf/book-texture'
 import type { HomeDateRange } from '../Home/home-date-range'
 
@@ -18,7 +18,7 @@ function buildViewedBaseGroup(range: HomeDateRange): FilterGroup {
       logic: 'and',
       invert: false,
     }, {
-      name: 'has_multi_original',
+      name: 'has_children',
       input: null,
       logic: 'and',
       invert: false,

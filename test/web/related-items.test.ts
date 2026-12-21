@@ -1,12 +1,11 @@
-import { parseRawItem } from '../../src/server/core/Item'
-import { tagID } from '../../src/server/core/Tag'
+import { itemID, tagID } from '../../src/shared/item'
 import {
   buildRelatedItemsFilterGroups,
   getItemRelatedTagIds,
   groupRelatedItemsByTag,
   hasRelatedTag,
 } from '../../src/web/views/Library/shared/related-items'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
 test('keeps only the tags that are marked as related', () => {
   const related_ids = new Set([tagID(9), tagID(13)])
@@ -42,8 +41,8 @@ test('does not build an unrestricted OR group when there are no related tags', (
 })
 
 function item_with_tags(id: number, tags: number[]) {
-  return parseRawItem({
-    ...initPlainRawItem(id),
+  return makeItemView({
+    id: itemID(id),
     tags: tags.map(tagID),
   })
 }

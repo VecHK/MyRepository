@@ -137,7 +137,7 @@ test('featured author filters include every rank', () => {
 })
 
 
-test('doujinshi shelf filters require multi-original and exact type/doujinshi', () => {
+test('doujinshi shelf filters require children and exact type/doujinshi', () => {
   const groups = buildDoujinshiFilters()
   expect(HOME_DOUJINSHI_TAG_NAME).toBe('type/doujinshi')
   expect(groups).toHaveLength(1)
@@ -145,7 +145,7 @@ test('doujinshi shelf filters require multi-original and exact type/doujinshi', 
     invert: false,
     logic: 'and',
     rules: [{
-      name: 'has_multi_original',
+      name: 'has_children',
       input: null,
       logic: 'and',
       invert: false,

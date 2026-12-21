@@ -1,10 +1,10 @@
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { parseRawItems } from '../server/core/Item'
-import type { Item, ItemID, Item_raw } from '../server/core/Item'
+import { parseRawItems } from '../shared/item'
+import type { Item, ItemID, Item_raw } from '../shared/item'
 import type { Tag, TagID } from '../server/core/Tag'
-import type { FilterGroup } from '../server/core/ItemPool'
-import { fileId2Url, requestAction } from './api/action'
+import type { FilterGroup } from '../shared/filter'
+import { blobUrl, requestAction } from './api/action'
 import SideBarView, { SelectedItemsTagEditor } from './views/sidebar'
 import { useListing } from './views/ListingBar'
 import { AppContext } from './App'
@@ -33,7 +33,6 @@ import {
   getSelectedRootItems,
   hasChildItems,
 } from './views/Library/selection'
-import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shared/rebuild-thumbnail'
 import { notify_item_updated, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
@@ -122,7 +121,6 @@ type ItemsViewProps = {
   onRenameItem(item: Item, title: string): void
   onSetupBookTexture(item: Item): void
   onMarkReaded(item: Item): void
-  onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
   onOpenRelatedItems(item: Item): void
@@ -143,7 +141,6 @@ function MainView({
   onRenameItem,
   onSetupBookTexture,
   onMarkReaded,
-  onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
   onOpenRelatedItems,
@@ -281,7 +278,6 @@ function MainView({
               onRenameItem={onRenameItem}
               onSetupBookTexture={onSetupBookTexture}
               onMarkReaded={onMarkReaded}
-              onRebuildItemThumb={onRebuildItemThumb}
               onDeleteItem={onDeleteItem}
               onOpenRelatedItems={onOpenRelatedItems}
               onOpenGalleryItems={onOpenGalleryItems}
@@ -1386,7 +1382,7 @@ function FrameContent({
 
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     const { from, thumbBlobUrl } = event
-    if (Array.isArray(item.original)) {
+    if (item.role === 'entity') {
       const allow_tags = [
         'type/artistcg',
         'type/doujinshi',
@@ -1404,21 +1400,22 @@ function FrameContent({
           }
         }
       })
-    } else if (!Array.isArray(item.original) && item.original) {
-      requestAction('imageDimession', item.original).then(dim => {
-        if (dim.height && dim.width) {
-          setImageDetail(prepareDetail({
-            from,
-            thumb: thumbBlobUrl,
-            src: fileId2Url(item.original as NonNullable<typeof item.original>),
-            height: dim.height,
-            width: dim.width,
-          }))
-        } else {
-          alert('获取图片长宽失败')
-        }
-      })
+      return
     }
+    if (item.blob_id === null || item.blob === null) {
+      return
+    }
+    const { width, height } = item.blob
+    if (width === null || height === null || width <= 0 || height <= 0) {
+      return
+    }
+    setImageDetail(prepareDetail({
+      from,
+      thumb: thumbBlobUrl,
+      src: blobUrl(item.blob_id),
+      height,
+      width,
+    }))
   }, [active_base_path, location.search, navigate])
 
   const deleteSelectedItems = useCallback(async () => {
@@ -1453,29 +1450,6 @@ function FrameContent({
       setSelectedID(prev => prev.filter(id => !deleted_ids.has(id)))
     }
   }, [items, selected_ids])
-
-  const rebuildItemThumb = useCallback(async (item: Item) => {
-    try {
-      const updates = await rebuildThumbnail(item)
-      const update_map = new Map<ItemID, ThumbnailItemUpdate>(
-        updates.map(update => [update.id, update]),
-      )
-      setItems(prev => prev.map(current => {
-        const update = update_map.get(current.id)
-        return update === undefined
-          ? current
-          : {
-              ...current,
-              cover: update.cover,
-              cover_width: update.cover_width,
-              cover_height: update.cover_height,
-            }
-      }))
-    } catch (error) {
-      console.error('重建缩略图失败', error)
-      window.alert('重建缩略图失败')
-    }
-  }, [])
 
   const deleteItem = useCallback(async (item: Item) => {
     try {
@@ -1666,7 +1640,6 @@ function FrameContent({
       onRenameItem={renameItem}
       onSetupBookTexture={setBookTextureItem}
       onMarkReaded={markItemReaded}
-      onRebuildItemThumb={rebuildItemThumb}
       onDeleteItem={deleteItem}
       onDeleteSelected={deleteSelectedItems}
       library_view_controls={library_view_controls}
@@ -1716,7 +1689,6 @@ function FrameContent({
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
                 on_mark_readed={markItemReaded}
-                on_rebuild_item_thumb={rebuildItemThumb}
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
@@ -1737,7 +1709,6 @@ function FrameContent({
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
                 on_mark_readed={markItemReaded}
-                on_rebuild_item_thumb={rebuildItemThumb}
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
@@ -1798,7 +1769,6 @@ function FrameContent({
                     onRenameItem={renameItem}
                     onSetupBookTexture={setBookTextureItem}
                     onMarkReaded={markItemReaded}
-                    onRebuildItemThumb={rebuildItemThumb}
                     onOpenRelatedItems={openRelatedItems}
                     onOpenGalleryItems={openGalleryItems}
                     onToggleItemTag={toggleItemTag}

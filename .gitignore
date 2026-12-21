@@ -15,3 +15,5 @@
 /src/web/assets/zpix.ttf
 /backups
 /restored
+/storage_old
+/.storage.import-*

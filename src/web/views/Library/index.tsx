@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { Tag } from 'server/core/Tag'
 import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
@@ -28,7 +28,6 @@ export default function Library({
   onRenameItem,
   onSetupBookTexture,
   onMarkReaded,
-  onRebuildItemThumb,
   onDeleteItem,
   onOpenRelatedItems,
   onOpenGalleryItems,
@@ -51,7 +50,6 @@ export default function Library({
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void
-  onRebuildItemThumb: (item: Item) => void
   onDeleteItem: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
@@ -120,10 +118,6 @@ export default function Library({
     onMarkReaded: (item: Item) => {
       setMenuState(null)
       onMarkReaded(item)
-    },
-    onRebuildThumb: (item: Item) => {
-      setMenuState(null)
-      onRebuildItemThumb(item)
     },
     onViewRawData: (item: Item) => {
       setMenuState(null)

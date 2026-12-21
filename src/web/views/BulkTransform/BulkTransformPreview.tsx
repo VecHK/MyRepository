@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { Tag } from 'server/core/Tag'
 
 import Library from '../Library'
@@ -92,7 +92,6 @@ export default function BulkTransformPreview({
           onRenameItem={ignore}
           onSetupBookTexture={ignore}
           onMarkReaded={ignore}
-          onRebuildItemThumb={ignore}
           onDeleteItem={ignore}
           onOpenRelatedItems={ignore}
           onOpenGalleryItems={ignore}

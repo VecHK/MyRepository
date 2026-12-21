@@ -1,6 +1,7 @@
-import type { Item } from '../../src/server/core/Item'
-import { ItemFilterCond, type FilterGroup } from '../../src/server/core/ItemPool'
-import { tagID } from '../../src/server/core/Tag'
+import { DatabaseSync } from 'node:sqlite'
+import { tagID } from '../../src/shared/item'
+import type { FilterGroup } from '../../src/shared/filter'
+import { compile_filter_groups_sql } from '../../src/server/v3/filter-sql'
 import {
   CONTENT_POLICY_STORAGE_KEY,
   withContentPolicyFilter,
@@ -9,6 +10,34 @@ import {
   parseContentPolicy,
   saveContentPolicy,
 } from '../../src/web/content-policy'
+
+
+let next_item_id = 1
+
+/** Evaluate a filter group through the real v3 SQL compiler. */
+function matches_filters(
+  groups: FilterGroup[],
+  item: { title?: string; tags?: ReturnType<typeof tagID>[] },
+): boolean {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(`
+      CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+      CREATE TABLE item_tags (item_id INTEGER NOT NULL, tag_id INTEGER NOT NULL);
+    `)
+    const id = next_item_id++
+    db.prepare('INSERT INTO items (id, title) VALUES (?, ?)').run(id, item.title ?? '')
+    for (const tag of item.tags ?? []) {
+      db.prepare('INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?)').run(id, tag)
+    }
+    const compiled = compile_filter_groups_sql(groups)
+    const row = db.prepare(`SELECT id FROM items WHERE ${compiled.sql}`)
+      .get(...compiled.params as any[])
+    return row !== undefined
+  } finally {
+    db.close()
+  }
+}
 
 test('content policy defaults to off for missing or invalid values', () => {
   expect(parseContentPolicy(null)).toBe('off')
@@ -94,13 +123,13 @@ test('content policy filter is prepended without changing saved filters', () => 
 test('NSFW keeps tagged items and SFW excludes them', () => {
   const nsfw = buildContentPolicyFilter('nsfw', tagID(42))!
   const sfw = buildContentPolicyFilter('sfw', tagID(42))!
-  const tagged = { tags: [tagID(42)] } as Item
-  const untagged = { tags: [] } as Item
+  const tagged = { title: '', tags: [tagID(42)] }
+  const untagged = { title: '', tags: [] }
 
-  expect(ItemFilterCond([nsfw])(tagged)).toBe(true)
-  expect(ItemFilterCond([nsfw])(untagged)).toBe(false)
-  expect(ItemFilterCond([sfw])(tagged)).toBe(false)
-  expect(ItemFilterCond([sfw])(untagged)).toBe(true)
+  expect(matches_filters([nsfw], tagged)).toBe(true)
+  expect(matches_filters([nsfw], untagged)).toBe(false)
+  expect(matches_filters([sfw], tagged)).toBe(false)
+  expect(matches_filters([sfw], untagged)).toBe(true)
 })
 
 test('content policy is applied before OR groups and cannot be bypassed', () => {
@@ -114,11 +143,11 @@ test('content policy is applied before OR groups and cannot be bypassed', () => 
       invert: false,
     }],
   }
-  const untagged = { title: 'allowed', tags: [] } as Item
+  const untagged = { title: 'allowed', tags: [] }
   const nsfw = buildContentPolicyFilter('nsfw', tagID(42))!
   const sfw = buildContentPolicyFilter('sfw', tagID(42))!
 
-  expect(ItemFilterCond([or_group])(untagged)).toBe(true)
-  expect(ItemFilterCond(withContentPolicyFilter([or_group], nsfw))(untagged)).toBe(false)
-  expect(ItemFilterCond(withContentPolicyFilter([or_group], sfw))(untagged)).toBe(true)
+  expect(matches_filters([or_group], untagged)).toBe(true)
+  expect(matches_filters(withContentPolicyFilter([or_group], nsfw), untagged)).toBe(false)
+  expect(matches_filters(withContentPolicyFilter([or_group], sfw), untagged)).toBe(true)
 })

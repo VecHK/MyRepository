@@ -1,4 +1,4 @@
-import { parseRawItem, type Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
 import { tagID, type Tag } from '../../src/server/core/Tag'
 import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
@@ -14,15 +14,15 @@ import {
 } from '../../src/web/views/BulkTransform/bulk-transform'
 import { build_bulk_transform_filter_groups } from '../../src/web/views/BulkTransform/bulk-transform-filters'
 import { buildQueryViewExclusion } from '../../src/web/views/RankQuery/query'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
 function make_tag(id: number, name: string): Tag {
   return { id: tagID(id), name, attributes: {} }
 }
 
 function make_item(id: number, tags: number[]): Item {
-  return parseRawItem({
-    ...initPlainRawItem(id),
+  return makeItemView({
+    id: itemID(id),
     tags: tags.map(tagID),
   })
 }

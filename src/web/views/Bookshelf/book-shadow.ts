@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import { getBookPageCount } from './book-binding'
 
 export const BOOK_SHADOW_COLOR = 'rgba(0, 0, 0, 0.618)'

@@ -1,5 +1,8 @@
 import type { FileID } from '../server/core/File'
-import type { Item } from '../server/core/Item'
+import type { Attributes } from '../server/core/Attributes'
+
+/** Only `attributes` is read; both the v2 Item and the v3 ItemView satisfy this. */
+type BookTextureItem = { attributes: Attributes }
 
 export const BOOK_TEXTURE_ATTRIBUTE = 'book_texture'
 export const BOOKSHELF_TAG_NAME = 'status/Viewed'
@@ -398,11 +401,11 @@ export function parseBookTexture(value: unknown): BookTextureConfig | null {
   return null
 }
 
-export function getBookTexture(item: Item): BookTextureConfig | null {
+export function getBookTexture(item: BookTextureItem): BookTextureConfig | null {
   return parseBookTexture(item.attributes[BOOK_TEXTURE_ATTRIBUTE])
 }
 
-export function hasBookTexture(item: Item): boolean {
+export function hasBookTexture(item: BookTextureItem): boolean {
   return getBookTexture(item) !== null
 }
 

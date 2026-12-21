@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import type { CoverClickEvent } from '../Library/types'
 import HomeShelf from './HomeShelf'
 import HomeRackBook from './HomeRackBook'
@@ -56,7 +56,7 @@ export default function HomeRackShelf({
   state,
   onOpen,
   title = '同人志',
-  subtitle = 'has_multi_original / type/doujinshi',
+  subtitle = 'has_children / type/doujinshi',
   hide_header,
 }: {
   state: HomeShelfState

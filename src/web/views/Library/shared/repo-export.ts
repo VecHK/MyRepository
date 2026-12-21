@@ -1,5 +1,4 @@
-import type { FileID } from 'server/core/File'
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from 'server/core/Tag'
 import {
   collectBookTextureFileIds,
@@ -19,7 +18,8 @@ const MS_PER_SECOND = 1000
 export type ExportLoadItems = (ids: ItemID[]) => Promise<Item[]>
 
 export type ExportFileEntry = {
-  file_id: FileID
+  /** Content-addressed blob id (the archive's file_pool file name). */
+  file_id: string
   birth_time: number
   mtime: number
 }
@@ -48,13 +48,13 @@ export async function resolve_export_root(
   const visited = new Set<ItemID>([item.id])
   let current = item
 
-  while (current.parent !== null) {
-    if (visited.has(current.parent)) {
+  while (current.parent_id !== null) {
+    if (visited.has(current.parent_id)) {
       throw new Error('Item 的父链存在循环，无法导出')
     }
-    const parent = (await load_items([current.parent]))[0]
-    if (parent === undefined || parent.id !== current.parent) {
-      throw new Error(`找不到父Item(id=${current.parent})`)
+    const parent = (await load_items([current.parent_id]))[0]
+    if (parent === undefined || parent.id !== current.parent_id) {
+      throw new Error(`找不到父Item(id=${current.parent_id})`)
     }
     visited.add(parent.id)
     current = parent
@@ -69,10 +69,10 @@ export async function collect_export_tree(
 ): Promise<ExportTree> {
   const items: Item[] = []
   const files: ExportFileEntry[] = []
-  const file_index = new Map<FileID, number>()
+  const file_index = new Map<string, number>()
   const visit_state = new Map<ItemID, 'visiting' | 'done'>()
 
-  function add_file(file_id: FileID, item: Item) {
+  function add_file(file_id: string, item: Item) {
     if (file_index.has(file_id)) {
       return
     }
@@ -85,11 +85,11 @@ export async function collect_export_tree(
   }
 
   function collect_item_files(item: Item) {
-    if (typeof item.original === 'string') {
-      add_file(item.original, item)
+    if (item.blob_id !== null) {
+      add_file(item.blob_id, item)
     }
     if (item.cover !== null) {
-      add_file(item.cover, item)
+      add_file(item.cover.blob_id, item)
     }
     const book_texture = getBookTexture(item)
     if (book_texture !== null) {
@@ -112,10 +112,10 @@ export async function collect_export_tree(
     items.push(item)
     collect_item_files(item)
 
-    if (Array.isArray(item.original) && item.original.length > 0) {
-      const children = await load_items(item.original)
+    if (item.children.length > 0) {
+      const children = await load_items(item.children)
       const children_by_id = new Map(children.map(child => [child.id, child]))
-      for (const child_id of item.original) {
+      for (const child_id of item.children) {
         const child = children_by_id.get(child_id)
         if (child === undefined) {
           throw new Error(`找不到子Item(id=${child_id})`)
@@ -153,37 +153,34 @@ export function build_repo_export_structure({
   }
 
   const tags_by_id = new Map(tags.map(tag => [tag.id, tag]))
-  const used_tags = new Map<string, Tag>()
-  for (const item of items) {
-    for (const tag_id of item.tags) {
-      const tag = tags_by_id.get(tag_id)
-      if (tag === undefined) {
-        throw new Error(`找不到 Tag(id=${tag_id})`)
-      }
-      used_tags.set(tag.name, tag)
-    }
-  }
-  const export_tags: RepoExportTag[] = [...used_tags.values()]
-    .sort((left, right) => left.name.localeCompare(right.name, 'zh-u-kn-true'))
-    .map(tag => ({ name: tag.name, attributes: tag.attributes }))
+  // Archive v2 carries every Tag (not just the ones referenced by this tree)
+  // with its source_id so the importer can preserve TagIDs (saved queries and
+  // browser-local listing preferences embed them).
+  const export_tags: RepoExportTag[] = [...tags]
+    .sort((left, right) => left.id - right.id)
+    .map(tag => ({
+      source_id: tag.id,
+      name: tag.name,
+      attributes: tag.attributes,
+    }))
 
   const export_items: RepoExportItem[] = items.map(item => {
     const key = keys.get(item.id)
     if (key === undefined) {
       throw new Error(`找不到 Item(id=${item.id}) 的归档 key`)
     }
-    const children = Array.isArray(item.original)
-      ? item.original.map(child_id => {
-        const child_key = keys.get(child_id)
-        if (child_key === undefined) {
-          throw new Error(`找不到子Item(id=${child_id}) 的归档 key`)
-        }
-        return child_key
-      })
-      : []
+    const children = item.children.map(child_id => {
+      const child_key = keys.get(child_id)
+      if (child_key === undefined) {
+        throw new Error(`找不到子Item(id=${child_id}) 的归档 key`)
+      }
+      return child_key
+    })
     return {
       key,
       source_id: item.id,
+      role: item.role,
+      kind: item.kind,
       title: item.title,
       attributes: item.attributes,
       tags: item.tags.map(tag_id => {
@@ -194,14 +191,14 @@ export function build_repo_export_structure({
         return tag.name
       }),
       children,
-      file: typeof item.original === 'string'
-        ? repo_export_file_path(item.original)
-        : null,
+      file: item.blob_id === null
+        ? null
+        : repo_export_file_path(item.blob_id),
       cover: item.cover === null
         ? null
-        : repo_export_file_path(item.cover),
-      cover_width: item.cover_width,
-      cover_height: item.cover_height,
+        : repo_export_file_path(item.cover.blob_id),
+      cover_width: item.cover?.width ?? 0,
+      cover_height: item.cover?.height ?? 0,
       release_date: item.release_date === null
         ? null
         : item.release_date.toISOString(),

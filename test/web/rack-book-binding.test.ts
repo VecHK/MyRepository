@@ -1,5 +1,5 @@
-import type { Item } from '../../src/server/core/Item'
-import type { TagID } from '../../src/server/core/Tag'
+import { itemID, tagID, type Item, type TagID } from '../../src/shared/item'
+import { makeBlob, makeCover, makeItemView } from './item-view-fixtures'
 import {
   getBookBinding,
   getBookCoverSize,
@@ -25,15 +25,16 @@ function makeItem({
   cover_width?: number
   cover_height?: number
 } = {}): Item {
-  return {
-    id: 1,
+  return makeItemView({
+    id: itemID(1),
     title: 'test',
-    original: Array.from({ length: pages }, (_, index) => index + 1),
+    children: Array.from({ length: pages }, (_, index) => itemID(index + 1)),
     tags: tags as TagID[],
-    attributes,
-    cover_width,
-    cover_height,
-  } as unknown as Item
+    attributes: attributes as Item['attributes'],
+    cover: cover_width > 0 && cover_height > 0
+      ? makeCover(1, cover_width, cover_height)
+      : null,
+  })
 }
 
 function makeTexture(mode: 'no-spine' | 'complete' | 'spine-no-back') {
@@ -107,14 +108,16 @@ test('cover dimensions and landscape detection use the displayed cover', () => {
   expect(isBookLandscape(item)).toBe(false)
 })
 
-test('getBookPageCount reads the original child array', () => {
+test('getBookPageCount reads the children array', () => {
   expect(getBookPageCount(makeItem({ pages: 0 }))).toBe(0)
   expect(getBookPageCount(makeItem({ pages: 1 }))).toBe(1)
   expect(getBookPageCount(makeItem({ pages: 16 }))).toBe(16)
-  expect(getBookPageCount({
-    ...makeItem(),
-    original: 'single-file.jpg',
-  } as unknown as Item)).toBe(0)
+  expect(getBookPageCount(makeItemView({
+    role: 'image',
+    kind: null,
+    blob_id: 'single-file.jpg',
+    blob: makeBlob('single-file.jpg'),
+  }))).toBe(0)
 })
 
 test('explicit book texture mode determines binding', () => {
@@ -194,11 +197,13 @@ test('only no-spine books with a known direction show two staples', () => {
   expect(getBookStapleCount('spine', 'ltr')).toBe(0)
 })
 
-test('only multi-original book items are eligible for binding visuals', () => {
+test('only book items with children are eligible for binding visuals', () => {
   expect(isBookBindingEligible(makeItem({ pages: 0 }))).toBe(false)
   expect(isBookBindingEligible(makeItem({ pages: 1 }))).toBe(true)
-  expect(isBookBindingEligible({
-    ...makeItem(),
-    original: 'single-file.jpg',
-  } as unknown as Item)).toBe(false)
+  expect(isBookBindingEligible(makeItemView({
+    role: 'image',
+    kind: null,
+    blob_id: 'single-file.jpg',
+    blob: makeBlob('single-file.jpg'),
+  }))).toBe(false)
 })

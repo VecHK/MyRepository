@@ -1,5 +1,4 @@
 import type { Attributes } from 'server/core/Attributes'
-import type { Item } from 'server/core/Item'
 
 export const PAGE_DIRECTION_ATTRIBUTE = 'page_direction'
 
@@ -9,7 +8,7 @@ export function parsePageDirection(value: unknown): PageDirection | null {
   return value === 'rtl' || value === 'ltr' ? value : null
 }
 
-export function getPageDirection(item: Item): PageDirection | null {
+export function getPageDirection(item: { attributes: Attributes }): PageDirection | null {
   return parsePageDirection(item.attributes[PAGE_DIRECTION_ATTRIBUTE])
 }
 

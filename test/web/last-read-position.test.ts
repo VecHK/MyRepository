@@ -1,4 +1,4 @@
-import { itemID } from '../../src/server/core/Item'
+import { itemID } from '../../src/shared/item'
 import { normalizeLastReadPosition } from '../../src/web/components/MangaViewer/last-read'
 
 const page_ids = [itemID(0), itemID(1), itemID(5), itemID(12)]

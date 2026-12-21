@@ -6,7 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../../../shared/item'
 
 import type { MenuPoint } from '../types'
 

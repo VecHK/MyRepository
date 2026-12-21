@@ -1,4 +1,4 @@
-import { itemID } from '../../src/server/core/Item'
+import { itemID } from '../../src/shared/item'
 import {
   collect_import_drop,
   collect_import_image_drag,

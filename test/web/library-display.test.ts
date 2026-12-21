@@ -1,5 +1,4 @@
-import { itemID, parseRawItem } from '../../src/server/core/Item'
-import { tagID } from '../../src/server/core/Tag'
+import { itemID, tagID } from '../../src/shared/item'
 import {
   getChildrenCount,
   formatItemDate,
@@ -10,12 +9,12 @@ import {
   parseLibraryViewId,
 } from '../../src/web/views/Library/display'
 import type { LibraryTagInfo } from '../../src/web/views/Library/shared/useLibraryTagInfo'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
-function item_with(original: null | number[], last_read_position?: number) {
-  return parseRawItem({
-    ...initPlainRawItem(1),
-    original,
+function item_with(children: null | number[], last_read_position?: number) {
+  return makeItemView({
+    id: itemID(1),
+    children: (children ?? []).map(itemID),
     attributes: last_read_position === undefined
       ? {}
       : { last_read_position },
@@ -53,7 +52,7 @@ test('item date-times include seconds', () => {
   expect(formatItemDateTime(null)).toBe('未设置')
 })
 
-test('children count reads the original child array', () => {
+test('children count reads the children array', () => {
   expect(getChildrenCount(item_with(null))).toBe(0)
   expect(getChildrenCount(item_with([itemID(10), itemID(11)]))).toBe(2)
 })
@@ -66,18 +65,9 @@ test('detects media type tags', () => {
     tagID(4),
     tagID(5),
   ])
-  const tagged = parseRawItem({
-    ...initPlainRawItem(1),
-    tags: [tagID(3)],
-  })
-  const untagged = parseRawItem({
-    ...initPlainRawItem(2),
-    tags: [tagID(9)],
-  })
-  const empty = parseRawItem({
-    ...initPlainRawItem(3),
-    tags: [],
-  })
+  const tagged = makeItemView({ id: itemID(1), tags: [tagID(3)] })
+  const untagged = makeItemView({ id: itemID(2), tags: [tagID(9)] })
+  const empty = makeItemView({ id: itemID(3), tags: [] })
 
   expect(hasMediaTypeTag(tagged, media_type_tag_ids)).toBe(true)
   expect(hasMediaTypeTag(untagged, media_type_tag_ids)).toBe(false)
@@ -96,22 +86,10 @@ test('shows the media tag first, then falls back to the type tag', () => {
     related_tag_names: new Map(),
   }
 
-  const media_and_type = parseRawItem({
-    ...initPlainRawItem(1),
-    tags: [tagID(8), tagID(9)],
-  })
-  const type_only = parseRawItem({
-    ...initPlainRawItem(2),
-    tags: [tagID(8)],
-  })
-  const unknown_only = parseRawItem({
-    ...initPlainRawItem(3),
-    tags: [tagID(77)],
-  })
-  const empty = parseRawItem({
-    ...initPlainRawItem(4),
-    tags: [],
-  })
+  const media_and_type = makeItemView({ id: itemID(1), tags: [tagID(8), tagID(9)] })
+  const type_only = makeItemView({ id: itemID(2), tags: [tagID(8)] })
+  const unknown_only = makeItemView({ id: itemID(3), tags: [tagID(77)] })
+  const empty = makeItemView({ id: itemID(4), tags: [] })
 
   expect(getUnreadTagLabel(media_and_type, tag_info)).toBe('media/picture')
   expect(getUnreadTagLabel(type_only, tag_info)).toBe('type/author')

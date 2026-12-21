@@ -1,10 +1,9 @@
-import type { FileID } from 'server/core/File'
-import type { Item, ItemID } from 'server/core/Item'
+import type { BlobMeta, Item, ItemAddInput, ItemID } from '../../../shared/item'
+import { item_role_of_file_mime } from '../../../shared/item'
 import type { TagID } from 'server/core/Tag'
 import { requestAction } from 'web/api/action'
 import { baseURL } from 'web/utils/request'
 
-import { is_image_file } from './import-drop'
 import type { ImportDropSource } from './import-drop'
 
 type SavedFile = {
@@ -20,71 +19,53 @@ export type UploadImportSourceOptions = {
   top_level_attributes?: Item['attributes']
 }
 
-async function upload_original(file: File): Promise<FileID> {
+async function upload_blob(file: File): Promise<BlobMeta> {
   const form = new FormData()
   form.append('file', file, file.name)
-  const response = await fetch(baseURL`file`, {
+  const response = await fetch(baseURL`blobs`, {
     method: 'POST',
     body: form,
   })
   if (!response.ok) {
     throw new Error(`上传文件失败（${response.status}）`)
   }
-  const file_id = await response.json()
-  if (typeof file_id !== 'string' || file_id.length === 0) {
-    throw new Error('上传文件接口没有返回 FileID')
+  const blob = await response.json() as BlobMeta
+  if (typeof blob?.id !== 'string' || blob.id.length === 0) {
+    throw new Error('上传文件接口没有返回 BlobMeta')
   }
-  return file_id as FileID
+  return blob
 }
 
 async function save_file_as_item(
   file: File,
   tags: readonly TagID[],
   attributes: Item['attributes'],
-  uploaded_file_ids: FileID[],
 ): Promise<SavedFile> {
-  const original = await upload_original(file)
-  uploaded_file_ids.push(original)
+  const blob = await upload_blob(file)
 
-  let cover: FileID | null = null
-  let cover_width = 0
-  let cover_height = 0
-  if (is_image_file(file)) {
-    const thumbnail = await requestAction('generateThumb', { file_id: original })
-    uploaded_file_ids.push(thumbnail.id)
-    cover = thumbnail.id
-    cover_width = thumbnail.dimession.width ?? 0
-    cover_height = thumbnail.dimession.height ?? 0
-  }
-
-  const item = await requestAction('addItem', {
-    title: file.name,
-    tags: [...tags],
-    attributes,
-    cover,
-    cover_width,
-    cover_height,
-    original,
-    parent: null,
-    release_date: null,
-  })
+  const role = item_role_of_file_mime(blob.mime)
+  const payload: ItemAddInput = role === 'image'
+    ? {
+      role: 'image',
+      blob_id: blob.id,
+      title: file.name,
+      tags: [...tags],
+      attributes,
+      release_date: null,
+    }
+    : {
+      role: 'file',
+      blob_id: blob.id,
+      title: file.name,
+      tags: [...tags],
+      attributes,
+      release_date: null,
+    }
+  const item = await requestAction('addItem', payload)
   return { item }
 }
 
-async function delete_file_quietly(file_id: FileID) {
-  try {
-    const response = await fetch(baseURL`file/${encodeURIComponent(file_id)}`, {
-      method: 'DELETE',
-    })
-    if (!response.ok) {
-      console.warn('清理上传文件失败', file_id, response.status)
-    }
-  } catch (error) {
-    console.warn('清理上传文件时出错', file_id, error)
-  }
-}
-
-async function cleanup_partial_import(item_ids: ItemID[], file_ids: FileID[]) {
+async function cleanup_partial_import(item_ids: ItemID[]) {
   for (const item_id of [...item_ids].reverse()) {
     try {
       await requestAction('deleteItemRecursive', item_id)
@@ -92,7 +73,6 @@ async function cleanup_partial_import(item_ids: ItemID[], file_ids: FileID[]) {
       console.warn('清理已创建的导入 Item 失败', item_id, error)
     }
   }
-  await Promise.all(file_ids.map(delete_file_quietly))
 }
 
 export type ImportUploadProgress = {
@@ -114,7 +94,8 @@ export async function upload_import_source(
   }
 
   const created_item_ids: ItemID[] = []
-  const uploaded_file_ids: FileID[] = []
+  // Uploaded blobs are content-addressed and may be shared; failed imports only
+  // remove the item rows, orphan blobs are left to GC.
   const total = source.files.length
 
   try {
@@ -123,7 +104,6 @@ export async function upload_import_source(
         source.files[0].file,
         top_level_tags,
         top_level_attributes,
-        uploaded_file_ids,
       )
       created_item_ids.push(saved.item.id)
       on_progress({ done: 1, total })
@@ -136,30 +116,25 @@ export async function upload_import_source(
         source.files[index].file,
         file_tags[index],
         {},
-        uploaded_file_ids,
       )
       saved_files.push(saved)
       created_item_ids.push(saved.item.id)
       on_progress({ done: index + 1, total })
     }
 
-    const cover_source = saved_files.find(saved => saved.item.cover !== null)
-      ?? saved_files[0]
     const parent = await requestAction('addItem', {
+      role: 'entity',
+      kind: 'manga',
       title: source.name,
       tags: [...top_level_tags],
       attributes: top_level_attributes,
-      cover: cover_source.item.cover,
-      cover_width: cover_source.item.cover_width,
-      cover_height: cover_source.item.cover_height,
-      original: saved_files.map(saved => saved.item.id),
-      parent: null,
+      children: saved_files.map(saved => saved.item.id),
       release_date: null,
     })
     created_item_ids.push(parent.id)
     return { item_ids: created_item_ids, root_item: parent }
   } catch (error) {
-    await cleanup_partial_import(created_item_ids, uploaded_file_ids)
+    await cleanup_partial_import(created_item_ids)
     throw error
   }
 }

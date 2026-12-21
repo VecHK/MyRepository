@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   itemID,
-  parseRawItem,
   type Item,
   type ItemID,
-  type Item_raw,
-} from '../../src/server/core/Item'
+} from '../../src/shared/item'
 import {
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_VERSION,
@@ -19,11 +17,11 @@ import {
   type TarDownloadProgress,
   type TarDownloadTask,
 } from '../../src/web/views/Library/shared/download'
-import { initPlainRawItem } from '../server/common'
+import { makeBlob, makeItemView } from './item-view-fixtures'
 
 vi.mock('../../src/web/api/action', () => ({
   requestAction: vi.fn(),
-  fileId2Url: (file_id: string) => `/files/${file_id}`,
+  blobUrl: (blob_id: string) => `/blobs/${blob_id}`,
 }))
 
 const mocked_request = vi.mocked(requestAction)
@@ -127,45 +125,57 @@ function install_request_mock(items: Item[]) {
 }
 
 function make_fixture(child_count: number): Item {
-  const children: Item_raw[] = Array.from({ length: child_count }, (_, index) => ({
-    ...initPlainRawItem(index + 2),
+  const children: Item[] = Array.from({ length: child_count }, (_, index) => makeItemView({
+    id: itemID(index + 2),
+    role: 'image',
+    kind: null,
     title: `File ${index + 1}`,
-    original: `file-${index + 1}.jpg` as never,
-    parent: itemID(1),
+    blob_id: `file-${index + 1}.jpg`,
+    blob: makeBlob(`file-${index + 1}.jpg`),
+    parent_id: itemID(1),
+    order_index: index,
   }))
-  const root_raw: Item_raw = {
-    ...initPlainRawItem(1),
+  const root = makeItemView({
+    id: itemID(1),
     title: 'Root',
-    original: children.map(child => itemID(child.id)),
-  }
-  const root = parseRawItem(root_raw)
-  install_request_mock([root, ...children.map(parseRawItem)])
+    children: children.map(child => child.id),
+  })
+  install_request_mock([root, ...children])
   return root
 }
 
 function make_nested_fixture(): { items: Item[]; chapter: Item } {
-  const root = parseRawItem({
-    ...initPlainRawItem(1),
+  const root = makeItemView({
+    id: itemID(1),
     title: 'Whole Tree',
-    original: [itemID(2), itemID(3)],
+    children: [itemID(2), itemID(3)],
   })
-  const chapter = parseRawItem({
-    ...initPlainRawItem(2),
+  const chapter = makeItemView({
+    id: itemID(2),
     title: 'Chapter',
-    original: [itemID(4)],
-    parent: itemID(1),
+    children: [itemID(4)],
+    parent_id: itemID(1),
+    order_index: 0,
   })
-  const sibling = parseRawItem({
-    ...initPlainRawItem(3),
+  const sibling = makeItemView({
+    id: itemID(3),
+    role: 'image',
+    kind: null,
     title: 'Sibling',
-    original: 'sibling.jpg' as never,
-    parent: itemID(1),
+    blob_id: 'sibling.jpg',
+    blob: makeBlob('sibling.jpg'),
+    parent_id: itemID(1),
+    order_index: 1,
   })
-  const chapter_page = parseRawItem({
-    ...initPlainRawItem(4),
+  const chapter_page = makeItemView({
+    id: itemID(4),
+    role: 'image',
+    kind: null,
     title: 'Chapter page',
-    original: 'nested.jpg' as never,
-    parent: itemID(2),
+    blob_id: 'nested.jpg',
+    blob: makeBlob('nested.jpg'),
+    parent_id: itemID(2),
+    order_index: 0,
   })
   const items = [root, chapter, sibling, chapter_page]
   install_request_mock(items)
@@ -317,6 +327,8 @@ describe('start_download_item_as_tar', () => {
     expect(structure.items[0]).toMatchObject({
       key: 'item-1',
       source_id: 1,
+      role: 'entity',
+      kind: 'manga',
       title: 'Root',
       children: ['item-2', 'item-3', 'item-4', 'item-5'],
       file: null,
@@ -324,6 +336,8 @@ describe('start_download_item_as_tar', () => {
     expect(structure.items[1]).toMatchObject({
       key: 'item-2',
       source_id: 2,
+      role: 'image',
+      kind: null,
       title: 'File 1',
       file: 'file_pool/file-1.jpg',
       children: [],
@@ -362,6 +376,8 @@ describe('start_download_item_as_tar', () => {
     expect(structure.items.some(item => item.title === 'Sibling')).toBe(true)
     expect(structure.items[1]).toMatchObject({
       title: 'Chapter',
+      role: 'entity',
+      kind: 'manga',
       file: null,
       children: ['item-3'],
     })

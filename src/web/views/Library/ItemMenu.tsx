@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../../shared/item'
 import type { Tag, TagID } from 'server/core/Tag'
 
 import { formatItemDate, formatItemDateTime } from './display'
@@ -45,7 +45,6 @@ export default function ItemMenu({
   on_rename,
   on_setup_book_texture,
   on_mark_readed,
-  on_rebuild_thumb,
   on_view_raw_data,
   on_delete,
   on_close,
@@ -69,7 +68,6 @@ export default function ItemMenu({
   on_rename: (point: MenuPoint) => void
   on_setup_book_texture: () => void
   on_mark_readed: () => void
-  on_rebuild_thumb: () => void
   on_view_raw_data: () => void
   on_delete: (point: MenuPoint, message: string) => void
   on_close?: () => void
@@ -443,14 +441,6 @@ export default function ItemMenu({
           on_mark_readed()
         }}
       >标记为已读</button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          on_close?.()
-          on_rebuild_thumb()
-        }}
-      >重建缩略图</button>
       <button
         type="button"
         role="menuitem"

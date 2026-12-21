@@ -1,4 +1,4 @@
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { FilterGroup } from '../shared/filter'
 import type { TagID } from 'server/core/Tag'
 
 export const CONTENT_POLICY_VALUES = ['nsfw', 'sfw', 'off'] as const

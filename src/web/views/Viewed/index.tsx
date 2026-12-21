@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { Item } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
 import BookshelfRow from '../Bookshelf/BookshelfRow'
 import FlyingBook from '../Bookshelf/FlyingBook'
 import HomeRackShelf from '../Home/HomeRackShelf'
@@ -178,7 +178,7 @@ export default function ViewedView({
         <header className="viewed-read-header">
           <div>
             <h2>已读</h2>
-            <p>has_multi_original / status/Viewed / 按更新时间范围展示</p>
+            <p>has_children / status/Viewed / 按更新时间范围展示</p>
           </div>
           <select
             aria-label="时间范围"

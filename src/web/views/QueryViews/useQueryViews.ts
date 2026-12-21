@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { parseRawItem, parseRawItems } from 'server/core/Item'
-import type { ItemID, Item_raw } from 'server/core/Item'
+import { parseRawItem, parseRawItems } from '../../../shared/item'
+import type { ItemID, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
 import type { LibraryViewId } from '../Library/display'
 import { DEFAULT_LIBRARY_VIEW_ID } from '../Library/view-registry'
@@ -42,6 +42,8 @@ export function useQueryViews() {
       QUERY_VIEW_TAG_NAME,
     )
     const raw_item = await requestAction('addItem', {
+      role: 'entity',
+      kind: 'saved-query',
       title: name,
       tags: [tag.id],
       attributes: {
@@ -49,11 +51,6 @@ export function useQueryViews() {
         index,
         [QUERY_VIEW_VIEW_MODE_ATTRIBUTE]: DEFAULT_LIBRARY_VIEW_ID,
       },
-      cover: null,
-      original: null,
-      cover_width: 0,
-      cover_height: 0,
-      parent: null,
       release_date: null,
     })
     return parseQueryView(

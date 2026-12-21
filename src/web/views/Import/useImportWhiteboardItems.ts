@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { parseRawItems } from 'server/core/Item'
-import type { Item, ItemID, Item_raw } from 'server/core/Item'
+import { parseRawItems } from '../../../shared/item'
+import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
 
 import {

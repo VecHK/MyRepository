@@ -1,15 +1,13 @@
-import { itemID, parseRawItem } from '../../src/server/core/Item'
+import { itemID } from '../../src/shared/item'
 import { orderGalleryChildItems } from '../../src/web/views/Library/shared/gallery-items'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
 test('orders gallery children by the gallery original list and skips missing items', () => {
-  const first = parseRawItem({
-    ...initPlainRawItem(10),
+  const first = makeItemView({
     id: itemID(10),
     title: 'first',
   })
-  const second = parseRawItem({
-    ...initPlainRawItem(11),
+  const second = makeItemView({
     id: itemID(11),
     title: 'second',
   })

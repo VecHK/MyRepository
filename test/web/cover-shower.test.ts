@@ -1,12 +1,11 @@
-import { itemID, parseRawItem } from '../../src/server/core/Item'
-import { tagID } from '../../src/server/core/Tag'
+import { itemID, tagID } from '../../src/shared/item'
 import {
   COVER_SHOWER_LAYOUTS,
   getCoverflowGalleryChildIds,
   resolveCoverShower,
 } from '../../src/web/views/Library/cover-shower/selection'
 import type { LibraryTagInfo } from '../../src/web/views/Library/shared/useLibraryTagInfo'
-import { initPlainRawItem } from '../server/common'
+import { makeItemView } from './item-view-fixtures'
 
 const type_names = new Map([
   [tagID(1), 'type/manga'],
@@ -28,8 +27,7 @@ const tag_info: LibraryTagInfo = {
 }
 
 function item_with_tags(tags: number[]) {
-  return parseRawItem({
-    ...initPlainRawItem(1),
+  return makeItemView({
     id: itemID(1),
     tags: tags.map(tagID),
   })
@@ -83,9 +81,9 @@ test('CoverFlow uses the larger book, stapled book, and gallery presentations', 
 })
 
 test('CoverFlow gallery previews keep at most the first nine child ids', () => {
-  const item = parseRawItem({
-    ...initPlainRawItem(1),
-    original: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(itemID),
+  const item = makeItemView({
+    id: itemID(1),
+    children: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(itemID),
   })
   expect(getCoverflowGalleryChildIds(item)).toEqual(
     [1, 2, 3, 4, 5, 6, 7, 8, 9].map(itemID),

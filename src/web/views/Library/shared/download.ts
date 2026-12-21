@@ -1,9 +1,10 @@
 import { Executor } from 'vait'
-import { parseRawItems } from 'server/core/Item'
-import type { Item, ItemID, Item_raw } from 'server/core/Item'
+import { parseRawItems } from '../../../../shared/item'
+import type { Item, ItemID, Item_raw } from '../../../../shared/item'
 import type { Tag } from 'server/core/Tag'
-import { fileId2Url, requestAction } from 'web/api/action'
+import { blobUrl, requestAction } from 'web/api/action'
 import {
+  blob_file_extension,
   make_tar_name,
   make_unique_file_name,
 } from './download-filename'
@@ -58,11 +59,11 @@ function tar_download_aborted_error(): Error {
 }
 
 export function get_download_label(item: Item): DownloadLabel | null {
-  if (typeof item.original === 'string') {
-    return '下载'
+  if (item.role === 'entity') {
+    return item.children.length > 0 ? '导出' : null
   }
-  if (Array.isArray(item.original) && item.original.length > 0) {
-    return '导出'
+  if (item.blob_id !== null) {
+    return '下载'
   }
   return null
 }
@@ -113,15 +114,20 @@ function trigger_blob_download(blob: Blob, filename: string) {
 }
 
 export function download_single_item(item: Item): void {
-  if (typeof item.original !== 'string') {
+  if (item.blob_id === null) {
     return
   }
+  const extension = blob_file_extension(item.blob?.mime)
+  // `make_unique_file_name` reads the extension from its second argument.
+  const file_name_hint = extension === ''
+    ? item.blob_id
+    : `${item.blob_id}.${extension}`
   const filename = make_unique_file_name(
     item.title,
-    item.original,
+    file_name_hint,
     new Set(),
   )
-  trigger_link_download(fileId2Url(item.original), filename)
+  trigger_link_download(blobUrl(item.blob_id), filename)
 }
 
 export function start_download_item_as_tar(
@@ -129,8 +135,8 @@ export function start_download_item_as_tar(
   options: TarDownloadOptions = {},
 ): TarDownloadTask | null {
   if (
-    !Array.isArray(item.original) ||
-    item.original.length === 0 ||
+    item.role !== 'entity' ||
+    item.children.length === 0 ||
     downloading_tar_items.has(item.id)
   ) {
     return null
@@ -168,7 +174,7 @@ export function start_download_item_as_tar(
       report('collecting')
       const root_item = await resolve_export_root(item, load_items)
       throw_if_cancelled()
-      if (!Array.isArray(root_item.original) || root_item.original.length === 0) {
+      if (root_item.role !== 'entity' || root_item.children.length === 0) {
         throw new Error('根 Item 没有可导出的子Item')
       }
       const tree = await collect_export_tree(root_item, load_items)
@@ -193,7 +199,7 @@ export function start_download_item_as_tar(
 
       await Promise.all(tree.files.map((entry, index) => execute(async () => {
         throw_if_cancelled()
-        const response = await fetch(fileId2Url(entry.file_id), { signal })
+        const response = await fetch(blobUrl(entry.file_id), { signal })
         if (!response.ok) {
           throw new Error(`文件读取失败: ${entry.file_id}`)
         }

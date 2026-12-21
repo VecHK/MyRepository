@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { TagID } from 'server/core/Tag'
 import { Executor } from 'vait'
 import {

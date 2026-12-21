@@ -386,3 +386,29 @@ test('tag meaning migration keeps old quantifier/operator filters intact', () =>
   expect(meaning_of({ quantifier: 'every', operator: 'is_not' }))
     .toBe(LEGACY_TAG_FILTER_MEANING)
 })
+
+test('buildServerFilterGroups maps top_parent to the v3 has_children rules', () => {
+  const rule: ClientFilterRule = {
+    id: 1,
+    type: 'top_parent',
+    init_value: { input: null, logic: 'and', invert: false },
+  }
+  const groups = buildServerFilterGroups({}, [rule])
+  expect(groups[0].rules.map(item => ({
+    name: item.name,
+    invert: item.invert,
+  }))).toEqual([
+    { name: 'has_children', invert: false },
+    { name: 'is_child_item', invert: true },
+  ])
+
+  const inverted = buildServerFilterGroups({
+    1: { input: null, logic: 'and', invert: true },
+  }, [rule])
+  expect(inverted[0].rules.map(item => ({
+    name: item.name,
+    invert: item.invert,
+  }))).toEqual([
+    { name: 'is_child_item', invert: false },
+  ])
+})

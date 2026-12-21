@@ -1,4 +1,4 @@
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../../../shared/item'
 
 export function insert_child_at_anchor(
   original: readonly ItemID[],

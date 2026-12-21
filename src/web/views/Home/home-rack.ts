@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import { getPageDirection } from 'web/utils/page-direction'
 import {
   getBookFrontThumb,
@@ -74,14 +74,14 @@ export function getHomeRackBookWidth(item: Item): number {
   }
   if (
     item.cover !== null &&
-    Number.isFinite(item.cover_width) &&
-    Number.isFinite(item.cover_height) &&
-    item.cover_width > 0 &&
-    item.cover_height > 0
+    Number.isFinite(item.cover.width) &&
+    Number.isFinite(item.cover.height) &&
+    item.cover.width > 0 &&
+    item.cover.height > 0
   ) {
     return Math.max(
       MIN_BOOK_WIDTH,
-      item.cover_width / item.cover_height * RACK_COVER_HEIGHT,
+      item.cover.width / item.cover.height * RACK_COVER_HEIGHT,
     )
   }
   return Math.max(MIN_BOOK_WIDTH, PLACEHOLDER_ASPECT * RACK_COVER_HEIGHT)

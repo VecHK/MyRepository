@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../../shared/item'
 
 import type { MenuPoint } from '../types'
 import {

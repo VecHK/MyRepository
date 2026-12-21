@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import { useLibraryTagInfo } from '../Library/shared/LibraryTagContext'
 import {
   getBookBinding,

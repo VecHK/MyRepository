@@ -150,7 +150,7 @@ export function create_tar(entries: TarEntry[]): Blob {
       entry.mtime,
       'x',
     )
-    parts.push(pax_header, pax_payload)
+    parts.push(pax_header as BlobPart, pax_payload as BlobPart)
     parts.push(new Uint8Array(padding_length(pax_payload.length)))
 
     const header_name = safe_header_name(entry.name)
@@ -162,7 +162,7 @@ export function create_tar(entries: TarEntry[]): Blob {
       is_directory ? '5' : '0',
       is_directory ? TAR_DEFAULT_DIRECTORY_MODE : TAR_DEFAULT_FILE_MODE,
     )
-    parts.push(file_header, entry.data)
+    parts.push(file_header as BlobPart, entry.data as BlobPart)
     parts.push(new Uint8Array(padding_length(entry.data.size)))
   })
 

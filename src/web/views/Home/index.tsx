@@ -1,5 +1,5 @@
-import type { Item } from 'server/core/Item'
-import type { FilterGroup } from 'server/core/ItemPool'
+import type { Item } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
 import type { QueryView } from '../QueryViews/query-view-data'
 import { LibraryTagContext } from '../Library/shared/LibraryTagContext'
 import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'

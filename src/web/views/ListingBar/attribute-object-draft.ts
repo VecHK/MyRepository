@@ -1,4 +1,4 @@
-import type { AttributeObjectMatch } from 'server/core/ItemPool'
+import type { AttributeObjectMatch } from '../../../shared/filter'
 
 export type AttributeObjectDraftValue =
   | { kind: 'string'; value: string }

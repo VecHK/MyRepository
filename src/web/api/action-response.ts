@@ -1,4 +1,4 @@
-import { parseRawItem, type Item_raw } from 'server/core/Item'
+import { parseRawItem, type Item_raw } from '../../shared/item'
 
 type Primitive = string | number | boolean | bigint | symbol | null | undefined
 
@@ -20,17 +20,19 @@ function is_raw_item(value: unknown): value is Item_raw {
   }
   return (
     typeof value.id === 'number'
+    && typeof value.role === 'string'
     && typeof value.title === 'string'
     && typeof value.create_date === 'string'
     && typeof value.update_date === 'string'
     && (value.release_date === null || typeof value.release_date === 'string')
     && Array.isArray(value.tags)
     && is_record(value.attributes)
-    && 'original' in value
+    && Array.isArray(value.children)
+    && 'parent_id' in value
+    && 'order_index' in value
+    && 'blob_id' in value
     && 'cover' in value
-    && 'cover_width' in value
-    && 'cover_height' in value
-    && 'parent' in value
+    && 'blob' in value
   )
 }
 

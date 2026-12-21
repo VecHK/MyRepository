@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../src/shared/item'
 import type { TagID } from 'server/core/Tag'
 
 import { buildTagSelectionUpdate } from '../../src/web/views/sidebar-tag-selection'

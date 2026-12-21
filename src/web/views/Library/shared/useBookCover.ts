@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react'
 
-import type { Item } from 'server/core/Item'
-import { fileId2Url } from 'web/api/action'
+import type { Item } from '../../../../shared/item'
+import { blobUrl } from 'web/api/action'
 import { useQueueload } from 'web/utils/queue-load'
 import { useGridMeasurementPending } from './grid-measurement-readiness'
 import {
@@ -16,7 +16,7 @@ export function useBookCover(item: Item, prefer_book_front = true) {
   const front = prefer_book_front
     ? useBookFrontCover(item)
     : { url: null, pending: false } satisfies BookFrontCoverState
-  const fallback_src = item.cover === null ? undefined : fileId2Url(item.cover)
+  const fallback_src = item.cover === null ? undefined : blobUrl(item.cover.blob_id)
   const [fallback_status, fallback_thumb] = useQueueload(
     shouldUseFallbackCover(front) ? fallback_src : undefined,
   )

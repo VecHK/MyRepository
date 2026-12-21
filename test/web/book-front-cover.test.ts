@@ -1,6 +1,7 @@
 import { beforeAll, test, vi } from 'vitest'
 
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
+import { makeBlob, makeCover, makeItemView } from './item-view-fixtures'
 
 type FrontCoverModule = typeof import('../../src/web/views/Bookshelf/useBookFrontCover')
 
@@ -12,23 +13,17 @@ beforeAll(async () => {
 })
 
 function itemWithTexture(value: unknown): Item {
-  return {
-    id: 1,
+  return makeItemView({
+    id: itemID(1),
     title: 'book',
     attributes: {
       page_direction: 'rtl',
       book_texture: value,
     },
-    cover: 'original-cover.jpg',
-    cover_width: 400,
-    cover_height: 600,
-    original: 'page.jpg',
-    tags: [],
-    parent: null,
-    release_date: null,
-    create_date: new Date(),
-    update_date: new Date(),
-  } as Item
+    cover: makeCover(1, 400, 600, 'original-cover.jpg'),
+    blob_id: 'page.jpg',
+    blob: makeBlob('page.jpg'),
+  })
 }
 
 const v2 = {

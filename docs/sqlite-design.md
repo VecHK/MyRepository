@@ -1,6 +1,6 @@
-# SQLite 数据层设计备忘（v3）
+# SQLite 数据层设计（v3）
 
-> 状态：设计备忘，尚未实施；当前运行时仍使用 v2 的 JSON 文件存储与内存 `ItemPool`。
+> 状态：第一阶段已实现；runtime 与前端已切到 v3 SQLite，旧的 `ItemPool`/JSON 存储只留给旧测试。尚未实现 DB Worker 等后续项。
 >
 > 本文借用 [Laibrary](../../laibrary) 的数据建模与文件处理思路。v3 是全新的初始格式，不是 v2 的增量补丁。
 
@@ -10,7 +10,7 @@
 - **role / kind**：`role` 表示存储形态；`kind` 只用于 entity 的开放语义类型，例如漫画是 `role='entity', kind='manga'`，不是 `role='manga'`。
 - Node 要求提高到 `>=26.13.1`，与 Laibrary 对齐。
 - 使用 Node 内置的 `node:sqlite`，不引入 ORM；写一个很小的 repository / query 层。
-- `node:sqlite` 的查询 API 是同步的（`DatabaseSync`）。在线服务最终要用 dedicated DB Worker；**实施顺序是先完成 `.repo.tar` 的完整导入，再考虑并发 Worker**。导入是离线命令，可以先用 `DatabaseSync`。
+- `node:sqlite` 的查询 API 是同步的（`DatabaseSync`）。在线服务最终要用 dedicated DB Worker；**第一阶段已完成 `.repo.tar` 导入和 SQL-only 运行时，Worker 留到后续**。当前在线查询仍是在主线程同步调用 `DatabaseSync`。
 - 查询全部 SQL 化：filter、sort、keyset 分页全部编译成 SQL，不保留 JS 全表过滤 fallback。
 - v3 没有 v2 → v3 updater。v3 不读 v2 的 JSON/文件池；旧数据只通过已经做好的 `.repo.tar` 导出/导入进入 v3。
 - Zod 只用于输入/导入边界校验；通过后进入数据库的数据视为可信、确定性的规范化数据。
@@ -37,7 +37,7 @@ storage/
 - 现有的 v1 → v2 update 链保持原样，不为 v3 改版本链。
 - 后续若 v3 之后还要升级格式，再在那个基础上设计 updater。
 - `.repo.tar` 就是 v3 的数据来源（见 [repo-export.md](./repo-export.md)）：归档的 `structure.json` + `file_pool/` 由导入器转换成 v3 数据库和 blobs。一个归档只包含一个顶层祖先的 Item 树；多个顶层树需分别导出、导入。
-- 当前 v1 归档到完整导入之间还有缺口（没有 role/kind、Tag 只有名称），见 §8.4。
+- v2 归档的 role/kind、Tag source_id 等字段已实现；v1 归档会被明确拒绝。
 
 ## 3. 泛用 Item 模型：role / kind / attributes
 
@@ -49,7 +49,7 @@ storage/
   - `image`：图片 Item，必须有 image blob。
   - `file`：任意 MIME 的文件 Item，必须有 blob。
   - 后续可按需要引入 Laibrary 的 `page` / `text-block` / `text-heading-*` / `text-list` / `text-todo` / `itemlink` / `database` / `tag` 等 role；不要因为当前 MyRepository 主要是图片，就新增 image-specific role。
-  - v3 初期最终允许的 role 白名单随迁移映射确定；本备忘不把 Laibrary 的全部 role 无条件抄进来。
+  - 当前 v3.0 的 role 白名单是 `entity` / `image` / `file`；更多 Laibrary role 留给以后。
 - `kind` 是**开放语义类型**，只有 `entity` 才非空：
   - 例如 `manga`、`novel`、`saved-query` 等。
   - 服务端不理解具体 kind 的 UI 行为；客户端按 kind registry 决定外观/opener。
@@ -283,84 +283,86 @@ myrepository.db / blobs
 - 文件 I/O、sharp、blob 写入在事务之外异步处理；事务只包短的元数据读写。
 - 放弃 `sqlite3` npm (libuv) + Promise 路线：最终选原生 `node:sqlite`。sqlite3 的 libuv 池是共享的（默认 4 线程），慢查询可能拖累其他异步 I/O；且其同连接多语句默认 parallelize，需要自己维护事务/连接队列。Worker 方案的线程归属、事务顺序和内置依赖更可控。
 
-## 8. 完整数据迁移：导入 `.repo.tar`
+## 8. 第一阶段：数据迁移与导入（已实现）
 
-v3 是全新库，迁移 = 把旧 MyRepository 的 `.repo.tar` 导入 v3。**没有 `v2 → v3` updater，也没有直接读取旧 `item-pool` / `tag-pool` / `files` 的迁移器。** 旧数据的唯一入口是已经实现的“导出”归档。
+v3 是全新库。**没有 `v2 → v3` updater，v3 运行时也没有读取旧 `item-pool` / `tag-pool` / `files` 的代码。** 旧数据路径只有：
 
-### 8.1 归档内容
+```text
+storage_old (v2 JSON)
+  → 旧存储导出器（export-legacy-v2）
+  → 每棵顶层树一个 *.repo.tar（archive v2）
+  → v3 导入器（import_repo_archives）
+storage/ (v3 SQLite + blobs)
+```
 
-- `structure.json`：v1 文档，包含 `format` / `version` / `exported_at` / `root` / `items` / `tags`（字段见 [repo-export.md](./repo-export.md)）。
-- 每个 item 节点：`key`（归档内 key）、`source_id`（旧 ItemID，仅追溯）、`title`、`attributes`、`tags`（Tag 名字）、`children`（key 序）、`file`（`file_pool/...`）、`cover`、`cover_width`、`cover_height`、日期。
-- 顶层 `tags`：`{name, attributes}`。
-- `file_pool/`：该导出树引用到的文件，包括 `book_texture` 引用的文件；导出根是点击项的顶层祖先，所以一个归档是一整棵顶层树。
+- **旧存储导出 CLI**：
+  `npm run v3:export-legacy -- <legacy_storage> <out_dir> --filepool <legacy_files> [--root <ItemID>] [--json]`
+  - 默认给每个 `parent === null` 的顶层 Root 生成一个归档（当前 `storage_old` 为 71 个），`--root` 可只导出某个 Root 的树。
+  - 输出文件名 `<根标题>.repo.tar`（冲突时自动加编号）。
+  - 它只是“把旧格式导出成归档”，不会写 v3 DB；`storage_old` 保持不变。
+  - legacy 分类（只在导出端做，导入端不猜）：文件叶子 → `image`（图片扩展名）或 `file`；有子项的容器 → `entity/manga`；有 `attributes.listing` 的 → `entity/saved-query`；`attributes.steps`/`import_whiteboard` → `entity/import-option`；其他形状报错。
+  - 每个归档带全部 Tag（不止当前树用到的），Tag `source_id` 为旧 TagID，Item `source_id` 为旧 ItemID。
+- **v3 导入 CLI**（`npm run v3:import`）：
+  - 多归档一次性导入：`npm run v3:import -- a.repo.tar b.repo.tar ... --storage <storage>`。
+  - 也支持向已有 v3 storage 追加归档；目标不存在/空时新建。导入先在 sibling staging 完成，校验后原子切换；失败不改目标。`--json` 输出机器可读报告。
+  - 多个归档合并时：Item `source_id` 必须全局唯一；重复的 all-tags 在 id/name/name_key/attributes 完全相同时接受并跳过，冲突则拒绝；blob 按内容 hash 去重。
+  - 旧单归档用法保留：`npm run v3:import -- <archive> [storage_path]`。
+  - 归档 v1（旧导出器生成）会报 `unsupported_version`；必须用这个新版导出器重新生成 v2。
 
-### 8.2 从 `.repo.tar` 映射到 v3
+### 8.1 实际导入结果（验证）
 
-| structure.json | v3 |
-|---|---|
-| `root` + `children` 的 key | 为每个 item 生成新的整数 `items.id`；root `parent_id = NULL` |
-| item `key` | 仅用于本次导入的 key → 新 ItemID 映射，不写成 DB 主键 |
-| `source_id` | 仅作导入报告/追溯，不当 v3 主键，也不依赖它跨归档唯一 |
-| `title` | `items.title` |
-| `attributes` | JSON TEXT；其中 `book_texture` 等文件引用改写为 blob id（见下） |
-| `tags: string[]` | 按 `name_key` get-or-create `tags` 行 → `item_tags`，保持原顺序 position |
-| `children` | 子项 `parent_id = 当前新 id`，`order_index = 数组下标` |
-| `file: file_pool/...` | 对归档文件计算 SHA-256 → `blobs.id`，写 `items.blob_id` |
-| `cover` / `cover_width` / `cover_height` | 不写入 Item；封面是派生视图，见 §4.3 |
-| 日期字符串 | epoch ms INTEGER；`release_date` 可 NULL |
-| 顶层 `tags[].name/attributes` | `tags` 表：`name_key` + JSON attributes |
+对当前 `storage_old` 做真实导出并一次性导入临时 v3 storage（随后清理）：
 
-- 导入期只建立一次 `archive_path → blob_id` 的临时 Map（例如 `file_pool/12.jpg → 68be…`），用来填 `file` 和改写 attributes（`cover` 字段不使用）；**没有持久化的 legacy FileID 表**。旧 `FileID` 只是 v2 文件池的文件名，不再进入 v3 的 ID 体系。
-- `book_texture` 的 `sources`、`assets.faces`、`assets.thumbs` 等中的 `file_id` 按导出时放进 `file_pool` 的对应路径映射到 blob id；建议字段名一并改成 `blob_id`。它内部的 width/height 是 book_texture 自己的领域 JSON，可以保留。
-- 旧 image attributes 中的 `width` / `height` 是 blob 的固有元数据，导入时归入 `blobs.width/height`（也以实际图片元数据为准），不要继续当作通用 Item 字段；`orientation` 等展示属性可以留在 image attributes。
-- 归档里的 `cover` 文件是旧 300px 派生缓存，不是要导入的封面字段；可在完整字节迁移时留作未引用 blob，最终由 GC 处理。
-- 归档只含该导出树可达的文件；旧文件池里不在导出树内的孤儿文件没有进入归档，这是导出/导入路径的预期边界。多个顶层树通过多次导出/导入合并；相同内容的文件按 blob hash 去重，Tag 按 name 复用。
+- 71 个归档 → 484 Items（60 entity/manga + 8 saved-query + 2 import-option + 414 image；另有 1 个 image 顶层 root）、36 Tags、3071 条 item_tags、911 个去重 blobs（913 个文件、2 个内容重复）。
+- 与旧 JSON 对比：全部 ItemID、parent_id/order_index、Tag 与 attributes、item_tags 顺序、非 book_texture 的 attributes 均一致；`book_texture` 的文件引用已是 64 hex blob id。
+- FK / integrity check 干净；向已有 v3 storage 追加剩余归档的结果与一次性导入一致（blob create_date 时间除外）。
 
-### 8.3 导入流程
+### 8.2 ID 策略
 
-1. 打开 tar，读出 `structure.json` 和 `file_pool`；先用 Zod 校验文档格式和路径安全（见 §9）。
-2. 对 `file_pool` 的文件计算 SHA-256，写入 staging `blobs/`，建立 `archive_path → blob_id`。相同内容只存一次。
-3. 校验引用关系：root key 存在、item key 唯一、children 存在且不重复、无环、每个 item 最多一个父项、Tag 名字可解析、所有文件引用都在归档内。
-4. 为新 Item 分配 v3 ID；把 children 写成 `parent_id + order_index`；生成 `item_tags`；转换日期。
-5. 改写 attributes 内的文件引用为 blob id；不写 cover 列。
-6. 在 staging 的 `myrepository.db` 里单事务写入；校验 count、FK、`PRAGMA foreign_key_check` / `integrity_check`。
-7. 成功后写 `version.json = 3`，切换使用 v3 存储；失败清理 staging，不产生半成品。旧 v2 数据保持原样；它们不会由 v3 读取。
-8. 这是导入命令，不是 `update-storage` updater；现有 v1 → v2 的 update 流程不变。
+- 导入时 `items.id = archive.source_id`，`tags.id = tag.source_id`。
+- 原因：旧 `attributes.last_read_position` 存的是 page ItemID；`attributes.listing` / `attributes.steps` 字符串里嵌着数字 TagID。保留数字 ID 后这些**不需要做脆弱的 JSON 深改写**，浏览器 localStorage 里的 TagID 也仍然有效。
+- 多归档/追加时 source id 必须与已有记录不冲突；冲突时整个导入失败，不静默编号。
+- 后续新建 Item/Tag 使用 `max(id)+1`。
 
-### 8.4 导入前还要补的归档字段
+### 8.3 导入处理细节
 
-当前的 v1 `.repo.tar` 足够表达 Item 树、文件、attributes 和按名字的 Tag，但有两个和 v3 新设计相关的缺口：
+- 归档 v2：`structure.json` + `file_pool/`，字段见 [repo-export.md](./repo-export.md)。
+- `file_pool` 文件名不信任、不按路径落盘；内容经 SHA-256 重新判断地址，写到 `blobs/<hash[0:2]>/<hash[2:4]>/<hash>`。图片元数据由 sharp 读取（EXIF 归一），不信任旧 attributes.
+- `book_texture` 的 v1/v2 所有 file_id 取值都改成 blob id，但**字段名仍是 `file_id`**（共享 parser 和 UI 的领域结构保持简单）。
+- `children` 写成 `parent_id + order_index`；只接受单父、无共享子项、无环、全量可达。`cover` / cover_width/height 只作为归档派生信息校验，不写 Item 列。
+- 导入前 Zod strict parse；随后图校验（key、root、children、tag、file、book_texture 引用、role/kind 一致性）。Zod 不在读取/查询路径上运行。
 
-1. **role / kind 不在 structure.json 里。** v3 引入 role/kind 后，导入必须知道每个 Item 是 `entity`（以及 kind 是什么）、`image` 还是 `file`。`image` / `file` 可由 MIME 推断，但仅凭旧 `children` 无法可靠区分 manga 和其他 entity，saved-query 之类的无文件 Item 也需要明确归类。应在导出器中补写 `role` / `kind`，或为旧 v1 归档定一个显式映射表；不要靠猜测。
-2. **顶层 tags 没有旧 TagID。** 旧 `attributes.listing`（8 个）和 `attributes.steps`（2 个）字符串里嵌着数字 TagID，而 `structure.json` 顶层 tags 只有 name/attributes。按名字新建 Tag 后，这些数字不再指向同一个 Tag。若需要保留 saved-query 的过滤条件，需要在顶层 tag 定义中补 `source_id`（旧 TagID），由导入器映射回旧 TagID，或明确改写这些嵌套值；否则只能接受 saved-query 的 Tag 引用失效这一损失。
+## 9. Zod：输入边界（已实现）
 
-这两项（以及 role 白名单的最终枚举）是真正实现 v3 导入前要先定下的归档格式变更。
+- `zod` 已是直接依赖（v4），只用于外部输入边界：
+  - `repo_archive_structure_schema` / 归档导入的 strict schema 与关系校验；
+  - `/action` 的 ItemAddInput、ItemPatch、FilterGroup、Tag 等 payload 的 Zod 校验；
+  - `/blobs` 上传的校验。
+- 这些边界校验通过后，写入 SQLite 的数据视为可信；查询读回时不反复 parse / validate。
+- SQLite 的 CHECK / FK / trigger，导入后的 `PRAGMA foreign_key_check`、`PRAGMA integrity_check` 是 schema 不变量，不是“输入校验”的替代。
 
-## 9. Zod：只做输入校验
+## 10. 第一阶段现状 / 下一步
 
-Zod 只用于外部输入边界，而不是每次查询的运行时层：
+已实现并接入 runtime：
 
-- 新增 `zod` 为**直接依赖**（node_modules 里现有的 zod 只是其他包的传递依赖旧版本）。
-- `RepoArchiveSchema`：校验 `.repo.tar` 的 `structure.json`——`format` / `version` 字面量、`exported_at`、`root`、每个 item 的 key/title/attributes/tags/children/file/日期/cover、顶层 tags、路径格式。未知版本或未知字段直接报错，避免静默丢字段。
-- `superRefine` 或单独的函数做全图检查：所有 key 唯一、root 存在、children key 存在且不重复、无环、每个 item 只有一个父项、tag 名字可解析、file 路径在 `file_pool` 内存在、日期合法。
-- Zod 主要做单记录/文档结构；关系完整性、SQLite CHECK、FK、唯一索引和 `PRAGMA foreign_key_check` / `integrity_check` 是数据库级不变量，不能只靠 Zod。
-- **校验通过并规范化后入库的数据不再用 Zod 反复 parse**；查询读回时也不做 Zod 校验。DB 约束不是“不信 Zod”，而是 schema 的最后防线。
-- 不再需要读取 v2 `item-pool` 的 `V2ItemSchema` / `V2TagSchema`：v3 不解析旧存储文件，只解析 `.repo.tar` 的导入文档。
+- `src/server/v3/schema.ts`、`db.ts`、`storage.ts`、`blobs.ts`、`thumbnails.ts`：SQLite schema、pragmas、v3 storage、内容寻址 blob、384 缩略图懒生成（in-flight 去重）。
+- `src/server/v3/repository.ts`：ItemView 读取、CRUD、children 重排、tag CRUD/search、blob 上传、SQL listing/filter。
+- `src/server/v3/filter-sql.ts`：15 种 filter rule + 旧 group/rule 逻辑语义 + `bulk_transform_would_change` 的 SQL 编译（无 JS fallback）；旧 `ItemPool` 只作测试 oracle。
+- `src/server/v3/api.ts` + `api-blob-routes.ts`：新 v3 API（ItemAddInput/ItemPatch/ItemView）；`POST /blobs`、`GET /blobs/:id`；移除了 `imageDimession` / `generateThumb` / `listing` / `save`。
+- `src/server/main.ts` 走 v3 启动（只读 `HTTP_PORT` + `STORAGE_PATH`；不再需要 FILEPOOL_PATH）。`/storage` 首次启动会建空 v3 库。
+- 前端统一使用 `src/shared/item.ts` 的 `ItemView`：`role` / `kind` / `blob_id` / `parent_id` / `order_index`、派生的 `children` / `blob` / `cover`；不再有旧 `original` / cover 列。上传走 `/blobs`，封面由 view 派生，`has_multi_original` 已改 `has_children`。
+- 旧的 `src/server/core` / `src/server/api` / v2 init 代码仍留在仓库作为旧测试/oracle，不再由新 main 使用。
 
-## 10. 实施顺序与暂定事项
+下一步（不在第一阶段）：
 
-1. v3 初始 schema + `.repo.tar` 导入器 + `RepoArchiveSchema` +（必要的）归档 role/kind 与 Tag source_id 扩展；先完成完整导入和校验报告，不做 Worker 并发。
-2. 把 listing/filter/sort/keyset 全部编译为 SQL，用旧 `ItemPool` / `ItemFilterCond` 当测试 oracle，对齐后删除旧 JS 过滤路径。
-3. 运行时切换为 SQLite repository，再上 DB Worker 的异步接口；随后考虑 reader worker 池和 WAL 读并发。
-4. 迁移文件池到内容寻址 blob 与派生缩略图，清掉旧 FileID 链路（这项与导入器一起做）。
-5. 旧 v2 数据先导出 `.repo.tar` 再导入 v3；不走 updater，也不在 v3 中直读 v2 文件。
+- DB Worker 异步查询层、WAL reader worker 池。
+- v3 的 GC、备份/还原、schema 升级机制。
+- 继续把更多 Laibrary role/kind 能力（page/text-block/database/itemlink 等）按需引入。
+- 旧 v2-only CLI（update-storage/clean/backup/restore/migrate-book-texture）不再属于 v3 runtime。
 
-暂不决定：
+保留的取舍：
 
-- v3 初始 role 白名单的最终清单；归档中没有 role/kind 的老 Item 该怎么办，以及哪些旧 entity 是 `kind='manga'`、哪些保存查询 Item 是何种 kind。
-- Tag 从独立表合并为 `role='tag'` Item 时的 ID 重映射，以及嵌套 saved-query JSON / 浏览器状态的迁移。
-- 是否引入 Laibrary 的 page/text-block/database/itemlink/unity_name 等扩展能力，以及何时引入。
-- 哪些高频 attribute path 需要表达式索引，是否/何时引入通用扁平属性索引表。
-- 旧 `original: []` 的语义：JS 的 `has_multi_original` 为 true，但实际没有 children；归档导入时是否统一按“无子项”处理。
-- SQLite 多进程/多写者与当前单进程单写者假设的边界。
-- Worker 初始一个，后续只读 worker 池与 WAL 的并发策略。
+- `has_multi_original` → `has_children`，旧 `original: []` 统一按无子项处理。
+- 第一阶段不加 Worker，在线 SQLite 仍在主线程同步执行；API 合约已是 async/Promise。
+- 不引入 Tag-as-Item、unity_name、itemlink；这些属于后续。
+- 按名字的 Tag 搜索/排序仍用 JS 的 locale 语义（小数据集）而不是 SQL 的简单排序。

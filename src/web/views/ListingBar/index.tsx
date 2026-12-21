@@ -1,7 +1,7 @@
 import React, { ReactNode, RefObject, forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './index.scss'
-import type { ItemIndexedField } from 'server/core/ItemPool'
+import type { ItemIndexedField } from '../../../shared/filter'
 import useFilterOption from './useFilterOption'
 import { Signal } from 'vait'
 import {

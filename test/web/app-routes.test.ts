@@ -1,4 +1,4 @@
-import { itemID } from '../../src/server/core/Item'
+import { itemID } from '../../src/shared/item'
 import { tagID } from '../../src/server/core/Tag'
 import {
   buildBasePath,

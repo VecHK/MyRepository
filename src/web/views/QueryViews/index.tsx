@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 
-import type { ItemID } from 'server/core/Item'
+import type { ItemID } from '../../../shared/item'
 import type { FrameQuery } from '../RankQuery/query'
 import type { QueryView } from './query-view-data'
 import './index.scss'

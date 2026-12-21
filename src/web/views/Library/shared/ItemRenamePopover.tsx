@@ -7,7 +7,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../../shared/item'
 
 import type { MenuPoint } from '../types'
 import { useConfirmActionArm } from './confirm-action-arm'

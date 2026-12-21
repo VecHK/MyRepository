@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import { getBookShadowStyle } from '../Bookshelf/book-shadow'
 import ReadingStatus from '../Library/shared/ReadingStatus'
 import { useBookCover } from '../Library/shared/useBookCover'

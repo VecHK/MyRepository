@@ -1,4 +1,4 @@
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 
 export function orderGalleryChildItems(
   child_ids: readonly ItemID[],

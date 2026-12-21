@@ -1,6 +1,6 @@
 import { createContext, type ReactNode } from 'react'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 
 export type CoverFlowTagEditorRenderer = (active_item: Item) => ReactNode
 

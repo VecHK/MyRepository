@@ -1,4 +1,4 @@
-import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../server/core/ItemPool'
+import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../shared/filter'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { ListingOptionModal, OptionNode, optionNode } from '.'
 import AttributeObjectFilterEditor, {

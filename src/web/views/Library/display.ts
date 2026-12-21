@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import type { TagID } from 'server/core/Tag'
 import type { LibraryTagInfo } from './shared/useLibraryTagInfo'
 import {
@@ -18,7 +18,7 @@ export type ReadingState =
 export type LibraryViewId = string
 
 export function getChildrenCount(item: Item): number {
-  return Array.isArray(item.original) ? item.original.length : 0
+  return item.children.length
 }
 
 export function formatItemDate(date: Date | null): string {
@@ -60,7 +60,7 @@ export function getUnreadTagLabel(
 }
 
 export function getReadingState(item: Item): ReadingState {
-  const page_ids = Array.isArray(item.original) ? item.original : []
+  const page_ids = item.children
   if (page_ids.length === 0) {
     return { kind: 'new' }
   }

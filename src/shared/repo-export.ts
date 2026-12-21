@@ -1,12 +1,13 @@
 import type { Attributes } from '../server/core/Attributes'
-import type { ItemID } from '../server/core/Item'
+import type { ItemID, ItemRole } from './item'
 
 export const REPO_EXPORT_FORMAT = 'myrepository-repo'
-export const REPO_EXPORT_VERSION = 1
+export const REPO_EXPORT_VERSION = 2
 export const REPO_EXPORT_STRUCTURE_PATH = 'structure.json'
 export const REPO_EXPORT_FILE_POOL_DIR = 'file_pool'
 
 export type RepoExportTag = {
+  source_id: number
   name: string
   attributes: Attributes
 }
@@ -14,6 +15,8 @@ export type RepoExportTag = {
 export type RepoExportItem = {
   key: string
   source_id: ItemID
+  role: ItemRole
+  kind: string | null
   title: string
   attributes: Attributes
   tags: string[]

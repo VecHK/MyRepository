@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import useDisableScroll from 'web/hooks/useDisableScroll'
 import { getPageDirection } from 'web/utils/page-direction'
 import type { CoverClickEvent } from '../Library/types'

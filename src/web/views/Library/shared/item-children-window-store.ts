@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from 'server/core/Tag'
 
 export type ItemChildrenWindowRecord = {

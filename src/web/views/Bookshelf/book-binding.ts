@@ -1,4 +1,4 @@
-import type { Item } from 'server/core/Item'
+import type { Item } from '../../../shared/item'
 import type { TagID } from 'server/core/Tag'
 import { getPageDirection, type PageDirection } from 'web/utils/page-direction'
 import {
@@ -46,10 +46,10 @@ export function getBookCoverSize(item: Item): BookCoverSize {
       return { width: front.width, height: front.height }
     }
   }
-  if (item.cover_width > 0 && item.cover_height > 0) {
+  if (item.cover !== null && item.cover.width > 0 && item.cover.height > 0) {
     return {
-      width: item.cover_width,
-      height: item.cover_height,
+      width: item.cover.width,
+      height: item.cover.height,
     }
   }
   return { ...PLACEHOLDER_COVER_SIZE }
@@ -61,11 +61,11 @@ export function isBookLandscape(item: Item): boolean {
 }
 
 export function getBookPageCount(item: Item): number {
-  return Array.isArray(item.original) ? item.original.length : 0
+  return item.children.length
 }
 
 export function isBookBindingEligible(item: Item): boolean {
-  return Array.isArray(item.original) && item.original.length > 0
+  return item.children.length > 0
 }
 
 export function getBookBinding(item: Item): BookBinding {

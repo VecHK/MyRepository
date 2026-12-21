@@ -5,11 +5,9 @@ import { fileURLToPath } from 'url'
 import type { ServerResponse } from 'http'
 import type { ViteDevServer } from 'vite'
 
-import { Config } from './config'
-import { RepositoryInstance } from './init/repository'
-import programStart from './init/program-start'
-import { createApi } from './api'
-import { isApiLikePath } from './api/paths'
+import programStart, { type V3ServerConfig } from './v3/program-start'
+import { type V3Repository } from './v3/repository'
+import { createApi, isV3ApiLikePath } from './v3/api'
 import { createClientStatic } from './client-static'
 import diagnosis from './diagnosis'
 
@@ -24,7 +22,7 @@ serverStart().catch((err) => {
 async function serverStart() {
   const { repo, config } = await programStart()
 
-  diagnosis(repo, async () => {
+  await diagnosis(repo, async () => {
     console.log('server api creating')
     await createServerApi(config, repo)
     console.log('server api created')
@@ -42,7 +40,7 @@ function sendInternalError(res: ServerResponse, err: unknown) {
   res.end('Internal Server Error')
 }
 
-async function createServerApi(config: Config, repo: RepositoryInstance) {
+async function createServerApi(config: V3ServerConfig, repo: V3Repository) {
   const is_dev = process.env.NODE_ENV !== 'production'
 
   if (!is_dev && !fs.existsSync(path.join(client_dir, 'index.html'))) {
@@ -75,7 +73,7 @@ async function createServerApi(config: Config, repo: RepositoryInstance) {
     try {
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
 
-      if (isApiLikePath(pathname)) {
+      if (isV3ApiLikePath(pathname)) {
         void Promise.resolve(api_listener(req, res)).catch(err => {
           sendInternalError(res, err)
         })
@@ -128,6 +126,7 @@ async function createServerApi(config: Config, repo: RepositoryInstance) {
       vite = undefined
     }
     await new Promise<void>((resolve) => http_server.close(() => resolve()))
+    repo.close()
   }
 
   process.once('SIGINT', () => {

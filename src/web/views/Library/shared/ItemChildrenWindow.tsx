@@ -10,9 +10,9 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import { parseRawItems } from 'server/core/Item'
-import type { Item, ItemID, Item_raw } from 'server/core/Item'
-import { fileId2Url, requestAction } from 'web/api/action'
+import { parseRawItems } from '../../../../shared/item'
+import type { Item, ItemID, Item_raw } from '../../../../shared/item'
+import { blobUrl, requestAction } from 'web/api/action'
 
 import { getChildrenCount } from '../display'
 import { GridBook } from '../views/GridView'
@@ -63,7 +63,6 @@ const PARENT_ITEM_ACTIONS: LibraryItemActions = {
   onRename: () => {},
   onSetupBookTexture: () => {},
   onMarkReaded: () => {},
-  onRebuildThumb: () => {},
   onViewRawData: () => {},
   onDelete: () => {},
   onDownloadTar: () => {},
@@ -77,7 +76,7 @@ async function load_parent_tree(parent_id: ItemID): Promise<LoadedParentTree> {
   const parent_item: Item = await requestAction('getItem', {
     item_id: parent_id,
   })
-  const child_ids = Array.isArray(parent_item.original) ? parent_item.original : []
+  const child_ids = parent_item.children
   if (child_ids.length === 0) {
     return { parent_item, children: [] }
   }
@@ -125,7 +124,7 @@ async function would_create_child_cycle(
   parent_item: Item,
   candidate_id: ItemID,
 ): Promise<boolean> {
-  let current_id = parent_item.parent
+  let current_id = parent_item.parent_id
   const seen = new Set<ItemID>()
   while (current_id !== null && !seen.has(current_id)) {
     if (current_id === candidate_id) {
@@ -133,7 +132,7 @@ async function would_create_child_cycle(
     }
     seen.add(current_id)
     const current: Item = await requestAction('getItem', { item_id: current_id })
-    current_id = current.parent
+    current_id = current.parent_id
   }
   return false
 }
@@ -280,7 +279,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = Array.isArray(parent.original) ? parent.original : []
+      const original = parent.children
       if (child_id === parent.id) {
         setNotice({ kind: 'error', text: '不能把 Item 添加到它自己里' })
         return
@@ -288,7 +287,7 @@ export default function ItemChildrenWindow({
       const dragged_item: Item = await requestAction('getItem', {
         item_id: child_id,
       })
-      if (dragged_item.parent !== null) {
+      if (dragged_item.parent_id !== null) {
         setNotice({ kind: 'error', text: '不能接收此Item，因为它有父项' })
         return
       }
@@ -303,9 +302,7 @@ export default function ItemChildrenWindow({
       const latest_parent: Item = await requestAction('getItem', {
         item_id: parent.id,
       })
-      const latest_original = Array.isArray(latest_parent.original)
-        ? latest_parent.original
-        : []
+      const latest_original = latest_parent.children
       if (latest_original.includes(child_id)) {
         setNotice({ kind: 'error', text: '这个 Item 已经在子Item里了' })
         return
@@ -313,7 +310,7 @@ export default function ItemChildrenWindow({
       await requestAction('updateItem', {
         id: parent.id,
         data: {
-          original: insert_child_at_anchor(latest_original, child_id, anchor_id),
+          children: insert_child_at_anchor(latest_original, child_id, anchor_id),
         },
       })
       const loaded = await load_parent_tree(parent.id)
@@ -340,7 +337,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = Array.isArray(parent.original) ? parent.original : []
+      const original = parent.children
       if (!original.includes(child_id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return
@@ -351,7 +348,7 @@ export default function ItemChildrenWindow({
       }
       await requestAction('updateItem', {
         id: parent.id,
-        data: { original: next_original },
+        data: { children: next_original },
       })
       const loaded = await load_parent_tree(parent.id)
       apply_loaded_tree(loaded)
@@ -377,14 +374,14 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = Array.isArray(parent.original) ? parent.original : []
+      const original = parent.children
       if (!original.includes(child.id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return
       }
       await requestAction('updateItem', {
         id: parent.id,
-        data: { original: original.filter(id => id !== child.id) },
+        data: { children: original.filter(id => id !== child.id) },
       })
       const loaded = await load_parent_tree(parent.id)
       apply_loaded_tree(loaded)
@@ -418,14 +415,14 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = Array.isArray(parent.original) ? parent.original : []
+      const original = parent.children
       if (!original.includes(child.id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return
       }
       await requestAction('updateItem', {
         id: parent.id,
-        data: { original: original.filter(id => id !== child.id) },
+        data: { children: original.filter(id => id !== child.id) },
       })
       try {
         const result = await requestAction('deleteItemRecursive', child.id)
@@ -759,7 +756,7 @@ export default function ItemChildrenWindow({
                             ? (
                               <img
                                 className="item-children-cover"
-                                src={fileId2Url(child.cover)}
+                                src={blobUrl(child.cover.blob_id)}
                                 alt=""
                                 loading="lazy"
                                 decoding="async"

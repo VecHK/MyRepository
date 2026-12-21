@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 
-import { parseRawItems } from 'server/core/Item'
-import type { Item, Item_raw } from 'server/core/Item'
-import { fileId2Url, requestAction } from 'web/api/action'
+import { parseRawItems } from '../../../../shared/item'
+import type { Item, Item_raw } from '../../../../shared/item'
+import { blobUrl, requestAction } from 'web/api/action'
 import { getPageDirection } from 'web/utils/page-direction'
 
 import Spinner from '../../../components/Spinner'
@@ -38,7 +38,7 @@ function CommonCoverContent({
       <img
         className={`library-${layout}-cover-image cover-shower-common-image`}
         alt={item.title}
-        src={fileId2Url(item.cover)}
+        src={blobUrl(item.cover.blob_id)}
       />
     )
   }
@@ -106,7 +106,7 @@ function PictureCoverContent({
       <img
         className="cover-shower-picture-image"
         alt={item.title}
-        src={fileId2Url(item.cover)}
+        src={blobUrl(item.cover.blob_id)}
       />
       {layout === 'grid' && (
         <div className="cover-shower-picture-caption">{item.title}</div>
@@ -124,15 +124,11 @@ function PictureCoverFlowContent({ item }: { item: Item }) {
     setFailedCover(false)
   }, [item.id])
 
-  const original = (
-    !Array.isArray(item.original) && item.original !== null
-      ? item.original
-      : null
-  )
+  const original = item.blob_id
   const use_original = original !== null && !failed_original
   const source_file = use_original
     ? original
-    : (!failed_cover ? item.cover : null)
+    : (!failed_cover && item.cover !== null ? item.cover.blob_id : null)
 
   if (source_file === null) {
     return <CommonCoverContent item={item} layout="coverflow" />
@@ -143,14 +139,14 @@ function PictureCoverFlowContent({ item }: { item: Item }) {
       {use_original && item.cover !== null && (
         <img
           className="coverflow-picture-backdrop"
-          src={fileId2Url(item.cover)}
+          src={blobUrl(item.cover.blob_id)}
           alt=""
           aria-hidden="true"
         />
       )}
       <img
         className="coverflow-picture-image"
-        src={fileId2Url(source_file)}
+        src={blobUrl(source_file)}
         alt={item.title}
         onError={() => {
           if (use_original) {
@@ -229,7 +225,7 @@ function GalleryCoverFlowContent({ item }: { item: Item }) {
             <img
               key={child.id}
               className="coverflow-gallery-thumb"
-              src={fileId2Url(child.cover)}
+              src={blobUrl(child.cover.blob_id)}
               alt={child.title}
             />
           )
@@ -251,7 +247,7 @@ const CoverShower = forwardRef<CoverShowerHandle, CoverShowerProps>(
           return front.url
         }
       }
-      return item.cover === null ? '' : fileId2Url(item.cover)
+      return item.cover === null ? '' : blobUrl(item.cover.blob_id)
     }, [item, kind])
 
     useImperativeHandle(ref, () => ({

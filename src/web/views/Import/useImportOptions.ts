@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { parseRawItem, parseRawItems } from 'server/core/Item'
-import type { Item, Item_raw } from 'server/core/Item'
+import { parseRawItem, parseRawItems } from '../../../shared/item'
+import type { Item, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
 
 import { type BulkTagStep } from '../../../shared/bulk-transform-steps'
@@ -101,14 +101,11 @@ export function useImportOptions() {
       IMPORT_OPTIONS_TAG_NAME,
     )
     const raw_item = await requestAction('addItem', {
+      role: 'entity',
+      kind: 'import-option',
       title: name,
       tags: [tag.id],
       attributes: serializeImportOptionAttributes(steps, position),
-      cover: null,
-      original: null,
-      cover_width: 0,
-      cover_height: 0,
-      parent: null,
       release_date: null,
     })
     const option = parseImportUploadOption(parseRawItem(raw_item as any as Item_raw))

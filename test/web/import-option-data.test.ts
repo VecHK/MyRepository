@@ -1,5 +1,4 @@
-import type { Item } from '../../src/server/core/Item'
-import { itemID } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
 import { tagID, type Tag } from '../../src/server/core/Tag'
 import {
   getImportOptionTagIds,
@@ -9,6 +8,7 @@ import {
   type ImportUploadOption,
 } from '../../src/web/views/Import/import-option-data'
 import type { ImportWhiteboardPosition } from '../../src/web/views/Import/import-whiteboard-data'
+import { makeItemView } from './item-view-fixtures'
 
 const manga_tag: Tag = {
   id: tagID(11),
@@ -25,20 +25,14 @@ function option_item(
   steps: ImportUploadOption['steps'],
   position: ImportWhiteboardPosition | null = null,
 ): Item {
-  return {
+  return makeItemView({
     id: itemID(91),
     title: '上传为漫画',
     tags: [tagID(90)],
     attributes: serializeImportOptionAttributes(steps, position),
-    cover: null,
-    cover_width: 0,
-    cover_height: 0,
-    original: null,
-    parent: null,
-    release_date: null,
     create_date: new Date('2026-01-01T00:00:00Z'),
     update_date: new Date('2026-01-01T00:00:00Z'),
-  }
+  })
 }
 
 test('import option steps survive repository attribute serialization', () => {

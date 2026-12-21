@@ -1,5 +1,5 @@
 import type { TagID } from 'server/core/Tag'
-import type { FilterGroup, FilterRule } from 'server/core/ItemPool'
+import type { FilterGroup, FilterRule } from '../../../shared/filter'
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'
 
@@ -79,11 +79,11 @@ export function buildRankedMangaFilters(
       invert: false,
       name: '__tagname_contains',
     }, {
-      // Rank 漫画查询只关心完整的漫画父项，让查询走 has_multi_original 缓存
+      // Rank 漫画查询只关心完整的漫画父项，让查询走 has_children 缓存
       input: null,
       logic: 'and',
       invert: false,
-      name: 'has_multi_original',
+      name: 'has_children',
     }],
   }, {
     invert: false,

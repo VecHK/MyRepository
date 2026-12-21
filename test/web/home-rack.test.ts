@@ -1,29 +1,24 @@
-import type { Item } from '../../src/server/core/Item'
+import { itemID, type Item } from '../../src/shared/item'
 import {
   getHomeRackBookGap,
   getHomeRackBookWidth,
   layoutHomeRackRows,
 } from '../../src/web/views/Home/home-rack'
 import type { HomeRackBookPlacement } from '../../src/web/views/Home/home-rack'
+import { makeCover, makeItemView } from './item-view-fixtures'
 
 function makeItems(count: number): Item[] {
-  return Array.from({ length: count }, (_, index) => ({
-    id: index + 1,
+  return Array.from({ length: count }, (_, index) => makeItemView({
+    id: itemID(index + 1),
     cover: null,
-    cover_width: 0,
-    cover_height: 0,
-    attributes: {},
-  } as Item))
+  }))
 }
 
 function makeSizedItem(id: number, width: number, height: number): Item {
-  return {
-    id,
-    cover: `${id}.avif`,
-    cover_width: width,
-    cover_height: height,
-    attributes: {},
-  } as Item
+  return makeItemView({
+    id: itemID(id),
+    cover: makeCover(id, width, height),
+  })
 }
 
 function rowWidth(placements: HomeRackBookPlacement[]): number {

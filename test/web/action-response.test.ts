@@ -1,18 +1,18 @@
 import {
   itemID,
+  tagID,
   type Item,
   type Item_raw,
-} from '../../src/server/core/Item'
-import { tagID } from '../../src/server/core/Tag'
+} from '../../src/shared/item'
 import {
   parseActionResponse,
   type Serialized,
 } from '../../src/web/api/action-response'
-import { initPlainRawItem } from '../server/common'
+import { makeRawItemView } from './item-view-fixtures'
 
 function raw_item(overrides: Partial<Item_raw> = {}): Item_raw {
   return {
-    ...initPlainRawItem(1),
+    ...makeRawItemView({ id: itemID(1) }),
     ...overrides,
   }
 }
@@ -30,6 +30,9 @@ test('request boundary revives Item date strings into Date objects', () => {
   expect(item.release_date).toBeInstanceOf(Date)
   expect(item.create_date.toISOString()).toBe('2026-12-10T01:00:00.000Z')
   expect(item.release_date?.toISOString()).toBe('2026-12-12T03:00:00.000Z')
+  expect(item.children).toEqual([])
+  expect(item.cover).toBeNull()
+  expect(item.blob).toBeNull()
 })
 
 test('items nested in a response wrapper are revived as well', () => {
@@ -49,17 +52,20 @@ test('a date-like value inside user attributes is not treated as an Item date', 
       create_date: 'plain attribute',
       fake_item: {
         id: 1,
+        role: 'entity',
+        kind: 'manga',
         title: 'just user data',
         create_date: '2026-01-01T00:00:00.000Z',
         update_date: '2026-01-01T00:00:00.000Z',
         release_date: null,
         tags: [],
         attributes: {},
-        original: null,
+        children: [],
+        parent_id: null,
+        order_index: null,
+        blob_id: null,
         cover: null,
-        cover_width: 0,
-        cover_height: 0,
-        parent: null,
+        blob: null,
       },
     },
   })

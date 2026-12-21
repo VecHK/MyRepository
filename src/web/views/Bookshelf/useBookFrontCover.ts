@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 
-import type { Item } from 'server/core/Item'
-import { fileId2Url } from 'web/api/action'
+import type { Item } from '../../../shared/item'
+import { blobUrl } from 'web/api/action'
 import { getPageDirection, type PageDirection } from 'web/utils/page-direction'
 import {
   getBookFrontThumb,
@@ -23,7 +23,7 @@ export function getInitialBookFrontCoverState(
     return { url: null, pending: false }
   }
   return {
-    url: fileId2Url(getBookFrontThumb(config, direction).file_id),
+    url: blobUrl(getBookFrontThumb(config, direction).file_id),
     pending: false,
   }
 }

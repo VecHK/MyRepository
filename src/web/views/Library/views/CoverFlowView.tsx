@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
 
-import type { Item, ItemID } from 'server/core/Item'
+import type { Item, ItemID } from '../../../../shared/item'
 
 import { getBookTexture } from '../../Bookshelf/book-texture'
 import { resolveCoverShower } from '../cover-shower/selection'
@@ -225,9 +225,7 @@ export default function CoverFlowView({
     return <></>
   }
 
-  const has_children = (
-    Array.isArray(active_item.original) && active_item.original.length > 0
-  )
+  const has_children = active_item.children.length > 0
   const download_label = get_download_label(active_item)
   const has_related_tags = hasRelatedTag(
     active_item.tags,
@@ -386,7 +384,6 @@ export default function CoverFlowView({
             on_rename={point => actions.onRename(active_item, point)}
             on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
             on_mark_readed={() => actions.onMarkReaded(active_item)}
-            on_rebuild_thumb={() => actions.onRebuildThumb(active_item)}
             on_view_raw_data={() => actions.onViewRawData(active_item)}
             on_delete={(point, message) => actions.onDelete(active_item, point, message)}
           />
