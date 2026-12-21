@@ -191,7 +191,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
 
   const savePageDirection = useCallback(async (next: PageDirection): Promise<boolean> => {
     const item = manga_item_ref.current
-    if (item === null || direction_saving_ref.current) {
+    if (item === null || item.role === 'tag' || direction_saving_ref.current) {
       return false
     }
 

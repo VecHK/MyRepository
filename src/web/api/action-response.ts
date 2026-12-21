@@ -25,7 +25,7 @@ function is_raw_item(value: unknown): value is Item_raw {
     && typeof value.create_date === 'string'
     && typeof value.update_date === 'string'
     && (value.release_date === null || typeof value.release_date === 'string')
-    && Array.isArray(value.tags)
+    && (value.role === 'tag' ? !('tags' in value) : Array.isArray(value.tags))
     && is_record(value.attributes)
     && Array.isArray(value.children)
     && 'parent_id' in value

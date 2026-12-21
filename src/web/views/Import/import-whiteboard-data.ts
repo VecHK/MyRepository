@@ -1,3 +1,4 @@
+import type { Attributes } from '../../../shared/attributes'
 import type { Item } from '../../../shared/item'
 
 export const IMPORTED_IN_WHITEBOARD_TAG_NAME = 'sys/imported_in_whiteboard'
@@ -31,10 +32,10 @@ export function parseImportWhiteboardPosition(
   return { x, y }
 }
 
-export function withImportWhiteboardPosition(
-  attributes: Item['attributes'],
+export function withImportWhiteboardPosition<T extends Attributes>(
+  attributes: T,
   position: ImportWhiteboardPosition,
-): Item['attributes'] {
+): T {
   return {
     ...attributes,
     [IMPORT_WHITEBOARD_ATTRIBUTE]: {
@@ -44,9 +45,9 @@ export function withImportWhiteboardPosition(
   }
 }
 
-export function withoutImportWhiteboardPosition(
-  attributes: Item['attributes'],
-): Item['attributes'] {
+export function withoutImportWhiteboardPosition<T extends Attributes>(
+  attributes: T,
+): T {
   const next = { ...attributes }
   delete next[IMPORT_WHITEBOARD_ATTRIBUTE]
   return next

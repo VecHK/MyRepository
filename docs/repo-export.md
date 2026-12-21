@@ -82,14 +82,14 @@ UTF-8 JSON，v2 示例：
 
 - `key`：归档内唯一 key；`root` 和 `children` 引用它，不是 v3 数据库主键。
 - `source_id`：旧 ItemID。v3 **导入时装回相同数字 ID**（`items.id = source_id`），用于保留 `attributes.last_read_position` 等内嵌 ItemID；冲突时导入报错。
-- `role`：`entity | image | file`。
+- `role`：归档 items 仍只有 `entity | image | file`；Tag 不放在 items 数组里，而由顶层 `tags` 段表示并在导入后成为 role=tag Item。
 - `kind`：只有 `role='entity'` 非空，其余为 `null`；开放的小写 slug（如 `manga`、`saved-query`、`import-option`）。
 - `title`、`attributes`、日期为 v3 Item 的通用数据；日期是 ISO 字符串。
-- `tags`：Tag **名称**数组（按 Item 的 `item_tags.position` 顺序）。顶层 `tags` 保存**全部 Tag**（不仅是本树直接挂的 Tag），每项 `{source_id, name, attributes}`。v3 导入时 `tags.id = source_id`，这样 `attributes.listing`、`attributes.steps` 中嵌的旧 TagID 和浏览器本地引用仍然有效。
+- `tags`：Tag **名称**数组（按 Item 的 `item_tags.position` 顺序）。顶层 `tags` 保存**全部 Tag**（不仅是本树直接挂的 Tag），每项 `{source_id, name, attributes}`。v3 导入时 tag 变成 `role='tag'` 的 Item：source_id 若没被任何 Item id 占用就沿用，否则分配最大 Item id 之后的新 id；`attributes.listing`、`attributes.steps` 中嵌入的 TagID 随映射一起重写。Tag attributes 不含 `reference_count`，导入后按引用关系重算。
 - `children`：按 v3 `order_index` 顺序排列的归档 key。只允许一棵单父树；共享子项和环会被拒绝。
 - `file`：`role='image' | 'file'` 时为 `file_pool/<blob_id>`；`role='entity'` 时为 `null`。
 - `cover`、`cover_width`、`cover_height`：导出时由“可按顺序找到的第一张图片的 384 缩略图”派生的视图字段。它们**不写入 v3 Item**；导入器可以校验该路径存在，但不会创建 cover 列。`cover_width/height` 是 384 缩略图的像素尺寸。
-- `attributes`：v3 Item 的 attributes JSON。`book_texture` 内保留 `file_id` / `*_file_id` / `source_file_ids` 等字段名，但值已经是 v3 blob id；`book_texture` 自己内部的 width/height 仍保留。
+- `attributes`：v3 Item 的 attributes JSON。`book_texture` 内保留 `file_id` / `*_file_id` / `source_file_ids` 等字段名，但值已经是 v3 blob id；`book_texture` 自己内部的 width/height 仍保留。Tag Item 的 `reference_count` 不写进归档。
 
 ## file_pool 与 blob id
 

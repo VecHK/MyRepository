@@ -1,3 +1,4 @@
+import { item_tag_ids } from '../../../../shared/item'
 import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from '../../../../shared/tag'
 import {
@@ -158,13 +159,19 @@ export function build_repo_export_structure({
   // browser-local listing preferences embed them).
   const export_tags: RepoExportTag[] = [...tags]
     .sort((left, right) => left.id - right.id)
-    .map(tag => ({
-      source_id: tag.id,
-      name: tag.name,
-      attributes: tag.attributes,
-    }))
+    .map(tag => {
+      const { reference_count: _reference_count, ...user_attributes } = tag.attributes
+      return {
+        source_id: tag.id,
+        name: tag.title,
+        attributes: user_attributes,
+      }
+    })
 
   const export_items: RepoExportItem[] = items.map(item => {
+    if (item.role === 'tag') {
+      throw new Error(`Tag Item(id=${item.id}) 不能出现在内容导出树中`)
+    }
     const key = keys.get(item.id)
     if (key === undefined) {
       throw new Error(`找不到 Item(id=${item.id}) 的归档 key`)
@@ -183,12 +190,12 @@ export function build_repo_export_structure({
       kind: item.kind,
       title: item.title,
       attributes: item.attributes,
-      tags: item.tags.map(tag_id => {
+      tags: item_tag_ids(item).map(tag_id => {
         const tag = tags_by_id.get(tag_id)
         if (tag === undefined) {
           throw new Error(`找不到 Tag(id=${tag_id})`)
         }
-        return tag.name
+        return tag.title
       }),
       children,
       file: item.blob_id === null

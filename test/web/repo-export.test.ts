@@ -8,7 +8,7 @@ import {
   type ItemRole,
   type TagID,
 } from '../../src/shared/item'
-import type { Tag } from '../../src/server/legacy/core/Tag'
+import type { Tag } from '../../src/shared/tag'
 import {
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_VERSION,
@@ -70,19 +70,19 @@ function make_item({
 
 const tag_a: Tag = {
   id: tagID(7),
-  name: 'type/manga',
-  attributes: { color: 'red' },
-}
+  title: 'type/manga',
+  attributes: { color: 'red', reference_count: 1 },
+} as Tag
 const tag_b: Tag = {
   id: tagID(9),
-  name: 'content/a',
+  title: 'content/a',
   attributes: {},
-}
+} as Tag
 const tag_unused: Tag = {
   id: tagID(11),
-  name: 'unused',
+  title: 'unused',
   attributes: {},
-}
+} as Tag
 
 function make_tree(): Item[] {
   return [

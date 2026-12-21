@@ -1,4 +1,4 @@
-import type { Item } from '../../../shared/item'
+import type { ContentItemView, Item } from '../../../shared/item'
 
 import { SelectedItemsTagEditor } from '../sidebar'
 
@@ -8,7 +8,7 @@ export default function BulkTransformTagSidebar({
   blocked = false,
 }: {
   selected_items: Item[]
-  on_items_update: (items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>
+  on_items_update: (items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>
   blocked?: boolean
 }) {
   return (

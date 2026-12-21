@@ -1,6 +1,8 @@
+import type { ContentItemView } from '../../../shared/item'
 import { useEffect, useState } from 'react'
 
 import { parseRawItem, parseRawItems } from '../../../shared/item'
+import { item_tag_ids, with_item_tags } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import type { Tag, TagID } from '../../../shared/tag'
@@ -56,7 +58,7 @@ export default function RelatedItemsView({
   on_open_gallery_items: (item: Item) => void
   on_selected_items_change: (items: Item[]) => void
   update_selected_items_tags_ref: {
-    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
+    current: ((items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>) | null
   }
 }) {
   const tag_info = useLibraryTagInfo()
@@ -106,7 +108,7 @@ export default function RelatedItemsView({
         }
         setSourceItem(source)
         const tag_ids = getItemRelatedTagIds(
-          source.tags,
+          item_tag_ids(source),
           available_related_tag_ids,
         )
         setRelatedTagIds(tag_ids)
@@ -195,9 +197,9 @@ export default function RelatedItemsView({
   }
 
   async function toggle_item_tag(item: Item, tag: Tag) {
-    const next_tags = item.tags.includes(tag.id)
-      ? item.tags.filter(tag_id => tag_id !== tag.id)
-      : [...new Set([...item.tags, tag.id])]
+    const next_tags = item_tag_ids(item).includes(tag.id)
+      ? item_tag_ids(item).filter(tag_id => tag_id !== tag.id)
+      : [...new Set([...item_tag_ids(item), tag.id])]
     await on_toggle_item_tag(item, tag)
     if (item.id === source_item_id) {
       if (tag_info?.related_tag_ids.has(tag.id)) {
@@ -206,7 +208,7 @@ export default function RelatedItemsView({
       }
       setSourceItem(current => (
         current !== null && current.id === item.id
-          ? { ...current, tags: next_tags }
+          ? with_item_tags(current, next_tags)
           : current
       ))
       return
@@ -218,18 +220,18 @@ export default function RelatedItemsView({
       if (!next_tags.some(tag_id => related_tag_ids.includes(tag_id))) {
         return []
       }
-      return [{ ...current, tags: next_tags }]
+      return [with_item_tags(current, next_tags)]
     }))
   }
 
   async function update_selected_items_tags(
-    new_items: Pick<Item, 'id' | 'tags'>[],
+    new_items: Pick<ContentItemView, 'id' | 'tags'>[],
   ): Promise<boolean> {
     try {
       for (const item of new_items) {
         await requestAction('updateItem', {
           id: item.id,
-          data: { tags: [...new Set(item.tags)] },
+          data: { tags: [...new Set(item_tag_ids(item))] },
         })
       }
     } catch (error) {
@@ -240,7 +242,7 @@ export default function RelatedItemsView({
 
     const next_tags_by_id = new Map(new_items.map(item => [
       item.id,
-      [...new Set(item.tags)],
+      [...new Set(item_tag_ids(item))],
     ]))
     if (source_item !== null) {
       const next_tags = next_tags_by_id.get(source_item.id)
@@ -253,7 +255,7 @@ export default function RelatedItemsView({
           next_related_tag_ids.length === related_tag_ids.length &&
           next_related_tag_ids.every(tag_id => related_tag_ids.includes(tag_id))
         )
-        setSourceItem({ ...source_item, tags: next_tags })
+        setSourceItem(with_item_tags(source_item, next_tags))
         if (!same_related_tags) {
           reload()
           return true
@@ -269,7 +271,7 @@ export default function RelatedItemsView({
       if (!next_tags.some(tag_id => related_tag_ids.includes(tag_id))) {
         return []
       }
-      return [{ ...item, tags: next_tags }]
+      return [with_item_tags(item, next_tags)]
     }))
     return true
   }

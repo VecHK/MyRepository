@@ -279,7 +279,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = parent.children
+      const original: ItemID[] = parent.children
       if (child_id === parent.id) {
         setNotice({ kind: 'error', text: '不能把 Item 添加到它自己里' })
         return
@@ -302,7 +302,7 @@ export default function ItemChildrenWindow({
       const latest_parent: Item = await requestAction('getItem', {
         item_id: parent.id,
       })
-      const latest_original = latest_parent.children
+      const latest_original: ItemID[] = latest_parent.children
       if (latest_original.includes(child_id)) {
         setNotice({ kind: 'error', text: '这个 Item 已经在子Item里了' })
         return
@@ -337,7 +337,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = parent.children
+      const original: ItemID[] = parent.children
       if (!original.includes(child_id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return
@@ -374,7 +374,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = parent.children
+      const original: ItemID[] = parent.children
       if (!original.includes(child.id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return
@@ -415,7 +415,7 @@ export default function ItemChildrenWindow({
       const parent: Item = await requestAction('getItem', {
         item_id: window_record.item_id,
       })
-      const original = parent.children
+      const original: ItemID[] = parent.children
       if (!original.includes(child.id)) {
         setNotice({ kind: 'error', text: '这个子Item已不在列表中' })
         return

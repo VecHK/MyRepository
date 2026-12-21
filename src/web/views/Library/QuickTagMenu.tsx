@@ -51,7 +51,7 @@ export default function QuickTagMenu({
                 type="button"
                 role="menuitemcheckbox"
                 aria-checked={applied}
-                aria-label={tag.name}
+                aria-label={tag.title}
                 aria-disabled={pending_tag_id !== null}
                 className={[
                   'library-quick-tag-dot',
@@ -79,7 +79,7 @@ export default function QuickTagMenu({
         }
       </div>
       <div className="library-quick-tag-hint" aria-live="polite">
-        <span>{hovered_tag?.name ?? '点击圆形快速设定标签'}</span>
+        <span>{hovered_tag?.title ?? '点击圆形快速设定标签'}</span>
       </div>
     </div>
   )

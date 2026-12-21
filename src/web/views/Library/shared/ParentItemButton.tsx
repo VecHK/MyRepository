@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { item_tag_ids } from '../../../../shared/item'
 import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from '../../../../shared/tag'
 import { requestAction } from 'web/api/action'
@@ -95,7 +96,7 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
       try {
         const parent = await requestAction('getItem', { item_id: parent_id })
         const tags = await Promise.all(
-          parent.tags.map(tag_id => requestAction('getTag', { tag_id })),
+          item_tag_ids(parent).map(tag_id => requestAction('getTag', { tag_id })),
         )
         if (!cancelled) {
           setParentInfo({ item: parent, tags })
@@ -281,7 +282,7 @@ export default function ParentItemButton({ parent_id }: { parent_id: ItemID }) {
                         >
                           <span className="sidebar-tag-sticker-copy">
                             <TagStickerIcon className="sidebar-tag-sticker-icon" />
-                            <span className="sidebar-tag-sticker-label">{tag.name}</span>
+                            <span className="sidebar-tag-sticker-label">{tag.title}</span>
                           </span>
                         </span>
                       ))}

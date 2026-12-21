@@ -1,12 +1,13 @@
 import type { Attributes } from './attributes'
 
 export type ItemID = number & { __TYPE__: 'ItemID' }
-export type TagID = number & { __TYPE__: 'TagID' }
+export type TagID = ItemID
 
 export const itemID = (id: number) => id as ItemID
 export const tagID = (id: number) => id as TagID
 
-export type ItemRole = 'entity' | 'image' | 'file'
+export type ItemRole = 'entity' | 'image' | 'file' | 'tag'
+export type ContentItemRole = Exclude<ItemRole, 'tag'>
 
 export type BlobMeta = {
   id: string
@@ -26,14 +27,14 @@ export type ItemCover = {
 /**
  * The v3 read model. `children`, `blob` and `cover` are derived read views;
  * the database truth is items + item_tags + blobs + item_thumbnails.
+ *
+ * A Tag is an Item with role='tag'. It deliberately has no `tags` field:
+ * tag Items cannot themselves be tagged (also enforced by DB triggers).
  */
-export type Item = {
+export type ItemBase = {
   id: ItemID
-  role: ItemRole
-  kind: string | null
   title: string
   attributes: Attributes
-  tags: TagID[]
   parent_id: ItemID | null
   order_index: number | null
   blob_id: string | null
@@ -45,12 +46,41 @@ export type Item = {
   cover: ItemCover | null
 }
 
+export type ContentItemView = ItemBase & {
+  role: ContentItemRole
+  kind: string | null
+  tags: TagID[]
+}
+
+export type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | 'blob_id' | 'children' | 'blob' | 'cover'> & {
+  role: 'tag'
+  kind: null
+  attributes: import('./attributes').TagAttributes
+  parent_id: null
+  order_index: null
+  blob_id: null
+  children: []
+  blob: null
+  cover: null
+  // A tag cannot reference any other tag: no tags field.
+}
+
+export type Item = ContentItemView | TagItemView
 export type ItemView = Item
 
-export type RepoTag = {
-  id: TagID
-  name: string
-  attributes: Attributes
+export type RepoTag = TagItemView
+
+export function is_tag_item(item: Item): item is TagItemView {
+  return item.role === 'tag'
+}
+
+export function item_tag_ids(item: Item | { tags?: TagID[] }): TagID[] {
+  return 'tags' in item ? (item.tags ?? []) : []
+}
+
+export function with_item_tags(item: Item, tags: TagID[]): ContentItemView {
+  if (item.role === 'tag') throw new Error('a tag item cannot carry tags')
+  return { ...item, tags }
 }
 
 export type EntityAddInput = {
@@ -72,9 +102,16 @@ export type FileAddInput = {
   release_date?: string | null
 }
 
-export type ItemAddInput = EntityAddInput | FileAddInput
+export type TagAddInput = {
+  role: 'tag'
+  title: string
+  attributes?: Attributes
+  release_date?: string | null
+}
 
-export type ItemPatch = {
+export type ItemAddInput = EntityAddInput | FileAddInput | TagAddInput
+
+export type ContentItemPatch = {
   title?: string
   attributes?: Attributes
   tags?: TagID[]
@@ -82,13 +119,23 @@ export type ItemPatch = {
   children?: ItemID[]
 }
 
+export type TagItemPatch = {
+  title?: string
+  attributes?: Attributes
+  release_date?: string | null
+}
+
+export type ItemPatch = ContentItemPatch | TagItemPatch
+
 export type DateString = string
 
-export type Item_raw = Omit<Item, 'release_date' | 'create_date' | 'update_date'> & {
+type WithRawDates<T> = Omit<T, 'release_date' | 'create_date' | 'update_date'> & {
   release_date: DateString | null
   create_date: DateString
   update_date: DateString
 }
+
+export type Item_raw = WithRawDates<ContentItemView> | WithRawDates<TagItemView>
 
 function normalize_item(value: Omit<Item, 'release_date' | 'create_date' | 'update_date'> & {
   release_date: Date | string | null
@@ -108,7 +155,7 @@ function normalize_item(value: Omit<Item, 'release_date' | 'create_date' | 'upda
     update_date: value.update_date instanceof Date
       ? value.update_date
       : new Date(value.update_date),
-  }
+  } as Item
 }
 
 export function parseRawItem(value: Item | Item_raw): Item {

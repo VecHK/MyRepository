@@ -379,10 +379,11 @@ describe('import_repo_archive', () => {
       expect(check.foreign_key_violations).toEqual([])
       expect(check.integrity).toEqual(['ok'])
 
-      const items = read_rows<Record<string, any>>(
+      const all_items = read_rows<Record<string, any>>(
         db,
         'SELECT id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date FROM items ORDER BY id',
       )
+      const items = all_items.filter(item => item.role !== 'tag')
       expect(items.map(item => item.id)).toEqual([100, 101, 102, 103, 104])
       expect(items.map(item => [item.parent_id, item.order_index])).toEqual([
         [null, null],
@@ -397,7 +398,11 @@ describe('import_repo_archive', () => {
       const root_attrs = JSON.parse(items[0]!.attributes) as Record<string, unknown>
       expect(root_attrs.root_flag).toBe(true)
       expect(root_attrs.listing).toBe(fixture.listing)
-      expect(root_attrs.steps).toBe(fixture.steps)
+      expect(JSON.parse(root_attrs.steps as string)).toEqual([{
+        id: 1,
+        kind: 'append',
+        tag: { id: 44, title: 'content/meme', attributes: {} },
+      }])
 
       const book_texture = root_attrs.book_texture as any
       expect(Object.keys(book_texture.sources[0])).toContain('file_id')
@@ -420,14 +425,15 @@ describe('import_repo_archive', () => {
 
       const tags = read_rows<Record<string, any>>(
         db,
-        'SELECT id, name, name_key, attributes FROM tags ORDER BY id',
+        `SELECT id, title, name_key, attributes FROM items WHERE role = 'tag' ORDER BY id`,
       )
-      expect(tags.map(tag => [tag.id, tag.name, tag.name_key])).toEqual([
+      expect(tags.map(tag => [tag.id, tag.title, tag.name_key])).toEqual([
         [10, 'type/manga', 'type/manga'],
         [11, 'content/a', 'content/a'],
         [44, 'content/meme', 'content/meme'],
       ])
-      expect(JSON.parse(tags[0]!.attributes)).toEqual({ tag_color: 'red', quick_tag_order: 0 })
+      expect(tags.map(tag => JSON.parse(tag.attributes).reference_count)).toEqual([2, 2, 0])
+      expect(JSON.parse(tags[0]!.attributes)).toMatchObject({ tag_color: 'red', quick_tag_order: 0, reference_count: 2 })
 
       const item_tags = read_rows<Record<string, any>>(
         db,
@@ -780,7 +786,7 @@ describe('import failure handling', () => {
 
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
-      const row = db.prepare('SELECT count(*) AS count FROM items').get() as { count: number }
+      const row = db.prepare("SELECT count(*) AS count FROM items WHERE role <> 'tag'").get() as { count: number }
       expect(Number(row.count)).toBe(5)
       expect(check_v3_database(db).integrity).toEqual(['ok'])
     } finally {
@@ -793,9 +799,11 @@ describe('import failure handling', () => {
     const archive_path = await write_full_fixture(fixture)
     const storage_path = path.join(tmp_dir, 'used-v3-target')
     const existing = create_v3_storage(storage_path)
-    existing.prepare(
-      "INSERT INTO tags (id, name, name_key, attributes) VALUES (1, 'x', 'x', '{}')",
-    ).run()
+    existing.prepare(`
+      INSERT INTO items
+        (id, role, kind, title, name_key, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
+      VALUES (1, 'tag', NULL, 'x', 'x', '{"reference_count":0}', NULL, NULL, NULL, NULL, 1, 1)
+    `).run()
     existing.close()
 
     const report = await import_repo_archive({ archive_path, storage_path, now: NOW })
@@ -813,10 +821,10 @@ describe('import failure handling', () => {
 
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
-      const tag_ids = (db.prepare('SELECT id FROM tags ORDER BY id').all() as Array<{ id: number }>)
+      const tag_ids = (db.prepare("SELECT id FROM items WHERE role = 'tag' ORDER BY id").all() as Array<{ id: number }>)
         .map(row => Number(row.id))
       expect(tag_ids).toEqual([1, 10, 11, 44])
-      const count = db.prepare('SELECT count(*) AS count FROM items').get() as { count: number }
+      const count = db.prepare("SELECT count(*) AS count FROM items WHERE role <> 'tag'").get() as { count: number }
       expect(Number(count.count)).toBe(5)
       expect(check_v3_database(db).integrity).toEqual(['ok'])
     } finally {
@@ -1221,7 +1229,7 @@ describe('multi-archive imports and append', () => {
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
       const items = db.prepare(
-        'SELECT id, role, parent_id, order_index, blob_id FROM items ORDER BY id',
+        "SELECT id, role, parent_id, order_index, blob_id FROM items WHERE role <> 'tag' ORDER BY id",
       ).all() as Array<Record<string, any>>
       expect(items.map(item => [
         Number(item.id), item.role, item.parent_id === null ? null : Number(item.parent_id),
@@ -1236,8 +1244,8 @@ describe('multi-archive imports and append', () => {
       expect(items[0]!.blob_id).toBeNull()
       expect(items[2]!.blob_id).toBeNull()
 
-      const tags = db.prepare('SELECT id, name FROM tags ORDER BY id').all() as Array<Record<string, any>>
-      expect(tags.map(tag => [Number(tag.id), tag.name])).toEqual([
+      const tags = db.prepare("SELECT id, title FROM items WHERE role = 'tag' ORDER BY id").all() as Array<Record<string, any>>
+      expect(tags.map(tag => [Number(tag.id), tag.title])).toEqual([
         [1, 'type/manga'], [9, 'unused/tag'],
       ])
       const item_tags = db.prepare(
@@ -1297,7 +1305,7 @@ describe('multi-archive imports and append', () => {
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
       const items = db.prepare(
-        'SELECT id, role, parent_id, blob_id FROM items ORDER BY id',
+        "SELECT id, role, parent_id, blob_id FROM items WHERE role <> 'tag' ORDER BY id",
       ).all() as Array<Record<string, any>>
       expect(items.map(item => Number(item.id))).toEqual([10, 11, 20, 21, 30, 31])
       expect(items.map(item => item.role)).toEqual([
@@ -1310,7 +1318,7 @@ describe('multi-archive imports and append', () => {
       expect(items[4]!.parent_id).toBeNull()
 
       const tag_count = Number(
-        (db.prepare('SELECT count(*) AS count FROM tags').get() as { count: number }).count,
+        (db.prepare("SELECT count(*) AS count FROM items WHERE role = 'tag'").get() as { count: number }).count,
       )
       expect(tag_count).toBe(2)
       const item_tag_count = Number(
@@ -1399,8 +1407,8 @@ describe('multi-archive imports and append', () => {
         return {
           items: (db.prepare('SELECT id, blob_id FROM items ORDER BY id').all() as Array<Record<string, any>>)
             .map(row => [Number(row.id), row.blob_id]),
-          tags: (db.prepare('SELECT id, name, attributes FROM tags ORDER BY id').all() as Array<Record<string, any>>)
-            .map(row => [Number(row.id), row.name, row.attributes]),
+          tags: (db.prepare("SELECT id, title, attributes FROM items WHERE role = 'tag' ORDER BY id").all() as Array<Record<string, any>>)
+            .map(row => [Number(row.id), row.title, row.attributes]),
         }
       } finally {
         db.close()
@@ -1460,5 +1468,108 @@ describe('multi-archive imports and append', () => {
     expect(human_err).toEqual([])
     expect(human_out.join('')).toContain('批量导入完成')
     expect(human_out.join('')).toContain('storage 总计: items 4')
+  })
+
+  it('ignores reference_count when merging identical tags from multiple archives', async () => {
+    const png = await make_png(2, 2)
+    const tags = [make_tag(1, 'type/manga', { tag_color: 'red', reference_count: 5 })]
+    const archive_a = await write_small_tree_archive('reference-count-a.repo.tar', {
+      root_id: 10, child_id: 11, file_id: 'a.png', file_bytes: png, tags,
+    })
+    const archive_b = await write_small_tree_archive('reference-count-b.repo.tar', {
+      root_id: 20, child_id: 21, file_id: 'b.png', file_bytes: png, tags,
+    })
+    const storage_path = path.join(tmp_dir, 'reference-count-target')
+
+    const report = await import_repo_archives({
+      archive_paths: [archive_a, archive_b],
+      storage_path,
+      now: NOW,
+    })
+    expect(report.tag_count).toBe(1)
+    expect(report.new_tag_count).toBe(1)
+    expect(report.item_tag_count).toBe(2)
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      const row = db.prepare(
+        `SELECT attributes FROM items WHERE role = 'tag'`,
+      ).get() as { attributes: string }
+      expect(JSON.parse(row.attributes)).toEqual({ tag_color: 'red', reference_count: 2 })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('does not alias unresolved archive TagIDs when allocating fresh Tag Item ids', async () => {
+    const png = await make_png(2, 2)
+    const structure = make_structure({
+      root: 'root',
+      items: [
+        entity_item('root', 1, {
+          children: ['page'],
+          tags: ['type/manga'],
+          attributes: { listing: listing_attribute(3, 'ghost') },
+        }),
+        file_item('page', 2, 'a.png', 'image'),
+      ],
+      tags: [make_tag(1, 'type/manga'), make_tag(2, 'unused/tag')],
+    })
+    const archive = await write_archive(
+      'alias-archive-tag-ids.repo.tar',
+      structure_entries(structure, { 'a.png': png }),
+    )
+    const storage_path = path.join(tmp_dir, 'alias-archive-tag-ids-target')
+
+    await import_repo_archive({ archive_path: archive, storage_path, now: NOW })
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      const tags = db.prepare(
+        `SELECT id, title FROM items WHERE role = 'tag' ORDER BY id`,
+      ).all() as Array<{ id: number; title: string }>
+      expect(tags.map(tag => [Number(tag.id), tag.title])).toEqual([
+        [4, 'type/manga'], [5, 'unused/tag'],
+      ])
+      expect(db.prepare('SELECT id FROM items WHERE id = 3').get()).toBeUndefined()
+      const root_attrs = JSON.parse(
+        (db.prepare('SELECT attributes FROM items WHERE id = 1').get() as { attributes: string }).attributes,
+      ) as Record<string, any>
+      const listing = JSON.parse(root_attrs.listing) as any
+      expect(listing.value_table[1].input[0].value).toBe(3)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('allocates fresh Tag Item ids when archive Tag source_ids collide with item ids', async () => {
+    const png = await make_png(2, 2)
+    const archive = await write_small_tree_archive('colliding-tag-ids.repo.tar', {
+      root_id: 1,
+      child_id: 2,
+      file_id: 'collide.png',
+      file_bytes: png,
+      tags: [make_tag(1, 'type/manga'), make_tag(2, 'unused/tag')],
+    })
+    const storage_path = path.join(tmp_dir, 'colliding-tag-ids-target')
+
+    const report = await import_repo_archive({ archive_path: archive, storage_path, now: NOW })
+    expect(report.item_count).toBe(2)
+    expect(report.tag_count).toBe(2)
+    expect(report.new_tag_count).toBe(2)
+
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      const tags = db.prepare(
+        `SELECT id, title FROM items WHERE role = 'tag' ORDER BY id`,
+      ).all() as Array<{ id: number; title: string }>
+      expect(tags.map(tag => [Number(tag.id), tag.title])).toEqual([
+        [3, 'type/manga'], [4, 'unused/tag'],
+      ])
+      const link = db.prepare(
+        'SELECT tag_id FROM item_tags WHERE item_id = ? AND position = 0',
+      ).get(1) as { tag_id: number }
+      expect(Number(link.tag_id)).toBe(3)
+    } finally {
+      db.close()
+    }
   })
 })

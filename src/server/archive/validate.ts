@@ -179,8 +179,8 @@ export function validate_repo_archive_structure(
     }
   }
 
-  // tags: source_id primary keys must be unique; names are unique by
-  // JS-toLowerCase name_key (the v3 tags.name_key UNIQUE constraint).
+  // Archive tags: source_id primary keys must be unique; names are unique by
+  // JS-toLowerCase name_key (the v3 Tag Item name_key UNIQUE index).
   const tags_by_id = new Map<number, RepoArchiveTagV2>()
   const tags_by_key = new Map<string, RepoArchiveTagV2>()
   for (const tag of structure.tags) {

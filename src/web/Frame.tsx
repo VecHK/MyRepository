@@ -1,6 +1,8 @@
+import type { ContentItemView } from '../shared/item'
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseRawItems } from '../shared/item'
+import { item_tag_ids, with_item_tags } from '../shared/item'
 import type { Item, ItemID, Item_raw } from '../shared/item'
 import type { Tag, TagID } from '../shared/tag'
 import type { FilterGroup } from '../shared/filter'
@@ -346,7 +348,7 @@ function FrameContent({
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
   const subview_selected_items_update_ref = useRef<
-    ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
+    ((new_items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
   const {
     quick_tags,
@@ -1302,16 +1304,16 @@ function FrameContent({
         'getTagIfNoexistsWillCreateIt',
         BOOKSHELF_TAG_NAME,
       )
-      if (item.tags.includes(tag.id)) {
+      if (item_tag_ids(item).includes(tag.id)) {
         return
       }
-      const tags = [...new Set([...item.tags, tag.id])]
+      const tags = [...new Set([...item_tag_ids(item), tag.id])]
       await requestAction('updateItem', {
         id: item.id,
         data: { tags },
       })
       setItems(prev => prev.map(current => (
-        current.id === item.id ? { ...current, tags } : current
+        current.id === item.id ? with_item_tags(current, tags) : current
       )))
     } catch (error) {
       console.error('标记为已读失败', error)
@@ -1320,13 +1322,13 @@ function FrameContent({
   }, [])
 
   const updateItemsTags = useCallback(async (
-    new_items: Pick<Item, 'id' | 'tags'>[],
+    new_items: Pick<ContentItemView, 'id' | 'tags'>[],
   ): Promise<boolean> => {
     const will_update_ids = new_items.map(item => item.id)
     const will_update_id_set = new Set(will_update_ids)
     try {
       for (const item of new_items) {
-        const new_tags = [...new Set(item.tags)]
+        const new_tags = [...new Set(item_tag_ids(item))]
         await requestAction('updateItem', {
           id: item.id,
           data: { tags: new_tags },
@@ -1365,14 +1367,14 @@ function FrameContent({
   }, [filter_groups])
 
   const toggleItemTag = useCallback(async (item: Item, tag: Tag) => {
-    const tags = item.tags.includes(tag.id)
-      ? item.tags.filter(id => id !== tag.id)
-      : [...new Set([...item.tags, tag.id])]
+    const tags = item_tag_ids(item).includes(tag.id)
+      ? item_tag_ids(item).filter(id => id !== tag.id)
+      : [...new Set([...item_tag_ids(item), tag.id])]
     await updateItemsTags([{ id: item.id, tags }])
   }, [updateItemsTags])
 
   const updateSidebarItems = useCallback((
-    new_items: Pick<Item, 'id' | 'tags'>[],
+    new_items: Pick<ContentItemView, 'id' | 'tags'>[],
   ) => {
     if (related_item_id !== null || gallery_item_id !== null) {
       const update = subview_selected_items_update_ref.current
@@ -1403,7 +1405,7 @@ function FrameContent({
       ].map(tag => requestAction('getTagIfNoexistsWillCreateIt', tag))
       Promise.all(allow_tags).then(tags => {
         for (const tag of tags) {
-          if (item.tags.includes(tag.id)) {
+          if (item_tag_ids(item).includes(tag.id)) {
             navigate(buildMangaViewerPath(
               active_base_path,
               item.id,

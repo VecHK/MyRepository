@@ -1,5 +1,5 @@
-import type { Item, ItemID } from './item'
-import type { Tag, TagID } from './tag'
+import { item_tag_ids, type Item, type ItemID } from './item'
+import type { TagID, TagSnapshot } from './tag'
 
 export type BulkReplaceMissingSourceBehavior = 'append_target' | 'do_nothing'
 
@@ -14,13 +14,13 @@ export function format_bulk_replace_missing_source_behavior(
 }
 
 export type BulkTagStep =
-  | { id: number; kind: 'remove'; tag: Tag }
-  | { id: number; kind: 'append'; tag: Tag }
+  | { id: number; kind: 'remove'; tag: TagSnapshot }
+  | { id: number; kind: 'append'; tag: TagSnapshot }
   | {
     id: number
     kind: 'replace'
-    from: Tag
-    to: Tag
+    from: TagSnapshot
+    to: TagSnapshot
     when_source_missing: BulkReplaceMissingSourceBehavior
   }
 
@@ -75,8 +75,9 @@ export function plan_bulk_transform(
   const plans: PlannedBulkItem[] = []
 
   for (const item of items) {
-    const next_tags = apply_bulk_tag_steps(item.tags, steps)
-    if (!same_tags(item.tags, next_tags)) {
+    const current_tags = item_tag_ids(item)
+    const next_tags = apply_bulk_tag_steps(current_tags, steps)
+    if (!same_tags(current_tags, next_tags)) {
       plans.push({ item, next_tags })
     }
   }
@@ -96,22 +97,23 @@ export function validate_bulk_steps(steps: readonly BulkTagStep[]): string | nul
 
 export function describe_bulk_step(step: BulkTagStep): string {
   if (step.kind === 'remove') {
-    return `移除「${step.tag.name}」`
+    return `移除「${step.tag.title}」`
   }
   if (step.kind === 'append') {
-    return `追加「${step.tag.name}」`
+    return `追加「${step.tag.title}」`
   }
   const behavior = format_bulk_replace_missing_source_behavior(
     step.when_source_missing,
-    step.to.name,
+    step.to.title,
   )
-  return `「${step.from.name}」替换为「${step.to.name}」` +
-    `（当无法找到「${step.from.name}」时，要${behavior}）`
+  return `「${step.from.title}」替换为「${step.to.title}」` +
+    `（当无法找到「${step.from.title}」时，要${behavior}）`
 }
 
-export function bulk_transform_would_change(
-  tags: readonly TagID[],
+export function bulk_transform_would_change<T extends number>(
+  tags: readonly T[],
   steps: readonly BulkTagStep[],
 ): boolean {
-  return !same_tags(tags, apply_bulk_tag_steps(tags, steps))
+  const tag_ids = tags as unknown as readonly TagID[]
+  return !same_tags(tag_ids, apply_bulk_tag_steps(tag_ids, steps))
 }

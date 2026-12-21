@@ -1,5 +1,5 @@
 import { itemID, type Item } from '../../src/shared/item'
-import { tagID, type Tag } from '../../src/server/legacy/core/Tag'
+import { tagID, type Tag } from '../../src/shared/tag'
 import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
   apply_bulk_tag_steps,
@@ -17,7 +17,7 @@ import { buildQueryViewExclusion } from '../../src/web/views/RankQuery/query'
 import { makeItemView } from './item-view-fixtures'
 
 function make_tag(id: number, name: string): Tag {
-  return { id: tagID(id), name, attributes: {} }
+  return { id: tagID(id), title: name, attributes: {} } as Tag
 }
 
 function make_item(id: number, tags: number[]): Item {

@@ -42,6 +42,12 @@ type SeedItem = {
   children?: number[]
 }
 
+const TAG_ID_OFFSET = 1000
+
+function stored_tag_id(id: number): number {
+  return id + TAG_ID_OFFSET
+}
+
 let db: DatabaseSync | undefined
 
 afterEach(() => {
@@ -58,13 +64,6 @@ function open_test_db(): DatabaseSync {
 
 function seed_db(tags: SeedTag[], items: SeedItem[]): DatabaseSync {
   const database = open_test_db()
-
-  const insert_tag = database.prepare(
-    'INSERT INTO tags (id, name, name_key, attributes) VALUES (?, ?, ?, ?)',
-  )
-  for (const tag of tags) {
-    insert_tag.run(tag.id, tag.name, tag.name.toLowerCase(), '{}')
-  }
 
   const insert_item = database.prepare(`
     INSERT INTO items
@@ -83,12 +82,22 @@ function seed_db(tags: SeedTag[], items: SeedItem[]): DatabaseSync {
     )
   }
 
+  const insert_tag_item = database.prepare(`
+    INSERT INTO items
+      (id, role, kind, title, name_key, attributes, parent_id, order_index, blob_id,
+       release_date, create_date, update_date)
+    VALUES (?, 'tag', NULL, ?, ?, ?, NULL, NULL, NULL, NULL, 1000, 1000)
+  `)
+  for (const tag of tags) {
+    insert_tag_item.run(stored_tag_id(tag.id), tag.name, tag.name.toLowerCase(), JSON.stringify({ reference_count: 0 }))
+  }
+
   const insert_item_tag = database.prepare(
     'INSERT INTO item_tags (item_id, tag_id, position) VALUES (?, ?, ?)',
   )
   for (const item of items) {
     for (const [position, tag_id] of (item.tags ?? []).entries()) {
-      insert_item_tag.run(item.id, tag_id, position)
+      insert_item_tag.run(item.id, stored_tag_id(tag_id), position)
     }
   }
 
@@ -119,10 +128,30 @@ function ids_where(database: DatabaseSync, compiled: SqlFilter): number[] {
   const rows = database.prepare(`
     SELECT items.id AS id
     FROM items
-    WHERE (${compiled.sql})
+    WHERE items.role <> 'tag' AND (${compiled.sql})
     ORDER BY items.id ASC
   `).all(...compiled.params as never[]) as Array<{ id: number }>
   return rows.map(row => Number(row.id))
+}
+
+function map_test_tag_input(name: FilterRule['name'], input: unknown): unknown {
+  if (name === 'has_tag' && typeof input === 'number') {
+    return stored_tag_id(input)
+  }
+  if (
+    name === 'tag_match_count'
+    && typeof input === 'object'
+    && input !== null
+    && Array.isArray((input as { tags?: unknown }).tags)
+  ) {
+    return {
+      ...input,
+      tags: (input as { tags: unknown[] }).tags.map(value => (
+        typeof value === 'number' ? stored_tag_id(value) : value
+      )),
+    }
+  }
+  return input
 }
 
 function R(
@@ -132,7 +161,7 @@ function R(
 ): FilterRule {
   return {
     name,
-    input,
+    input: map_test_tag_input(name, input),
     logic: extra.logic ?? 'and',
     invert: extra.invert ?? false,
   } as unknown as FilterRule
@@ -169,6 +198,7 @@ function load_legacy_items(database: DatabaseSync): LegacyItem[] {
   const rows = database.prepare(`
     SELECT id, title, attributes, parent_id, release_date, create_date, update_date
     FROM items
+    WHERE role <> 'tag'
     ORDER BY id
   `).all() as Array<{
     id: number
@@ -218,10 +248,10 @@ function load_legacy_items(database: DatabaseSync): LegacyItem[] {
 
 function load_legacy_tag_pool(database: DatabaseSync): TagPool {
   const rows = database.prepare(
-    'SELECT id, name, attributes FROM tags ORDER BY id',
-  ).all() as Array<{ id: number; name: string; attributes: string }>
+    `SELECT id, title, attributes FROM items WHERE role = 'tag' ORDER BY id`,
+  ).all() as Array<{ id: number; title: string; attributes: string }>
   return createTagPool(rows.map(row => (
-    constructTag(row.id, { name: row.name, attributes: JSON.parse(row.attributes) })
+    constructTag(row.id, { name: row.title, attributes: JSON.parse(row.attributes) })
   )))
 }
 
@@ -865,7 +895,7 @@ describe('group and rule logic', () => {
     const rows = db.prepare(`
       SELECT items.id AS id
       FROM items
-      WHERE ${compiled.sql} AND items.id > ?
+      WHERE items.role <> 'tag' AND ${compiled.sql} AND items.id > ?
       ORDER BY items.id ASC
     `).all(...compiled.params as never[], 2) as Array<{ id: number }>
     expect(rows.map(row => row.id)).toEqual([3, 4, 5, 6, 7])
@@ -1187,7 +1217,7 @@ const BULK_ITEMS: SeedItem[] = [
 ]
 
 function tag_object(id: number): Tag {
-  return constructTag(id, { name: `tag-${id}`, attributes: {} })
+  return constructTag(stored_tag_id(id), { name: `tag-${id}`, attributes: {} })
 }
 
 function remove_step(id: number, tag_id: number): BulkTagStep {
@@ -1220,7 +1250,7 @@ function seed_bulk(): DatabaseSync {
 function bulk_expected_ids(steps: BulkTagStep[]): number[] {
   return BULK_ITEMS
     .filter(item => bulk_transform_would_change(
-      (item.tags ?? []) as unknown as TagID[],
+      (item.tags ?? []).map(stored_tag_id) as unknown as TagID[],
       steps,
     ))
     .map(item => item.id)
@@ -1329,7 +1359,7 @@ describe('bulk_transform_would_change SQL predicate', () => {
     ]) {
       const compiled = compile_bulk_transform_would_change_sql(steps)
       compiled_params_are_used(compiled)
-      expect(compiled.params).toContain(1)
+      expect(compiled.params).toContain(stored_tag_id(1))
       expect(ids_where(db, compiled)).toEqual(bulk_expected_ids(steps))
     }
   })

@@ -1,3 +1,4 @@
+import { item_tag_ids } from '../../../../shared/item'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
 
 import type { Item, ItemID } from '../../../../shared/item'
@@ -228,7 +229,7 @@ export default function CoverFlowView({
   const has_children = active_item.children.length > 0
   const download_label = get_download_label(active_item)
   const has_related_tags = hasRelatedTag(
-    active_item.tags,
+    item_tag_ids(active_item),
     tag_info.related_tag_ids,
   )
   const selected_set = new Set(selected_id_list)
@@ -368,7 +369,7 @@ export default function CoverFlowView({
             download_label={download_label}
             dates={active_item}
             quick_tags={quick_tags}
-            item_tags={active_item.tags}
+            item_tags={item_tag_ids(active_item)}
             on_open={open_active}
             has_related_tags={has_related_tags}
             on_open_related_items={() => actions.onOpenRelatedItems(active_item)}

@@ -1,4 +1,5 @@
-import type { Item } from '../../shared/item'
+import { item_tag_ids } from '../../shared/item'
+import type { ContentItemView, Item } from '../../shared/item'
 import type { TagID } from '../../shared/tag'
 
 export type TagSelectionOption = {
@@ -7,9 +8,9 @@ export type TagSelectionOption = {
 }
 
 export function buildTagSelectionUpdate(
-  selected_items: ReadonlyArray<Pick<Item, 'id' | 'tags'>>,
+  selected_items: ReadonlyArray<Pick<ContentItemView, 'id' | 'tags'>>,
   selected_options: ReadonlyArray<TagSelectionOption>,
-): Array<Pick<Item, 'id' | 'tags'>> {
+): Array<Pick<ContentItemView, 'id' | 'tags'>> {
   const common_tag_ids = selected_options
     .filter(option => option.isCommon)
     .map(option => option.value)
@@ -21,7 +22,7 @@ export function buildTagSelectionUpdate(
     id: item.id,
     tags: [...new Set([
       ...common_tag_ids,
-      ...private_tag_ids.filter(tag_id => item.tags.includes(tag_id)),
+      ...private_tag_ids.filter(tag_id => item_tag_ids(item).includes(tag_id)),
     ])],
   }))
 }

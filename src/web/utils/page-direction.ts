@@ -12,10 +12,10 @@ export function getPageDirection(item: { attributes: Attributes }): PageDirectio
   return parsePageDirection(item.attributes[PAGE_DIRECTION_ATTRIBUTE])
 }
 
-export function withPageDirection(
-  attributes: Attributes,
+export function withPageDirection<T extends Attributes>(
+  attributes: T,
   direction: PageDirection,
-): Attributes {
+): T {
   return {
     ...attributes,
     [PAGE_DIRECTION_ATTRIBUTE]: direction,

@@ -1,5 +1,5 @@
 export const V3_STORAGE_VERSION = 3 as const
-export const V3_SCHEMA_VERSION = 1 as const
+export const V3_SCHEMA_VERSION = 2 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
@@ -20,9 +20,10 @@ CREATE TABLE blobs (
 
 CREATE TABLE items (
   id INTEGER PRIMARY KEY,
-  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file')),
+  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file', 'tag')),
   kind TEXT,
   title TEXT NOT NULL,
+  name_key TEXT,
   attributes TEXT NOT NULL CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
   parent_id INTEGER REFERENCES items(id),
   order_index INTEGER,
@@ -31,6 +32,7 @@ CREATE TABLE items (
   create_date INTEGER NOT NULL,
   update_date INTEGER NOT NULL,
   CHECK ((role = 'entity') = (kind IS NOT NULL)),
+  CHECK ((role = 'tag') = (name_key IS NOT NULL)),
   CHECK ((role IN ('image', 'file')) = (blob_id IS NOT NULL)),
   CHECK (kind IS NULL OR (
     length(kind) BETWEEN 1 AND 64
@@ -39,28 +41,91 @@ CREATE TABLE items (
   )),
   CHECK ((parent_id IS NULL) = (order_index IS NULL)),
   CHECK (order_index IS NULL OR order_index >= 0),
-  CHECK (parent_id IS NULL OR parent_id <> id)
+  CHECK (parent_id IS NULL OR parent_id <> id),
+  CHECK (role <> 'tag' OR (
+    parent_id IS NULL AND order_index IS NULL
+    AND length(title) > 0
+    AND json_type(attributes, '$.reference_count') = 'integer'
+    AND json_extract(attributes, '$.reference_count') >= 0
+  ))
 ) STRICT;
 
 CREATE INDEX items_parent_order ON items(parent_id, order_index, id);
 CREATE UNIQUE INDEX items_sibling_order ON items(parent_id, order_index) WHERE parent_id IS NOT NULL;
 
-CREATE TABLE tags (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL CHECK (length(name) > 0),
-  name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0),
-  attributes TEXT NOT NULL CHECK (json_valid(attributes) AND json_type(attributes) = 'object')
-) STRICT;
+CREATE UNIQUE INDEX items_tag_name_key ON items(name_key) WHERE role = 'tag';
 
 CREATE TABLE item_tags (
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  tag_id INTEGER NOT NULL REFERENCES tags(id),
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  tag_id INTEGER NOT NULL REFERENCES items(id),
   position INTEGER NOT NULL CHECK (position >= 0),
   PRIMARY KEY (item_id, tag_id),
   UNIQUE (item_id, position)
 ) STRICT;
 
 CREATE INDEX item_tags_by_tag ON item_tags(tag_id, item_id);
+
+CREATE TRIGGER item_tags_tag_role_insert
+BEFORE INSERT ON item_tags
+BEGIN
+  SELECT CASE WHEN (SELECT role FROM items WHERE id = NEW.tag_id) IS NOT 'tag'
+    THEN RAISE(ABORT, 'item_tags.tag_id must reference a tag item') END;
+  SELECT CASE WHEN (SELECT role FROM items WHERE id = NEW.item_id) = 'tag'
+    THEN RAISE(ABORT, 'a tag item cannot carry tags') END;
+END;
+
+CREATE TRIGGER item_tags_tag_role_update
+BEFORE UPDATE ON item_tags
+BEGIN
+  SELECT CASE WHEN (SELECT role FROM items WHERE id = NEW.tag_id) IS NOT 'tag'
+    THEN RAISE(ABORT, 'item_tags.tag_id must reference a tag item') END;
+  SELECT CASE WHEN (SELECT role FROM items WHERE id = NEW.item_id) = 'tag'
+    THEN RAISE(ABORT, 'a tag item cannot carry tags') END;
+END;
+
+CREATE TRIGGER item_tags_reference_count_insert
+AFTER INSERT ON item_tags
+BEGIN
+  UPDATE items
+  SET attributes = json_set(
+    attributes,
+    '$.reference_count',
+    COALESCE(json_extract(attributes, '$.reference_count'), 0) + 1
+  )
+  WHERE id = NEW.tag_id AND role = 'tag';
+END;
+
+CREATE TRIGGER item_tags_reference_count_delete
+AFTER DELETE ON item_tags
+BEGIN
+  UPDATE items
+  SET attributes = json_set(
+    attributes,
+    '$.reference_count',
+    MAX(COALESCE(json_extract(attributes, '$.reference_count'), 0) - 1, 0)
+  )
+  WHERE id = OLD.tag_id AND role = 'tag';
+END;
+
+CREATE TRIGGER item_tags_reference_count_update
+AFTER UPDATE OF tag_id ON item_tags
+WHEN OLD.tag_id <> NEW.tag_id
+BEGIN
+  UPDATE items
+  SET attributes = json_set(
+    attributes,
+    '$.reference_count',
+    MAX(COALESCE(json_extract(attributes, '$.reference_count'), 0) - 1, 0)
+  )
+  WHERE id = OLD.tag_id AND role = 'tag';
+  UPDATE items
+  SET attributes = json_set(
+    attributes,
+    '$.reference_count',
+    COALESCE(json_extract(attributes, '$.reference_count'), 0) + 1
+  )
+  WHERE id = NEW.tag_id AND role = 'tag';
+END;
 
 CREATE TABLE item_thumbnails (
   image_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,

@@ -84,6 +84,32 @@ test('a date-like value inside user attributes is not treated as an Item date', 
     .toBe('2026-01-01T00:00:00.000Z')
 })
 
+
+test('TagItemView (role=tag, no tags field) dates are revived too', () => {
+  const raw_tag = {
+    id: 77,
+    role: 'tag',
+    kind: null,
+    title: 'type/manga',
+    attributes: { reference_count: 3 },
+    parent_id: null,
+    order_index: null,
+    blob_id: null,
+    release_date: null,
+    create_date: '2026-12-10T01:00:00.000Z',
+    update_date: '2026-12-11T02:00:00.000Z',
+    children: [],
+    blob: null,
+    cover: null,
+  } as Serialized<Item>
+
+  const [tag] = parseActionResponse<Item[]>([raw_tag])
+  expect(tag.role).toBe('tag')
+  expect(tag.create_date).toBeInstanceOf(Date)
+  expect(tag.update_date).toBeInstanceOf(Date)
+  expect('tags' in tag).toBe(false)
+})
+
 test('responses without Item values are left unchanged', () => {
   const response = parseActionResponse<{ message: 'done' }>({ message: 'done' })
   expect(response).toEqual({ message: 'done' })

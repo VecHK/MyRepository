@@ -112,7 +112,7 @@ function DraggableTagRow({
           '--tag-color': QUICK_TAG_COLOR_HEX[color],
         } as CSSProperties}
       />
-      <span className="tag-manager-tag-name">{tag.name}</span>
+      <span className="tag-manager-tag-name">{tag.title}</span>
     </button>
   )
 }
@@ -127,7 +127,7 @@ function QuickTagDragPreview({ tag }: { tag: Tag }) {
           '--tag-color': QUICK_TAG_COLOR_HEX[color],
         } as CSSProperties}
       />
-      <span className="tag-manager-drag-preview-name">{tag.name}</span>
+      <span className="tag-manager-drag-preview-name">{tag.title}</span>
     </div>
   )
 }

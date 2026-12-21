@@ -1,3 +1,4 @@
+import { item_tag_ids } from '../../../../shared/item'
 import type { Item } from '../../../../shared/item'
 import type { FilterGroup } from '../../../../shared/filter'
 import type { TagID } from '../../../../shared/tag'
@@ -46,6 +47,6 @@ export function groupRelatedItemsByTag(
 ): RelatedItemGroup[] {
   return related_tag_ids.map(tag_id => ({
     tag_id,
-    items: items.filter(item => item.tags.includes(tag_id)),
+    items: items.filter(item => item_tag_ids(item).includes(tag_id)),
   }))
 }

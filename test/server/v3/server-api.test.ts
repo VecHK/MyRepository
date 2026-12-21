@@ -135,29 +135,29 @@ describe('v3 server API', () => {
   })
 
   test('tag actions keep their v2 semantics on the v3 repository', async () => {
-    const alpha = await action<RepoTag>('newTag', { name: 'Alpha', attributes: { color: 'blue' } })
-    const beta = await action<RepoTag>('newTag', { name: 'Beta', attributes: {} })
-    expect(alpha).toMatchObject({ name: 'Alpha', attributes: { color: 'blue' } })
+    const alpha = await action<RepoTag>('newTag', { title: 'Alpha', attributes: { color: 'blue' } })
+    const beta = await action<RepoTag>('newTag', { title: 'Beta', attributes: {} })
+    expect(alpha).toMatchObject({ title: 'Alpha', attributes: { color: 'blue' } })
     expect(typeof alpha.id).toBe('number')
 
     expect(await action('tagnameHasDuplicate', ['Alpha', 'Gamma', 'alpha']))
       .toEqual([true, false, true])
     expect(await action('getTagByName', 'Alpha')).toMatchObject({ id: alpha.id })
     expect(await action('getTagByName', 'does-not-exist')).toBeNull()
-    expect(await action('getTag', { tag_id: beta.id })).toMatchObject({ name: 'Beta' })
+    expect(await action('getTag', { tag_id: beta.id })).toMatchObject({ title: 'Beta' })
 
     const gamma = await action<RepoTag>('getTagIfNoexistsWillCreateIt', 'Gamma')
-    expect(gamma).toMatchObject({ name: 'Gamma', attributes: {} })
+    expect(gamma).toMatchObject({ title: 'Gamma', attributes: {} })
     expect(await action('getTagIfNoexistsWillCreateIt', 'Gamma')).toMatchObject({ id: gamma.id })
 
-    expect((await action<RepoTag[]>('searchTag', 'ph')).map(tag => tag.name)).toEqual(['Alpha'])
+    expect((await action<RepoTag[]>('searchTag', 'ph')).map(tag => tag.title)).toEqual(['Alpha'])
     const page = await action<{ tags: RepoTag[], has_more: boolean }>('searchTagPage', {
       query: 'a',
       offset: 0,
       limit: 2,
     })
     expect(page.has_more).toBe(true)
-    expect(page.tags.map(tag => tag.name)).toEqual(['Alpha', 'Beta'])
+    expect(page.tags.map(tag => tag.title)).toEqual(['Alpha', 'Beta'])
 
     await action('updateTag', { id: alpha.id, data: { attributes: { quick_tag_order: 1, color: 'blue' } } })
     await action('updateTag', { id: beta.id, data: { attributes: { quick_tag_order: 0 } } })
@@ -170,8 +170,8 @@ describe('v3 server API', () => {
 
   test('item actions expose derived children / blob / cover views', async () => {
     const tags = await action<RepoTag[]>('getQuickTags')
-    const beta = tags.find(tag => tag.name === 'Beta') as RepoTag
-    const alpha = tags.find(tag => tag.name === 'Alpha') as RepoTag
+    const beta = tags.find(tag => tag.title === 'Beta') as RepoTag
+    const alpha = tags.find(tag => tag.title === 'Alpha') as RepoTag
 
     const image = await action('addItem', {
       role: 'image',
@@ -281,7 +281,7 @@ describe('v3 server API', () => {
     expect(restored_book.children).toEqual([file_item.id, image.id])
 
     // Tag deletion detaches the tag from items and touches item dates.
-    const temp_tag = await action<RepoTag>('newTag', { name: 'TempTag' })
+    const temp_tag = await action<RepoTag>('newTag', { title: 'TempTag' })
     await action('updateItem', { id: image.id, data: { tags: [alpha.id, temp_tag.id] } })
     await action('deleteTag', { tag_id: temp_tag.id })
     expect((await action('getItem', { item_id: image.id })).tags).toEqual([alpha.id])
@@ -514,6 +514,17 @@ describe('v3 server API', () => {
 
     const bad_role = await action_error('addItem', { role: 'entity', kind: 'x' })
     expect(bad_role.message).toBeTruthy()
+
+    const tag_with_tags = await action_error('addItem', { role: 'tag', title: 'bad-tag', tags: [] })
+    expect(tag_with_tags.message).toBeTruthy()
+    const tag_item = await action<RepoTag>('addItem', { role: 'tag', title: 'valid-tag' })
+    expect(tag_item).toMatchObject({ role: 'tag', title: 'valid-tag', attributes: { reference_count: 0 } })
+    expect('tags' in tag_item).toBe(false)
+    const tag_with_update = await action_error('updateItem', {
+      id: tag_item.id,
+      data: { tags: [] },
+    })
+    expect(tag_with_update.message).toContain('tag item cannot carry tags')
 
     const unknown_patch = await action_error('updateItem', {
       id: 1,

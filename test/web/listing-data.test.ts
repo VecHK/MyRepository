@@ -31,6 +31,10 @@ test('falls back to the default listing for invalid storage data', () => {
     data: sample_listing,
   }))).toEqual(DEFAULT_LISTING_DATA)
   expect(parseListingPreference(JSON.stringify({
+    version: LISTING_DATA_VERSION - 1,
+    data: sample_listing,
+  }))).toEqual(DEFAULT_LISTING_DATA)
+  expect(parseListingPreference(JSON.stringify({
     version: LISTING_DATA_VERSION,
     data: { desc: 'no' },
   }))).toEqual(DEFAULT_LISTING_DATA)

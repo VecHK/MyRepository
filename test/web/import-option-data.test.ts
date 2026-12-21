@@ -1,5 +1,5 @@
 import { itemID, type Item } from '../../src/shared/item'
-import { tagID, type Tag } from '../../src/server/legacy/core/Tag'
+import { tagID, to_tag_snapshot, type Tag } from '../../src/shared/tag'
 import {
   getImportOptionTagIds,
   parseImportOptionSteps,
@@ -12,12 +12,12 @@ import { makeItemView } from './item-view-fixtures'
 
 const manga_tag: Tag = {
   id: tagID(11),
-  name: 'type/manga',
+  title: 'type/manga',
   attributes: {},
 }
 const picture_tag: Tag = {
   id: tagID(12),
-  name: 'media/picture',
+  title: 'media/picture',
   attributes: {},
 }
 
@@ -86,4 +86,18 @@ test('upload option tags start from an empty list and apply the configured steps
   }
   expect(getImportOptionTagIds(option)).toEqual([manga_tag.id, picture_tag.id])
   expect(getImportOptionTagIds({ ...option, steps: [] })).toEqual([])
+})
+
+
+test('persisted TagSnapshots strip server-managed reference_count from full Tag Items', () => {
+  const full_tag = {
+    id: manga_tag.id,
+    title: manga_tag.title,
+    attributes: { quick_tag_order: 1, reference_count: 12 },
+  } as Tag
+  expect(to_tag_snapshot(full_tag)).toEqual({
+    id: manga_tag.id,
+    title: 'type/manga',
+    attributes: { quick_tag_order: 1 },
+  })
 })

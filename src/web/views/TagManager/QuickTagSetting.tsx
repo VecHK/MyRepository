@@ -67,22 +67,22 @@ function QuickTagSettingItem({
         style={color === null ? undefined : {
           '--tag-color': QUICK_TAG_COLOR_HEX[color],
         } as CSSProperties}
-        aria-label={`拖动快捷 tag ${tag.name} 调整顺序`}
+        aria-label={`拖动快捷 tag ${tag.title} 调整顺序`}
         {...attributes}
         {...listeners}
       ></button>
       <button
         type="button"
         className="quick-tag-setting-name"
-        title={tag.name}
-        aria-label={`拖动快捷 tag ${tag.name} 调整顺序`}
+        title={tag.title}
+        aria-label={`拖动快捷 tag ${tag.title} 调整顺序`}
         {...attributes}
         {...listeners}
-      >{tag.name}</button>
+      >{tag.title}</button>
       <button
         type="button"
         className="quick-tag-setting-remove"
-        aria-label={`取消快捷 tag ${tag.name}`}
+        aria-label={`取消快捷 tag ${tag.title}`}
         disabled={disabled}
         onClick={() => on_remove(tag)}
       >×</button>

@@ -1,0 +1,201 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { DatabaseSync } from 'node:sqlite'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+import {
+  check_v3_database,
+  initialize_v3_database,
+  open_v3_database,
+} from '../../../src/server/db'
+import { V3_SCHEMA_VERSION } from '../../../src/server/schema'
+import { V3Repository } from '../../../src/server/repo/repository'
+import { V1_SCHEMA_SQL } from './v1-schema-fixture'
+
+let tmpdir: string
+let db_path: string
+
+beforeAll(async () => {
+  tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-migration-'))
+  db_path = path.join(tmpdir, 'myrepository.db')
+})
+
+afterAll(async () => {
+  await fs.rm(tmpdir, { recursive: true, force: true })
+})
+
+function seed_v1(): void {
+  const db = new DatabaseSync(db_path)
+  db.exec(V1_SCHEMA_SQL)
+  db.exec(`
+    INSERT INTO items
+      (id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
+    VALUES (1, 'entity', 'manga', 'Root', '{}', NULL, NULL, NULL, NULL, 100, 100)
+  `)
+  const listing = JSON.stringify({
+    desc: true,
+    sort_by: 'id',
+    value_table: {
+      1: { input: [{ value: 1, label: 'type/manga', color: '#fff' }], logic: 'and', invert: false },
+    },
+    client_filter_rules: [{
+      id: 1,
+      type: 'has_tag',
+      init_value: { input: [{ value: 2, label: 'content/a' }], logic: 'and', invert: false },
+    }],
+  })
+  const steps = JSON.stringify([{
+    id: 1,
+    kind: 'append',
+    tag: { id: 2, name: 'content/a', attributes: {} },
+  }])
+  db.prepare('UPDATE items SET attributes = ? WHERE id = 1').run(JSON.stringify({ listing, steps }))
+  const blob_id = 'a'.repeat(64)
+  db.prepare('INSERT INTO blobs (id, size, mime, width, height, create_date) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(blob_id, 1, 'image/png', 1, 1, 100)
+  db.prepare(`INSERT INTO items
+    (id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
+    VALUES (2, 'image', NULL, 'page', '{}', 1, 0, ?, NULL, 100, 100)`).run(blob_id)
+  db.exec(`
+    INSERT INTO tags (id, name, name_key, attributes) VALUES
+      (1, 'type/manga', 'type/manga', '{"tag_color":"red"}'),
+      (2, 'content/a', 'content/a', '{}');
+    INSERT INTO item_tags (item_id, tag_id, position) VALUES
+      (1, 1, 0),
+      (2, 1, 0),
+      (2, 2, 1);
+    PRAGMA user_version = 1;
+  `)
+  db.close()
+}
+
+function open_migrated(): DatabaseSync {
+  const db = open_v3_database(db_path)
+  initialize_v3_database(db)
+  return db
+}
+
+describe('v1 → v2 Tag Item schema migration', () => {
+  test('migrates tag ids, references, attributes and reference_count transactionally', () => {
+    seed_v1()
+    const db = open_migrated()
+    try {
+      expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+        .toBe(V3_SCHEMA_VERSION)
+      expect((db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tags'").all()))
+        .toEqual([])
+
+      const items = db.prepare('SELECT id, role, title, name_key, attributes FROM items ORDER BY id').all() as Array<
+        Record<string, any>
+      >
+      expect(items.map(row => [Number(row.id), row.role, row.title, row.name_key])).toEqual([
+        [1, 'entity', 'Root', null],
+        [2, 'image', 'page', null],
+        [3, 'tag', 'type/manga', 'type/manga'],
+        [4, 'tag', 'content/a', 'content/a'],
+      ])
+      expect(JSON.parse(items[2]!.attributes)).toEqual({
+        tag_color: 'red', reference_count: 2,
+      })
+      expect(JSON.parse(items[3]!.attributes)).toEqual({ reference_count: 1 })
+      expect(items[2]!.name_key).toBe('type/manga')
+      expect(items[3]!.name_key).toBe('content/a')
+
+      const links = db.prepare('SELECT item_id, tag_id, position FROM item_tags ORDER BY item_id, position').all() as Array<Record<string, any>>
+      expect(links.map(row => [Number(row.item_id), Number(row.tag_id), Number(row.position)])).toEqual([
+        [1, 3, 0],
+        [2, 3, 0],
+        [2, 4, 1],
+      ])
+
+      const root_attrs = JSON.parse(items[0]!.attributes) as Record<string, any>
+      const listing = JSON.parse(root_attrs.listing) as any
+      expect(listing.value_table[1].input[0].value).toBe(3)
+      expect(listing.client_filter_rules[0].init_value.input[0].value).toBe(4)
+      expect(JSON.parse(root_attrs.steps)).toEqual([{
+        id: 1,
+        kind: 'append',
+        tag: { id: 4, title: 'content/a', attributes: {} },
+      }])
+
+      const check = check_v3_database(db)
+      expect(check.foreign_key_violations).toEqual([])
+      expect(check.integrity).toEqual(['ok'])
+    } finally {
+      db.close()
+    }
+  })
+
+  test('does not let an unresolved old TagID alias a freshly allocated Tag Item id', () => {
+    const alias_path = path.join(tmpdir, 'alias.db')
+    const seed = new DatabaseSync(alias_path)
+    seed.exec(V1_SCHEMA_SQL)
+    seed.exec(`
+      INSERT INTO items
+        (id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
+      VALUES (1, 'entity', 'manga', 'Root', '{}', NULL, NULL, NULL, NULL, 100, 100);
+    `)
+    const listing = JSON.stringify({
+      desc: true,
+      sort_by: 'id',
+      value_table: {
+        1: { input: [
+          { value: 2, label: 'ghost' },
+          { value: 100, label: 'type/manga' },
+        ], logic: 'and', invert: false },
+      },
+    })
+    const steps = JSON.stringify([{
+      id: 1,
+      kind: 'append',
+      tag: { id: 2, name: 'ghost', attributes: {} },
+    }])
+    seed.prepare('UPDATE items SET attributes = ? WHERE id = 1').run(JSON.stringify({ listing, steps }))
+    seed.exec(`
+      INSERT INTO tags (id, name, name_key, attributes) VALUES
+        (100, 'type/manga', 'type/manga', '{}'),
+        (101, 'unused', 'unused', '{}');
+      INSERT INTO item_tags (item_id, tag_id, position) VALUES (1, 100, 0);
+      PRAGMA user_version = 1;
+    `)
+    seed.close()
+
+    const db = open_v3_database(alias_path)
+    initialize_v3_database(db)
+    try {
+      const tags = db.prepare(
+        `SELECT id, title FROM items WHERE role = 'tag' ORDER BY id`,
+      ).all() as Array<{ id: number; title: string }>
+      expect(tags.map(tag => [Number(tag.id), tag.title])).toEqual([
+        [3, 'type/manga'], [4, 'unused'],
+      ])
+      expect(db.prepare('SELECT id FROM items WHERE id = 2').get()).toBeUndefined()
+      const attrs = JSON.parse((db.prepare('SELECT attributes FROM items WHERE id = 1').get() as {
+        attributes: string
+      }).attributes) as Record<string, any>
+      const rewritten_listing = JSON.parse(attrs.listing) as any
+      expect(rewritten_listing.value_table[1].input.map((row: any) => row.value)).toEqual([2, 3])
+      expect(JSON.parse(attrs.steps)[0].tag.id).toBe(2)
+      expect(check_v3_database(db).integrity).toEqual(['ok'])
+    } finally {
+      db.close()
+    }
+  })
+
+  test('reopening a migrated database is idempotent and tag lookups work', async () => {
+    const db = open_migrated()
+    try {
+      expect(Number((db.prepare('SELECT count(*) AS count FROM items').get() as any).count)).toBe(4)
+      const repo = new V3Repository(db, tmpdir)
+      const tag = await repo.get_tag_by_name('TYPE/MANGA')
+      expect(tag?.id).toBe(3)
+      expect(tag?.role).toBe('tag')
+      expect(tag?.attributes.reference_count).toBe(2)
+      expect(await repo.get_tag(tag!.id)).toMatchObject({ title: 'type/manga' })
+    } finally {
+      db.close()
+    }
+  })
+})

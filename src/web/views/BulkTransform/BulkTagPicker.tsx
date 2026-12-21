@@ -7,7 +7,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Tag } from '../../../shared/tag'
+import type { Tag, TagSnapshot } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import TagSearchPicker from 'web/components/TagSearchPicker'
 
@@ -19,7 +19,7 @@ export default function BulkTagPicker({
   label,
   disabled = false,
 }: {
-  tag: Tag | null
+  tag: TagSnapshot | null
   on_pick: (tag: Tag) => void
   label: string
   disabled?: boolean
@@ -136,9 +136,9 @@ export default function BulkTagPicker({
       <span
         className="bulk-tag-picker is-disabled"
         aria-label={label}
-        title={tag?.name}
+        title={tag?.title}
       >
-        {tag === null ? '未选择标签' : tag.name}
+        {tag === null ? '未选择标签' : tag.title}
       </span>
     )
   }
@@ -153,13 +153,13 @@ export default function BulkTagPicker({
         aria-expanded={open}
         aria-controls={open ? panel_id : undefined}
         aria-label={label}
-        title={tag?.name}
+        title={tag?.title}
         onClick={() => {
           set_position(null)
           set_open(value => !value)
         }}
       >
-        {tag === null ? '选择标签' : tag.name}
+        {tag === null ? '选择标签' : tag.title}
       </button>
       {open && createPortal(
         <div

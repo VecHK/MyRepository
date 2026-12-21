@@ -1,5 +1,5 @@
 import type { Item, ItemID } from '../../../shared/item'
-import type { Tag, TagID } from '../../../shared/tag'
+import type { TagSnapshot, TagID } from '../../../shared/tag'
 import {
   apply_bulk_tag_steps,
   type BulkTagStep,
@@ -24,24 +24,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function parseStoredTag(value: unknown): Tag | null {
+function parseStoredTag(value: unknown): TagSnapshot | null {
   if (!isRecord(value)) {
     return null
   }
-  const { id, name, attributes } = value
+  const { id, title, attributes } = value
   if (
     typeof id !== 'number'
     || !Number.isSafeInteger(id)
     || id <= 0
-    || typeof name !== 'string'
-    || name.length === 0
+    || typeof title !== 'string'
+    || title.length === 0
   ) {
     return null
   }
   return {
     id: id as TagID,
-    name,
-    attributes: isRecord(attributes) ? attributes as Tag['attributes'] : {},
+    title,
+    attributes: isRecord(attributes) ? attributes as TagSnapshot['attributes'] : {},
   }
 }
 

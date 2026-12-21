@@ -1,4 +1,4 @@
-import type { Tag } from '../../../shared/tag'
+import { to_tag_snapshot, type Tag, type TagSnapshot } from '../../../shared/tag'
 
 import BulkTagPicker from './BulkTagPicker'
 import {
@@ -9,13 +9,13 @@ import {
 
 export type BulkStepDraft =
   | { id: number; kind: null }
-  | { id: number; kind: 'remove'; tag: Tag | null }
-  | { id: number; kind: 'append'; tag: Tag | null }
+  | { id: number; kind: 'remove'; tag: TagSnapshot | null }
+  | { id: number; kind: 'append'; tag: TagSnapshot | null }
   | {
     id: number
     kind: 'replace'
-    from: Tag | null
-    to: Tag | null
+    from: TagSnapshot | null
+    to: TagSnapshot | null
     when_source_missing: BulkReplaceMissingSourceBehavior
   }
 
@@ -75,12 +75,12 @@ export function to_complete_steps(steps: readonly BulkStepDraft[]): BulkTagStep[
       return {
         id: step.id,
         kind: 'replace',
-        from: step.from as Tag,
-        to: step.to as Tag,
+        from: step.from as TagSnapshot,
+        to: step.to as TagSnapshot,
         when_source_missing: step.when_source_missing,
       }
     }
-    return { id: step.id, kind: step.kind, tag: step.tag as Tag }
+    return { id: step.id, kind: step.kind, tag: step.tag as TagSnapshot }
   })
 }
 
@@ -94,7 +94,7 @@ function StepTagPicker({
   disabled,
   on_pick,
 }: {
-  tag: Tag | null
+  tag: TagSnapshot | null
   label: string
   disabled: boolean
   on_pick: (tag: Tag) => void
@@ -184,7 +184,7 @@ export function BulkStepRow({
                     tag={step.from}
                     label={`步骤 ${index + 1} 要替换的标签`}
                     disabled={disabled}
-                    on_pick={from => on_change({ ...step, from })}
+                    on_pick={from => on_change({ ...step, from: to_tag_snapshot(from) })}
                   />
                 </div>
                 <div className="bulk-transform-step-field">
@@ -193,7 +193,7 @@ export function BulkStepRow({
                     tag={step.to}
                     label={`步骤 ${index + 1} 替换后的标签`}
                     disabled={disabled}
-                    on_pick={to => on_change({ ...step, to })}
+                    on_pick={to => on_change({ ...step, to: to_tag_snapshot(to) })}
                   />
                 </div>
               </>
@@ -209,7 +209,7 @@ export function BulkStepRow({
                     step.kind === 'remove' ? '要移除的标签' : '要追加的标签'
                   }`}
                   disabled={disabled}
-                  on_pick={tag => on_change({ ...step, tag })}
+                  on_pick={tag => on_change({ ...step, tag: to_tag_snapshot(tag) })}
                 />
               </div>
             )}
@@ -219,11 +219,11 @@ export function BulkStepRow({
         <label className="bulk-transform-step-behavior">
           <span
             className="bulk-transform-step-behavior-prompt"
-            title={`当无法找到「${step.from.name}」时，`}
+            title={`当无法找到「${step.from.title}」时，`}
           >
             <span>当无法找到</span>
             <span className="bulk-transform-step-behavior-tag">
-              「{step.from.name}」
+              「{step.from.title}」
             </span>
             <span>时，</span>
           </span>
@@ -232,7 +232,7 @@ export function BulkStepRow({
             <select
               value={step.when_source_missing}
               disabled={disabled}
-              aria-label={`步骤 ${index + 1}：当无法找到「${step.from.name}」时，要`}
+              aria-label={`步骤 ${index + 1}：当无法找到「${step.from.title}」时，要`}
               onChange={event => {
                 const value: BulkReplaceMissingSourceBehavior = (
                   event.target.value === 'append_target'
@@ -246,7 +246,7 @@ export function BulkStepRow({
                 <option key={behavior} value={behavior}>
                   {format_bulk_replace_missing_source_behavior(
                     behavior,
-                    step.to?.name ?? null,
+                    step.to?.title ?? null,
                   )}
                 </option>
               ))}

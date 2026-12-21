@@ -224,7 +224,7 @@ export default function TagSearchPicker({
                     <TagStickerIcon />
                   </span>
                   <span className="tag-search-picker-label">
-                    {tag.name}
+                    {tag.title}
                   </span>
                   <span className="tag-search-picker-check" aria-hidden="true">
                     {is_selected && (

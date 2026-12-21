@@ -666,13 +666,13 @@ describe('export_legacy_v2_archives', () => {
       expect(imported.tag_count).toBe(3)
       const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
       try {
-        const item_ids = (db.prepare('SELECT id FROM items ORDER BY id').all() as Array<{ id: number }>)
+        const item_ids = (db.prepare("SELECT id FROM items WHERE role <> 'tag' ORDER BY id").all() as Array<{ id: number }>)
           .map(row => Number(row.id))
         expect(item_ids).toEqual(
           archive.root_id === 100 ? [100, 101, 102, 103, 104] : [archive.root_id],
         )
-        const tags = db.prepare('SELECT id, name FROM tags ORDER BY id').all() as Array<{ id: number; name: string }>
-        expect(tags.map(tag => [Number(tag.id), tag.name])).toEqual([
+        const tags = db.prepare("SELECT id, title FROM items WHERE role = 'tag' ORDER BY id").all() as Array<{ id: number; title: string }>
+        expect(tags.map(tag => [Number(tag.id), tag.title])).toEqual([
           [7, 'type/manga'], [9, 'content/a'], [44, 'content/meme'],
         ])
       } finally {
@@ -698,7 +698,7 @@ describe('export_legacy_v2_archives', () => {
     const deep_db = open_v3_database(path.join(tmp_dir, 'roundtrip-root100-deep', 'myrepository.db'))
     try {
       const items = deep_db.prepare(
-        'SELECT id, role, kind, parent_id, order_index, blob_id, attributes FROM items ORDER BY id',
+        "SELECT id, role, kind, parent_id, order_index, blob_id, attributes FROM items WHERE role <> 'tag' ORDER BY id",
       ).all() as Array<Record<string, any>>
       expect(items.map(item => [
         Number(item.id), item.role, item.kind,
@@ -939,13 +939,13 @@ describe('legacy export → multi-archive v3 import', () => {
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
       const items = db.prepare(
-        'SELECT id, role, kind, parent_id, order_index, blob_id, attributes FROM items ORDER BY id',
+        "SELECT id, role, kind, parent_id, order_index, blob_id, attributes FROM items WHERE role <> 'tag' ORDER BY id",
       ).all() as Array<Record<string, any>>
       expect(items.map(item => Number(item.id))).toEqual([
         100, 101, 102, 103, 104, 120, 130, 140, 4001,
       ])
       const roots = db.prepare(
-        'SELECT id, role, kind FROM items WHERE parent_id IS NULL ORDER BY id',
+        "SELECT id, role, kind FROM items WHERE parent_id IS NULL AND role <> 'tag' ORDER BY id",
       ).all() as Array<Record<string, any>>
       expect(roots.map(root => [Number(root.id), root.role, root.kind])).toEqual([
         [100, 'entity', 'manga'],
@@ -964,8 +964,8 @@ describe('legacy export → multi-archive v3 import', () => {
       const root120 = items.find(item => Number(item.id) === 120)!
       expect(JSON.parse(root120.attributes).listing).toBe(fixture.listing)
 
-      const tag_rows = db.prepare('SELECT id, name FROM tags ORDER BY id').all() as Array<Record<string, any>>
-      expect(tag_rows.map(tag => [Number(tag.id), tag.name])).toEqual([
+      const tag_rows = db.prepare("SELECT id, title FROM items WHERE role = 'tag' ORDER BY id").all() as Array<Record<string, any>>
+      expect(tag_rows.map(tag => [Number(tag.id), tag.title])).toEqual([
         [7, 'type/manga'], [9, 'content/a'], [44, 'content/meme'],
       ])
       const links = db.prepare(

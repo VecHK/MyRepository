@@ -1,6 +1,8 @@
+import type { ContentItemView } from '../../../shared/item'
 import { useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
+import { item_tag_ids, with_item_tags } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
@@ -45,7 +47,7 @@ export default function GalleryItemsView({
   on_open_gallery_items: (item: Item) => void
   on_selected_items_change: (items: Item[]) => void
   update_selected_items_tags_ref: {
-    current: ((items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
+    current: ((items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>) | null
   }
 }) {
   const [source_item, setSourceItem] = useState<Item | null>(null)
@@ -133,25 +135,25 @@ export default function GalleryItemsView({
   }
 
   async function toggle_item_tag(item: Item, tag: Tag) {
-    const next_tags = item.tags.includes(tag.id)
-      ? item.tags.filter(tag_id => tag_id !== tag.id)
-      : [...new Set([...item.tags, tag.id])]
+    const next_tags = item_tag_ids(item).includes(tag.id)
+      ? item_tag_ids(item).filter(tag_id => tag_id !== tag.id)
+      : [...new Set([...item_tag_ids(item), tag.id])]
     await on_toggle_item_tag(item, tag)
     setItems(current_items => current_items.map(current => (
       current.id === item.id
-        ? { ...current, tags: next_tags }
+        ? with_item_tags(current, next_tags)
         : current
     )))
   }
 
   async function update_selected_items_tags(
-    new_items: Pick<Item, 'id' | 'tags'>[],
+    new_items: Pick<ContentItemView, 'id' | 'tags'>[],
   ): Promise<boolean> {
     try {
       for (const item of new_items) {
         await requestAction('updateItem', {
           id: item.id,
-          data: { tags: [...new Set(item.tags)] },
+          data: { tags: [...new Set(item_tag_ids(item))] },
         })
       }
     } catch (update_error) {
@@ -161,11 +163,11 @@ export default function GalleryItemsView({
     }
     const next_tags_by_id = new Map(new_items.map(item => [
       item.id,
-      [...new Set(item.tags)],
+      [...new Set(item_tag_ids(item))],
     ]))
     setItems(current_items => current_items.map(item => {
       const next_tags = next_tags_by_id.get(item.id)
-      return next_tags === undefined ? item : { ...item, tags: next_tags }
+      return next_tags === undefined ? item : with_item_tags(item, next_tags)
     }))
     return true
   }

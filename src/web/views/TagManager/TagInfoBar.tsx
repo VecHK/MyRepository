@@ -26,7 +26,7 @@ export default function TagInfoBar({
   on_quick_tags_change: (tags: Tag[]) => void
   on_tag_deleted: (tag_id: Tag['id']) => void
 }) {
-  const [name_draft, setNameDraft] = useState(tag.name)
+  const [name_draft, setNameDraft] = useState(tag.title)
   const [saving, setSaving] = useState<'name' | 'color' | 'delete' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const active_ref = useRef(true)
@@ -39,7 +39,7 @@ export default function TagInfoBar({
   }, [])
 
   useEffect(() => {
-    setNameDraft(tag.name)
+    setNameDraft(tag.title)
     setError(null)
   }, [tag.id])
 
@@ -63,8 +63,8 @@ export default function TagInfoBar({
       setError('名称不能为空')
       return
     }
-    if (next_name === tag.name) {
-      setNameDraft(tag.name)
+    if (next_name === tag.title) {
+      setNameDraft(tag.title)
       setError(null)
       return
     }
@@ -73,12 +73,12 @@ export default function TagInfoBar({
     try {
       await requestAction('updateTag', {
         id: tag.id,
-        data: { name: next_name },
+        data: { title: next_name },
       })
       if (!active_ref.current) {
         return
       }
-      const next_tag = { ...tag, name: next_name }
+      const next_tag = { ...tag, title: next_name }
       setNameDraft(next_name)
       on_tag_changed(next_tag)
       update_quick_tags(next_tag)
@@ -132,7 +132,7 @@ export default function TagInfoBar({
       return
     }
     if (!window.confirm(
-      `确定删除 tag「${tag.name}」吗？该 tag 会从所有 item 上移除，且无法恢复。`,
+      `确定删除 tag「${tag.title}」吗？该 tag 会从所有 item 上移除，且无法恢复。`,
     )) {
       return
     }
@@ -181,7 +181,7 @@ export default function TagInfoBar({
         <button
           type="submit"
           className="tag-manager-name-save"
-          disabled={busy || name_draft.trim() === tag.name}
+          disabled={busy || name_draft.trim() === tag.title}
         >保存名称</button>
         <button
           type="button"

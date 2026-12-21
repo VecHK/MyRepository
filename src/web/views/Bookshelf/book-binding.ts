@@ -1,3 +1,4 @@
+import { item_tag_ids } from '../../../shared/item'
 import type { Item } from '../../../shared/item'
 import type { TagID } from '../../../shared/tag'
 import { getPageDirection, type PageDirection } from 'web/utils/page-direction'
@@ -108,7 +109,7 @@ export function getBookDirection(
   if (type_names === null) {
     return null
   }
-  const has_direction_tag = item.tags.some(tag_id => {
+  const has_direction_tag = item_tag_ids(item).some(tag_id => {
     const tag_name = type_names.get(tag_id)
     return BOOK_DIRECTION_TAG_NAMES.some(name => name === tag_name)
   })

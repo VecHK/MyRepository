@@ -1,4 +1,5 @@
-import type { Item } from '../../../shared/item'
+import { item_tag_ids } from '../../../shared/item'
+import type { Item, ItemID } from '../../../shared/item'
 import type { TagID } from '../../../shared/tag'
 import type { LibraryTagInfo } from './shared/useLibraryTagInfo'
 import {
@@ -35,21 +36,21 @@ export function hasMediaTypeTag(
   item: Item,
   media_type_tag_ids: ReadonlySet<TagID>,
 ): boolean {
-  return item.tags.some(tag_id => media_type_tag_ids.has(tag_id))
+  return item_tag_ids(item).some(tag_id => media_type_tag_ids.has(tag_id))
 }
 
 export function getUnreadTagLabel(
   item: Item,
   tag_info: LibraryTagInfo,
 ): string | null {
-  for (const tag_id of item.tags) {
+  for (const tag_id of item_tag_ids(item)) {
     const media_name = tag_info.media_names.get(tag_id)
     if (media_name !== undefined) {
       return media_name
     }
   }
 
-  for (const tag_id of item.tags) {
+  for (const tag_id of item_tag_ids(item)) {
     const type_name = tag_info.type_names.get(tag_id)
     if (type_name !== undefined) {
       return type_name
@@ -60,7 +61,7 @@ export function getUnreadTagLabel(
 }
 
 export function getReadingState(item: Item): ReadingState {
-  const page_ids = item.children
+  const page_ids: ItemID[] = item.children
   if (page_ids.length === 0) {
     return { kind: 'new' }
   }

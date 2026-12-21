@@ -35,8 +35,8 @@ async function load_related_tag_names(): Promise<ReadonlyMap<TagID, string>> {
       limit: QUICK_TAG_SEARCH_PAGE_SIZE,
     })
     for (const tag of page.tags) {
-      if (isRelatedTagName(tag.name)) {
-        related_tag_names.set(tag.id, tag.name)
+      if (isRelatedTagName(tag.title)) {
+        related_tag_names.set(tag.id, tag.title)
       }
     }
     if (!page.has_more || page.tags.length === 0) {
@@ -60,14 +60,14 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
         const info = {
           allowed_type_ids: new Set(
             type_tags
-              .filter(tag => allowed_names.has(tag.name))
+              .filter(tag => allowed_names.has(tag.title))
               .map(tag => tag.id),
           ),
           type_names: new Map(
-            type_tags.map(tag => [tag.id, tag.name]),
+            type_tags.map(tag => [tag.id, tag.title]),
           ),
           media_names: new Map(
-            media_tags.map(tag => [tag.id, tag.name]),
+            media_tags.map(tag => [tag.id, tag.title]),
           ),
           related_tag_ids: new Set(related_tag_names.keys()),
           related_tag_names,

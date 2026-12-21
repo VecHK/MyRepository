@@ -9,7 +9,7 @@ export type ListingData = {
 }
 
 export const LISTING_STORAGE_KEY = 'listing'
-export const LISTING_DATA_VERSION = 2
+export const LISTING_DATA_VERSION = 3
 
 export const DEFAULT_LISTING_DATA: ListingData = Object.freeze({
   desc: true,

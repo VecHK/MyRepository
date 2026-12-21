@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { item_tag_ids } from '../../../../shared/item'
 import type { CSSProperties } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 
@@ -60,7 +61,7 @@ export function GridBook({
     : resolveCoverShower(item, tag_info, 'grid')
   const has_related_tags = (
     tag_info !== null &&
-    hasRelatedTag(item.tags, tag_info.related_tag_ids)
+    hasRelatedTag(item_tag_ids(item), tag_info.related_tag_ids)
   )
 
   function open_item() {
@@ -102,7 +103,7 @@ export function GridBook({
       )}
 
       <div className="library-grid-body">
-        <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />
+        <ItemQuickTags quick_tags={quick_tags} item_tags={item_tag_ids(item)} />
         <div className="library-item-actions">
           {has_related_tags && (
             <RelatedItemsLink
@@ -133,7 +134,7 @@ export function GridBook({
             download_label={download_label}
             dates={item}
             quick_tags={quick_tags}
-            item_tags={item.tags}
+            item_tags={item_tag_ids(item)}
             on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             has_related_tags={has_related_tags}
             on_open={open_item}

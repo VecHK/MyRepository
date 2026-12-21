@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
+import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 
 export type V3Database = DatabaseSync
 
@@ -19,6 +20,11 @@ export function initialize_v3_database(db: V3Database): void {
   configure_database(db)
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)?.user_version ?? 0)
   if (version === V3_SCHEMA_VERSION) {
+    ensure_schema_objects(db)
+    return
+  }
+  if (version === 1) {
+    migrate_v3_schema_v1_to_v2(db)
     ensure_schema_objects(db)
     return
   }
@@ -47,7 +53,7 @@ export function ensure_schema_objects(db: V3Database): void {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   ).all() as Array<{ name: string }>
   const names = new Set(rows.map(row => row.name))
-  for (const required of ['items', 'blobs', 'tags', 'item_tags', 'item_thumbnails']) {
+  for (const required of ['items', 'blobs', 'item_tags', 'item_thumbnails']) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
     }

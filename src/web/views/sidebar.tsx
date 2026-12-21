@@ -1,4 +1,6 @@
+import type { ContentItemView } from '../../shared/item'
 import { tagID } from '../../shared/tag'
+import { item_tag_ids } from '../../shared/item'
 import type { Tag, TagID } from '../../shared/tag'
 import type { Item } from '../../shared/item'
 import {
@@ -119,7 +121,7 @@ function to_sidebar_option(tag: Tag, isCommon: boolean): SidebarTagOption {
   const color = getTagColor(tag.attributes)
   return {
     value: tag.id,
-    label: tag.name,
+    label: tag.title,
     color: color === null ? '#8e8e93' : QUICK_TAG_COLOR_HEX[color],
     tone: getTagStickerTone(tag),
     isDisabled: false,
@@ -129,7 +131,7 @@ function to_sidebar_option(tag: Tag, isCommon: boolean): SidebarTagOption {
 
 function tagIsCommon(tag_id: TagID, items: Item[]): boolean {
   return items.every(item => {
-    return item.tags.includes(tag_id)
+    return item_tag_ids(item).includes(tag_id)
   })
 }
 
@@ -140,7 +142,7 @@ export function SelectedItemsTagEditor({
   embedded = false,
 }: {
   selected_items: Item[],
-  onItemsUpdate(items: Pick<Item, 'id' | 'tags'>[]): Promise<boolean>,
+  onItemsUpdate(items: Pick<ContentItemView, 'id' | 'tags'>[]): Promise<boolean>,
   view_id: LibraryViewId,
   embedded?: boolean,
 }) {
@@ -184,7 +186,7 @@ export function SelectedItemsTagEditor({
     const will_request_tag_id = new Set<number>()
 
     selected_items.forEach(item => {
-      item.tags.forEach(tag_id => {
+      item_tag_ids(item).forEach(tag_id => {
         will_request_tag_id.add(tag_id)
       })
     })
@@ -627,7 +629,7 @@ export function SelectedItemsTagEditor({
 
     try {
       const updated = await onItemsUpdate(
-        buildTagSelectionUpdate(selected_items, next_options),
+        buildTagSelectionUpdate(selected_items as Pick<ContentItemView, 'id' | 'tags'>[], next_options),
       )
       if (!updated) {
         refreshTag()
@@ -661,7 +663,7 @@ export function SelectedItemsTagEditor({
       setSelectedOptions(next_options)
 
       const updated = await onItemsUpdate(
-        buildTagSelectionUpdate(selected_items, next_options),
+        buildTagSelectionUpdate(selected_items as Pick<ContentItemView, 'id' | 'tags'>[], next_options),
       )
       if (!updated) {
         refreshTag()

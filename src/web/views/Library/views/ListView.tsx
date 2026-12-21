@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 import { align_window_to_anchor } from '../shared/anchor-scroll'
 
+import { item_tag_ids } from '../../../../shared/item'
 import type { Item } from '../../../../shared/item'
 import ItemMenu from '../ItemMenu'
 import CoverShower from '../cover-shower/CoverShower'
@@ -51,7 +52,7 @@ function ListBook({
     : resolveCoverShower(item, tag_info, 'list')
   const has_related_tags = (
     tag_info !== null &&
-    hasRelatedTag(item.tags, tag_info.related_tag_ids)
+    hasRelatedTag(item_tag_ids(item), tag_info.related_tag_ids)
   )
 
   function open_item() {
@@ -94,7 +95,7 @@ function ListBook({
       <div className="library-list-body">
         <div className="library-list-title">{item.title}</div>
         <div className="library-list-meta">
-          <ItemQuickTags quick_tags={quick_tags} item_tags={item.tags} />
+          <ItemQuickTags quick_tags={quick_tags} item_tags={item_tag_ids(item)} />
           <div className="library-item-actions">
             {has_related_tags && (
               <RelatedItemsLink
@@ -125,7 +126,7 @@ function ListBook({
             has_children={has_children}
             download_label={download_label}
             quick_tags={quick_tags}
-            item_tags={item.tags}
+            item_tags={item_tag_ids(item)}
             on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             has_related_tags={has_related_tags}
             on_open={open_item}

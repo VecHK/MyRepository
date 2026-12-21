@@ -2,7 +2,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { backup } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
-import type { BlobMeta, ItemRole } from '../../shared/item'
+import type { Attributes } from '../../shared/attributes'
+import type { BlobMeta, ContentItemRole, ItemRole } from '../../shared/item'
 import {
   blob_metadata_for_file,
   image_blob_metadata,
@@ -22,6 +23,10 @@ import {
   read_v3_version,
   v3_paths,
 } from '../storage'
+import {
+  collect_tag_reference_ids_from_attributes,
+  rewrite_tag_ids_in_attributes,
+} from '../tag-id-rewrite'
 import { rewrite_book_texture_attributes } from './book-texture'
 import { RepoArchiveError, error_message } from './errors'
 import { archive_file_id_from_path } from './path-safety'
@@ -78,7 +83,7 @@ export type RepoImportArchiveReport = {
   root_key: string
   root_item_id: number
   item_count: number
-  items_by_role: Record<ItemRole, number>
+  items_by_role: Record<ContentItemRole, number>
   tag_count: number
   item_tag_count: number
   archive_file_count: number
@@ -108,7 +113,7 @@ export type RepoImportBatchReport = {
   archive_count: number
   mode: RepoImportMode
   item_count: number
-  items_by_role: Record<ItemRole, number>
+  items_by_role: Record<ContentItemRole, number>
   /** Distinct tags represented by the archives (all archives carry all tags). */
   tag_count: number
   /** Tags actually inserted (0 for repeated identical all-tags on append). */
@@ -147,6 +152,7 @@ type ItemInsertRow = {
   role: ItemRole
   kind: string | null
   title: string
+  name_key: string | null
   attributes_json: string
   parent_id: number | null
   order_index: number | null
@@ -156,12 +162,6 @@ type ItemInsertRow = {
   update_date: number
 }
 
-type TagInsertRow = {
-  id: number
-  name: string
-  name_key: string
-  attributes_json: string
-}
 
 type ItemTagInsertRow = {
   item_id: number
@@ -174,6 +174,10 @@ type MergedTag = {
   name: string
   name_key: string
   attributes: RepoArchiveTagV2['attributes']
+}
+
+type ResolvedTag = MergedTag & {
+  id: number
 }
 
 type ArchiveInsertPlan = {
@@ -195,9 +199,9 @@ type ExistingTagRow = {
 type ExistingDbState = {
   counts: RepoStorageCounts
   item_ids: Set<number>
-  tags_by_id: Map<number, ExistingTagRow>
   tags_by_key: Map<string, ExistingTagRow>
   blobs_by_id: Map<string, BlobMeta>
+  tag_reference_ids: Set<number>
 }
 
 type TargetInspection =
@@ -269,8 +273,8 @@ function merge_blob_meta(target: Map<string, BlobMeta>, candidate: BlobMeta): vo
   }
 }
 
-function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): Record<ItemRole, number> {
-  const counts: Record<ItemRole, number> = { entity: 0, image: 0, file: 0 }
+function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): Record<ContentItemRole, number> {
+  const counts: Record<ContentItemRole, number> = { entity: 0, image: 0, file: 0 }
   for (const entry of items) {
     counts[entry.item.role] += 1
   }
@@ -278,8 +282,8 @@ function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): Record<Item
 }
 
 function add_role_counts(
-  target: Record<ItemRole, number>,
-  source: Readonly<Record<ItemRole, number>>,
+  target: Record<ContentItemRole, number>,
+  source: Readonly<Record<ContentItemRole, number>>,
 ): void {
   target.entity += source.entity
   target.image += source.image
@@ -400,6 +404,7 @@ async function ingest_archive_files(
 function build_archive_insert_plan(
   validated: ValidatedArchive,
   archive_path_to_blob: Map<string, BlobMeta>,
+  tag_id_map: ReadonlyMap<number, number>,
 ): ArchiveInsertPlan {
   const file_id_to_blob_id = new Map<string, string>()
   for (const archive_path of archive_path_to_blob.keys()) {
@@ -467,7 +472,7 @@ function build_archive_insert_plan(
 
     let attributes_json: string
     try {
-      attributes_json = JSON.stringify(rewritten.attributes)
+      attributes_json = JSON.stringify(rewrite_tag_ids_in_attributes(rewritten.attributes as unknown as Attributes, tag_id_map))
     } catch (error) {
       throw new RepoArchiveError(
         'invalid_schema',
@@ -483,6 +488,7 @@ function build_archive_insert_plan(
       role: item.role,
       kind: item.kind,
       title: item.title,
+      name_key: null,
       attributes_json,
       parent_id: validated_item.parent_id,
       order_index: validated_item.order_index,
@@ -493,9 +499,16 @@ function build_archive_insert_plan(
     })
 
     validated_item.tag_ids.forEach((tag_id, position) => {
+      const mapped_tag_id = tag_id_map.get(tag_id)
+      if (mapped_tag_id === undefined) {
+        throw new RepoArchiveError(
+          'invalid_graph',
+          `Item(${item.key}) 引用了未分配的 Tag(source_id=${tag_id})`,
+        )
+      }
       item_tags.push({
         item_id: item.source_id,
-        tag_id,
+        tag_id: mapped_tag_id,
         position,
       })
     })
@@ -537,6 +550,12 @@ function assert_unique_archive_item_ids(scanned: readonly ScannedArchive[]): voi
   }
 }
 
+function without_reference_count(attributes: RepoArchiveTagV2['attributes']): RepoArchiveTagV2['attributes'] {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([key]) => key !== 'reference_count'),
+  ) as RepoArchiveTagV2['attributes']
+}
+
 function merge_archive_tags(scanned: readonly ScannedArchive[]): MergedTag[] {
   const by_id = new Map<number, MergedTag>()
   const id_by_key = new Map<string, number>()
@@ -544,12 +563,13 @@ function merge_archive_tags(scanned: readonly ScannedArchive[]): MergedTag[] {
 
   for (const archive of scanned) {
     for (const tag of archive.validated.tags) {
+      const attributes = without_reference_count(tag.attributes)
       const previous = by_id.get(tag.source_id)
       if (previous !== undefined) {
         if (
           previous.name_key !== tag.name_key
           || previous.name !== tag.name
-          || !isDeepStrictEqual(previous.attributes, tag.attributes)
+          || !isDeepStrictEqual(previous.attributes, attributes)
         ) {
           issues.push(
             `Tag(id=${tag.source_id}) 在不同归档中不一致：` +
@@ -572,7 +592,7 @@ function merge_archive_tags(scanned: readonly ScannedArchive[]): MergedTag[] {
         source_id: tag.source_id,
         name: tag.name,
         name_key: tag.name_key,
-        attributes: tag.attributes,
+        attributes,
       })
       id_by_key.set(tag.name_key, tag.source_id)
     }
@@ -606,45 +626,71 @@ function assert_no_existing_item_collisions(
 function resolve_new_tags(
   merged: readonly MergedTag[],
   existing: ExistingDbState,
-): MergedTag[] {
+  scanned: readonly ScannedArchive[],
+): { new_tags: ResolvedTag[], source_id_to_id: Map<number, number> } {
   const issues: string[] = []
-  const new_tags: MergedTag[] = []
+  const new_tags: ResolvedTag[] = []
+  const source_id_to_id = new Map<number, number>()
+
+  const used_item_ids = new Set(existing.item_ids)
+  const referenced_tag_ids = new Set(existing.tag_reference_ids)
+  for (const archive of scanned) {
+    for (const validated_item of archive.validated.items) {
+      used_item_ids.add(validated_item.id)
+      const attributes = validated_item.item.attributes as unknown as Attributes
+      for (const id of collect_tag_reference_ids_from_attributes(attributes)) {
+        referenced_tag_ids.add(id)
+      }
+    }
+  }
+  let next_tag_item_id = [...used_item_ids].reduce((max, id) => Math.max(max, id), 0) + 1
+
   for (const tag of merged) {
-    const existing_by_id = existing.tags_by_id.get(tag.source_id)
-    if (existing_by_id !== undefined) {
+    const existing_by_key = existing.tags_by_key.get(tag.name_key)
+    if (existing_by_key !== undefined) {
       if (
-        existing_by_id.name_key !== tag.name_key
-        || existing_by_id.name !== tag.name
-        || !isDeepStrictEqual(existing_by_id.attributes, tag.attributes)
+        existing_by_key.name_key !== tag.name_key
+        || existing_by_key.name !== tag.name
+        || !isDeepStrictEqual(existing_by_key.attributes, tag.attributes)
       ) {
         issues.push(
-          `Tag(id=${tag.source_id}) 与目标 storage 现有 Tag 不一致：` +
-            `现有 name=${JSON.stringify(existing_by_id.name)} name_key=${JSON.stringify(existing_by_id.name_key)}，` +
-            `归档 name=${JSON.stringify(tag.name)} name_key=${JSON.stringify(tag.name_key)}`,
+          `与目标 storage 现有 Tag 不一致：Tag name_key ${JSON.stringify(tag.name_key)} ` +
+            `已存在（id=${existing_by_key.id}），归档 Tag(source_id=${tag.source_id}) 的 name 或 attributes 不同`,
         )
+      } else {
+        source_id_to_id.set(tag.source_id, existing_by_key.id)
       }
       continue
     }
-    const existing_by_key = existing.tags_by_key.get(tag.name_key)
-    if (existing_by_key !== undefined) {
-      issues.push(
-        `Tag name_key ${JSON.stringify(tag.name_key)} 已存在于目标 storage（id=${existing_by_key.id}），` +
-          `与归档 Tag(id=${tag.source_id}, name=${JSON.stringify(tag.name)}) 冲突`,
-      )
-      continue
+
+    // Prefer the archive source_id when that numeric id is still free. Old v2
+    // archives had independent TagIDs that can collide with ItemIDs; only then
+    // allocate a fresh id above every Item id.
+    let resolved_id = tag.source_id
+    if (used_item_ids.has(resolved_id)) {
+      while (used_item_ids.has(next_tag_item_id) || referenced_tag_ids.has(next_tag_item_id)) {
+        next_tag_item_id += 1
+      }
+      if (!Number.isSafeInteger(next_tag_item_id)) throw new RepoArchiveError('invalid_graph', 'TagID 超出安全整数范围')
+      resolved_id = next_tag_item_id
+      next_tag_item_id += 1
     }
-    new_tags.push(tag)
+    used_item_ids.add(resolved_id)
+    const resolved: ResolvedTag = { ...tag, id: resolved_id }
+    source_id_to_id.set(tag.source_id, resolved.id)
+    new_tags.push(resolved)
   }
+
   if (issues.length > 0) {
     throw new RepoArchiveError('invalid_graph', '归档 Tag 与目标 storage 现有 Tag 冲突', issues)
   }
-  return new_tags
+  return { new_tags, source_id_to_id }
 }
 
 function insert_batch_into_database(
   db: V3Database,
   new_blobs: readonly BlobMeta[],
-  new_tags: readonly TagInsertRow[],
+  new_tag_items: readonly ItemInsertRow[],
   plans: readonly ArchiveInsertPlan[],
   blob_create_date: number,
 ): void {
@@ -664,16 +710,9 @@ function insert_batch_into_database(
         )
       }
 
-      const insert_tag = db.prepare(
-        'INSERT INTO tags (id, name, name_key, attributes) VALUES (?, ?, ?, ?)',
-      )
-      for (const tag of new_tags) {
-        insert_tag.run(tag.id, tag.name, tag.name_key, tag.attributes_json)
-      }
-
       const insert_item = db.prepare(
-        'INSERT INTO items (id, role, kind, title, attributes, parent_id, order_index, ' +
-          'blob_id, release_date, create_date, update_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO items (id, role, kind, title, name_key, attributes, parent_id, order_index, ' +
+          'blob_id, release_date, create_date, update_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       for (const plan of plans) {
         for (const item of plan.items) {
@@ -682,6 +721,7 @@ function insert_batch_into_database(
             item.role,
             item.kind,
             item.title,
+            item.name_key,
             item.attributes_json,
             item.parent_id,
             item.order_index,
@@ -691,6 +731,22 @@ function insert_batch_into_database(
             item.update_date,
           )
         }
+      }
+      for (const tag_item of new_tag_items) {
+        insert_item.run(
+          tag_item.id,
+          'tag',
+          null,
+          tag_item.title,
+          tag_item.name_key,
+          tag_item.attributes_json,
+          null,
+          null,
+          null,
+          null,
+          tag_item.create_date,
+          tag_item.update_date,
+        )
       }
 
       const insert_item_tag = db.prepare(
@@ -711,13 +767,13 @@ function insert_batch_into_database(
 }
 
 function read_storage_counts(db: V3Database): RepoStorageCounts {
-  const count = (table: 'items' | 'tags' | 'item_tags' | 'blobs' | 'item_thumbnails'): number => {
+  const count = (table: 'item_tags' | 'blobs' | 'item_thumbnails'): number => {
     const row = db.prepare(`SELECT count(*) AS count FROM ${table}`).get() as { count: number }
     return Number(row.count)
   }
   return {
-    items: count('items'),
-    tags: count('tags'),
+    items: Number((db.prepare(`SELECT count(*) AS count FROM items WHERE role <> 'tag'`).get() as { count: number }).count),
+    tags: Number((db.prepare(`SELECT count(*) AS count FROM items WHERE role = 'tag'`).get() as { count: number }).count),
     item_tags: count('item_tags'),
     blobs: count('blobs'),
     item_thumbnails: count('item_thumbnails'),
@@ -731,18 +787,18 @@ function load_existing_db_state(db: V3Database): ExistingDbState {
       .map(row => Number(row.id)),
   )
 
-  const tags_by_id = new Map<number, ExistingTagRow>()
   const tags_by_key = new Map<string, ExistingTagRow>()
   for (const row of db.prepare(
-    'SELECT id, name, name_key, attributes FROM tags',
-  ).all() as Array<{ id: number; name: string; name_key: string; attributes: string }>) {
+    `SELECT id, title, name_key, attributes FROM items WHERE role = 'tag'`,
+  ).all() as Array<{ id: number; title: string; name_key: string; attributes: string }>) {
+    const parsed = JSON.parse(row.attributes) as Record<string, unknown>
+    delete parsed.reference_count
     const tag: ExistingTagRow = {
       id: Number(row.id),
-      name: row.name,
+      name: row.title,
       name_key: row.name_key,
-      attributes: JSON.parse(row.attributes) as unknown,
+      attributes: parsed,
     }
-    tags_by_id.set(tag.id, tag)
     tags_by_key.set(tag.name_key, tag)
   }
 
@@ -759,7 +815,21 @@ function load_existing_db_state(db: V3Database): ExistingDbState {
     })
   }
 
-  return { counts, item_ids, tags_by_id, tags_by_key, blobs_by_id }
+  const tag_reference_ids = new Set<number>()
+  for (const row of db.prepare(
+    `SELECT attributes FROM items WHERE role <> 'tag'`,
+  ).all() as Array<{ attributes: string }>) {
+    try {
+      for (const id of collect_tag_reference_ids_from_attributes(JSON.parse(row.attributes) as Attributes)) {
+        tag_reference_ids.add(id)
+      }
+    } catch {
+      // attributes are validated on write; ignore an unreadable row rather than
+      // blocking Tag id allocation for unrelated data.
+    }
+  }
+
+  return { counts, item_ids, tags_by_key, blobs_by_id, tag_reference_ids }
 }
 
 function verify_database(db: V3Database, expected: RepoStorageCounts): void {
@@ -769,6 +839,17 @@ function verify_database(db: V3Database, expected: RepoStorageCounts): void {
     if (actual[key] !== expected[key]) {
       issues.push(`${key} 行数不符：期望 ${expected[key]}，实际 ${actual[key]}`)
     }
+  }
+
+  const bad_reference_counts = db.prepare(`
+    SELECT i.id
+    FROM items i
+    WHERE i.role = 'tag'
+      AND json_extract(i.attributes, '$.reference_count')
+          <> (SELECT count(*) FROM item_tags it WHERE it.tag_id = i.id)
+  `).all() as Array<{ id: number }>
+  if (bad_reference_counts.length > 0) {
+    issues.push(`reference_count 不一致：${bad_reference_counts.slice(0, 5).map(row => row.id).join(', ')}`)
   }
 
   const check = check_v3_database(db)
@@ -1087,7 +1168,7 @@ export async function import_repo_archives(
 
     const existing = load_existing_db_state(db)
     assert_no_existing_item_collisions(scanned, existing.item_ids)
-    const new_tags = resolve_new_tags(merged_tags, existing)
+    const resolved_tags = resolve_new_tags(merged_tags, existing, scanned)
 
     const new_blobs_by_id = new Map<string, BlobMeta>()
     const ingest_results: IngestResult[] = []
@@ -1106,13 +1187,22 @@ export async function import_repo_archives(
     const plans = scanned.map((archive, index) => build_archive_insert_plan(
       archive.validated,
       ingest_results[index]!.archive_path_to_blob,
+      resolved_tags.source_id_to_id,
     ))
     const new_blobs = [...new_blobs_by_id.values()].sort((left, right) => left.id.localeCompare(right.id))
-    const new_tags_rows: TagInsertRow[] = new_tags.map(tag => ({
-      id: tag.source_id,
-      name: tag.name,
+    const new_tag_items: ItemInsertRow[] = resolved_tags.new_tags.map(tag => ({
+      id: tag.id,
+      role: 'tag',
+      kind: null,
+      title: tag.name,
       name_key: tag.name_key,
-      attributes_json: JSON.stringify(tag.attributes),
+      attributes_json: JSON.stringify({ ...tag.attributes, reference_count: 0 }),
+      parent_id: null,
+      order_index: null,
+      blob_id: null,
+      release_date: null,
+      create_date: import_time,
+      update_date: import_time,
     }))
 
     let item_count = 0
@@ -1121,7 +1211,7 @@ export async function import_repo_archives(
     let cover_reference_count = 0
     let book_texture_item_count = 0
     let book_texture_file_ref_count = 0
-    const items_by_role: Record<ItemRole, number> = { entity: 0, image: 0, file: 0 }
+    const items_by_role: Record<ContentItemRole, number> = { entity: 0, image: 0, file: 0 }
     const union_blobs = new Map<string, BlobMeta>()
     for (let index = 0; index < scanned.length; index += 1) {
       const archive = scanned[index]!
@@ -1150,14 +1240,14 @@ export async function import_repo_archives(
 
     const expected_counts: RepoStorageCounts = {
       items: existing.counts.items + item_count,
-      tags: existing.counts.tags + new_tags_rows.length,
+      tags: existing.counts.tags + new_tag_items.length,
       item_tags: existing.counts.item_tags + item_tag_count,
       blobs: existing.counts.blobs + new_blobs.length,
       item_thumbnails: existing.counts.item_thumbnails,
     }
 
     log('写入 SQLite 并校验…')
-    insert_batch_into_database(db, new_blobs, new_tags_rows, plans, import_time)
+    insert_batch_into_database(db, new_blobs, new_tag_items, plans, import_time)
     verify_database(db, expected_counts)
     const storage_counts = read_storage_counts(db)
 
@@ -1206,7 +1296,7 @@ export async function import_repo_archives(
       item_count,
       items_by_role,
       tag_count: merged_tags.length,
-      new_tag_count: new_tags_rows.length,
+      new_tag_count: new_tag_items.length,
       item_tag_count,
       archive_file_count,
       blob_count: union_blobs.size,

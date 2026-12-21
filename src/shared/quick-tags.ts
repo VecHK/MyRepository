@@ -59,30 +59,30 @@ export function getTagColor(attributes: Attributes): QuickTagColor | null {
   ) ? value as QuickTagColor : null
 }
 
-export function withQuickTagOrder(
-  attributes: Attributes,
+export function withQuickTagOrder<T extends Attributes>(
+  attributes: T,
   order: number | null,
-): Attributes {
-  const next = { ...attributes }
+): T {
+  const next: Attributes = { ...attributes }
   if (order === null) {
     delete next[QUICK_TAG_ORDER_ATTRIBUTE]
   } else {
     next[QUICK_TAG_ORDER_ATTRIBUTE] = order
   }
-  return next
+  return next as T
 }
 
-export function withTagColor(
-  attributes: Attributes,
+export function withTagColor<T extends Attributes>(
+  attributes: T,
   color: QuickTagColor | null,
-): Attributes {
-  const next = { ...attributes }
+): T {
+  const next: Attributes = { ...attributes }
   if (color === null) {
     delete next[TAG_COLOR_ATTRIBUTE]
   } else {
     next[TAG_COLOR_ATTRIBUTE] = color
   }
-  return next
+  return next as T
 }
 
 export function renumberQuickTags<T extends Pick<Tag, 'attributes'>>(
@@ -107,7 +107,9 @@ export function nextQuickTagOrder(
   return max + 1
 }
 
-export function sortQuickTags<T extends Pick<Tag, 'id' | 'name' | 'attributes'>>(
+export function sortQuickTags<
+  T extends { id: number, attributes: Attributes, title?: string, name?: string },
+>(
   tags: ReadonlyArray<T>,
 ): T[] {
   return tags
@@ -118,6 +120,8 @@ export function sortQuickTags<T extends Pick<Tag, 'id' | 'name' | 'attributes'>>
       if (order_a !== order_b) {
         return order_a - order_b
       }
-      return a.name.localeCompare(b.name, 'zh-u-kn-true') || a.id - b.id
+      const a_title = a.title ?? a.name ?? ''
+      const b_title = b.title ?? b.name ?? ''
+      return a_title.localeCompare(b_title, 'zh-u-kn-true') || a.id - b.id
     })
 }

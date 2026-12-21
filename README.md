@@ -22,7 +22,7 @@ npm run v3:export-legacy -- storage_old backups/archives --filepool storage_old/
 npm run v3:import -- --storage storage backups/archives/*.repo.tar
 ```
 
-- 导出器为每个顶层 Root 生成一个 `.repo.tar`；Tag/Item 的旧数字 ID 会在导入时保留。
+- 导出器为每个顶层 Root 生成一个 `.repo.tar`；Item 的旧数字 ID 会在导入时保留，Tag 的旧数字 ID 在没有冲突时沿用、冲突时由导入器重编号并重写引用。
 - 导入可一次传入多个归档，也可向已有 v3 storage 追加；先在 staging 完成校验，再原子切换。
 - v3 没有从 v2 存储升级的 updater。
 

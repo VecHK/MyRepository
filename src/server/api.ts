@@ -35,10 +35,10 @@ export type GetItemActionPayload = { item_id: ItemID }
 export type UpdateItemActionPayload = { id: ItemID; data: ItemPatch }
 export type UpdateInLockActionPayload = UpdateItemActionPayload
 export type FilterListActionPayload = { ids: ItemID[]; filter_groups: FilterGroup[] }
-export type NewTagActionPayload = { name: string; attributes?: Attributes }
+export type NewTagActionPayload = { title: string; attributes?: Attributes }
 export type UpdateTagActionPayload = {
   id: TagID
-  data: { name?: string; attributes?: Attributes }
+  data: { title?: string; attributes?: Attributes }
 }
 export type TagIdActionPayload = { tag_id: TagID }
 export type SearchTagPageActionPayload = { query: string; offset: number; limit: number }
@@ -84,9 +84,17 @@ const file_add_input_schema = z.strictObject({
   release_date: release_date_schema,
 })
 
+const tag_add_input_schema = z.strictObject({
+  role: z.literal('tag'),
+  title: z.string().min(1),
+  attributes: attributes_schema.optional(),
+  release_date: release_date_schema,
+})
+
 const item_add_input_schema = z.discriminatedUnion('role', [
   entity_add_input_schema,
   file_add_input_schema,
+  tag_add_input_schema,
 ])
 
 const item_patch_schema = z.strictObject({
@@ -136,14 +144,14 @@ const update_item_payload_schema = z.strictObject({
 })
 
 const new_tag_payload_schema = z.strictObject({
-  name: z.string(),
+  title: z.string(),
   attributes: attributes_schema.optional(),
 })
 
 const update_tag_payload_schema = z.strictObject({
   id: tag_id_schema,
   data: z.strictObject({
-    name: z.string().optional(),
+    title: z.string().optional(),
     attributes: attributes_schema.optional(),
   }),
 })
@@ -375,7 +383,7 @@ function ActionRoute(repo: V3Repository) {
     async newTag(form: NewTagActionPayload): Promise<RepoTag> {
       const parsed = new_tag_payload_schema.parse(form)
       return repo.new_tag({
-        name: parsed.name,
+        title: parsed.title,
         attributes: parsed.attributes as unknown as Attributes | undefined,
       })
     },
@@ -406,7 +414,7 @@ function ActionRoute(repo: V3Repository) {
     async updateTag(payload: UpdateTagActionPayload): Promise<{ message: 'done' }> {
       const parsed = update_tag_payload_schema.parse(payload)
       await repo.update_tag(parsed.id as TagID, {
-        ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+        ...(parsed.data.title === undefined ? {} : { title: parsed.data.title }),
         ...(parsed.data.attributes === undefined
           ? {}
           : { attributes: parsed.data.attributes as unknown as Attributes }),

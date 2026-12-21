@@ -23,8 +23,8 @@ export default function ItemQuickTags({
           <span
             key={tag.id}
             role="img"
-            aria-label={tag.name}
-            title={tag.name}
+            aria-label={tag.title}
+            title={tag.title}
             className={`library-item-quick-tag ${color === null ? 'is-colorless' : ''}`}
             style={color === null ? undefined : {
               '--quick-tag-color': QUICK_TAG_COLOR_HEX[color],

@@ -1,3 +1,4 @@
+import { item_tag_ids } from '../../../../shared/item'
 import type { Item, ItemID } from '../../../../shared/item'
 
 import type { LibraryTagInfo } from '../shared/useLibraryTagInfo'
@@ -26,7 +27,7 @@ function has_tag_name(
   tag_names: ReadonlyMap<number, string>,
   names: readonly string[],
 ): boolean {
-  return item.tags.some(tag_id => {
+  return item_tag_ids(item).some(tag_id => {
     const name = tag_names.get(tag_id)
     return name !== undefined && names.includes(name)
   })

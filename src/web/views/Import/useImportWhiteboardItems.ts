@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
-import type { Item, ItemID, Item_raw } from '../../../shared/item'
+import type { ContentItemView, ItemID, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
 
 import {
@@ -13,7 +13,7 @@ import {
 const WHITEBOARD_ITEM_PAGE_SIZE = 200
 
 export type ImportWhiteboardEntry = {
-  item: Item
+  item: ContentItemView
   x: number
   y: number
   has_position: boolean
@@ -57,7 +57,7 @@ export function useImportWhiteboardItems() {
           desc: false,
           limit: WHITEBOARD_ITEM_PAGE_SIZE,
         })
-        const page = parseRawItems(raw_items as any as Item_raw[])
+        const page = parseRawItems(raw_items as any as Item_raw[]) as ContentItemView[]
         for (const item of page) {
           const position = parseImportWhiteboardPosition(item.attributes)
           if (position === null) {

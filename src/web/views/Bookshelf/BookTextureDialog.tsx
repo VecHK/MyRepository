@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { item_tag_ids } from '../../../shared/item'
 import type { BlobMeta, Item } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import { blobUrl, requestAction } from 'web/api/action'
@@ -823,13 +824,13 @@ export default function BookTextureDialog({
     const errors: string[] = []
 
     try {
-      const tag_ids = [...new Set(item.tags)]
+      const tag_ids = [...new Set(item_tag_ids(item))]
       const tags = await Promise.all(
         tag_ids.map(tag_id => requestAction('getTag', { tag_id })),
       )
       const related_tags = tags
-        .filter(tag => isRelatedTagName(tag.name))
-        .sort((a, b) => a.name.localeCompare(b.name))
+        .filter(tag => isRelatedTagName(tag.title))
+        .sort((a, b) => a.title.localeCompare(b.title))
 
       if (related_tags.length === 0) {
         setRelatedGroups([])
@@ -868,10 +869,10 @@ export default function BookTextureDialog({
               if (entry === undefined) {
                 parents.set(parent.id, {
                   item: parent,
-                  relation_tags: new Set([tag.name]),
+                  relation_tags: new Set([tag.title]),
                 })
               } else {
-                entry.relation_tags.add(tag.name)
+                entry.relation_tags.add(tag.title)
               }
             }
             if (page.length < RELATED_PAGE_SIZE) {
@@ -881,7 +882,7 @@ export default function BookTextureDialog({
           }
         } catch (error) {
           console.error('读取关联漫画失败', error)
-          errors.push(`读取 ${tag.name} 失败`)
+          errors.push(`读取 ${tag.title} 失败`)
         }
       }
 
@@ -1241,7 +1242,7 @@ export default function BookTextureDialog({
         id: item.id,
         data: { attributes },
       })
-      onSaved({ ...item, attributes })
+      onSaved({ ...item, attributes } as Item)
     } catch (reason) {
       setError(reason)
     } finally {

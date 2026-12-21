@@ -1,4 +1,4 @@
-import type { Attributes } from '../../shared/attributes'
+import type { Attributes, TagAttributes } from '../../shared/attributes'
 import type { FilterGroup, ItemIndexedField } from '../../shared/filter'
 import type {
   BlobMeta,
@@ -9,7 +9,8 @@ import type {
   ItemPatch,
   ItemRole,
 } from '../../shared/item'
-import type { TagID } from '../../shared/item'
+import type { ContentItemView, TagID, TagItemView } from '../../shared/item'
+import type { Tag } from '../../shared/tag'
 import { sortQuickTags } from '../../shared/quick-tags'
 import type { BulkTagStep } from '../../shared/bulk-transform-steps'
 import type { V3Database } from '../db'
@@ -43,14 +44,6 @@ type ItemRow = {
   blob_height: number | null
 }
 
-type TagRow = {
-  id: number
-  name: string
-  name_key: string
-  attributes: string
-}
-
-type Tag = { id: TagID, name: string, attributes: Attributes }
 
 export type ListingAdvancedPayload = {
   sort_by?: ItemIndexedField
@@ -79,14 +72,6 @@ function parse_attributes(text: string): Attributes {
     throw new Error('attributes 必须是 JSON object')
   }
   return value as Attributes
-}
-
-function tag_from_row(row: TagRow): Tag {
-  return {
-    id: row.id as TagID,
-    name: row.name,
-    attributes: parse_attributes(row.attributes),
-  }
 }
 
 function normalize_tag_name_key(name: string): string {
@@ -217,7 +202,7 @@ export class V3Repository {
       covers.set(image_id, cover)
     }))
 
-    return rows.map(row => {
+    return rows.map((row): ItemView => {
       const blob: BlobMeta | null = row.blob_id === null
         ? null
         : {
@@ -228,23 +213,46 @@ export class V3Repository {
           height: row.blob_height,
         }
       const image_id = cover_image_ids.get(row.id) ?? null
-      return {
+      const attributes = parse_attributes(row.attributes)
+      const base = {
         id: row.id as ItemID,
+        title: row.title,
+        release_date: row.release_date === null ? null : new Date(row.release_date),
+        create_date: new Date(row.create_date),
+        update_date: new Date(row.update_date),
+      }
+
+      if (row.role === 'tag') {
+        // Tag Items are a flat vocabulary: no tags, no tree, no blob/cover.
+        // DB constraints guarantee these values; returning no `tags` key is
+        // both a runtime and a TypeScript-level promise.
+        return {
+          ...base,
+          role: 'tag',
+          kind: null,
+          attributes: attributes as TagAttributes,
+          parent_id: null,
+          order_index: null,
+          blob_id: null,
+          children: [],
+          blob: null,
+          cover: null,
+        } satisfies TagItemView
+      }
+
+      return {
+        ...base,
         role: row.role,
         kind: row.kind,
-        title: row.title,
-        attributes: parse_attributes(row.attributes),
+        attributes,
         tags: tags_map.get(row.id) ?? [],
         parent_id: row.parent_id as ItemID | null,
         order_index: row.order_index,
         blob_id: row.blob_id,
-        release_date: row.release_date === null ? null : new Date(row.release_date),
-        create_date: new Date(row.create_date),
-        update_date: new Date(row.update_date),
         children: (children_map.get(row.id) ?? []) as ItemID[],
         blob,
         cover: image_id === null ? null : covers.get(image_id) ?? null,
-      }
+      } satisfies ContentItemView
     })
   }
 
@@ -269,7 +277,7 @@ export class V3Repository {
     const filter = payload.filter_groups.length === 0
       ? { sql: '1', params: [] as unknown[] }
       : compile_filter_groups_sql(payload.filter_groups)
-    let where = `(${filter.sql})`
+    let where = `items.role <> 'tag' AND (${filter.sql})`
     const params: unknown[] = [...filter.params]
     if (extra !== undefined) {
       where = `(${where}) AND (${extra.sql})`
@@ -368,20 +376,30 @@ export class V3Repository {
     return row.id + 1
   }
 
-  private next_tag_id(): number {
-    const row = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM tags').get() as { id: number }
-    return row.id + 1
-  }
-
   private replace_item_tags(item_id: number, tags: readonly TagID[]): void {
+    const source = this.db.prepare('SELECT role FROM items WHERE id = ?').get(item_id) as { role: ItemRole } | undefined
+    if (source === undefined) throw new Error(`Item(id=${item_id}) not found`)
+    if (source.role === 'tag') throw new Error('a tag item cannot carry tags')
+
     this.db.prepare('DELETE FROM item_tags WHERE item_id = ?').run(item_id)
     const insert = this.db.prepare('INSERT INTO item_tags(item_id, tag_id, position) VALUES (?, ?, ?)')
     const unique = [...new Set(tags)]
     for (let i = 0; i < unique.length; i += 1) {
-      const exists = this.db.prepare('SELECT id FROM tags WHERE id = ?').get(unique[i] as number)
-      if (exists === undefined) throw new Error(`tag(id=${unique[i]}) not found`)
+      const target = this.db.prepare('SELECT role FROM items WHERE id = ?').get(unique[i] as number) as { role: ItemRole } | undefined
+      if (target === undefined) throw new Error(`tag(id=${unique[i]}) not found`)
+      if (target.role !== 'tag') throw new Error(`Item(id=${unique[i]}) is not a tag item`)
       insert.run(item_id, unique[i] as number, i)
     }
+  }
+
+  private assert_tag_title_available(title: string, exclude_id?: number): void {
+    if (title.length === 0) throw new Error("can't set empty tagname")
+    const row = this.db.prepare(`
+      SELECT id FROM items
+      WHERE role = 'tag' AND name_key = ? AND id <> ?
+      LIMIT 1
+    `).get(normalize_tag_name_key(title), exclude_id ?? -1) as { id: number } | undefined
+    if (row !== undefined) throw new Error(`duplicate tag name: ${title}`)
   }
 
   private write_item_children(item_id: number, children: readonly ItemID[], touch_date: boolean): void {
@@ -392,8 +410,12 @@ export class V3Repository {
     if (unique.length !== children.length) throw new Error('children 不能重复')
     if (unique.includes(item_id as ItemID)) throw new Error('updateItemOriginal: 子项目不能包括自己')
     for (const child_id of unique) {
-      if (this.db.prepare('SELECT id FROM items WHERE id = ?').get(child_id as number) === undefined) {
+      const child = this.db.prepare('SELECT role FROM items WHERE id = ?').get(child_id as number) as { role: ItemRole } | undefined
+      if (child === undefined) {
         throw new Error(`子Item(id=${child_id})不存在`)
+      }
+      if (child.role === 'tag') {
+        throw new Error(`tag Item(id=${child_id}) 不能作为 children`)
       }
     }
 
@@ -437,7 +459,30 @@ export class V3Repository {
     if (release_ms !== null && Number.isNaN(release_ms)) throw new Error('release_date 非法')
 
     with_v3_transaction(this.db, () => {
-      if (payload.role === 'entity') {
+      if (payload.role === 'tag') {
+        const raw_payload = payload as unknown as Record<string, unknown>
+        if ('tags' in raw_payload && raw_payload.tags !== undefined) {
+          throw new Error('a tag item cannot carry tags')
+        }
+        if ('children' in raw_payload && raw_payload.children !== undefined) {
+          throw new Error('a tag item cannot have children')
+        }
+        if ('blob_id' in raw_payload && raw_payload.blob_id !== undefined) {
+          throw new Error('a tag item cannot have a blob')
+        }
+        if ('kind' in raw_payload && raw_payload.kind !== undefined) {
+          throw new Error('a tag item cannot have a kind')
+        }
+        this.assert_tag_title_available(payload.title)
+        const attributes = {
+          ...(payload.attributes ?? {}),
+          reference_count: 0,
+        }
+        this.db.prepare(`
+          INSERT INTO items(id, role, kind, title, name_key, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
+          VALUES (?, 'tag', NULL, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
+        `).run(new_id, payload.title, normalize_tag_name_key(payload.title), JSON.stringify(attributes), release_ms, now, now)
+      } else if (payload.role === 'entity') {
         if (typeof payload.kind !== 'string' || payload.kind.length === 0) {
           throw new Error('entity 必须带 kind')
         }
@@ -476,11 +521,36 @@ export class V3Repository {
     for (const key of Object.keys(patch)) {
       if (!allowed.has(key)) throw new Error(`updateItem: 不支持修改字段 ${key}`)
     }
+    const is_tag = before.role === 'tag'
+    if (is_tag && 'tags' in patch && patch.tags !== undefined) {
+      throw new Error('a tag item cannot carry tags')
+    }
+    if (is_tag && 'children' in patch && patch.children !== undefined) {
+      throw new Error('a tag item cannot have children')
+    }
+    if (is_tag && patch.title !== undefined) {
+      if (patch.title.length === 0) throw new Error("can't set empty tagname")
+      this.assert_tag_title_available(patch.title, id as number)
+    }
+
     const now = Date.now()
     const sets: string[] = []
     const params: unknown[] = []
-    if (patch.title !== undefined) { sets.push('title = ?'); params.push(patch.title) }
-    if (patch.attributes !== undefined) { sets.push('attributes = ?'); params.push(JSON.stringify(patch.attributes)) }
+    if (patch.title !== undefined) {
+      sets.push('title = ?'); params.push(patch.title)
+      if (is_tag) { sets.push('name_key = ?'); params.push(normalize_tag_name_key(patch.title)) }
+    }
+    if (patch.attributes !== undefined) {
+      let next_attributes: Attributes = patch.attributes
+      if (is_tag) {
+        const current_attributes = parse_attributes(before.attributes)
+        next_attributes = {
+          ...patch.attributes,
+          reference_count: current_attributes.reference_count as number,
+        }
+      }
+      sets.push('attributes = ?'); params.push(JSON.stringify(next_attributes))
+    }
     if (patch.release_date !== undefined) {
       let release_ms: number | null = null
       if (patch.release_date !== null) {
@@ -493,30 +563,61 @@ export class V3Repository {
     if (sets.length > 0) {
       this.db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...params as any[], id as number)
     }
-    if (patch.tags !== undefined) this.replace_item_tags(id as number, patch.tags)
-    if (patch.children !== undefined) this.write_item_children(id as number, patch.children, touch_date)
+    if (!is_tag && 'tags' in patch && patch.tags !== undefined) {
+      this.replace_item_tags(id as number, patch.tags)
+    }
+    if (!is_tag && 'children' in patch && patch.children !== undefined) {
+      this.write_item_children(id as number, patch.children, touch_date)
+    }
   }
 
   async update_item(id: ItemID, patch: ItemPatch): Promise<void> {
     with_v3_transaction(this.db, () => this.update_item_internal(id, patch, true))
   }
 
+  private delete_tag_internal(id: TagID): void {
+    const row = this.db.prepare('SELECT role, parent_id FROM items WHERE id = ?').get(id as number) as
+      { role: ItemRole, parent_id: number | null } | undefined
+    if (row === undefined || row.role !== 'tag') throw new Error(`tag(id=${id}) not found`)
+    if (row.parent_id !== null) throw new Error(`tag(id=${id}) is not a top-level item`)
+
+    const now = Date.now()
+    this.db.prepare(`
+      UPDATE items SET update_date = ? WHERE id IN (SELECT item_id FROM item_tags WHERE tag_id = ?)
+    `).run(now, id as number)
+    // No ON DELETE CASCADE on item_tags: deleting the relation rows explicitly
+    // is what runs the reference_count decrement triggers.
+    this.db.prepare('DELETE FROM item_tags WHERE tag_id = ?').run(id as number)
+    this.db.prepare('DELETE FROM items WHERE id = ?').run(id as number)
+  }
+
   async delete_item(id: ItemID): Promise<void> {
     with_v3_transaction(this.db, () => {
-      const item = this.db.prepare('SELECT id, parent_id FROM items WHERE id = ?').get(id as number) as { id: number, parent_id: number | null } | undefined
+      const item = this.db.prepare('SELECT id, role, parent_id FROM items WHERE id = ?').get(id as number) as
+        { id: number, role: ItemRole, parent_id: number | null } | undefined
       if (item === undefined) throw new Error(`removeItem: Item(id=${id}) not found`)
+      if (item.role === 'tag') {
+        this.delete_tag_internal(id as TagID)
+        return
+      }
       if (item.parent_id !== null) throw new Error(`removeItem: Item(id=${id}) can't delete because these is a child item`)
       const child = this.db.prepare('SELECT id FROM items WHERE parent_id = ? LIMIT 1').get(id as number)
       if (child !== undefined) throw new Error(`removeItem: Item(id=${id}) can't delete because these parent item has childs`)
+      this.db.prepare('DELETE FROM item_tags WHERE item_id = ?').run(id as number)
       this.db.prepare('DELETE FROM items WHERE id = ?').run(id as number)
     })
   }
 
   async delete_item_recursive(id: ItemID): Promise<ItemID[]> {
     return with_v3_transaction(this.db, () => {
-      const item = this.db.prepare('SELECT id, parent_id FROM items WHERE id = ?').get(id as number) as { id: number, parent_id: number | null } | undefined
+      const item = this.db.prepare('SELECT id, role, parent_id FROM items WHERE id = ?').get(id as number) as
+        { id: number, role: ItemRole, parent_id: number | null } | undefined
       if (item === undefined) throw new Error(`removeItem: Item(id=${id}) not found`)
       if (item.parent_id !== null) throw new Error(`removeItem: Item(id=${id}) can't delete because these is a child item`)
+      if (item.role === 'tag') {
+        this.delete_tag_internal(id as TagID)
+        return [id]
+      }
       const result: number[] = []
       const visit = (current: number) => {
         result.push(current)
@@ -525,6 +626,7 @@ export class V3Repository {
       }
       visit(id as number)
       for (let i = result.length - 1; i >= 0; i -= 1) {
+        this.db.prepare('DELETE FROM item_tags WHERE item_id = ?').run(result[i])
         this.db.prepare('DELETE FROM items WHERE id = ?').run(result[i])
       }
       return result as ItemID[]
@@ -533,72 +635,65 @@ export class V3Repository {
 
   // -------------------------------------------------------------------- tags
 
-  async new_tag(form: { name: string, attributes?: Attributes }): Promise<Tag> {
-    if (typeof form.name !== 'string' || form.name.length === 0) throw new Error('can\'t set empty tagname')
-    const key = normalize_tag_name_key(form.name)
-    if (this.db.prepare('SELECT id FROM tags WHERE name_key = ?').get(key) !== undefined) {
-      throw new Error(`duplicate tag name: ${form.name}`)
-    }
-    const id = this.next_tag_id()
-    this.db.prepare('INSERT INTO tags(id, name, name_key, attributes) VALUES (?, ?, ?, ?)')
-      .run(id, form.name, key, JSON.stringify(form.attributes ?? {}))
-    return this.get_tag(id as TagID)
+  async new_tag(form: { title: string, attributes?: Attributes }): Promise<Tag> {
+    if (typeof form.title !== 'string' || form.title.length === 0) throw new Error('can\'t set empty tagname')
+    const item = await this.add_item({
+      role: 'tag',
+      title: form.title,
+      ...(form.attributes === undefined ? {} : { attributes: form.attributes }),
+    })
+    if (item.role !== 'tag') throw new Error(`new tag did not produce a tag item: ${String(item.id)}`)
+    return item
   }
 
   async get_tag(id: TagID): Promise<Tag> {
-    const row = this.db.prepare('SELECT id, name, name_key, attributes FROM tags WHERE id = ?').get(id as number) as TagRow | undefined
-    if (row === undefined) throw new Error(`tag(id=${id}) not found`)
-    return tag_from_row(row)
+    const row = this.db.prepare('SELECT role FROM items WHERE id = ?').get(id as number) as { role: ItemRole } | undefined
+    if (row === undefined || row.role !== 'tag') throw new Error(`tag(id=${id}) not found`)
+    return await this.get_item(id) as Tag
   }
 
   async tagname_has_duplicate(names: readonly string[]): Promise<boolean[]> {
-    const stmt = this.db.prepare('SELECT id FROM tags WHERE name_key = ? LIMIT 1')
+    const stmt = this.db.prepare(`
+      SELECT id FROM items WHERE role = 'tag' AND name_key = ? LIMIT 1
+    `)
     return names.map(name => stmt.get(normalize_tag_name_key(name)) !== undefined)
   }
 
   async get_tag_by_name(name: string): Promise<Tag | null> {
-    const row = this.db.prepare('SELECT id, name, name_key, attributes FROM tags WHERE name_key = ?').get(normalize_tag_name_key(name)) as TagRow | undefined
-    return row === undefined ? null : tag_from_row(row)
+    const row = this.db.prepare(`
+      SELECT id FROM items WHERE role = 'tag' AND name_key = ? LIMIT 1
+    `).get(normalize_tag_name_key(name)) as { id: number } | undefined
+    return row === undefined ? null : await this.get_tag(row.id as TagID)
   }
 
   async get_tag_or_create(name: string): Promise<Tag> {
     const found = await this.get_tag_by_name(name)
     if (found !== null) return found
-    return this.new_tag({ name, attributes: {} })
+    return this.new_tag({ title: name, attributes: {} })
   }
 
-  async update_tag(id: TagID, data: { name?: string, attributes?: Attributes }): Promise<void> {
-    const current = await this.get_tag(id)
-    if (data.name !== undefined) {
-      if (data.name.length === 0) throw new Error('can\'t set empty tagname')
-      const key = normalize_tag_name_key(data.name)
-      const other = this.db.prepare('SELECT id FROM tags WHERE name_key = ? AND id <> ?').get(key, id as number)
-      if (other !== undefined) throw new Error(`duplicate tag name: ${data.name}`)
-    }
-    const next_name = data.name ?? current.name
-    const next_attributes = data.attributes ?? current.attributes
-    this.db.prepare('UPDATE tags SET name = ?, name_key = ?, attributes = ? WHERE id = ?')
-      .run(next_name, normalize_tag_name_key(next_name), JSON.stringify(next_attributes), id as number)
+  async update_tag(id: TagID, data: { title?: string, attributes?: Attributes }): Promise<void> {
+    await this.get_tag(id)
+    const patch: { title?: string, attributes?: Attributes } = {}
+    if (data.title !== undefined) patch.title = data.title
+    if (data.attributes !== undefined) patch.attributes = data.attributes
+    await this.update_item(id, patch)
   }
 
   async delete_tag(id: TagID): Promise<void> {
-    with_v3_transaction(this.db, () => {
-      const row = this.db.prepare('SELECT id FROM tags WHERE id = ?').get(id as number)
-      if (row === undefined) throw new Error(`tag(id=${id}) not found`)
-      const now = Date.now()
-      this.db.prepare(`
-        UPDATE items SET update_date = ? WHERE id IN (SELECT item_id FROM item_tags WHERE tag_id = ?)
-      `).run(now, id as number)
-      this.db.prepare('DELETE FROM item_tags WHERE tag_id = ?').run(id as number)
-      this.db.prepare('DELETE FROM tags WHERE id = ?').run(id as number)
-    })
+    with_v3_transaction(this.db, () => this.delete_tag_internal(id))
   }
 
   async search_tag(name: string): Promise<Tag[]> {
     const needle = normalize_tag_name_key(name)
-    const rows = this.db.prepare('SELECT id, name, name_key, attributes FROM tags WHERE instr(name_key, ?) > 0 LIMIT ?')
-      .all(needle, DEFAULT_TAG_SEARCH_LIMIT) as TagRow[]
-    return rows.map(tag_from_row)
+    const rows = this.db.prepare(`
+      SELECT id FROM items
+      WHERE role = 'tag' AND instr(name_key, ?) > 0
+      LIMIT ?
+    `).all(needle, DEFAULT_TAG_SEARCH_LIMIT) as Array<{ id: number }>
+    if (rows.length === 0) return []
+    const items = await this.get_items(rows.map(row => row.id as TagID))
+    return items as Tag[]
   }
 
   async search_tag_page(payload: { query: string, offset: number, limit: number }): Promise<{ tags: Tag[], has_more: boolean }> {
@@ -606,22 +701,33 @@ export class V3Repository {
     const offset = Number.isInteger(payload?.offset) && payload.offset >= 0 ? payload.offset : 0
     const limit = Number.isInteger(payload?.limit) && payload.limit > 0 ? Math.min(payload.limit, TAG_SEARCH_PAGE_SIZE) : TAG_SEARCH_PAGE_SIZE
     const needle = query.toLocaleLowerCase()
-    const all = (this.db.prepare('SELECT id, name, name_key, attributes FROM tags').all() as TagRow[])
-      .map(tag_from_row)
-      .filter(tag => tag.name.toLocaleLowerCase().includes(needle))
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh-u-kn-true') || a.id - b.id)
-    const tags = all.slice(offset, offset + limit)
-    return { tags, has_more: offset + tags.length < all.length }
+    const all = (this.db.prepare(`
+      SELECT id, title FROM items WHERE role = 'tag'
+    `).all() as Array<{ id: number, title: string }>)
+      .filter(tag => tag.title.toLocaleLowerCase().includes(needle))
+      .sort((a, b) => a.title.localeCompare(b.title, 'zh-u-kn-true') || a.id - b.id)
+    const page = all.slice(offset, offset + limit)
+    const tags = page.length === 0
+      ? []
+      : await this.get_items(page.map(row => row.id as TagID)) as Tag[]
+    return { tags, has_more: offset + page.length < all.length }
   }
 
   async get_quick_tags(): Promise<Tag[]> {
-    const rows = this.db.prepare('SELECT id, name, name_key, attributes FROM tags').all() as TagRow[]
-    return sortQuickTags(rows.map(tag_from_row))
+    const rows = this.db.prepare(`
+      SELECT id FROM items WHERE role = 'tag'
+    `).all() as Array<{ id: number }>
+    if (rows.length === 0) return []
+    return sortQuickTags(await this.get_items(rows.map(row => row.id as TagID)) as Tag[])
   }
 
   async get_server_status(): Promise<{ tag_count: number, item_count: number }> {
-    const item_count = Number((this.db.prepare('SELECT count(*) AS count FROM items').get() as { count: number }).count)
-    const tag_count = Number((this.db.prepare('SELECT count(*) AS count FROM tags').get() as { count: number }).count)
+    const item_count = Number((this.db.prepare(`
+      SELECT count(*) AS count FROM items WHERE role <> 'tag'
+    `).get() as { count: number }).count)
+    const tag_count = Number((this.db.prepare(`
+      SELECT count(*) AS count FROM items WHERE role = 'tag'
+    `).get() as { count: number }).count)
     return { tag_count, item_count }
   }
 

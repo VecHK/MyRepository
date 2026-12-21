@@ -346,7 +346,7 @@ function compile_tagname_contains(input: string): Fragment {
   }
   const needle = input.toLowerCase()
   return {
-    sql: `EXISTS (SELECT 1 FROM item_tags AS it_tagname_contains JOIN tags AS tag_tagname_contains ON tag_tagname_contains.id = it_tagname_contains.tag_id WHERE it_tagname_contains.item_id = items.id AND instr(tag_tagname_contains.name_key, ?) > 0)`,
+    sql: `EXISTS (SELECT 1 FROM item_tags AS it_tagname_contains JOIN items AS tag_tagname_contains ON tag_tagname_contains.id = it_tagname_contains.tag_id AND tag_tagname_contains.role = 'tag' WHERE it_tagname_contains.item_id = items.id AND instr(tag_tagname_contains.name_key, ?) > 0)`,
     params: [needle],
   }
 }
@@ -354,7 +354,7 @@ function compile_tagname_contains(input: string): Fragment {
 function compile_tagname_equal(input: string): Fragment {
   const needle = input.toLowerCase()
   return {
-    sql: `EXISTS (SELECT 1 FROM item_tags AS it_tagname_equal JOIN tags AS tag_tagname_equal ON tag_tagname_equal.id = it_tagname_equal.tag_id WHERE it_tagname_equal.item_id = items.id AND tag_tagname_equal.name_key = ?)`,
+    sql: `EXISTS (SELECT 1 FROM item_tags AS it_tagname_equal JOIN items AS tag_tagname_equal ON tag_tagname_equal.id = it_tagname_equal.tag_id AND tag_tagname_equal.role = 'tag' WHERE it_tagname_equal.item_id = items.id AND tag_tagname_equal.name_key = ?)`,
     params: [needle],
   }
 }

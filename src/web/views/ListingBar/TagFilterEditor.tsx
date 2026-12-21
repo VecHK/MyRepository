@@ -27,7 +27,7 @@ function tag_to_option(tag: Tag): TagOption {
   const color = getTagColor(tag.attributes)
   return {
     value: tag.id,
-    label: tag.name,
+    label: tag.title,
     color: color === null ? '#8e8e93' : QUICK_TAG_COLOR_HEX[color],
     tone: getTagStickerTone(tag),
   }

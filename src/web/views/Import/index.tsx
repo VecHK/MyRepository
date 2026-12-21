@@ -10,7 +10,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Item, ItemID } from '../../../shared/item'
+import { item_tag_ids } from '../../../shared/item'
+import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
@@ -902,7 +903,7 @@ export default function ImportView({
 
   useEffect(() => subscribe_item_updates(updated_item => {
     setEntries(current => current.map(entry => (
-      entry.item.id === updated_item.id
+      entry.item.id === updated_item.id && updated_item.role !== 'tag'
         ? { ...entry, item: updated_item }
         : entry
     )))
@@ -1005,7 +1006,7 @@ export default function ImportView({
           result.root_item.attributes,
         )
         const entry: ImportWhiteboardEntry = {
-          item: result.root_item,
+          item: result.root_item as ContentItemView,
           x: saved_position?.x ?? position.x,
           y: saved_position?.y ?? position.y,
           has_position: saved_position !== null,
@@ -1094,14 +1095,14 @@ export default function ImportView({
         for (const child of children) {
           await requestAction('updateItem', {
             id: child.id,
-            data: { tags: next_tags(child.tags) },
+            data: { tags: next_tags(item_tag_ids(child)) },
           })
         }
       }
       await requestAction('updateItem', {
         id: entry.item.id,
         data: {
-          tags: next_tags(entry.item.tags),
+          tags: next_tags(item_tag_ids(entry.item)),
           attributes: withoutImportWhiteboardPosition(entry.item.attributes),
         },
       })
@@ -1371,7 +1372,7 @@ export default function ImportView({
   const menu_has_related_tags = (
     menu_item !== null
     && library_tag_info !== null
-    && hasRelatedTag(menu_item.tags, library_tag_info.related_tag_ids)
+    && hasRelatedTag(item_tag_ids(menu_item), library_tag_info.related_tag_ids)
   )
   const menu_download_label = menu_item === null ? null : get_download_label(menu_item)
 
@@ -1552,7 +1553,7 @@ export default function ImportView({
           download_label={menu_download_label}
           dates={menu_item}
           quick_tags={quick_tags}
-          item_tags={menu_item.tags}
+          item_tags={item_tag_ids(menu_item)}
           has_related_tags={menu_has_related_tags}
           on_open={() => {
             setItemMenuState(null)
