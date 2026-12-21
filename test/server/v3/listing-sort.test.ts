@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import type { ItemID } from '../../../src/shared/item'
+import { test_blob_storage } from './blob-storage-fixture'
 
 let tmpdir: string
 let repo: V3Repository
@@ -15,7 +16,8 @@ let dated_early: ItemID
 
 beforeAll(async () => {
   tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-listing-sort-'))
-  repo = await open_v3_repository(path.join(tmpdir, 'storage'))
+  const storage_path = path.join(tmpdir, 'storage')
+  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path))
   ids = []
   // id order: 1 (null), 2 (2024), 3 (null), 4 (2023), 5 (2024)
   const add = async (title: string, release_date: string | null) => {

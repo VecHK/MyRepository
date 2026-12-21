@@ -25,9 +25,10 @@ import {
   iterate_repo_archive_entries,
 } from '../../../src/server/archive/tar-reader'
 import {
-  import_repo_archive,
-  import_repo_archives,
+  import_repo_archive as import_repo_archive_raw,
+  import_repo_archives as import_repo_archives_raw,
 } from '../../../src/server/archive/import-repo'
+import { test_blob_storage, write_test_runtime_config } from './blob-storage-fixture'
 import { check_v3_database, open_v3_database } from '../../../src/server/db'
 import {
   parse_export_legacy_cli_args,
@@ -39,6 +40,15 @@ const CREATED = '2025-01-02T03:04:05.000Z'
 const UPDATED = '2025-02-03T04:05:06.000Z'
 const RELEASED = '2020-01-02T00:00:00.000Z'
 const EXPORTED = '2026-12-21T01:02:03.000Z'
+
+type ImportOneOptions = Parameters<typeof import_repo_archive_raw>[0]
+type ImportManyOptions = Parameters<typeof import_repo_archives_raw>[0]
+function import_repo_archive(options: Omit<ImportOneOptions, 'blob_storage'>) {
+  return import_repo_archive_raw({ ...options, blob_storage: test_blob_storage(options.storage_path) })
+}
+function import_repo_archives(options: Omit<ImportManyOptions, 'blob_storage'>) {
+  return import_repo_archives_raw({ ...options, blob_storage: test_blob_storage(options.storage_path) })
+}
 
 let tmp_dir: string
 
@@ -877,6 +887,7 @@ describe('legacy export → multi-archive v3 import', () => {
       export_report.archives.map(archive => [archive.root_id, archive.archive_path]),
     )
     const storage_path = path.join(tmp_dir, 'combined-v3')
+    const config_path = await write_test_runtime_config(tmp_dir, storage_path)
 
     // First batch through the multi-archive CLI: root 100 (5 items) + saved query 120.
     const cli_out: string[] = []
@@ -886,6 +897,7 @@ describe('legacy export → multi-archive v3 import', () => {
         archive_by_root.get(100)!,
         archive_by_root.get(120)!,
         '--storage', storage_path,
+        '--config', config_path,
         '--json',
       ],
       { stdout: text => { cli_out.push(text) }, stderr: text => { cli_err.push(text) } },

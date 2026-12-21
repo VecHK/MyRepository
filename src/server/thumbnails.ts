@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { getThumbTargetSize } from './utils/generate-image'
-import { blob_disk_path, write_blob_bytes } from './blobs'
+import type { BlobStore } from './blob-store'
 import type { V3Database } from './db'
 import type { ItemCover } from '../shared/item'
 
@@ -46,16 +46,16 @@ function ensure_blob_row(
 
 export async function ensure_image_thumbnail(
   db: V3Database,
-  storage_path: string,
+  blob_store: BlobStore,
   image_id: number,
   size: V3ThumbnailSize = 384,
 ): Promise<ItemCover | null> {
-  const key = `${storage_path}\u0000${image_id}\u0000${size}`
+  const key = `${blob_store.config.blob_storage_path}\u0000${image_id}\u0000${size}`
   const existing_promise = in_flight.get(key)
   if (existing_promise !== undefined) {
     return existing_promise
   }
-  const promise = generate_if_missing(db, storage_path, image_id, size)
+  const promise = generate_if_missing(db, blob_store, image_id, size)
   in_flight.set(key, promise)
   try {
     return await promise
@@ -66,7 +66,7 @@ export async function ensure_image_thumbnail(
 
 async function generate_if_missing(
   db: V3Database,
-  storage_path: string,
+  blob_store: BlobStore,
   image_id: number,
   size: V3ThumbnailSize,
 ): Promise<ItemCover | null> {
@@ -88,18 +88,19 @@ async function generate_if_missing(
   }
 
   const target = getThumbTargetSize(image.width, image.height, size)
-  const source_path = blob_disk_path(storage_path, image.id)
+  const source_path = await blob_store.resolve_path(image.id)
+  if (source_path === null) throw new Error(`blob file not found: ${image.id}`)
   const data = await sharp(source_path)
     .rotate()
     .flatten({ background: '#FFFFFF' })
     .resize(target.width, target.height)
     .avif({ quality: 40, effort: 8 })
     .toBuffer()
-  const meta = await write_blob_bytes(storage_path, data, {
+  const meta = await blob_store.write_bytes(data, {
     mime: 'image/avif',
     width: target.width,
     height: target.height,
-  })
+  }, 'thumbnail')
   ensure_blob_row(db, meta)
   db.prepare(`
     INSERT OR IGNORE INTO item_thumbnails(image_id, size, blob_id, width, height, create_date)

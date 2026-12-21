@@ -275,8 +275,10 @@ async function render_book_texture(
   const uploaded_file_ids = new Map<string, string>()
   let next_file_number = 0
   const store = {
-    getFilePath(file_id: FileID): string {
-      return repo.get_blob_path(String(file_id))
+    async getFilePath(file_id: FileID): Promise<string> {
+      const file_path = await repo.resolve_blob_path(String(file_id))
+      if (file_path === null) throw new Error(`blob file not found: ${String(file_id)}`)
+      return file_path
     },
     async requestFileNumber(): Promise<number> {
       next_file_number += 1
@@ -286,6 +288,7 @@ async function render_book_texture(
       const meta = await repo.upload_blob({
         bytes: buffer,
         filename: String(file_id),
+        purpose: 'derived',
       })
       uploaded_file_ids.set(String(file_id), meta.id)
     },

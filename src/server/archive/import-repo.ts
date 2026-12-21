@@ -4,11 +4,13 @@ import { backup } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 import type { Attributes } from '../../shared/attributes'
 import type { BlobMeta, ContentItemRole, ItemRole } from '../../shared/item'
+import { blob_metadata_for_file, image_blob_metadata } from '../blobs'
 import {
-  blob_metadata_for_file,
-  image_blob_metadata,
-  write_blob_bytes,
-} from '../blobs'
+  BlobStore,
+  assert_no_blob_location_conflicts,
+  rebase_blob_storage_for_staging,
+  type BlobStorageConfig,
+} from '../blob-store'
 import {
   check_v3_database,
   ensure_schema_objects,
@@ -66,6 +68,8 @@ export type ImportRepoArchiveOptions = {
   /** Epoch ms used as blobs.create_date; defaults to Date.now(). */
   now?: number
   log?: (message: string) => void
+  /** Destination mapping for imported source blobs. */
+  blob_storage: BlobStorageConfig
 }
 
 export type ImportRepoArchivesOptions = {
@@ -74,6 +78,7 @@ export type ImportRepoArchivesOptions = {
   storage_path: string
   now?: number
   log?: (message: string) => void
+  blob_storage: BlobStorageConfig
 }
 
 /** Per-archive content metrics (independent of the target storage state). */
@@ -308,7 +313,7 @@ type IngestResult = {
 
 async function ingest_archive_files(
   archive: ScannedArchive,
-  staging_path: string,
+  blob_store: BlobStore,
   existing_blobs_by_id: ReadonlyMap<string, BlobMeta>,
   new_blobs_by_id: Map<string, BlobMeta>,
   log: (message: string) => void,
@@ -365,7 +370,7 @@ async function ingest_archive_files(
       metadata = await blob_metadata_for_file(bytes, entry.file_id)
     }
 
-    const written = await write_blob_bytes(staging_path, bytes, metadata)
+    const written = await blob_store.write_bytes(bytes, metadata, 'source')
     // A blob with this content hash may already exist in the target storage
     // (append mode) or in an earlier archive of this batch. Reuse the existing
     // row/metadata; never insert a second blob row.
@@ -888,7 +893,7 @@ async function inspect_target(storage_path: string): Promise<TargetInspection> {
   if (!entries.includes('version.json')) {
     throw new RepoArchiveError(
       'target_not_empty',
-      `目标 storage 非空且不是 v3 storage，拒绝覆盖: ${storage_path}`,
+      `目标 storage 非空且不是当前支持的 v3 存储，拒绝覆盖: ${storage_path}`,
     )
   }
 
@@ -905,7 +910,7 @@ async function inspect_target(storage_path: string): Promise<TargetInspection> {
   if (version !== V3_STORAGE_VERSION) {
     throw new RepoArchiveError(
       'invalid_target',
-      `目标 storage 是 v${String(version)}，不是 v3；只支持新建 v3 storage 或向已有 v3 storage 追加`,
+      `目标 storage 的版本是 v${String(version)}，不是当前支持的 v4；只支持新建或向已有 v3 存储追加`,
     )
   }
   let db_exists = false
@@ -942,27 +947,6 @@ async function inspect_target(storage_path: string): Promise<TargetInspection> {
   return { kind: 'v3' }
 }
 
-async function clone_blob_tree(source_dir: string, target_dir: string): Promise<void> {
-  await fs.mkdir(target_dir, { recursive: true })
-  for (const entry of await fs.readdir(source_dir, { withFileTypes: true })) {
-    const source_path = path.join(source_dir, entry.name)
-    const target_path = path.join(target_dir, entry.name)
-    if (entry.isDirectory()) {
-      await clone_blob_tree(source_path, target_path)
-    } else if (entry.isFile()) {
-      try {
-        // Staging only ever adds new blob files or reads existing ones, so a
-        // hardlink is a safe, cheap clone of immutable blob bytes.
-        await fs.link(source_path, target_path)
-      } catch {
-        await fs.copyFile(source_path, target_path)
-      }
-    } else {
-      await fs.cp(source_path, target_path, { recursive: true, force: true })
-    }
-  }
-}
-
 /**
  * Build the append staging directory as a copy of the existing v3 storage.
  * The database is copied with SQLite's backup API (WAL-safe); blobs are
@@ -982,9 +966,12 @@ async function clone_v3_storage_for_append(
     source_db.close()
   }
 
+  // Copy every non-database entry. Blob roots that live inside the storage
+  // (for example the default ./storage/blobs) are thereby cloned too; blob
+  // roots outside storage stay shared and are never copied here.
   const entries = await fs.readdir(target_storage_path, { withFileTypes: true })
   for (const entry of entries) {
-    if (entry.name === 'blobs' || entry.name === 'myrepository.db' || entry.name.startsWith('myrepository.db-')) {
+    if (entry.name === 'myrepository.db' || entry.name.startsWith('myrepository.db-')) {
       continue
     }
     await fs.cp(
@@ -992,18 +979,6 @@ async function clone_v3_storage_for_append(
       path.join(staging_storage_path, entry.name),
       { recursive: true, force: true },
     )
-  }
-
-  let blobs_exist = false
-  try {
-    blobs_exist = (await fs.stat(target_paths.blobs_path)).isDirectory()
-  } catch {
-    blobs_exist = false
-  }
-  if (blobs_exist) {
-    await clone_blob_tree(target_paths.blobs_path, staging_paths.blobs_path)
-  } else {
-    await fs.mkdir(staging_paths.blobs_path, { recursive: true })
   }
 
   const db = open_v3_database(staging_paths.db_path)
@@ -1146,6 +1121,8 @@ export async function import_repo_archives(
   assert_unique_archive_item_ids(scanned)
   const merged_tags = merge_archive_tags(scanned)
 
+  assert_no_blob_location_conflicts(options.blob_storage)
+
   const storage_parent = path.dirname(storage_path)
   if (storage_parent === storage_path) {
     throw new RepoArchiveError('invalid_target', `不能把文件系统根目录作为目标 storage: ${storage_path}`)
@@ -1153,6 +1130,10 @@ export async function import_repo_archives(
   await fs.mkdir(storage_parent, { recursive: true })
   const staging_path = await fs.mkdtemp(
     path.join(storage_parent, `.${path.basename(storage_path)}.import-`),
+  )
+
+  const staging_blob_store = new BlobStore(
+    rebase_blob_storage_for_staging(options.blob_storage, storage_path, staging_path),
   )
 
   let db: V3Database | null = null
@@ -1176,7 +1157,7 @@ export async function import_repo_archives(
       const archive = scanned[index]!
       ingest_results.push(await ingest_archive_files(
         archive,
-        staging_path,
+        staging_blob_store,
         existing.blobs_by_id,
         new_blobs_by_id,
         log,
@@ -1339,6 +1320,7 @@ export async function import_repo_archive(
     storage_path: options.storage_path,
     now: options.now,
     log: options.log,
+    blob_storage: options.blob_storage,
   })
   const archive = batch.archives[0]!
   return {

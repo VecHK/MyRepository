@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import type { BlobMeta, ItemID, ItemRole } from '../../../src/shared/item'
 import type { Tag, TagID } from '../../../src/shared/tag'
+import { test_blob_storage } from './blob-storage-fixture'
 
 let tmpdir: string
 let repo: V3Repository
@@ -14,7 +15,8 @@ let repo_counter = 0
 
 async function fresh_repo(): Promise<V3Repository> {
   repo_counter += 1
-  return open_v3_repository(path.join(tmpdir, `storage-${repo_counter}`))
+  const storage_path = path.join(tmpdir, `storage-${repo_counter}`)
+  return open_v3_repository(storage_path, test_blob_storage(storage_path))
 }
 
 beforeAll(async () => {

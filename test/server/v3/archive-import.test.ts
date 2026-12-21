@@ -7,8 +7,8 @@ import sharp from 'sharp'
 import { create_tar, type TarEntry } from '../../../src/web/views/Library/shared/tar'
 import {
   RepoArchiveError,
-  import_repo_archive,
-  import_repo_archives,
+  import_repo_archive as import_repo_archive_raw,
+  import_repo_archives as import_repo_archives_raw,
   parse_repo_archive_structure,
   rewrite_book_texture_value,
   validate_repo_archive_structure,
@@ -17,7 +17,7 @@ import {
   type RepoArchiveTagV2,
 } from '../../../src/server/archive'
 import { check_v3_database, open_v3_database } from '../../../src/server/db'
-import { blob_disk_path } from '../../../src/server/blobs'
+import { test_blob_path, test_blob_storage, write_test_runtime_config } from './blob-storage-fixture'
 import { create_v3_storage } from '../../../src/server/storage'
 import {
   parse_import_repo_cli_args,
@@ -29,6 +29,15 @@ const UPDATED = '2025-02-03T04:05:06.000Z'
 const RELEASED = '2020-01-02T00:00:00.000Z'
 const EXPORTED = '2026-12-21T00:00:00.000Z'
 const NOW = 1_800_000_000_000
+
+type ImportOneOptions = Parameters<typeof import_repo_archive_raw>[0]
+type ImportManyOptions = Parameters<typeof import_repo_archives_raw>[0]
+function import_repo_archive(options: Omit<ImportOneOptions, 'blob_storage'>) {
+  return import_repo_archive_raw({ ...options, blob_storage: test_blob_storage(options.storage_path) })
+}
+function import_repo_archives(options: Omit<ImportManyOptions, 'blob_storage'>) {
+  return import_repo_archives_raw({ ...options, blob_storage: test_blob_storage(options.storage_path) })
+}
 
 let tmp_dir: string
 
@@ -370,7 +379,7 @@ describe('import_repo_archive', () => {
     expect(report.exported_at).toBe(EXPORTED)
 
     const version = JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))
-    expect(version).toBe(3)
+    expect(version).toBe(4)
     expect((await fs.readdir(tmp_dir)).filter(name => name.includes('.import-'))).toEqual([])
 
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
@@ -468,9 +477,9 @@ describe('import_repo_archive', () => {
       expect(blob_by_id.get(fixture.hashes.orphan)?.mime).toBe('application/octet-stream')
       for (const hash of Object.values(fixture.hashes)) {
         expect(blob_by_id.has(hash)).toBe(true)
-        await expect(fs.stat(blob_disk_path(storage_path, hash))).resolves.toBeDefined()
+        await expect(fs.stat(test_blob_path(storage_path, hash))).resolves.toBeDefined()
       }
-      await expect(fs.readFile(blob_disk_path(storage_path, fixture.hashes.page)))
+      await expect(fs.readFile(test_blob_path(storage_path, fixture.hashes.page)))
         .resolves.toEqual(fixture.files['12.jpg'])
     } finally {
       db.close()
@@ -769,7 +778,7 @@ describe('import failure handling', () => {
 
     const report = await import_repo_archive({ archive_path, storage_path, now: NOW })
     expect(report.item_count).toBe(5)
-    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(3)
+    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(4)
   })
 
   it('appends into an existing empty v3 storage (created by open_v3_storage)', async () => {
@@ -782,7 +791,7 @@ describe('import failure handling', () => {
     const report = await import_repo_archive({ archive_path, storage_path, now: NOW })
     expect(report.mode).toBe('append')
     expect(report.item_count).toBe(5)
-    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(3)
+    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(4)
 
     const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
     try {
@@ -1098,6 +1107,7 @@ describe('import-repo CLI', () => {
     expect(multiple).toEqual({
       archive_paths: ['a.repo.tar', 'b.repo.tar', 'c.repo.tar'],
       storage_path: 'target',
+      config_path: null,
       json: false,
       help: false,
     })
@@ -1129,11 +1139,12 @@ describe('import-repo CLI', () => {
     const fixture = await make_full_fixture()
     const archive_path = await write_full_fixture(fixture)
     const storage_path = path.join(tmp_dir, 'cli-target')
+    const config_path = await write_test_runtime_config(tmp_dir, storage_path)
     const out: string[] = []
     const err: string[] = []
 
     const code = await run_import_repo_cli(
-      [archive_path, storage_path, '--json'],
+      [archive_path, storage_path, '--config', config_path, '--json'],
       { stdout: text => { out.push(text) }, stderr: text => { err.push(text) } },
     )
     expect(code).toBe(0)
@@ -1142,7 +1153,7 @@ describe('import-repo CLI', () => {
     expect(report.item_count).toBe(5)
     expect(report.storage_path).toBe(storage_path)
     expect(report.blob_count).toBe(7)
-    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(3)
+    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(4)
   })
 })
 
@@ -1440,11 +1451,12 @@ describe('multi-archive imports and append', () => {
       root_id: 20, child_id: 21, file_id: 'b.png', file_bytes: shared,
     })
     const storage_path = path.join(tmp_dir, 'cli-multi-target')
+    const config_path = await write_test_runtime_config(tmp_dir, storage_path)
     const out: string[] = []
     const err: string[] = []
 
     const code = await run_import_repo_cli(
-      [archive_a, archive_b, '--storage', storage_path, '--json'],
+      [archive_a, archive_b, '--storage', storage_path, '--config', config_path, '--json'],
       { stdout: text => { out.push(text) }, stderr: text => { err.push(text) } },
     )
     expect(code).toBe(0)
@@ -1460,8 +1472,10 @@ describe('multi-archive imports and append', () => {
     // Human-readable multi-archive output.
     const human_out: string[] = []
     const human_err: string[] = []
+    const human_storage_path = path.join(tmp_dir, 'cli-multi-human-target')
+    const human_config_path = await write_test_runtime_config(tmp_dir, human_storage_path)
     const human_code = await run_import_repo_cli(
-      [archive_a, archive_b, '--storage', path.join(tmp_dir, 'cli-multi-human-target')],
+      [archive_a, archive_b, '--storage', human_storage_path, '--config', human_config_path],
       { stdout: text => { human_out.push(text) }, stderr: text => { human_err.push(text) } },
     )
     expect(human_code).toBe(0)
@@ -1498,6 +1512,41 @@ describe('multi-archive imports and append', () => {
     } finally {
       db.close()
     }
+  })
+
+  it('writes imported source blobs into an external configured blob root without creating storage/blobs', async () => {
+    const png = await make_png(2, 2)
+    const archive = await write_small_tree_archive('external-blob-root.repo.tar', {
+      root_id: 700, child_id: 701, file_id: 'external.png', file_bytes: png,
+    })
+    const storage_path = path.join(tmp_dir, 'external-blob-root-storage')
+    const blob_root = path.join(tmp_dir, 'external-blob-root')
+    await fs.mkdir(blob_root)
+    const blob_storage = { blob_storage_path: blob_root, blob_storage_locations: {} }
+
+    const report = await import_repo_archive_raw({
+      archive_path: archive,
+      storage_path,
+      now: NOW,
+      blob_storage,
+    })
+    expect(report.blob_count).toBeGreaterThan(0)
+
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      const ids = (db.prepare('SELECT id FROM blobs ORDER BY id').all() as Array<{ id: string }>)
+        .map(row => row.id)
+      expect(ids.length).toBe(report.blob_count)
+      for (const id of ids) {
+        await expect(fs.stat(path.join(
+          blob_root, 'source', id.slice(0, 2), id.slice(2, 4), id,
+        ))).resolves.toBeDefined()
+      }
+    } finally {
+      db.close()
+    }
+    await expect(fs.stat(path.join(storage_path, 'blobs'))).rejects.toThrow()
+    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(4)
   })
 
   it('does not alias unresolved archive TagIDs when allocating fresh Tag Item ids', async () => {

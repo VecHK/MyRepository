@@ -15,7 +15,8 @@ import { sortQuickTags } from '../../shared/quick-tags'
 import type { BulkTagStep } from '../../shared/bulk-transform-steps'
 import type { V3Database } from '../db'
 import { check_v3_database, with_v3_transaction } from '../db'
-import { blob_disk_path, blob_file_exists, blob_metadata_for_file, write_blob_bytes } from '../blobs'
+import { blob_metadata_for_file } from '../blobs'
+import { BlobStore, type BlobStorageConfig, SOURCE_PURPOSE } from '../blob-store'
 import { open_v3_storage } from '../storage'
 import { ensure_image_thumbnail, V3_THUMBNAIL_SIZES, type V3ThumbnailSize } from '../thumbnails'
 import {
@@ -60,6 +61,8 @@ export type ListingAdvancedIdsPayload = ListingAdvancedPayload & {
 export type UploadBlobInput = {
   bytes: Uint8Array
   filename: string
+  /** Destination purpose; omitted means source. */
+  purpose?: string
 }
 
 function placeholders(count: number): string {
@@ -86,11 +89,13 @@ function normalize_tag_name_key(name: string): string {
 export class V3Repository {
   readonly db: V3Database
   readonly storage_path: string
+  readonly blob_store: BlobStore
   private lock_state = false
 
-  constructor(db: V3Database, storage_path: string) {
+  constructor(db: V3Database, storage_path: string, blob_storage: BlobStorageConfig) {
     this.db = db
     this.storage_path = storage_path
+    this.blob_store = new BlobStore(blob_storage)
   }
 
   close(): void {
@@ -198,7 +203,7 @@ export class V3Repository {
 
     const covers = new Map<number, ItemCover | null>()
     await Promise.all([...new Set([...cover_image_ids.values()].filter((id): id is number => id !== null))].map(async image_id => {
-      const cover = await ensure_image_thumbnail(this.db, this.storage_path, image_id, 384)
+      const cover = await ensure_image_thumbnail(this.db, this.blob_store, image_id, 384)
       covers.set(image_id, cover)
     }))
 
@@ -757,7 +762,7 @@ export class V3Repository {
   async upload_blob(input: UploadBlobInput): Promise<BlobMeta> {
     if (input.bytes.byteLength === 0) throw new Error('不能上传空文件')
     const meta = await blob_metadata_for_file(input.bytes, input.filename)
-    const blob = await write_blob_bytes(this.storage_path, input.bytes, meta)
+    const blob = await this.blob_store.write_bytes(input.bytes, meta, input.purpose ?? SOURCE_PURPOSE)
     this.db.prepare(`
       INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -766,11 +771,11 @@ export class V3Repository {
   }
 
   async blob_exists(blob_id: string): Promise<boolean> {
-    return blob_file_exists(this.storage_path, blob_id)
+    return this.blob_store.exists(blob_id)
   }
 
-  get_blob_path(blob_id: string): string {
-    return blob_disk_path(this.storage_path, blob_id)
+  async resolve_blob_path(blob_id: string): Promise<string | null> {
+    return this.blob_store.resolve_path(blob_id)
   }
 
   get_blob_meta(blob_id: string): BlobMeta | null {
@@ -780,7 +785,7 @@ export class V3Repository {
 
   async ensure_thumbnail(image_id: ItemID, size: V3ThumbnailSize = 384): Promise<ItemCover | null> {
     if (!V3_THUMBNAIL_SIZES.includes(size)) throw new Error('不支持的缩略图尺寸')
-    return ensure_image_thumbnail(this.db, this.storage_path, image_id as number, size)
+    return ensure_image_thumbnail(this.db, this.blob_store, image_id as number, size)
   }
 
   check_integrity() {
@@ -788,7 +793,10 @@ export class V3Repository {
   }
 }
 
-export async function open_v3_repository(storage_path: string): Promise<V3Repository> {
+export async function open_v3_repository(
+  storage_path: string,
+  blob_storage: BlobStorageConfig,
+): Promise<V3Repository> {
   const db = open_v3_storage(storage_path)
-  return new V3Repository(db, storage_path)
+  return new V3Repository(db, storage_path, blob_storage)
 }

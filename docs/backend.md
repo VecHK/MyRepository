@@ -11,7 +11,10 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 | 路径 | 职责 |
 |---|---|
 | [main.ts](../src/server/main.ts) | 创建 HTTP server；区分 `/action`、`/blobs` 与页面请求；dev 接 Vite，prod 接静态文件；优雅关闭。 |
-| [program-start.ts](../src/server/program-start.ts) | 加载 `.env.local` / `.env`，读取 `HTTP_PORT`、`STORAGE_PATH`，打开 repository，打印启动信息。 |
+| [program-start.ts](../src/server/program-start.ts) | 读取 YAML 配置、准备 blob 存储、打开 repository，打印启动信息。 |
+| [config.ts](../src/server/config.ts) | `myrepository.yaml` 的 YAML 解析、严格 schema 校验和路径解析。 |
+| [blob-store.ts](../src/server/blob-store.ts) | purpose → 写入根目录、跨位置读取、source 固定规则和启动冲突检查。 |
+| [storage-migration.ts](../src/server/storage-migration.ts) | 显式 storage v3→v4 blob 布局迁移。 |
 | [api.ts](../src/server/api.ts) | Koa app、`/action` 路由、action 表、Zod 输入校验、lock gate、错误响应。 |
 | [api-blob-routes.ts](../src/server/api-blob-routes.ts) | `POST /blobs`、`GET /blobs/:id`。 |
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：读取 ItemView、写入/删除、Tag、锁、blob、完整性检查。 |
@@ -20,9 +23,9 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 | [storage.ts](../src/server/storage.ts) | `version.json`、目录布局、新建/打开 storage。 |
 | [schema.ts](../src/server/schema.ts) | 当前 v2 DDL、约束、trigger、版本常量。 |
 | [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) + [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 旧 `tags` 表 → Tag Item 的原地迁移，以及 structured TagID/`name` 重写。 |
-| [blobs.ts](../src/server/blobs.ts), [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256 blob 存储、MIME/尺寸探测、缩略图懒生成。 |
+| [blobs.ts](../src/server/blobs.ts), [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256、MIME/尺寸探测、缩略图懒生成（文件定位由 BlobStore 做）。 |
 | [archive/](../src/server/archive) | archive v2 schema、tar 读取、图校验、导入计划、旧导出器。 |
-| [commands/](../src/server/commands) | `v3:import` / `v3:export-legacy` CLI 入口。 |
+| [commands/](../src/server/commands) | `v3:import` / `v3:export-legacy` / `v3:migrate-blob-layout` CLI 入口。 |
 | [utils/generate-image.ts](../src/server/utils/generate-image.ts), [utils/generate-book-texture.ts](../src/server/utils/generate-book-texture.ts) | 图片、书封纹理的领域工具；被 API/缩略图复用。 |
 | `src/server/legacy/` | 旧 v2 代码，保留给 legacy 导出和 filter oracle 测试，不进入 v3 运行时。 |
 
@@ -30,10 +33,10 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 
 启动链路：
 
-1. `main.ts` 调 `programStart()`：加载环境，打开 `<STORAGE_PATH>` 的 v3 storage，必要时创建或迁移 schema。
+1. `main.ts` 调 `programStart()`：加载 `myrepository.yaml`，执行 blob location 的启动自检并创建基础目录，打开 `storage_path` 的 v3 storage，必要时创建或迁移 schema。
 2. `diagnosis()` 打印 storage 路径和 `getServerStatus()` 的 Item/Tag 数量。
 3. 创建 Koa app。`/action`、`/blobs` 由 Koa 处理；开发时其他路径交给 Vite middleware，生产时交给 `createClientStatic()` 的 `build/index.html` SPA fallback。
-4. 服务监听 `HTTP_PORT`，SIGINT/SIGTERM 时关闭 Vite、HTTP server 和 repository。
+4. 服务监听配置的 `http_port`，SIGINT/SIGTERM 时关闭 Vite、HTTP server 和 repository。
 
 `createApi()` 的总体处理顺序：
 
@@ -106,8 +109,9 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 
 ### 3.3 `/blobs`
 
-- `POST /blobs`：只接受一个 multipart 字段 `file`。上传文件先落到 `os.tmpdir()`（不占 storage）；读取后按内容 SHA-256 写入 blob 池并 upsert `blobs` 元数据，返回 `BlobMeta`；临时文件 finally 清理。空文件会被拒绝。
-- `GET /blobs/:id`：id 必须是 64 位小写十六进制；查 `blobs` 行和磁盘文件，设置数据库中 MIME、Content-Length 和 `Cache-Control: public, max-age=31536000, immutable`。非法 id 400，不存在 404。
+- `POST /blobs`：multipart 字段 `file`，以及可选的 `purpose` 字段。不传 purpose → `source`；非法/空 purpose → 400。上传文件先落到 `os.tmpdir()`（不占 storage）；读取后按内容 SHA-256 经 BlobStore 写到该 purpose 的位置并 upsert `blobs` 元数据，返回 `BlobMeta`；临时文件 finally 清理。空文件会被拒绝。
+- 写入位置：有 `blob_storage_locations[purpose]` → 该根目录；否则 → `<blob_storage_path>/<purpose>/`；`source` 永远 `<blob_storage_path>/source/`。配置了 location 但目录不存在/不可写 → 400，不回退默认。
+- `GET /blobs/:id`：id 必须是 64 位小写十六进制；通过 BlobStore 遍历所有候选根：其他 purpose 位置（配置的 location + 默认 purpose 目录）先查，最后 source。找到文件后设置数据库中 MIME、Content-Length 和 `Cache-Control: public, max-age=31536000, immutable`。非法 id 400，全部位置都没有 404。URL 不带 location。
 - `blobs` 没有修改或覆盖接口；删除 Item 不删除 blob（无 GC）。页面通过 blob URL 显示图片，不需要经过 `/action`。
 
 ## 4. 查询引擎
@@ -177,11 +181,14 @@ SQL 与 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.
 
 ## 6. Blob 与缩略图
 
-- `POST /blobs` 的字节先进入临时目录；`blobs.ts` 用流/字节计算 SHA-256；同一内容重复上传复用同一个 blob id；`blobs` 表用 `INSERT OR IGNORE`。上传响应是 `BlobMeta`（id、size、mime、width、height）。
+- `POST /blobs` 的字节先进入临时目录；`blobs.ts` 用字节计算 SHA-256；同一内容重复上传复用同一个 blob id；`blobs` 表用 `INSERT OR IGNORE`。上传响应是 `BlobMeta`（id、size、mime、width、height），不含物理位置。
+- `BlobStore` 的写入位置由 purpose 决定：`source` 固定在 `<blob_storage_path>/source/`；`blob_storage_locations` 命中的 purpose 写其直接根目录；未配置 purpose 写 `<blob_storage_path>/<purpose>/`。文件按 `<根>/<id前两位>/<id下两位>/<id>` 分片。相同 hash 已在别的位置但目标位置没有副本时，仍会在目标位置补写一份。
 - MIME/尺寸来自 `generate-image` 的探测；图片宽高会做 EXIF 方向归一。`image` Item 的 DB trigger 要求 blob 为 `image/*` 且宽高非空。
-- 读取 `ItemView` 时，`ensure_image_thumbnail()` 为封面找第一张图片后代并确保 384 缩略图；同进程里按 `(image_id,size)` 的 in-flight Promise 去重，多请求不会重复生成。缩略图文件也写入同一 blob 池，行写入 `item_thumbnails`。
+- 读取 `ItemView` 时，`ensure_image_thumbnail()` 为封面找第一张图片后代并确保 384 缩略图；同进程里按 `(image_id,size)` 的 in-flight Promise 去重，多请求不会重复生成。源图经 BlobStore 解析（可能在 SSD 的其他 purpose 上），缩略图按 `purpose='thumbnail'` 写入，行写入 `item_thumbnails`。
 - `item_thumbnails` 支持 96/384/800/1440；当前默认 cover 用 384。旧 300px cover 文件不迁移为 Item 数据。
-- blob 文件路径是 `<storage>/blobs/<hash 前两位>/<接下来两位>/<hash>`；DB 中的 `blob_id` 是唯一引用点之一（还有 attributes 里的 `file_id`/`*_file_id` 等旧领域字段）。
+- 读取不依赖每个 blob 的位置记录：候选根 = 配置的 location 值 + `<blob_storage_path>` 下实际存在的其他 purpose 目录 + 最末的 `<blob_storage_path>/source`。没有候选位置存在才算缺失。不存在 `blobs` 的位置列/位置表。
+- 启动时（`program-start`）硬失败的条件：`blob_storage_locations` 中某个 purpose 同时存在默认目录 `<blob_storage_path>/<purpose>`；没有 override flag。
+- 当前内部 purpose 约定：普通上传/archive 导入 → `source`；`ensure_image_thumbnail` → `thumbnail`；`generateBookTexture` 的生成资产 → `derived`。
 
 ## 7. Archive 导入 / 导出的后端流程
 
@@ -195,9 +202,9 @@ SQL 与 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.
 2. 扫描全部归档，合并所有 top-level `tags`：相同的 Tag source_id/name_key/attributes 合并（比较 attributes 时去掉 `reference_count`）；冲突则整体失败。每个归档必须带完整 all-tags。
 3. 检查 Item `source_id` 与目标已有 Item 不冲突、彼此不冲突；`assert_no_existing_item_collisions`。
 4. 分配 Tag Item ID：已有同名 Tag 则复用映射（attributes 去掉 count 比较）；否则优先沿用归档 `source_id`（未被任何 Item id 占用时），否则取 `max(used item ids)+1` 并避开 `listing/steps` 中仍然被引用的旧 TagID。
-5. 在目标同级的 staging 目录建立新 v3 storage，或复制现有 storage 后追加。按内容 SHA-256 写入新 blob，生成 `archive_path → blob_id` 映射。
+5. 在目标同级的 staging 目录建立新 v4 storage，或复制现有 metadata 后追加。Blob 根在 `storage_path` 内时，staging 的根被重定向到 staging 路径；外部 blob 根留在最终位置。按内容 SHA-256 写入新 blob（purpose=`source`），生成 `archive_path → blob_id` 映射。
 6. `build_archive_insert_plan` 插入内容 Item 和 `item_tags`，并把 item attributes 里的 `book_texture` blob 引用及 `listing/steps` TagID 改写；Tag 快照的 `name` 变 `title`；Tag 的 `reference_count` 初始 0 + triggers。
-7. 验证 `reference_count` 一致性、`PRAGMA foreign_key_check`、`integrity_check`，然后原子切换到目标 path；失败回滚/保留原目标，staging 清理。
+7. 验证 `reference_count` 一致性、`PRAGMA foreign_key_check`、`integrity_check`，然后原子切换 metadata path；失败保留原目标并清理 staging。外部 location 在失败时可能留下未被 DB 引用的内容寻址文件，不会造成 DB 指向缺失文件。
 
 导入报告在 `RepoImportReport` / `RepoImportBatchReport`：`item_count` 只算内容 Item，`items_by_role` 只有 entity/image/file，`tag_count` 是归档中的 distinct tags；`new_tag_count` 是本次真正插入的新 Tag Item 数；`item_tag_count` 等按归档计算。`mode` 是 `fresh` 或 `append`；多处有 `archive_count`、`new_blob_count`、`deduped_file_count`、`storage_counts` 等字段。
 
@@ -207,7 +214,8 @@ SQL 与 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.
 
 ## 8. 校验、错误与边界
 
-- **HTTP 边界**：action payload 用 strict Zod object 校验（未知字段被拒绝）；filter/listing 的 filter rule/group 用 loose object 以兼容扩展字段；blob 上传只接受 `file` 单文件字段。Zod 只在输入边界运行，读数据库时不再重复跑。
+- **HTTP 边界**：action payload 用 strict Zod object 校验（未知字段被拒绝）；filter/listing 的 filter rule/group 用 loose object 以兼容扩展字段；blob 上传接受 `file` 单文件字段和可选的 `purpose` 字段，purpose 必满足小写 slug 规则。Zod 只在输入边界运行，读数据库时不再重复跑。
+- **配置边界**：`myrepository.yaml` 由 Zod + YAML 解析校验；`source` location、非法 purpose、未知字段、重复 key 都是启动错误。blob location 冲突在打开 DB 前硬失败。
 - **仓库**：角色、Tag 唯一名称、引用合法性、children、空标题（Tag）、锁状态等抛 `Error`；action 层把它们转成 400 + message。
 - **数据库**：CHECK、FK、唯一索引、trigger 是第二道不变量。它们报出的错误同样会沿 action 层返回。Tag 名称唯一性违反还由 repository 提前给出 `duplicate tag name`。
 - **archive**：`RepoArchiveError` 带 code / 阶段信息；校验失败不会建立目标 storage；staging 和提交后的完整性检查保护原子性。
@@ -222,6 +230,6 @@ SQL 与 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.
 | Repository 的状态与事务 | [repo/repository.ts](../src/server/repo/repository.ts) |
 | 查询与排序编译器 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) |
 | HTTP schema 与 action 表 | [api.ts](../src/server/api.ts) |
-| Blob 上传/服务 | [api-blob-routes.ts](../src/server/api-blob-routes.ts)、[blobs.ts](../src/server/blobs.ts)、[thumbnails.ts](../src/server/thumbnails.ts) |
+| Blob 上传/服务 | [api-blob-routes.ts](../src/server/api-blob-routes.ts)、[blobs.ts](../src/server/blobs.ts)、[blob-store.ts](../src/server/blob-store.ts)、[thumbnails.ts](../src/server/thumbnails.ts) |
 | archive 处理 | [archive/import-repo.ts](../src/server/archive/import-repo.ts)、[archive/validate.ts](../src/server/archive/validate.ts)、[archive/export-legacy-v2.ts](../src/server/archive/export-legacy-v2.ts) |
 | 归档字段规则 | [repo-export.md](./repo-export.md) |

@@ -1,0 +1,8 @@
+http_port: 44998
+storage_path: ./storage
+blob_storage_path: ./storage/blobs
+
+# Optional per-purpose blob roots. source is built in and cannot be configured.
+# blob_storage_locations:
+#   thumbnail: /Volumes/SSD/myrepository-thumbnails
+#   derived: /Volumes/SSD/myrepository-derived

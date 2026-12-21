@@ -36,9 +36,9 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
               V3Repository / V3 SQL     blob 文件系统
                   │                         │
                   ▼                         ▼
-              myrepository.db            blobs/<hash 分片>/<hash>
-              （items、item_tags、        （原始文件、附件、缩略图共用）
-                blobs、item_thumbnails）
+    <storage_path>/myrepository.db      <blob_storage_path>/<purpose>/<hash 分片>
+    （items、item_tags、blobs、          + blob_storage_locations 自定义根
+      item_thumbnails）                    （原始文件、附件、缩略图可按 purpose 分盘）
 
 离线：legacy v2 storage ──export-legacy-v2──▶ archive v2 ──import-repo──▶ staging ──▶ v3 storage
 ```
@@ -46,7 +46,7 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
 架构上只有两个运行面：
 
 1. **Web 应用**。前端通过 `/action` 读写结构化数据，通过 `/blobs` 上传和读取字节。生产模式下静态文件也由同一个端口提供；开发模式下 Vite middleware 接在同一个 HTTP server 上做 HMR。
-2. **离线数据命令**。旧 v2 存储的导出器和 v3 的归档导入器是独立 CLI，不参与在线服务；导入会先在目标同级目录的 staging 里建好完整 storage，再原子替换。
+2. **离线数据命令**。旧 v2 存储的导出器和 v3 的归档导入器是独立 CLI，不参与在线服务；导入会先在目标同级目录的 staging 里建好 metadata（必要时重定位 storage 内的 blob 根），校验通过后原子替换。
 
 代码上，`src/server` 是 v3 运行时本体；`src/server/legacy` 是保留的旧 v2 代码，只用于旧导出和少数 filter oracle 测试，`main.ts` 不引用它。
 
@@ -64,9 +64,13 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
 
 ### 3.1 SQLite 是唯一事实源；blob 是不可变字节
 
-结构性数据都在 `myrepository.db`，文件字节都在 `<storage>/blobs`。`items` 里的 `attributes` 是用户开放字段；`children`、`blob`、`cover` 这类读取字段由库中关系在读取时拼出来，不另存冗余列或快照。这样不会出现“父项 children 和 child.parent_id 不一致”的双写状态。
+结构性数据都在 `<storage_path>/myrepository.db`；blob 字节在 YAML 配置的 `blob_storage_path` 和 `blob_storage_locations` 里，**不要求**和 metadata 放在同一个目录。`items` 里的 `attributes` 是用户开放字段；`children`、`blob`、`cover` 这类读取字段由库中关系在读取时拼出来，不另存冗余列或快照。这样不会出现“父项 children 和 child.parent_id 不一致”的双写状态。
 
 blob 的 id 由文件内容 SHA-256 决定，所以同一内容重复上传会自然复用。blob 本身不可变，没有修改文件接口；Item 引用 blob，但删除 Item 不立即删除 blob。当前没有 GC，这避免了共享引用下的误删风险，也意味着磁盘回收是后续工作。
+
+**blob 的“内容身份”和“物理位置”分开**：`blobs` 表仍是一行一个内容 id，不记录位置；位置由写入时的 `purpose` 和 YAML 配置推导。`source` 是内置用途，永远写 `<blob_storage_path>/source/`；其他 purpose 有自定义 location 就写该 location，否则写 `<blob_storage_path>/<purpose>/`。读取把全部 purpose 位置看成一个整体：先其他 purpose，最后 source；所以 URL 始终是 `/blobs/:id`，不带 location。
+
+不记录每个 blob 的位置意味着能扫描的位置集合就是“配置的自定义 location + `<blob_storage_path>` 下实际存在的默认 purpose 目录 + source”。因此已使用的 location 路径视为不可变（运维约束）：改路径必须迁移文件，否则旧文件会从候选集合中消失。启动时还会硬性检查“配置了自定义 location 的 purpose 不能同时在默认目录存在”，避免同一个 purpose 出现两个写入目的地。
 
 ### 3.2 泛用 Item，而不是为每种东西建表
 
@@ -87,7 +91,7 @@ blob 的 id 由文件内容 SHA-256 决定，所以同一内容重复上传会�
 ### 3.4 校验分三层，各做各的事
 
 1. **外部输入边界**：HTTP `/action` 的 payload、archive 的 `structure.json`、blob 上传文件名等用 Zod 做严格对象校验；Zod 只在这些入口跑。
-2. **领域规则**：`V3Repository` 在事务里检查角色、名称唯一性、子项是否存在/成环、Tag 关系是否合法、子项顺序、删除条件等。
+2. **领域规则**：`V3Repository` 在事务里检查角色、名称唯一性、子项是否存在/成环、Tag 关系是否合法、子项顺序、删除条件等；blob 的 purpose、location 冲突和目录可用性也在这里/启动校验中处理。
 3. **数据库不变量**：CHECK、外键、唯一索引、触发器。它们是最后防线，不是“用户错误提示”的替代品；例如 Tag 引用计数由 trigger 维护，即使将来有另一条写路径也不能忘掉它。
 
 这种分层是有意的：只靠 DB 约束表达不了“移到另一个父项需要完整替换 children”这类语义；只靠 JS 又挡不住并发和漏改路径。因此两边都保留不全等的规则，而不是重复同一套校验。
@@ -112,7 +116,7 @@ v3 没有内存 ItemPool 索引，也没有 JS filter fallback。`FilterGroup` �
 - 前端使用一个 `requestAction()`，所有结构化数据经 `/action`，没有直接数据库调用，也没有隐藏的 REST CRUD 层。
 - 日期在 HTTP JSON 里是 ISO 字符串；客户端在 action 响应边界还原为 `Date`，避免在业务代码里到处解析。
 - archive v2 是**线格式**，不是内部 schema 的 dump。它有 `source_id`、按名称的 `tags`、单独的 `file_pool`；导入时才映射到内部 ID 和 `item_tags`。
-- schema version 和 storage format 版本独立：`version.json` 是 3，SQLite `user_version` 现在是 2。schema 迁移在打开旧库时原地执行；不支持的 storage 版本直接拒绝。
+- schema version 和 storage format 版本独立：`version.json` 现在是 4（4 起 blob 位置改由 YAML/purpose 决定），SQLite `user_version` 仍是 2。schema 迁移在打开旧库时原地执行；不支持的 storage 版本直接拒绝。
 - legacy v2 代码被隔离在 `src/server/legacy`，不进入运行时；它的 filter oracle 仍用来检测 SQL 过滤器与旧语义的偏差。
 
 ### 3.8 “稳定 ID”是兼容性的核心
@@ -148,11 +152,14 @@ updateItem(id, {tags}) → 仓库开始事务
 ### 4.3 添加图片并得到封面
 
 ```text
-POST /blobs → 临时字节 → SHA-256 → 写 blob 文件和 blobs 元数据 → BlobMeta
+POST /blobs (可选 purpose；默认 source)
+  → 临时字节 → SHA-256 → BlobStore 按 purpose 选择 location → 写 blob 文件和 blobs 元数据 → BlobMeta
 addItem(role='image', blob_id) → items 行 + 可选 tags
 读取 ItemView → 找第一张图片后代 → 缺 384 缩略图时生成
-  → 写 item_thumbnails 和同一 blob 池 → cover{image_id, blob_id, width, height}
+  → 源图经 resolver 读取 → 缩略图写 purpose='thumbnail' → item_thumbnails → cover
 ```
+
+书封纹理 `generateBookTexture` 的生成资产使用 `purpose='derived'`；archive 导入的文件使用 `source`。同一内容 hash 可以存在于多个 purpose 位置（上传显式要求目标时仍补写）；`GET` 按其他 purpose → source 的顺序取第一个存在的文件。
 
 ### 4.4 导入归档
 
@@ -161,11 +168,13 @@ archive v2 (.repo.tar)
   → 读取 structure.json / 校验字段 + 图 + 文件
   → 扫描所有归档，合并 Tag、检查同名同属性
   → 计算 Tag Item ID：空闲 source_id 可沿用；冲突才分配
-  → 在目标旁的 staging 建 v3 storage（或复制已有 storage）
-  → 按内容 hash 写 blob、插入 items / item_tags / attributes（重写 TagID）
+  → 在目标旁的 staging 建 v3 storage（或复制已有 metadata）
+  → 按内容 hash 写 blob（source purpose）、插入 items / item_tags / attributes（重写 TagID）
   → reference_count、foreign_key_check、integrity_check
-  → 全部通过后原子切换到目标路径；失败保留原目标
+  → 全部通过后原子切换 metadata；失败保留原目标
 ```
+
+blob 根可能在 `storage_path` 内（默认 `./storage/blobs`）也可能在外部；导入 staging 会把内部的 blob 根重定位到 staging，外部根直接用最终位置。blob 是可复用且不可变的内容寻址文件，外部位置的新 blob 在任何 metadata 提交前写入也无害；失败最多留下孤儿文件。
 
 ## 5. 设计取舍与已知代价
 
@@ -181,6 +190,8 @@ archive v2 (.repo.tar)
 | 保留 archive v2 | 旧导出文件仍可读；旧数据可搬 | archive 内 Tag 是名称/独立 ID，需要重写；不是内部 schema 直接快照 |
 | 单端口、主线程 `DatabaseSync` | 运行简单，无 RPC/worker 状态 | 查询会阻塞事件循环；DB Worker 是后续计划 |
 | 内容寻址但不做 GC | 重复内容省空间，删除引用不会误删共享 blob | 孤儿 blob 会累积；没有 GC/备份 CLI |
+| blob 多位置 + purpose | 缩略图/派生图可上 SSD，原图可留 HDD；读取仍是统一 `/blobs/:id` | 需要 YAML 配置、purpose 校验、启动冲突自检；location 路径变更必须搬运数据 |
+| 不记录每个 blob 的 location | 配置与目录已是放置事实；不为位置加表 | 不能自动发现被删掉的 location 路径；改路径是运维约束 |
 | 无鉴权 | 本地单人使用；部署自己的端口即可 | 不能暴露到公网；没有多租户隔离 |
 
 另一个边界：`item_tags` 的数据库 trigger 只检查行级“谁可以引用谁”；**树的无环、父项必须是 entity、children 完整替换**主要由仓库事务表达。数据库仍允许某些直接 SQL 写出的奇怪树形状，所以所有正式写操作都必须经过 `V3Repository`，不能把数据库当作自带完整业务语义的 API。
@@ -191,8 +202,9 @@ archive v2 (.repo.tar)
 
 - v3 SQLite storage、泛用 role/kind Item、`ItemView` 派生模型。
 - Tag 作为 `role='tag'` Item；`name_key` 唯一索引、`reference_count` 触发器、v1→v2 schema 迁移。
+- YAML 运行时配置、blob purpose/location、storage v3→v4 blob 布局迁移。
 - SQL-only filter、排序、keyset、bulk-transform predicate。
-- 单端口 server、blob 上传/读取、384 缩略图懒生成。
+- 单端口 server、blob 上传/读取、384 缩略图懒生成、purpose 多位置写入与全局读取。
 - archive v2 导入、多归档追加、legacy v2 导出器。
 
 尚未实现 / 有意未做：

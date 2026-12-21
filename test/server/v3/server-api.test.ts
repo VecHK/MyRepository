@@ -10,6 +10,7 @@ import { createApi } from '../../../src/server/api'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import type { BlobMeta, ItemID, RepoTag } from '../../../src/shared/item'
 import type { FilterGroup } from '../../../src/shared/filter'
+import { test_blob_storage } from './blob-storage-fixture'
 
 let tmpdir: string
 let repo: V3Repository
@@ -20,7 +21,8 @@ let txt_meta: BlobMeta
 
 beforeAll(async () => {
   tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-api-'))
-  repo = await open_v3_repository(path.join(tmpdir, 'storage'))
+  const storage_path = path.join(tmpdir, 'storage')
+  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path))
   app = createApi(repo)
 })
 

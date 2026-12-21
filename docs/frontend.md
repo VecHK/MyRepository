@@ -157,7 +157,7 @@ Tag 的名字是 `title`，颜色/快捷顺序在 `attributes`；`reference_coun
 - children 顺序的合法性和树的无环验证；
 - 某个 filter 在 SQL 里的真实语义、分页游标；
 - archive 结构和数据库迁移；
-- blob 的 SHA-256 命名和缩略图生成。
+- blob 的 SHA-256 命名、purpose 到 location 的解析、缩略图/书封生成落点；前端用户上传不传 purpose，由服务器按默认 `source` 处理。
 
 前端在需要这些结果时只调用服务器。界面上看到的是服务器的 `ItemView`；当服务器拒绝一次写入（例如对 Tag Item 调用了带 tags 的 `updateItem`），客户端把它显示为错误，而不是自行“修正”数据。
 

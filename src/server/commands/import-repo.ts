@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createConfig } from '../legacy/my-config'
+import { load_v3_config } from '../config'
 import {
   import_repo_archive,
   import_repo_archives,
@@ -9,12 +9,13 @@ import {
 } from '../archive'
 
 const USAGE = `用法:
-  node --loader ts-node/esm src/server/commands/import-repo.ts <archive.repo.tar> [archive2.repo.tar ...] --storage <dir> [--json]
-  node --loader ts-node/esm src/server/commands/import-repo.ts <archive.repo.tar> [storage_path] [--json]
+  node --loader ts-node/esm src/server/commands/import-repo.ts <archive.repo.tar> [archive2.repo.tar ...] --storage <dir> [--config <yaml>] [--json]
+  node --loader ts-node/esm src/server/commands/import-repo.ts <archive.repo.tar> [storage_path] [--config <yaml>] [--json]
 
 将 MyRepository v2 的 *.repo.tar 归档导入 v3 storage。
 - 多个归档一起导入时必须用 --storage 指定目标；位置参数全部视为归档路径
-- 单归档旧用法：第二个位置参数可作 storage 路径；storage 省略时使用配置的 STORAGE_PATH
+- 单归档旧用法：第二个位置参数可作 storage 路径；storage 省略时使用 YAML 配置的 storage_path
+- blob 位置和 purpose 映射始终来自 YAML 配置中的 blob_storage_path / blob_storage_locations
 - 目标不存在/为空目录时新建 v3 storage；目标已是 v3 storage 时追加合并（不会原地覆盖）
 - 多个归档按 id 合并：Item source_id 必须全局唯一；Tag 必须一致（重复的 all-tags 会跳过）；blob 按内容 hash 去重
 - 导入在临时 staging 完成并校验后再切换；失败时目标保持不变
@@ -23,6 +24,7 @@ const USAGE = `用法:
 export type ImportRepoCliArgs = {
   archive_paths: string[]
   storage_path: string | null
+  config_path: string | null
   json: boolean
   help: boolean
 }
@@ -40,6 +42,7 @@ const DEFAULT_IO: CliIo = {
 export function parse_import_repo_cli_args(argv: readonly string[]): ImportRepoCliArgs {
   const positionals: string[] = []
   let storage_path: string | null = null
+  let config_path: string | null = null
   let json = false
   let help = false
   let end_of_options = false
@@ -72,6 +75,20 @@ export function parse_import_repo_cli_args(argv: readonly string[]): ImportRepoC
       json = true
       continue
     }
+    if (arg === '--config') {
+      const value = argv[index + 1]
+      if (value === undefined || value === '') throw new Error('--config 缺少参数')
+      if (config_path !== null) throw new Error('--config 只能指定一次')
+      config_path = value
+      index += 1
+      continue
+    }
+    if (arg.startsWith('--config=')) {
+      if (config_path !== null) throw new Error('--config 只能指定一次')
+      config_path = arg.slice('--config='.length)
+      if (config_path === '') throw new Error('--config 缺少参数')
+      continue
+    }
     if (arg === '--storage') {
       const value = argv[index + 1]
       if (value === undefined) {
@@ -97,13 +114,13 @@ export function parse_import_repo_cli_args(argv: readonly string[]): ImportRepoC
 
   if (storage_path !== null) {
     // With an explicit --storage, every positional argument is an archive.
-    return { archive_paths: positionals, storage_path, json, help }
+    return { archive_paths: positionals, storage_path, config_path, json, help }
   }
   if (positionals.length === 0) {
-    return { archive_paths: [], storage_path: null, json, help }
+    return { archive_paths: [], storage_path: null, config_path, json, help }
   }
   if (positionals.length === 1) {
-    return { archive_paths: [positionals[0]!], storage_path: null, json, help }
+    return { archive_paths: [positionals[0]!], storage_path: null, config_path, json, help }
   }
   if (positionals.length === 2) {
     if (positionals[1]!.toLowerCase().endsWith('.repo.tar')) {
@@ -115,6 +132,7 @@ export function parse_import_repo_cli_args(argv: readonly string[]): ImportRepoC
     return {
       archive_paths: [positionals[0]!],
       storage_path: positionals[1]!,
+      config_path,
       json,
       help,
     }
@@ -209,18 +227,17 @@ export async function run_import_repo_cli(
     return 2
   }
 
-  let storage_path = args.storage_path
-  if (storage_path === null) {
-    try {
-      storage_path = createConfig().storage_path
-    } catch (error) {
-      io.stderr(
-        `没有指定 storage 路径，且读取配置失败: ` +
-          `${error instanceof Error ? error.message : String(error)}\n${USAGE}\n`,
-      )
-      return 2
-    }
+  let config
+  try {
+    config = await load_v3_config(args.config_path ?? undefined)
+  } catch (error) {
+    io.stderr(
+      `读取服务器配置失败: ` +
+        `${error instanceof Error ? error.message : String(error)}\n${USAGE}\n`,
+    )
+    return 2
   }
+  const storage_path = args.storage_path ?? config.storage_path
 
   const log = args.json ? undefined : (message: string) => io.stdout(`${message}\n`)
   try {
@@ -229,6 +246,7 @@ export async function run_import_repo_cli(
         archive_path: args.archive_paths[0]!,
         storage_path,
         log,
+        blob_storage: config,
       })
       write_report(io, report, args.json)
     } else {
@@ -236,6 +254,7 @@ export async function run_import_repo_cli(
         archive_paths: args.archive_paths,
         storage_path,
         log,
+        blob_storage: config,
       })
       write_report(io, report, args.json)
     }

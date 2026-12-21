@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "migrate-book-texture": "node --loader ts-node/esm ./src/server/commands/migrate-book-texture.ts",
     "v3:import": "node --loader ts-node/esm ./src/server/commands/import-repo.ts",
+    "v3:migrate-blob-layout": "node --loader ts-node/esm ./src/server/commands/migrate-blob-layout.ts",
     "v3:export-legacy": "node --loader ts-node/esm ./src/server/commands/export-legacy-v2.ts"
   },
   "dependencies": {
@@ -58,6 +59,7 @@
     "swr": "^2.3.7",
     "tar-stream": "^3.3.0",
     "vait": "^5.0.0",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7",
     "zustand": "^4.5.2"
   },

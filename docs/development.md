@@ -19,18 +19,21 @@ src/shared/                 前后端共享的类型与纯逻辑（没有数据�
 
 src/server/                  v3 运行时与离线数据处理
   main.ts                   单端口 server、dev Vite / prod 静态路由
-  program-start.ts          .env + storage 打开
+  program-start.ts          YAML 配置 + blob 准备 + storage 打开
+  config.ts                 myrepository.yaml 解析与 Zod 校验
+  blob-store.ts             BlobStore：purpose 写入位置/读取遍历/冲突检查
   api.ts                    /action、Zod 输入、lock gate、action 表
   api-blob-routes.ts        /blobs
-  db.ts / storage.ts        SQLite 打开、PRAGMA、schema 初始化、事务
+  db.ts / storage.ts        SQLite 打开、PRAGMA、schema 初始化、事务、version.json
+  storage-migration.ts      storage v3→v4 blob 布局迁移
   schema.ts                 表、索引、CHECK、trigger
   migrations/v1-to-v2.ts    schema v1 → v2
   tag-id-rewrite.ts         listing/steps 的 TagID/快照重写和引用收集
   repo/repository.ts        V3Repository：读取模型、写入、Tag、锁、blob
   repo/filter-sql.ts        filter/sort/bulk-transform SQL
-  blobs.ts / thumbnails.ts  blob 内容寻址、MIME、缩略图
+  blobs.ts / thumbnails.ts  SHA-256、MIME、缩略图生成
   archive/                  archive v2 读写、校验、import、legacy export
-  commands/                 导入导出 CLI
+  commands/                 导入导出、blob 布局迁移 CLI
   utils/                    图片/书封纹理领域工具
   legacy/                   旧 v2 代码（导出器和 oracle 用，不在 v3 运行时路径）
 
@@ -60,13 +63,14 @@ npm run build-front
 | 层 | 目录/例子 | 主要保护什么 |
 |---|---|---|
 | schema / 模型 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts` | v1→v2 迁移、Tag Item、name_key、reference_count、触发器、角色约束、删除路径。 |
+| blob 配置/位置 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts` | YAML schema/严格校验、purpose/location 写入、其他 purpose→source 读取、启动冲突、storage v3→v4、缩略图/derived 落点。 |
 | repository/API | `server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | action 合约、锁、keyset、SQL filter 与旧语义 parity、listing 排除 Tag。 |
 | archive | `archive-import.test.ts`、`archive-tar.test.ts`、`export-legacy-v2.test.ts` | archive 校验/导入、Tag ID 冲突重编号、多归档合并、blob 去重、回滚。 |
 | shared / 纯逻辑 | `test/web/bulk-transform.test.ts`、`repo-export.test.ts`、`action-response.test.ts` | 步骤算法、archive 生成、时间字符串/Date 边界。 |
 | 前端 helper/UI 逻辑 | `test/web/*-test.ts` | 路由解析、列表选择/滚动、日期筛选、Tag 选择、阅读器布局等纯逻辑；不启动浏览器。 |
 | Python 文档外的手工验证 | — | 完整服务启动、真实迁移副本、build、CLI 帮助/一次性 smoke。 |
 
-常用命令补充：`npm run build-front` 验证生产前端；`npm run v3:import -- --help` / `npm run v3:export-legacy -- --help` 确认 CLI 能加载。
+常用命令补充：`npm run build-front` 验证生产前端；`npm run v3:import -- --help` / `npm run v3:export-legacy -- --help` / `npm run v3:migrate-blob-layout -- --help` 确认 CLI 能加载。真实 blob 布局迁移前先备份 metadata 与所有 blob 根；测试不写仓库的 `storage`。
 
 ## 3. 改动检查清单
 
@@ -81,7 +85,16 @@ npm run build-front
 
 注意：`Items` 树的“父项必须是 entity、无重复/环、children 完整替换”等更多是 repository 的语义，不完全由 CHECK 表达。不要把“数据库没报错”当成不变量成立。
 
-### 3.2 加 / 改 action
+### 3.2 改 blob 配置 / 存储位置
+
+1. 配置字段和默认值只在 [config.ts](../src/server/config.ts) 定义；`blob_storage_path` 必填、`source` 不可配置、purpose 必须匹配 `^[a-z0-9_-]+$`。改字段要更新 `myrepository.yaml` 的示例和 [operations.md](./operations.md)。
+2. 所有 blob 路径读写走 `BlobStore`（`src/server/blob-store.ts`）；不要在别处拼 `<storage>/blobs`。写入口必须显式传 purpose（默认 `source` 仅在 API 边界/内部生成处决定）。
+3. 改读取候选时保持“其他 purpose → source”的顺序；改配置校验时保留启动冲突硬失败，不添加 override。
+4. 已有 storage 的布局变化要 bump `V3_STORAGE_VERSION` 并提供显式迁移；同步 `storage.ts` 的版本检查、archive import 的版本判断、迁移 CLI 和 v3→v4 测试。
+5. 增加/调整测试：purpose path、default fallback、custom missing→fail、read fallback、startup conflict、HTTP `POST /blobs` 的 purpose、thumbnail/derived、旧 storage 迁移与失败重试。
+6. 更新 [data-model.md](./data-model.md)、[design.md](./design.md)、[backend.md](./backend.md)、[operations.md](./operations.md) 的相关段落。
+
+### 3.3 加 / 改 action
 
 1. 在 [api.ts](../src/server/api.ts) 定义 payload 类型和 Zod schema，补 ActionRoute 方法；新增输入一律 strict object 校验，Tag 专属分支与通用 Item 的边界要清楚。
 2. 在 `V3Repository` 落实现有事务/校验模式；需要锁、计数、update_date 变化时明确写；不要让 Layer 2 规则泄漏到客户端。
@@ -89,7 +102,7 @@ npm run build-front
 4. 在 `server-api.test.ts` 加成功/失败/锁/边界测试；Tag 类 action 还要测试与普通 Item 的交叉（例如 Tag id 不带 tags）。
 5. 更新 [backend.md](./backend.md) 的 action 目录；新的用户可见行为补进 [frontend.md](./frontend.md)；模型变化补进 [data-model.md](./data-model.md)。
 
-### 3.3 加 / 改 filter rule
+### 3.4 加 / 改 filter rule
 
 1. 在 [shared/filter.ts](../src/shared/filter.ts) 补规则名和输入类型（如果规则是新概念）。
 2. 在 [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) 写参数化 SQL；确认 operator/input 的非法输入返回 false 或明确报错；不要拼用户字符串。
@@ -97,7 +110,7 @@ npm run build-front
 4. 补 `listing-sort` / `filter-sql` 测试；如果新字段希望有索引，要配迁移、查询计划和性能说明。
 5. 更新 [backend.md](./backend.md) 的规则表；如果 UI 增加新编辑器，更新 [frontend.md](./frontend.md) 的 ListingBar 用途。
 
-### 3.4 加 / 改前端页面
+### 3.5 加 / 改前端页面
 
 1. 先把路由放 [app-routes.ts](../src/web/app-routes.ts)，在 [Frame.tsx](../src/web/Frame.tsx) 接页面；无效/旧链接要有回退。
 2. 页面只消费 `/action` 的 `ItemView` 和 `requestAction` 错误；不要在 UI 复刻 `reference_count`、Tag 唯一性、树约束。
@@ -106,7 +119,7 @@ npm run build-front
 5. 在 `test/web` 加纯逻辑测试（路由、查询参数、列表/选择/日期等）；最终至少 `npm run build-front`。
 6. 更新 [frontend.md](./frontend.md) 的页面用途；字段或 action 变化则链接/更新对应 detail doc。
 
-### 3.5 改 archive / 迁移
+### 3.6 改 archive / 迁移
 
 1. archive 线格式以 [repo-export.md](./repo-export.md) 和 [archive/schema.ts](../src/server/archive/schema.ts) 为准；改字段必须考虑 v1 拒收、v2 兼容、旧导出器的语义。
 2. 导入/导出后要校验 Item `source_id`、Tag `source_id`、Tags 名称/属性、`listing`/`steps` 的 TagID 重写、blob 内容和 `reference_count`，并跑完整性检查。

@@ -54,7 +54,7 @@ export type GenerateBookTextureResult =
     }
 
 type FileStore = {
-  getFilePath: (file_id: FileID) => string
+  getFilePath: (file_id: FileID) => string | Promise<string>
   requestFileNumber: () => Promise<number>
   saveFile: (file_id: FileID, buffer: Buffer) => Promise<void>
 }
@@ -242,7 +242,8 @@ async function load_source_data(
   const loaded_sources: TextureSource[] = []
   const images: ImageData[] = []
   for (const source of sources) {
-    const oriented = await read_oriented_image(store.getFilePath(source.file_id))
+    const source_path = await store.getFilePath(source.file_id)
+    const oriented = await read_oriented_image(source_path)
     const cropped = await crop_image(oriented, source.crop)
     loaded_sources.push({
       file_id: source.file_id,

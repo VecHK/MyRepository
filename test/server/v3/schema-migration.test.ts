@@ -13,6 +13,7 @@ import {
 import { V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { V1_SCHEMA_SQL } from './v1-schema-fixture'
+import { test_blob_storage } from './blob-storage-fixture'
 
 let tmpdir: string
 let db_path: string
@@ -188,7 +189,7 @@ describe('v1 → v2 Tag Item schema migration', () => {
     const db = open_migrated()
     try {
       expect(Number((db.prepare('SELECT count(*) AS count FROM items').get() as any).count)).toBe(4)
-      const repo = new V3Repository(db, tmpdir)
+      const repo = new V3Repository(db, tmpdir, test_blob_storage(tmpdir))
       const tag = await repo.get_tag_by_name('TYPE/MANGA')
       expect(tag?.id).toBe(3)
       expect(tag?.role).toBe('tag')

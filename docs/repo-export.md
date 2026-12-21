@@ -101,6 +101,7 @@ UTF-8 JSON，v2 示例：
 
 - archive 是交换格式，不是 v3 表的 JSON dump。归档里的 `key` 是树内引用，`source_id` 才是可保留的数字身份；导入后才是 `items.id` / `item_tags` 等内部关系。
 - 顶层 `tags` 导入后变成 `role='tag'` 的 Item；Item 的 `tags` 名称数组被解析为 `item_tags`，`attributes.listing` / `attributes.steps` 里的 TagID 使用同一份导入映射重写。`attributes` 里的 TagID 是保存的查询/快照，不等于真实的 item_tags 引用，也不计入 `reference_count`。
+- 导入的 `file_pool` 原始文件一律按 purpose=`source` 写入 YAML 配置的 blob 位置（或默认 `<blob_storage_path>/source/`）。archive 不记录、也不依赖 blob 的物理 location；下载和导出通过全局 blob id 在所配置的 locations 中查找。
 - Tag 的 `source_id` 与 Item `source_id` 可能来自两个旧数字空间：源 id 未被 Item 占用时可沿用，否则分配到新的 Tag Item id。分配会避开 listing/steps 中仍被引用的旧 TagID，避免悬空引用被新 Tag 接管。
 - Tag attributes 不写 `reference_count`；导入后按实际 `item_tags` 重算。完整字段和约束见 [data-model.md](./data-model.md)。
 

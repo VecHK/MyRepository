@@ -1,5 +1,4 @@
 import crypto from 'node:crypto'
-import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 import type { BlobMeta } from '../shared/item'
@@ -8,13 +7,6 @@ const SHA256_RE = /^[0-9a-f]{64}$/
 
 export function is_blob_id(value: string): boolean {
   return SHA256_RE.test(value)
-}
-
-export function blob_disk_path(storage_path: string, blob_id: string): string {
-  if (!is_blob_id(blob_id)) {
-    throw new Error(`非法 blob id: ${blob_id}`)
-  }
-  return path.join(storage_path, 'blobs', blob_id.slice(0, 2), blob_id.slice(2, 4), blob_id)
 }
 
 export async function sha256_buffer(data: Uint8Array): Promise<string> {
@@ -29,34 +21,6 @@ export async function sha256_stream(stream: NodeJS.ReadableStream): Promise<stri
     hash.update(chunk as Buffer)
   }
   return hash.digest('hex')
-}
-
-export async function write_blob_bytes(
-  storage_path: string,
-  bytes: Uint8Array,
-  metadata: Pick<BlobMeta, 'mime' | 'width' | 'height'>,
-): Promise<BlobMeta> {
-  const id = await sha256_buffer(bytes)
-  const size = bytes.byteLength
-  const target = blob_disk_path(storage_path, id)
-  await fs.mkdir(path.dirname(target), { recursive: true })
-  try {
-    await fs.writeFile(target, bytes, { flag: 'wx' })
-  } catch (error: any) {
-    if (error?.code !== 'EEXIST') {
-      throw error
-    }
-  }
-  return { id, size, mime: metadata.mime, width: metadata.width, height: metadata.height }
-}
-
-export async function blob_file_exists(storage_path: string, blob_id: string): Promise<boolean> {
-  try {
-    const stat = await fs.stat(blob_disk_path(storage_path, blob_id))
-    return stat.isFile()
-  } catch {
-    return false
-  }
 }
 
 const IMAGE_MIME_BY_FORMAT: Record<string, string> = {

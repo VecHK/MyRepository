@@ -8,7 +8,6 @@ export function v3_paths(storage_path: string) {
     storage_path,
     version_path: path.join(storage_path, 'version.json'),
     db_path: path.join(storage_path, 'myrepository.db'),
-    blobs_path: path.join(storage_path, 'blobs'),
   }
 }
 
@@ -36,7 +35,6 @@ export function create_v3_storage(storage_path: string): V3Database {
     }
   }
   fs.mkdirSync(storage_path, { recursive: true })
-  fs.mkdirSync(v3_paths(storage_path).blobs_path, { recursive: true })
   const db = open_v3_database(v3_paths(storage_path).db_path)
   initialize_v3_database(db)
   write_v3_version(storage_path)
@@ -52,8 +50,11 @@ export function open_v3_storage(storage_path: string): V3Database {
     }
     return create_v3_storage(storage_path)
   }
+  if (version === 3) {
+    throw new Error('storage 是旧 blob 布局 v3，需要先运行 npm run v3:migrate-blob-layout 迁移到 v4')
+  }
   if (version !== V3_STORAGE_VERSION) {
-    throw new Error(`不支持的存储版本 v${version}；v3 是独立格式，没有 updater`)
+    throw new Error(`不支持的存储版本 v${version}；当前支持 v4`)
   }
   const db = open_v3_database(v3_paths(storage_path).db_path)
   initialize_v3_database(db)

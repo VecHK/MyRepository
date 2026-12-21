@@ -22,7 +22,7 @@ items
 
 blobs
   id, size, mime, width, height, create_date
-    └─ blob bytes 位于 <storage>/blobs/<id[0:2]>/<id[2:4]>/<id>
+    └─ blob bytes 由 BlobStore 按 purpose 定位（默认 <blob_storage_path>/<purpose>/<id[0:2]>/<id[2:4]>/<id>）
 
 item_thumbnails
   image_id → items.id (role='image'), size, blob_id, width, height, create_date
@@ -83,7 +83,22 @@ item_thumbnails
 | `width` / `height` | 可空；必须同时为空或同时为正整数。 |
 | `create_date` | 首次写入数据库的时间。 |
 
-`blob_id` 的 CHECK 还禁止任何非十六进制字符。blob 没有修改接口；相同内容再次上传保持同一 id。blob 行与磁盘文件必须对应：读取时先查 `blobs`，再到 `<storage>/blobs/<id 分片>` 取文件。
+`blob_id` 的 CHECK 还禁止任何非十六进制字符。blob 没有修改接口；相同内容再次上传保持同一 id。blob 行只记录内容元数据，**不记录文件位置**；位置由 `purpose` + `blob_storage_path` / `blob_storage_locations` 配置推导，读取时由 `BlobStore` 在候选位置中查找。
+
+### Blob 文件位置（配置层，不在 schema 中）
+
+YAML 运行配置（`myrepository.yaml`）有：
+
+- `blob_storage_path`：必填的 blob 基础目录。
+- `blob_storage_locations`：可选 map，`purpose → 该 purpose 的直接 blob 根目录`。
+- `source` 是内置 purpose，不能出现在 map 中；它永远写 `<blob_storage_path>/source/`。
+- `purpose`（上传参数和 map 的 key）只能是小写字母、数字、`_`、`-` 组成且非空的字符串。未传 `purpose` 才等于 `source`；显式空串/非法字符报错。
+
+写路径：有 location → 该 location 根；否则 → `<blob_storage_path>/<purpose>/`。具体文件仍按 hash 分片：`<根>/<id[0:2]>/<id[2:4]>/<id>`。配置了 location 但目录不可用时写入失败，不回退默认。
+
+读路径：`GET /blobs/:id` 没有 location 参数。先遍历所有 **非 source** purpose 的位置（配置的 location 与 `<blob_storage_path>` 下实际存在的默认 purpose 目录），最后才 `<blob_storage_path>/source/`；命中哪个都返回同一份按内容 hash 命名的字节。没有任何位置存在才是 404。
+
+这些位置不是数据库表；不存在每个 blob 的 location 记录。由此产生一个运维约束：已使用的 location 路径不可随意改；改路径前必须搬迁 blob，否则旧文件不再出现在候选集合中。
 
 ### 2.3 `item_tags`
 
@@ -321,15 +336,18 @@ type TagItemPatch = { title?: string; attributes?: Attributes; release_date?: st
 - Tag 名称唯一性与查询用 `name_key`，不是直接 `lower(title)`；`title` 保留用户输入的大小写。非 Tag 的 Item 可以拥有和 Tag 相同的 title。
 - Tag `attributes.reference_count` 是服务器保留字段；普通 attributes 查询仍可直接读取它。
 
-## 7. Schema 版本与 v1→v2 迁移
+## 7. 版本与迁移
 
-- storage format：`version.json = 3`；SQLite schema：`PRAGMA user_version = 2`。前者是存储布局，后者是表结构修订，两者互不替代。
+- storage format：`version.json = 4`；SQLite schema：`PRAGMA user_version = 2`。前者是存储布局，后者是表结构修订，两者互不替代。v4 起 blob 不再固定在 `storage_path/blobs`，而由 YAML 的 `blob_storage_path` / 位置配置定位。
+- storage v3（旧 blob 布局）需要显式运行 `npm run v3:migrate-blob-layout`：把 `<storage_path>/blobs/<id 分片>` 复制并验证到 `<blob_storage_path>/source/`，之后才把 `version.json` 改为 4，最后清理旧 hash 分片；失败时原 v3 storage 保留可读。新代码拒绝直接打开未迁移的 v3。
+- 启动时对每个配置了 location 的 purpose 检查 `<blob_storage_path>/<purpose>` 是否存在；若存在则打印自定义与默认两个路径并硬失败（无 bypass，必须由用户处理）。
 - 初次打开空目录会按完整 DDL 建 schema；打开任一 v1 库会自动执行一次 `migrate_v3_schema_v1_to_v2`；打开 user_version 0 且有未知表会拒绝；未知版本也会拒绝。
 - 迁移是**一个事务内的整表重建**：读取旧 blobs/items/tags/item_tags/item_thumbnails，关闭本次连接的 FK，DROP 后按 v2 DDL 重建，重新插入，校验，最后设 `user_version=2`；失败回滚，blob 文件不动。
 - v1 的独立 `tags` 行变成 `role='tag'` 的 Item：`name → title`、保留 `name_key`，attributes 增加 `reference_count`；旧 tag id 与 item id 冲突，所以按旧 tag id 升序重新分配到 `旧 max(items.id)+1` 起的新 ID。
 - 同时重写所有已保存引用：`item_tags.tag_id`；`attributes.listing` 的 `value_table[*].input[*].value` 与 `client_filter_rules[*].init_value.input[*].value`；`attributes.steps` 的 `tag/from/to.id`，并把旧快照的 `name` 改成 `title`。不是全局替换数字。
 - 分配新 Tag ID 时会跳过 `listing` / `steps` 中仍引用的旧 TagID。这样早已删除的 Tag 留下的悬空引用不会恰好命中一个新 Tag；悬空值保持不变。
 - 迁移会重算/验证 `reference_count`（新 Tag 以 0 插入，`item_tags` INSERT trigger 累加；另跑一致性查询）、`PRAGMA foreign_key_check` 和 `integrity_check`。
+- storage v3→v4 的 blob 布局迁移不改 DB 的 tables/columns；只是文件布局和 `version.json` 的版本变化（见上）。
 - 浏览器 `localStorage` 的 `LISTING_DATA_VERSION` 从 2 升到 3：旧列表偏好里的 TagID 不再直接信，下一次读取回到默认设置；数据库里的 saved-query `attributes.listing` 已随迁移改好。
 
 ## 8. 与 archive v2 的对应
@@ -340,6 +358,7 @@ archive v2 是外部线格式，不是内部表的 dump，详见 [repo-export.md
 - 归档 Item 的 `source_id` 原样成为 `items.id`，冲突就拒绝整个导入；归档 Tag 的 `source_id` 若未被任何 Item 占用可沿用，否则分配到最大 Item id 之后。
 - item 的 `tags` 是名称数组，导入时按名称映射到 Tag id，再变成 `item_tags.position`。
 - 导入还按同样的结构化规则重写 `attributes.listing` / `attributes.steps`；旧快照的 `name` 变 `title`。archive 中 Tag attributes 的 `reference_count` 不信任、不保留，导入后按实际关系重算。
+- 导入的 file_pool 原始文件按 `purpose='source'` 写到 blob storage（配置的 location 也可以）；archive 本身不记录 location，导出时按全局 blob 身份读取。
 - Tag ID 分配同样会跳过归档或目标存储的 `listing/steps` 里仍引用的旧 TagID，防止悬空引用被新 Tag 意外接管。
 
 ## 9. 这些规则由谁执行
@@ -350,4 +369,5 @@ archive v2 是外部线格式，不是内部表的 dump，详见 [repo-export.md
 - `src/server/schema.ts`：表、CHECK、索引、trigger、schema version。
 - `src/server/repo/repository.ts`：事务写入、关系顺序、删除、计数维护后的读取、Tag API。
 - `src/server/migrations/v1-to-v2.ts`：schema v1 → v2；`src/server/tag-id-rewrite.ts`：listing/steps 的结构化 TagID 重写与引用收集。
+- `src/server/blob-store.ts`：purpose 路径规则、多位置读写/遍历与冲突校验；`src/server/config.ts`：YAML 配置加载；`src/server/storage-migration.ts`：storage v3→v4 blob 布局迁移。
 - `src/server/archive/import-repo.ts`：archive → 内部模型、Tag ID 映射、blob/attribute 重写。

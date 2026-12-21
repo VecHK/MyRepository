@@ -99,7 +99,7 @@ export function createBlobRouter(repo: V3Repository): Router {
       maxFields: 1,
       allowEmptyFiles: false,
       keepExtensions: true,
-      filter: part => part.name === 'file',
+      filter: part => part.name === 'file' || part.name === 'purpose',
     },
   })
 
@@ -117,9 +117,16 @@ export function createBlobRouter(repo: V3Repository): Router {
       try {
         file = detect_single_file(ctx)
         const bytes = await fsp.readFile(file.filepath)
+        const body = ctx.request.body as Record<string, unknown> | undefined
+        const raw_purpose = body?.purpose
+        const purpose = raw_purpose === undefined
+          ? undefined
+          : typeof raw_purpose === 'string' ? raw_purpose : null
+        if (purpose === null) throw new Error('purpose 必须是单个字符串字段')
         const meta = await repo.upload_blob({
           bytes,
           filename: file.originalFilename ?? '',
+          ...(purpose === undefined ? {} : { purpose }),
         })
         backData(ctx, meta)
       } catch (error) {
@@ -143,11 +150,9 @@ export function createBlobRouter(repo: V3Repository): Router {
       backFail(ctx, 404, `blob not found: ${blob_id}`)
       return
     }
-    let file_path: string
-    try {
-      file_path = repo.get_blob_path(blob_id)
-    } catch {
-      backFail(ctx, 400, `非法 blob id: ${blob_id}`)
+    const file_path = await repo.resolve_blob_path(blob_id)
+    if (file_path === null) {
+      backFail(ctx, 404, `blob not found: ${blob_id}`)
       return
     }
     const stat = await fsp.stat(file_path).catch(() => null)

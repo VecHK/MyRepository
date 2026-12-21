@@ -9,7 +9,7 @@ npm install
 npm run dev-server
 ```
 
-开发模式是单端口单体服务：Koa 提供 API 和 blob，Vite middleware 提供前端页面与 HMR。默认地址 `http://localhost:44998`，端口与存储路径由 `.env` 中的 `HTTP_PORT`、`STORAGE_PATH` 控制。v3 的文件池位于 `<STORAGE_PATH>/blobs`，不再使用 `FILEPOOL_PATH`。
+开发模式是单端口单体服务：Koa 提供 API 和 blob，Vite middleware 提供前端页面与 HMR。默认地址 `http://localhost:44998`；端口、元数据目录和 blob 位置由 [myrepository.yaml](myrepository.yaml) 配置（`http_port`、`storage_path`、`blob_storage_path`、`blob_storage_locations`）。`.env` 只保留 Vite 的 `VITE_*` 构建变量；不再使用 `FILEPOOL_PATH`。
 
 运行时要求 Node >= 26.13.1（使用内置 `node:sqlite`）。
 

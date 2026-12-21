@@ -1,19 +1,50 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, test } from 'vitest'
 
-import { create_v3_config } from '../../../src/server/program-start'
+import { parse_v3_config } from '../../../src/server/config'
+import programStart from '../../../src/server/program-start'
 
-describe('v3 program-start', () => {
-  test('resolves STORAGE_PATH relative to the repository root', () => {
+describe('v3 program-start config', () => {
+  test('resolves storage paths relative to the config file directory', () => {
     const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-    const config = create_v3_config({
-      HTTP_PORT: '45001',
-      STORAGE_PATH: './storage-test',
-    })
+    const config = parse_v3_config({
+      http_port: 45001,
+      storage_path: './storage-test',
+      blob_storage_path: './blobs-test',
+      blob_storage_locations: { thumbnail: './thumbnails-test' },
+    }, repo_root)
 
     expect(config.http_port).toBe(45001)
     expect(config.storage_path).toBe(path.join(repo_root, 'storage-test'))
+    expect(config.blob_storage_path).toBe(path.join(repo_root, 'blobs-test'))
+    expect(config.blob_storage_locations).toEqual({
+      thumbnail: path.join(repo_root, 'thumbnails-test'),
+    })
   })
+})
+
+test('programStart can initialize a fresh storage whose blob base is inside it', async () => {
+  const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-program-start-'))
+  try {
+    const config_path = path.join(tmpdir, 'myrepository.yaml')
+    await fs.writeFile(config_path, [
+      'http_port: 45001',
+      'storage_path: ./storage',
+      'blob_storage_path: ./storage/blobs',
+    ].join('\n'))
+    const { repo, config } = await programStart(config_path)
+    try {
+      expect(config.blob_storage_path).toBe(path.join(tmpdir, 'storage', 'blobs'))
+      expect(JSON.parse(await fs.readFile(path.join(config.storage_path, 'version.json'), 'utf8'))).toBe(4)
+      expect((await fs.stat(config.blob_storage_path)).isDirectory()).toBe(true)
+    } finally {
+      repo.close()
+    }
+  } finally {
+    await fs.rm(tmpdir, { recursive: true, force: true })
+  }
 })

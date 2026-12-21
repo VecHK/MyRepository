@@ -19,12 +19,13 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
            ▼                                 ▼
 ┌────────────────────── 单端口 Koa（src/server/main.ts）─────────┐
 │ /action → createApi → Zod input → V3Repository → SQLite       │
-│ /blobs  → blob 上传/读取      blob 字节 → <storage>/blobs/...  │
+│ /blobs  → blob 上传/读取      blob 字节 → blob_storage_path/…   │
 │ 生产：build/ 静态文件；开发：Vite middleware                   │
 └───────────────────────────────────────────────────────────────┘
            │
-           ├─ myrepository.db   元数据：items / item_tags / blobs / item_thumbnails
-           └─ blobs/<hash...>   原始文件、附件、缩略图（内容寻址）
+           ├─ <storage_path>/myrepository.db  元数据（items/item_tags/blobs/item_thumbnails）
+           ├─ <blob_storage_path>/<purpose>/… 默认 purpose 位置（source、未配置的 purpose）
+           └─ 自定义 location/…               blob_storage_locations 映射（如 SSD 上的 thumbnail）
 
 离线命令：legacy v2 storage → archive v2 (.repo.tar) → staging → 原子导入 v3 storage
 ```
@@ -34,6 +35,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 - **SQL 是查询执行器**。没有内存 ItemPool 过滤；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 都会编译成带绑定参数的 SQL。排序和翻页使用 keyset cursor。
 - **写边界有层次**。HTTP 输入由 Zod 校验，仓库层做领域规则，SQLite 的 CHECK、外键和触发器守住最终不变量。
 - **Tag 是平坦的词汇表**。Tag Item 没有 `tags`、`children`、`kind`、`blob`；`attributes.reference_count` 只统计真实的 `item_tags` 关系，由数据库触发器维护。
+- **blob 位置由 purpose 决定，接口不暴露位置**。`GET /blobs/:id` 在“其他 purpose 位置 → source”之间查找，URL 不变。
 
 ## 核心词汇
 
@@ -46,9 +48,12 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 | **item_tags** | 内容 Item 与 Tag Item 的有序多对多关系；每一行是一个真实引用，也是 `reference_count` 的来源。 |
 | **saved-query** | `kind='saved-query'` 的 entity，`attributes.listing` 里保存筛选、排序等列表设置；其中出现的 TagID 是查询配置，不是 `item_tags` 引用。 |
 | **上传选项** | `kind='import-option'` 的 entity，描述拖入文件时使用的标题、Tag、导入步骤和粘贴位置。 |
-| **blob** | 内容寻址的不可变文件对象。`id` 是文件内容的 64 位小写 SHA-256 hex。 |
+| **blob** | 内容寻址的不可变文件对象。`id` 是文件内容的 64 位小写 SHA-256 hex；文件可按 purpose 放在不同根目录。 |
+| **purpose** | 上传 blob 时的用途名（小写字母/数字/`_`/`-`）；默认是内置的 `source`，用来决定写入哪个位置。 |
+| **blob_storage_path** | 必填的 blob 基础目录；没有自定义 location 时写入 `<blob_storage_path>/<purpose>/`。 |
+| **blob_storage_locations** | YAML 中的 purpose → blob 根目录映射；`source` 不可配置。 |
 | **archive v2** | 用于导出/导入和旧数据迁移的 `.repo.tar`。它有自己的线格式，和内部 SQLite schema 不是同一套模型。 |
-| **schema version** | SQLite 的 `PRAGMA user_version`，当前是 **2**。storage format 的 `version.json` 当前是 **3**，两者独立。 |
+| **schema version** | SQLite 的 `PRAGMA user_version`，当前仍是 **2**。storage format 的 `version.json` 当前是 **4**（4 起 blob 不再固定在 storage 目录），两者独立。 |
 
 ## 几条必须知道的约束
 
@@ -68,7 +73,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 | 看 `items` 一行到底长什么样、Tag 和引用计数怎么定义 | [数据模型](./data-model.md) |
 | 加 action、改 SQL 过滤、看写入/删除流程 | [后端](./backend.md) |
 | 认路页面、知道每个屏幕为什么存在 | [前端](./frontend.md) |
-| 启动服务、迁数据、导入 archive、解读 storage | [运行与数据操作](./operations.md) |
+| 启动服务、配置 blob 位置、迁数据、导入 archive | [运行与数据操作](./operations.md) |
 | 跑测试、加字段/加 action、修改文档 | [开发与测试](./development.md) |
 | 写/读 archive 的字段级格式 | [archive v2 线格式](./repo-export.md) |
 
@@ -78,7 +83,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 - [data-model.md](./data-model.md) — 实体、表结构、role 矩阵、关系、`ItemView`、写入模型、不变量、Tag 和 `reference_count`、ID 与 v1→v2 迁移。
 - [backend.md](./backend.md) — 服务启动、模块地图、HTTP 协议、action 目录、过滤/排序/批量转换 SQL、写入流程、blob/缩略图、archive 导入、错误处理。
 - [frontend.md](./frontend.md) — 路由与页面地图、页面用途、操作流、URL/localStorage、客户端数据边界；只讲用途，不讲 hooks/props/CSS。
-- [operations.md](./operations.md) — 环境变量、启动与构建、storage 布局、schema 初始化与迁移、旧数据导出/导入、常见维护边界。
+- [operations.md](./operations.md) — YAML 配置、启动与构建、storage/blob 布局、schema 初始化与 blob 布局迁移、旧数据导出/导入、常见维护边界。
 - [development.md](./development.md) — 代码地图、测试分层、改 schema/action/filter/UI 的检查清单、文档维护规则。
 - [repo-export.md](./repo-export.md) — archive v2 的布局、`structure.json` 字段、blob 文件名和版本规则。
 
@@ -88,4 +93,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 
 ## 当前边界（摘要）
 
-当前实现包含 v3 SQLite 存储、泛用 Item/Tag 模型、SQL-only 查询、单端口 web 服务、blob/缩略图、archive v2 导入导出和 v1→v2 schema 迁移。当前**不包含**账号/权限、多用户、DB Worker 异步查询层、blob GC、完整 v3 备份恢复工具、通用 migration 框架、Tag 层级。完整说明和取舍见 [design.md](./design.md) 与 [operations.md](./operations.md)。
+当前实现包含 v3 SQLite 存储、泛用 Item/Tag 模型、SQL-only 查询、单端口 web 服务、purpose 多位置 blob 存储、缩略图/书封派生、archive v2 导入导出和 v1→v2 schema 迁移。当前**不包含**账号/权限、多用户、DB Worker 异步查询层、blob GC、完整 v3 备份恢复工具、通用 migration 框架、Tag 层级。完整说明和取舍见 [design.md](./design.md) 与 [operations.md](./operations.md)。

@@ -1,9 +1,9 @@
-export const V3_STORAGE_VERSION = 3 as const
+export const V3_STORAGE_VERSION = 4 as const
 export const V3_SCHEMA_VERSION = 2 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
- * storage/version.json holds the storage-format version (always 3 for now).
+ * storage/version.json holds the storage-format version (3 was the blob-in-storage layout; 4 stores blobs via configured blob locations).
  */
 export const V3_SCHEMA_SQL = `
 CREATE TABLE blobs (

@@ -1,4 +1,5 @@
 import type { V3Repository } from './repo/repository'
+import { V3_STORAGE_VERSION } from './schema'
 
 export default async function diagnosis(
   repo: V3Repository,
@@ -8,7 +9,7 @@ export default async function diagnosis(
 
   console.log('---------- repository info ----------')
   console.log('storage path:', repo.storage_path)
-  console.log('storage format: v3 (SQLite + blobs)')
+  console.log(`storage format: v3 family (storage version ${V3_STORAGE_VERSION}; SQLite + blobs)`)
 
   let item_count: number | null = null
   let tag_count: number | null = null
