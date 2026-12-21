@@ -2,7 +2,7 @@
 
 “导出”把一棵完整 Item 树保存为可导入 v3 SQLite 存储的归档。v2 归档包含 role/kind 和 Tag 的 source_id；v1 归档不再被导入器接受。
 
-其他 v3 架构、数据模型、API 和存储说明见 [README.md](./README.md)。
+本文是 archive v2 的**线格式**权威页。v3 内部数据模型见 [data-model.md](./data-model.md)，后端导入流程见 [backend.md](./backend.md)，操作命令见 [operations.md](./operations.md)，全部文档见 [文档总览](./README.md)。
 
 ## 入口与根节点
 
@@ -96,6 +96,13 @@ UTF-8 JSON，v2 示例：
 - v3 导出的文件名来自 blob id；legacy 导出器使用旧的 `123.jpg` 这类 FileID。导入器只信任内容 hash。
 - 导入器不按 tar 路径落盘；文件内容重新计算 SHA-256，只写到 `blobs/<hash[0:2]>/<hash[2:4]>/<hash>`。同一 blob 在归档中只放一份。
 - 导入期只存在一次 `archive_path → blob_id` 映射（用于完成 file/attributes 关联），不会持久化旧 FileID。
+
+## 与 v3 内部模型的关系
+
+- archive 是交换格式，不是 v3 表的 JSON dump。归档里的 `key` 是树内引用，`source_id` 才是可保留的数字身份；导入后才是 `items.id` / `item_tags` 等内部关系。
+- 顶层 `tags` 导入后变成 `role='tag'` 的 Item；Item 的 `tags` 名称数组被解析为 `item_tags`，`attributes.listing` / `attributes.steps` 里的 TagID 使用同一份导入映射重写。`attributes` 里的 TagID 是保存的查询/快照，不等于真实的 item_tags 引用，也不计入 `reference_count`。
+- Tag 的 `source_id` 与 Item `source_id` 可能来自两个旧数字空间：源 id 未被 Item 占用时可沿用，否则分配到新的 Tag Item id。分配会避开 listing/steps 中仍被引用的旧 TagID，避免悬空引用被新 Tag 接管。
+- Tag attributes 不写 `reference_count`；导入后按实际 `item_tags` 重算。完整字段和约束见 [data-model.md](./data-model.md)。
 
 ## 版本
 

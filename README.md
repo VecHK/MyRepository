@@ -1,6 +1,6 @@
 # MyRepository
 
-完整的 v3 架构、数据模型、API、存储和导入/导出说明见 [docs/README.md](docs/README.md)。
+文档从 [docs/README.md](docs/README.md) 的总览开始：其中链接了[设计理念](docs/design.md)、[数据模型](docs/data-model.md)、[后端](docs/backend.md)、[前端](docs/frontend.md)、[运行与数据操作](docs/operations.md)、[开发与测试](docs/development.md) 和 [archive v2 线格式](docs/repo-export.md)。
 
 ## 开发
 
