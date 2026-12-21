@@ -1,5 +1,5 @@
-import type { Attributes } from '../server/core/Attributes'
-import type { Tag } from '../server/core/Tag'
+import type { Attributes } from './attributes'
+import type { Tag } from './tag'
 
 export const QUICK_TAG_SEARCH_PAGE_SIZE = 100
 export const QUICK_TAG_MAX_COUNT = 6

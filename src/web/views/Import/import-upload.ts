@@ -1,6 +1,6 @@
 import type { BlobMeta, Item, ItemAddInput, ItemID } from '../../../shared/item'
 import { item_role_of_file_mime } from '../../../shared/item'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { baseURL } from 'web/utils/request'
 

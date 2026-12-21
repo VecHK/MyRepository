@@ -1,5 +1,5 @@
 import { itemID, type Item } from '../../src/shared/item'
-import { tagID, type Tag } from '../../src/server/core/Tag'
+import { tagID, type Tag } from '../../src/server/legacy/core/Tag'
 import { buildContentPolicyFilter } from '../../src/web/content-policy'
 import {
   apply_bulk_tag_steps,

@@ -1,6 +1,6 @@
 import request, { baseURL } from 'web/utils/request'
 import type { FilterRule } from '../../shared/filter'
-import type { ActionName, ActionPayload, ActionRouteTable } from 'server/v3/api'
+import type { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
 import { parseActionResponse, type Serialized } from './action-response'
 
 Object.assign(window, { requestAction })

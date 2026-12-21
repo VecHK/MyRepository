@@ -1,5 +1,5 @@
 import type { Item, ItemID } from '../../../shared/item'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 import {
   apply_bulk_tag_steps,
   type BulkTagStep,

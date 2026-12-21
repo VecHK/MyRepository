@@ -6,7 +6,7 @@ import {
   type KeyboardEventHandler,
 } from 'react'
 
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
 import {
   getTagStickerTone,

@@ -2,14 +2,14 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { V3_SCHEMA_SQL } from '../../../src/server/v3/schema'
+import { V3_SCHEMA_SQL } from '../../../src/server/schema'
 import {
   compile_bulk_transform_would_change_sql,
   compile_filter_group_sql,
   compile_filter_groups_sql,
   compile_filter_rule_sql,
   type SqlFilter,
-} from '../../../src/server/v3/filter-sql'
+} from '../../../src/server/repo/filter-sql'
 import type { FilterGroup, FilterRule } from '../../../src/shared/filter'
 import {
   bulk_transform_would_change,
@@ -19,11 +19,11 @@ import type { TagID } from '../../../src/shared/item'
 import {
   ItemFilterCond,
   type FilterGroup as LegacyFilterGroup,
-} from '../../../src/server/core/ItemPool'
-import { compileFilterGroups } from '../../../src/server/core/filter-groups'
-import { constructTag, type Tag } from '../../../src/server/core/Tag'
-import { createTagPool, type TagPool } from '../../../src/server/core/TagPool'
-import type { Item as LegacyItem } from '../../../src/server/core/Item'
+} from '../../../src/server/legacy/core/ItemPool'
+import { compileFilterGroups } from '../../../src/server/legacy/core/filter-groups'
+import { constructTag, type Tag } from '../../../src/server/legacy/core/Tag'
+import { createTagPool, type TagPool } from '../../../src/server/legacy/core/TagPool'
+import type { Item as LegacyItem } from '../../../src/server/legacy/core/Item'
 
 // ---------------------------------------------------------------------------
 // DB + fixture helpers

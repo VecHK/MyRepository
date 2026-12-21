@@ -1,14 +1,14 @@
 import assert from 'node:assert'
 
-import { FilterGroup, FilterRule, ItemFilterCond, ItemPool, addItem, createItemPool, deleteItem, deleteItemRecursive, getItem, idList2Items, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/core/ItemPool'
-import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../../src/server/core/Item'
-import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../../src/server/core/TagPool'
-import { TagID, tagID } from '../../src/server/core/Tag'
+import { FilterGroup, FilterRule, ItemFilterCond, ItemPool, addItem, createItemPool, deleteItem, deleteItemRecursive, getItem, idList2Items, insertReleaseDateToIndex, listingItemAdvanced, listingItemSimple, updateItem } from '../../src/server/legacy/core/ItemPool'
+import { ItemID, Item_raw, constructNewItem, itemID, parseRawItems } from '../../src/server/legacy/core/Item'
+import { TagPool, createTagPool, deleteTag, getTag, newTag, updateTag } from '../../src/server/legacy/core/TagPool'
+import { TagID, tagID } from '../../src/server/legacy/core/Tag'
 import { timeout } from 'vait'
 import { last, partial, range } from 'ramda'
-import { FileID, constructFileID } from '../../src/server/core/File'
+import { FileID, constructFileID } from '../../src/server/legacy/core/File'
 import { ItemOperation, TagOperation, createForm, generateRawItems, initPlainRawItem } from './common'
-import { deleteTagAndUpdateItems } from '../../src/server/core/Pool'
+import { deleteTagAndUpdateItems } from '../../src/server/legacy/core/Pool'
 
 beforeEach(() => {
   // fs.rmSync(config_object.storage_path, { recursive: true, force: true });

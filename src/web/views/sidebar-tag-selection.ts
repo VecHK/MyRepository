@@ -1,5 +1,5 @@
 import type { Item } from '../../shared/item'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../shared/tag'
 
 export type TagSelectionOption = {
   value: TagID

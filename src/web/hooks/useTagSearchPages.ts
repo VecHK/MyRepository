@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../shared/quick-tags'
 

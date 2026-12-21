@@ -1,7 +1,7 @@
 import { Executor } from 'vait'
 import { parseRawItems } from '../../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../../shared/item'
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../../shared/tag'
 import { blobUrl, requestAction } from 'web/api/action'
 import {
   blob_file_extension,

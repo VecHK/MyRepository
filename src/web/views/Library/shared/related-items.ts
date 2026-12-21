@@ -1,6 +1,6 @@
 import type { Item } from '../../../../shared/item'
 import type { FilterGroup } from '../../../../shared/filter'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../../shared/tag'
 
 export type RelatedItemGroup = {
   tag_id: TagID

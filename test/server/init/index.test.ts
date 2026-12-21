@@ -3,9 +3,9 @@ import path from 'path'
 import assert from 'node:assert'
 import request from 'supertest'
 import config_object from './config'
-import { initRepositoryInstance } from '../../../src/server/init/repository'
-import { initConfig } from '../../../src/server/init/config'
-import { createApi } from '../../../src/server/api'
+import { initRepositoryInstance } from '../../../src/server/legacy/init/repository'
+import { initConfig } from '../../../src/server/legacy/init/config'
+import { createApi } from '../../../src/server/legacy/api'
 
 beforeEach(() => {
   fs.rmSync(config_object.storage_path, { recursive: true, force: true })

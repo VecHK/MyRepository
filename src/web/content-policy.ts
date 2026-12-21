@@ -1,5 +1,5 @@
 import type { FilterGroup } from '../shared/filter'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../shared/tag'
 
 export const CONTENT_POLICY_VALUES = ['nsfw', 'sfw', 'off'] as const
 export type ContentPolicy = typeof CONTENT_POLICY_VALUES[number]

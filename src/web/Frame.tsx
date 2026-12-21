@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useStat
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseRawItems } from '../shared/item'
 import type { Item, ItemID, Item_raw } from '../shared/item'
-import type { Tag, TagID } from '../server/core/Tag'
+import type { Tag, TagID } from '../shared/tag'
 import type { FilterGroup } from '../shared/filter'
 import { blobUrl, requestAction } from './api/action'
 import SideBarView, { SelectedItemsTagEditor } from './views/sidebar'

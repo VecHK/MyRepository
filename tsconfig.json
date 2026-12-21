@@ -50,7 +50,7 @@
     "test/*.js",
     "test/**/*.js",
     "src/typings/**/*",
-    "src/typings/*", "collect.ts",
+    "src/typings/*", "src/server/legacy/collect.ts",
     "vite.config.ts",
     "vitest.config.ts",
   ],

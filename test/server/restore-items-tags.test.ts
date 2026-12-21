@@ -4,17 +4,17 @@ import path from 'node:path'
 
 import { vi } from 'vitest'
 
-import { backupItemsAndTags } from '../../src/server/commands/backup-items-tags'
+import { backupItemsAndTags } from '../../src/server/legacy/commands/backup-items-tags'
 import {
   RESTORE_WRITE_CONCURRENCY,
   restoreItemsAndTags,
-} from '../../src/server/commands/restore-items-tags'
+} from '../../src/server/legacy/commands/restore-items-tags'
 import { initPlainRawItem } from './common'
-import { itemID, parseRawItem } from '../../src/server/core/Item'
-import { tagID } from '../../src/server/core/Tag'
-import { StorageInst } from '../../src/server/repo/storage/init'
-import { PoolStorage } from '../../src/server/repo/storage/init/v2'
-import { initRepositoryInstance } from '../../src/server/init/repository'
+import { itemID, parseRawItem } from '../../src/server/legacy/core/Item'
+import { tagID } from '../../src/server/legacy/core/Tag'
+import { StorageInst } from '../../src/server/legacy/repo/storage/init'
+import { PoolStorage } from '../../src/server/legacy/repo/storage/init/v2'
+import { initRepositoryInstance } from '../../src/server/legacy/init/repository'
 
 const temp_roots: string[] = []
 

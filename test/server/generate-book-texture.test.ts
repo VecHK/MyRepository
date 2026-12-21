@@ -4,7 +4,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 
 import { generateBookTexture } from '../../src/server/utils/generate-book-texture'
-import type { FileID } from '../../src/server/core/File'
+import type { FileID } from '../../src/server/legacy/core/File'
 
 type Store = Parameters<typeof generateBookTexture>[0]
 

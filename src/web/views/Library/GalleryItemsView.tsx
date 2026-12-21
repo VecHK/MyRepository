@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 
 import type { LibraryViewId } from './display'

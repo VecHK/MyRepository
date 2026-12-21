@@ -1,7 +1,7 @@
 import { itemID } from '../shared/item'
 import type { ItemID } from '../shared/item'
-import { tagID } from 'server/core/Tag'
-import type { TagID } from 'server/core/Tag'
+import { tagID } from '../shared/tag'
+import type { TagID } from '../shared/tag'
 import {
   DEFAULT_RANK,
   isRankValue,

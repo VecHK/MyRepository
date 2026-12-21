@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { tagID } from '../../src/shared/item'
 import type { FilterGroup } from '../../src/shared/filter'
-import { compile_filter_groups_sql } from '../../src/server/v3/filter-sql'
+import { compile_filter_groups_sql } from '../../src/server/repo/filter-sql'
 import {
   CONTENT_POLICY_STORAGE_KEY,
   withContentPolicyFilter,

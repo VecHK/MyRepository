@@ -8,7 +8,7 @@ import {
   type ItemRole,
   type TagID,
 } from '../../src/shared/item'
-import type { Tag } from '../../src/server/core/Tag'
+import type { Tag } from '../../src/server/legacy/core/Tag'
 import {
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_VERSION,
@@ -18,7 +18,7 @@ import {
   collect_export_tree,
   resolve_export_root,
 } from '../../src/web/views/Library/shared/repo-export'
-import { validate_repo_archive_structure } from '../../src/server/v3/archive/validate'
+import { validate_repo_archive_structure } from '../../src/server/archive/validate'
 import { makeBlob, makeCover, makeItemView } from './item-view-fixtures'
 
 function make_item({

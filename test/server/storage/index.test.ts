@@ -2,13 +2,13 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { vi } from 'vitest'
-import { itemPoolStorage } from '../../../src/server/repo/storage/init/v2'
-import { ApplyItemStorage } from '../../../src/server/repo/storage'
-import { addItem, createItemPool, getItem, updateItem } from '../../../src/server/core/ItemPool'
+import { itemPoolStorage } from '../../../src/server/legacy/repo/storage/init/v2'
+import { ApplyItemStorage } from '../../../src/server/legacy/repo/storage'
+import { addItem, createItemPool, getItem, updateItem } from '../../../src/server/legacy/core/ItemPool'
 import { createForm } from '../common'
-import { Item, ItemID, Item_raw, itemID } from '../../../src/server/core/Item'
+import { Item, ItemID, Item_raw, itemID } from '../../../src/server/legacy/core/Item'
 import { Signal, timeout } from 'vait'
-import { Driver, StorageQueue } from '../../../src/server/repo/storage/storage-queue'
+import { Driver, StorageQueue } from '../../../src/server/legacy/repo/storage/storage-queue'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const test_path = path.join(__dirname, './test-path')

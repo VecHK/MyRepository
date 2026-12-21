@@ -1,4 +1,4 @@
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from 'server/legacy/core/Tag'
 
 import {
   getTagStickerTilt,

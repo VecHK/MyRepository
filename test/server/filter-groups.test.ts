@@ -1,12 +1,12 @@
-import type { Item } from '../../src/server/core/Item'
+import type { Item } from '../../src/server/legacy/core/Item'
 import {
   ItemFilterCond,
   type FilterGroup,
   type TagMatchCountMode,
-} from '../../src/server/core/ItemPool'
-import { constructTag, tagID, type TagID } from '../../src/server/core/Tag'
-import { createTagPool } from '../../src/server/core/TagPool'
-import { compileFilterGroups } from '../../src/server/core/filter-groups'
+} from '../../src/server/legacy/core/ItemPool'
+import { constructTag, tagID, type TagID } from '../../src/server/legacy/core/Tag'
+import { createTagPool } from '../../src/server/legacy/core/TagPool'
+import { compileFilterGroups } from '../../src/server/legacy/core/filter-groups'
 
 const tag_pool = createTagPool([
   constructTag(1, { name: 'type/manga', attributes: {} }),

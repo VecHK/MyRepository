@@ -7,7 +7,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import TagSearchPicker from 'web/components/TagSearchPicker'
 

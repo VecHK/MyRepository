@@ -1,6 +1,6 @@
-import { constructTag } from '../../src/server/core/Tag'
-import { createTagPool } from '../../src/server/core/TagPool'
-import { getQuickTagList, searchTagPage } from '../../src/server/core/quick-tags'
+import { constructTag } from '../../src/server/legacy/core/Tag'
+import { createTagPool } from '../../src/server/legacy/core/TagPool'
+import { getQuickTagList, searchTagPage } from '../../src/server/legacy/core/quick-tags'
 
 test('searchTagPage returns sorted non-overlapping pages of at most 100 tags', () => {
   const pool = createTagPool(Array.from({ length: 205 }, (_, index) => constructTag(

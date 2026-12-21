@@ -1,5 +1,5 @@
 import type { Item, ItemID } from '../../../shared/item'
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 import type { ListingAnchor } from './shared/listing-anchor-storage'
 
 export type CoverClickEvent = {

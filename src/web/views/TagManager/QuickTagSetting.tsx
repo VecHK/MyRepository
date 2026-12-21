@@ -8,7 +8,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 import {
   getTagColor,
   QUICK_TAG_COLOR_HEX,

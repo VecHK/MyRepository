@@ -1,4 +1,4 @@
-import type { Attributes, AttributeValueType } from '../server/core/Attributes'
+import type { Attributes, AttributeValueType } from './attributes'
 import type { ItemID, TagID } from './item'
 
 export type ItemDateField = 'release_date' | 'create_date' | 'update_date'

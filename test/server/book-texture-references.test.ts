@@ -1,11 +1,11 @@
-import { itemID } from '../../src/server/core/Item'
-import type { Item } from '../../src/server/core/Item'
+import { itemID } from '../../src/server/legacy/core/Item'
+import type { Item } from '../../src/server/legacy/core/Item'
 import {
   collectReferencedFileIdTable,
   createItemPool,
-} from '../../src/server/core/ItemPool'
-import { runValidator } from '../../src/server/utils/my-validator'
-import { v_isAttributes } from '../../src/server/core/Attributes'
+} from '../../src/server/legacy/core/ItemPool'
+import { runValidator } from '../../src/server/legacy/utils/my-validator'
+import { v_isAttributes } from '../../src/server/legacy/core/Attributes'
 import type { BookTextureConfigV2 } from '../../src/shared/book-texture'
 
 function item(id: number, attributes: Item['attributes']): Item {

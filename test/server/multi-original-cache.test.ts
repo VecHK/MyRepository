@@ -4,8 +4,8 @@ import {
   deleteItemRecursive,
   listingItemAdvanced,
   updateItem,
-} from '../../src/server/core/ItemPool'
-import type { FilterGroup } from '../../src/server/core/ItemPool'
+} from '../../src/server/legacy/core/ItemPool'
+import type { FilterGroup } from '../../src/server/legacy/core/ItemPool'
 import { ItemOperation, createForm } from './common'
 
 const multi_original_groups: FilterGroup[] = [{

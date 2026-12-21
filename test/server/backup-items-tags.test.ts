@@ -6,14 +6,14 @@ import {
   backupItemsAndTags,
   formatBackupDirName,
   loadRepositoryForBackup,
-} from '../../src/server/commands/backup-items-tags'
-import { initRepositoryInstance } from '../../src/server/init/repository'
+} from '../../src/server/legacy/commands/backup-items-tags'
+import { initRepositoryInstance } from '../../src/server/legacy/init/repository'
 import { initPlainRawItem } from './common'
-import { parseRawItem, type Item_raw } from '../../src/server/core/Item'
-import { tagID, type Tag } from '../../src/server/core/Tag'
-import { StorageInst } from '../../src/server/repo/storage/init'
-import { PoolStorage } from '../../src/server/repo/storage/init/v2'
-import { readJSON } from '../../src/server/utils/json'
+import { parseRawItem, type Item_raw } from '../../src/server/legacy/core/Item'
+import { tagID, type Tag } from '../../src/server/legacy/core/Tag'
+import { StorageInst } from '../../src/server/legacy/repo/storage/init'
+import { PoolStorage } from '../../src/server/legacy/repo/storage/init/v2'
+import { readJSON } from '../../src/server/legacy/utils/json'
 
 const temp_roots: string[] = []
 

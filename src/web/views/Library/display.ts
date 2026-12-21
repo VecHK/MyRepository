@@ -1,5 +1,5 @@
 import type { Item } from '../../../shared/item'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../shared/tag'
 import type { LibraryTagInfo } from './shared/useLibraryTagInfo'
 import {
   LAST_READ_POSITION_ATTRIBUTE,

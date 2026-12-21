@@ -1,0 +1,531 @@
+import Koa from 'koa'
+import Router from '@koa/router'
+import cors from '@koa/cors'
+import { bodyParser } from '@koa/bodyparser'
+import { ZodError, z } from 'zod'
+
+import type { Attributes } from '../shared/attributes'
+import type { FileID } from '../shared/file-id'
+import type { BookCropParams, BookDirection } from '../shared/book-texture'
+import type { BulkTagStep } from '../shared/bulk-transform-steps'
+import type { FilterGroup } from '../shared/filter'
+import type {
+  ItemAddInput,
+  ItemID,
+  ItemPatch,
+  ItemView,
+  RepoTag,
+  TagID,
+} from '../shared/item'
+import {
+  generateBookTextureAssets,
+  type GenerateBookTextureResult,
+} from './utils/generate-book-texture'
+import { createBlobRouter, isBlobApiLikePath } from './api-blob-routes'
+import { is_blob_id } from './blobs'
+import type {
+  ListingAdvancedIdsPayload,
+  ListingAdvancedPayload,
+  V3Repository,
+} from './repo/repository'
+
+// --------------------------------------------------------------- API contract
+
+export type GetItemActionPayload = { item_id: ItemID }
+export type UpdateItemActionPayload = { id: ItemID; data: ItemPatch }
+export type UpdateInLockActionPayload = UpdateItemActionPayload
+export type FilterListActionPayload = { ids: ItemID[]; filter_groups: FilterGroup[] }
+export type NewTagActionPayload = { name: string; attributes?: Attributes }
+export type UpdateTagActionPayload = {
+  id: TagID
+  data: { name?: string; attributes?: Attributes }
+}
+export type TagIdActionPayload = { tag_id: TagID }
+export type SearchTagPageActionPayload = { query: string; offset: number; limit: number }
+
+export type GenerateBookTextureSourcePayload = {
+  /** The `file_id` field keeps its legacy name; the value is a v3 blob id. */
+  file_id: string
+  crop: { x: number; y: number; width: number; height: number }
+}
+
+export type GenerateBookTexturePayload = {
+  mode: 'complete' | 'spine-no-back' | 'no-spine'
+  direction: BookDirection
+  sources: GenerateBookTextureSourcePayload[]
+  crop?: BookCropParams
+}
+
+// -------------------------------------------------------------------- schemas
+
+const item_id_schema = z.number().int()
+const tag_id_schema = z.number().int()
+const item_ids_schema = z.array(item_id_schema)
+const tag_ids_schema = z.array(tag_id_schema)
+const attributes_schema = z.record(z.string(), z.unknown())
+const release_date_schema = z.string().nullable().optional()
+
+const entity_add_input_schema = z.strictObject({
+  role: z.literal('entity'),
+  kind: z.string().min(1),
+  title: z.string(),
+  attributes: attributes_schema.optional(),
+  tags: tag_ids_schema.optional(),
+  release_date: release_date_schema,
+  children: item_ids_schema.optional(),
+})
+
+const file_add_input_schema = z.strictObject({
+  role: z.enum(['image', 'file']),
+  blob_id: z.string().min(1),
+  title: z.string(),
+  attributes: attributes_schema.optional(),
+  tags: tag_ids_schema.optional(),
+  release_date: release_date_schema,
+})
+
+const item_add_input_schema = z.discriminatedUnion('role', [
+  entity_add_input_schema,
+  file_add_input_schema,
+])
+
+const item_patch_schema = z.strictObject({
+  title: z.string().optional(),
+  attributes: attributes_schema.optional(),
+  tags: tag_ids_schema.optional(),
+  release_date: release_date_schema,
+  children: item_ids_schema.optional(),
+})
+
+const get_item_payload_schema = z.strictObject({ item_id: item_id_schema })
+
+const filter_rule_schema = z.looseObject({
+  name: z.string().min(1),
+  input: z.unknown(),
+  logic: z.enum(['and', 'or']),
+  invert: z.boolean().optional(),
+  use_regexp: z.boolean().optional(),
+})
+
+const filter_group_schema = z.looseObject({
+  logic: z.enum(['and', 'or']),
+  invert: z.boolean().optional(),
+  rules: z.array(filter_rule_schema),
+})
+
+const filter_list_payload_schema = z.strictObject({
+  ids: item_ids_schema,
+  filter_groups: z.array(filter_group_schema),
+})
+
+const listing_advanced_payload_schema = z.strictObject({
+  sort_by: z.enum(['id', 'release_date', 'create_date', 'update_date']).optional(),
+  after_id: item_id_schema.optional(),
+  desc: z.boolean().optional(),
+  limit: z.number(),
+  filter_groups: z.array(filter_group_schema),
+})
+
+const listing_advanced_ids_payload_schema = listing_advanced_payload_schema.extend({
+  steps: z.array(z.unknown()).optional(),
+})
+
+const update_item_payload_schema = z.strictObject({
+  id: item_id_schema,
+  data: item_patch_schema,
+})
+
+const new_tag_payload_schema = z.strictObject({
+  name: z.string(),
+  attributes: attributes_schema.optional(),
+})
+
+const update_tag_payload_schema = z.strictObject({
+  id: tag_id_schema,
+  data: z.strictObject({
+    name: z.string().optional(),
+    attributes: attributes_schema.optional(),
+  }),
+})
+
+const tag_id_payload_schema = z.strictObject({ tag_id: tag_id_schema })
+
+const search_tag_page_payload_schema = z.strictObject({
+  query: z.string().optional().default(''),
+  offset: z.number().optional().default(0),
+  limit: z.number().optional().default(100),
+})
+
+const book_texture_crop_schema = z.strictObject({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+})
+
+const book_crop_params_schema = z.strictObject({
+  center_x: z.number(),
+  spine_width: z.number(),
+  face_width: z.number(),
+})
+
+const generate_book_texture_payload_schema = z.strictObject({
+  mode: z.enum(['complete', 'spine-no-back', 'no-spine']),
+  direction: z.enum(['rtl', 'ltr']),
+  sources: z.array(z.strictObject({
+    file_id: z.string().min(1),
+    crop: book_texture_crop_schema,
+  })).min(1),
+  crop: book_crop_params_schema.optional(),
+})
+
+// ------------------------------------------------------------------ responses
+
+function backData(ctx: Koa.Context, body: unknown, status: number = 200): void {
+  ctx.status = status
+  ctx.set('Content-Type', 'application/json; charset=utf-8')
+  ctx.body = JSON.stringify(body)
+}
+
+function backFail(ctx: Koa.Context, status: number, message: string): void {
+  backData(ctx, { message }, status)
+}
+
+function error_message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function error_status(error: unknown): number {
+  if (error instanceof ZodError) {
+    return 400
+  }
+  const status = (error as { status?: unknown } | null | undefined)?.status
+  if (typeof status === 'number' && status >= 400 && status <= 599) {
+    return status
+  }
+  return 500
+}
+
+function format_zod_error(error: ZodError): string {
+  const issue = error.issues[0]
+  if (issue === undefined) {
+    return 'invalid payload'
+  }
+  const path = issue.path.length === 0
+    ? 'payload'
+    : issue.path.map(part => String(part)).join('.')
+  return `${path}: ${issue.message}`
+}
+
+// ------------------------------------------------------- book texture helpers
+
+/**
+ * `generateBookTexture` still speaks the v2 `file_id` field names; for v3 the
+ * values are blob ids. The util writes generated assets through this FileStore
+ * adapter, which content-addresses them into the v3 blob store. After the
+ * generation the temporary file ids are mapped back to their blob ids.
+ */
+function rewrite_book_texture_file_ids(
+  result: GenerateBookTextureResult,
+  uploaded_file_ids: ReadonlyMap<string, string>,
+): GenerateBookTextureResult {
+  const rewrite = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map(rewrite)
+    }
+    if (value !== null && typeof value === 'object') {
+      const next: Record<string, unknown> = {}
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'file_id' && typeof child === 'string') {
+          next[key] = uploaded_file_ids.get(child) ?? child
+        } else {
+          next[key] = rewrite(child)
+        }
+      }
+      return next
+    }
+    return value
+  }
+  return rewrite(result) as GenerateBookTextureResult
+}
+
+async function render_book_texture(
+  repo: V3Repository,
+  input: GenerateBookTexturePayload,
+): Promise<GenerateBookTextureResult> {
+  const parsed = generate_book_texture_payload_schema.parse(input)
+
+  for (const source of parsed.sources) {
+    if (!is_blob_id(source.file_id)) {
+      throw new Error(`blob id 非法: ${source.file_id}`)
+    }
+    if (repo.get_blob_meta(source.file_id) === null) {
+      throw new Error(`blob 不存在: ${source.file_id}`)
+    }
+  }
+
+  const uploaded_file_ids = new Map<string, string>()
+  let next_file_number = 0
+  const store = {
+    getFilePath(file_id: FileID): string {
+      return repo.get_blob_path(String(file_id))
+    },
+    async requestFileNumber(): Promise<number> {
+      next_file_number += 1
+      return next_file_number
+    },
+    async saveFile(file_id: FileID, buffer: Buffer): Promise<void> {
+      const meta = await repo.upload_blob({
+        bytes: buffer,
+        filename: String(file_id),
+      })
+      uploaded_file_ids.set(String(file_id), meta.id)
+    },
+  }
+
+  const result = await generateBookTextureAssets(store, {
+    mode: parsed.mode,
+    direction: parsed.direction,
+    sources: parsed.sources.map(source => ({
+      file_id: source.file_id as FileID,
+      crop: source.crop,
+    })),
+    ...(parsed.crop === undefined ? {} : { crop: parsed.crop }),
+  })
+
+  return rewrite_book_texture_file_ids(result, uploaded_file_ids)
+}
+
+// --------------------------------------------------------------- action table
+
+function ActionRoute(repo: V3Repository) {
+  return {
+    // ------------------------------------------------------------------ items
+    async addItem(payload: ItemAddInput): Promise<ItemView> {
+      const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput
+      return repo.add_item(input)
+    },
+
+    async getItem(payload: GetItemActionPayload): Promise<ItemView> {
+      const { item_id } = get_item_payload_schema.parse(payload)
+      return repo.get_item(item_id as ItemID)
+    },
+
+    async getItems(ids: ItemID[]): Promise<ItemView[]> {
+      return repo.get_items(item_ids_schema.parse(ids) as ItemID[])
+    },
+
+    async deleteItem(will_del_id: ItemID): Promise<{ message: 'done' }> {
+      await repo.delete_item(item_id_schema.parse(will_del_id) as ItemID)
+      return { message: 'done' }
+    },
+
+    async deleteItemRecursive(will_del_id: ItemID): Promise<{ message: 'done', deleted_ids: ItemID[] }> {
+      const deleted_ids = await repo.delete_item_recursive(
+        item_id_schema.parse(will_del_id) as ItemID,
+      )
+      return { message: 'done', deleted_ids }
+    },
+
+    async filterList(payload: FilterListActionPayload): Promise<ItemView[]> {
+      const parsed = filter_list_payload_schema.parse(payload)
+      return repo.filter_list({
+        ids: parsed.ids as ItemID[],
+        filter_groups: parsed.filter_groups as unknown as FilterGroup[],
+      })
+    },
+
+    async listingItemAdvanced(payload: ListingAdvancedPayload): Promise<ItemView[]> {
+      const parsed = listing_advanced_payload_schema.parse(payload)
+      return repo.listing_item_advanced(parsed as unknown as ListingAdvancedPayload)
+    },
+
+    async listingItemAdvancedIds(payload: ListingAdvancedIdsPayload): Promise<ItemID[]> {
+      const parsed = listing_advanced_ids_payload_schema.parse(payload)
+      const items = await repo.listing_item_advanced_ids({
+        ...(parsed as unknown as ListingAdvancedIdsPayload),
+        steps: parsed.steps as BulkTagStep[] | undefined,
+      })
+      return items.map(item => item.id)
+    },
+
+    async updateItem(payload: UpdateItemActionPayload): Promise<{ message: 'done' }> {
+      const parsed = update_item_payload_schema.parse(payload)
+      await repo.update_item(parsed.id as ItemID, parsed.data as unknown as ItemPatch)
+      return { message: 'done' }
+    },
+
+    async lock(): Promise<{ message: 'done' }> {
+      repo.lock()
+      return { message: 'done' }
+    },
+
+    async updateInLock(payload: UpdateInLockActionPayload): Promise<{ message: 'done' }> {
+      const parsed = update_item_payload_schema.parse(payload)
+      await repo.update_in_lock(parsed.id as ItemID, parsed.data as unknown as ItemPatch)
+      return { message: 'done' }
+    },
+
+    async unlock(): Promise<{ message: 'done' }> {
+      repo.unlock()
+      return { message: 'done' }
+    },
+
+    // ------------------------------------------------------------------- tags
+    async newTag(form: NewTagActionPayload): Promise<RepoTag> {
+      const parsed = new_tag_payload_schema.parse(form)
+      return repo.new_tag({
+        name: parsed.name,
+        attributes: parsed.attributes as unknown as Attributes | undefined,
+      })
+    },
+
+    async deleteTag(payload: TagIdActionPayload): Promise<{ message: 'done' }> {
+      const { tag_id } = tag_id_payload_schema.parse(payload)
+      await repo.delete_tag(tag_id as TagID)
+      return { message: 'done' }
+    },
+
+    async getTag(payload: TagIdActionPayload): Promise<RepoTag> {
+      const { tag_id } = tag_id_payload_schema.parse(payload)
+      return repo.get_tag(tag_id as TagID)
+    },
+
+    async tagnameHasDuplicate(tagname_list: string[]): Promise<boolean[]> {
+      return repo.tagname_has_duplicate(z.array(z.string()).parse(tagname_list))
+    },
+
+    async getTagByName(tagname: string): Promise<RepoTag | null> {
+      return repo.get_tag_by_name(z.string().parse(tagname))
+    },
+
+    async getTagIfNoexistsWillCreateIt(tagname: string): Promise<RepoTag> {
+      return repo.get_tag_or_create(z.string().parse(tagname))
+    },
+
+    async updateTag(payload: UpdateTagActionPayload): Promise<{ message: 'done' }> {
+      const parsed = update_tag_payload_schema.parse(payload)
+      await repo.update_tag(parsed.id as TagID, {
+        ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+        ...(parsed.data.attributes === undefined
+          ? {}
+          : { attributes: parsed.data.attributes as unknown as Attributes }),
+      })
+      return { message: 'done' }
+    },
+
+    async searchTag(find_tag_name: string): Promise<RepoTag[]> {
+      return repo.search_tag(z.string().parse(find_tag_name))
+    },
+
+    async searchTagPage(payload: SearchTagPageActionPayload): Promise<{ tags: RepoTag[], has_more: boolean }> {
+      const parsed = search_tag_page_payload_schema.parse(payload)
+      return repo.search_tag_page(parsed)
+    },
+
+    async getQuickTags(): Promise<RepoTag[]> {
+      return repo.get_quick_tags()
+    },
+
+    async getServerStatus(): Promise<{ tag_count: number, item_count: number }> {
+      return repo.get_server_status()
+    },
+
+    // ------------------------------------------------------------------ tools
+    async generateBookTexture(payload: GenerateBookTexturePayload): Promise<GenerateBookTextureResult> {
+      return render_book_texture(repo, payload)
+    },
+  }
+}
+
+export type ActionRouteTable = ReturnType<typeof ActionRoute>
+
+type ParamType<T> = T extends (arg: infer P) => any ? P : T
+
+export type ActionName = keyof ActionRouteTable
+export type ActionPayload<N extends ActionName> = ParamType<ActionRouteTable[N]>
+
+// ------------------------------------------------------------------ app setup
+
+/**
+ * Actions that stay available while the repository is locked. Everything else
+ * answers 423 (`repository is locked`) like the v2 API did.
+ */
+const LOCK_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
+  'updateInLock',
+  'unlock',
+  'getItems',
+])
+
+export function isV3ApiLikePath(pathname: string): boolean {
+  return pathname === '/action' || isBlobApiLikePath(pathname)
+}
+
+export function createApi(repo: V3Repository) {
+  const app = new Koa()
+
+  app.use(async (ctx, next) => {
+    try {
+      await next()
+    } catch (error) {
+      if (ctx.headersSent) {
+        throw error
+      }
+      const status = error_status(error)
+      if (status >= 500) {
+        console.error(error)
+      }
+      backFail(ctx, status, error_message(error))
+    }
+  })
+
+  app.use(cors())
+
+  const blob_router = createBlobRouter(repo)
+  app.use(blob_router.routes())
+  app.use(blob_router.allowedMethods())
+
+  app.use(bodyParser())
+
+  const router = new Router()
+
+  router.post('/action', async (ctx) => {
+    const body = ctx.request.body as unknown
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      backFail(ctx, 400, 'invalid action request body')
+      return
+    }
+    const request = body as Record<string, unknown>
+    const action_name = request.action
+    if (typeof action_name !== 'string' || action_name.length === 0) {
+      backFail(ctx, 400, 'invalid action request: missing action name')
+      return
+    }
+    if (repo.is_locked() && !LOCK_ALLOWED_ACTIONS.has(action_name)) {
+      backFail(ctx, 423, 'repository is locked')
+      return
+    }
+
+    const routes = ActionRoute(repo) as unknown as Record<string, (payload: unknown) => unknown>
+    if (!Object.prototype.hasOwnProperty.call(routes, action_name)) {
+      backFail(ctx, 400, `unknown ACTION: ${action_name}`)
+      return
+    }
+
+    try {
+      const result = await routes[action_name](request.payload)
+      backData(ctx, result)
+    } catch (error) {
+      if (error instanceof ZodError) {
+        backFail(ctx, 400, format_zod_error(error))
+        return
+      }
+      backFail(ctx, 400, error_message(error))
+    }
+  })
+
+  app.use(router.routes())
+  app.use(router.allowedMethods())
+
+  return app
+}

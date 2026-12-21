@@ -1,4 +1,4 @@
-import { tagID } from '../../src/server/core/Tag'
+import { tagID } from '../../src/server/legacy/core/Tag'
 import {
   HOME_DOUJINSHI_TAG_NAME,
   HOME_WANT_READ_TAG_PREFIX,

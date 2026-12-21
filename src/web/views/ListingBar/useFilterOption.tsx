@@ -1,6 +1,6 @@
 import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../shared/filter'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
-import { ListingOptionModal, OptionNode, optionNode } from '.'
+import { ListingOptionModal, OptionNode, optionNode } from './index'
 import AttributeObjectFilterEditor, {
   describeAttributeObjectFilter,
 } from './AttributeObjectFilterEditor'

@@ -11,7 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { Item, ItemID } from '../../../shared/item'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'

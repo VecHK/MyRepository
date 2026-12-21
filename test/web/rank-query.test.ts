@@ -1,4 +1,4 @@
-import { tagID } from '../../src/server/core/Tag'
+import { tagID } from '../../src/server/legacy/core/Tag'
 import { QUERY_VIEW_TAG_NAME } from '../../src/web/views/QueryViews/query-view-data'
 import {
   DEFAULT_RANK,

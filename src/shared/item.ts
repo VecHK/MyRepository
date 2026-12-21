@@ -1,4 +1,4 @@
-import type { Attributes } from '../server/core/Attributes'
+import type { Attributes } from './attributes'
 
 export type ItemID = number & { __TYPE__: 'ItemID' }
 export type TagID = number & { __TYPE__: 'TagID' }

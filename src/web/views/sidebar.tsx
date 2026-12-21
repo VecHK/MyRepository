@@ -1,5 +1,5 @@
-import { tagID } from 'server/core/Tag'
-import type { Tag, TagID } from 'server/core/Tag'
+import { tagID } from '../../shared/tag'
+import type { Tag, TagID } from '../../shared/tag'
 import type { Item } from '../../shared/item'
 import {
   ReactNode,

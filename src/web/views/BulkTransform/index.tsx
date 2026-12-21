@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import TabularNumber from 'web/components/TabularNumber'
 import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'

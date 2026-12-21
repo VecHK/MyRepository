@@ -10,7 +10,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { ItemID } from '../../../shared/item'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 
 import { formatItemDate, formatItemDateTime } from './display'
 import type { MenuPoint } from './types'

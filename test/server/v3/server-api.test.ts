@@ -6,8 +6,8 @@ import request from 'supertest'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { createApi } from '../../../src/server/v3/api'
-import { open_v3_repository, type V3Repository } from '../../../src/server/v3/repository'
+import { createApi } from '../../../src/server/api'
+import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import type { BlobMeta, ItemID, RepoTag } from '../../../src/shared/item'
 import type { FilterGroup } from '../../../src/shared/filter'
 

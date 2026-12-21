@@ -15,14 +15,14 @@ import {
   type RepoArchiveItemV2,
   type RepoArchiveStructureV2,
   type RepoArchiveTagV2,
-} from '../../../src/server/v3/archive'
-import { check_v3_database, open_v3_database } from '../../../src/server/v3/db'
-import { blob_disk_path } from '../../../src/server/v3/blobs'
-import { create_v3_storage } from '../../../src/server/v3/storage'
+} from '../../../src/server/archive'
+import { check_v3_database, open_v3_database } from '../../../src/server/db'
+import { blob_disk_path } from '../../../src/server/blobs'
+import { create_v3_storage } from '../../../src/server/storage'
 import {
   parse_import_repo_cli_args,
   run_import_repo_cli,
-} from '../../../src/server/v3/commands/import-repo'
+} from '../../../src/server/commands/import-repo'
 
 const CREATED = '2025-01-02T03:04:05.000Z'
 const UPDATED = '2025-02-03T04:05:06.000Z'

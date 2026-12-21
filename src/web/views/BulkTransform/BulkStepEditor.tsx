@@ -1,4 +1,4 @@
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 
 import BulkTagPicker from './BulkTagPicker'
 import {

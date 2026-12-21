@@ -1,4 +1,4 @@
-import { isApiLikePath } from '../../src/server/api/paths'
+import { isApiLikePath } from '../../src/server/legacy/api/paths'
 
 test('API 路径判定', () => {
   expect(isApiLikePath('/action')).toBe(true)

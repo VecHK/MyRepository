@@ -1,4 +1,4 @@
-import type { Attributes } from '../server/core/Attributes'
+import type { Attributes } from './attributes'
 import type { ItemID, ItemRole } from './item'
 
 export const REPO_EXPORT_FORMAT = 'myrepository-repo'

@@ -11,7 +11,7 @@ import {
   BOOK_TEXTURE_SPREAD_SOURCE_COUNT,
   type TextureSource,
 } from '../../shared/book-texture'
-import { FileID, constructFileID } from '../core/File'
+import { constructFileID, type FileID } from '../../shared/file-id'
 import { getTextureCropRectsFromParams } from '../../shared/book-texture'
 
 const FACE_HEIGHT = 1440

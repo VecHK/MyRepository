@@ -1,5 +1,5 @@
 import type { Item } from '../../src/shared/item'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from 'server/legacy/core/Tag'
 
 import { buildTagSelectionUpdate } from '../../src/web/views/sidebar-tag-selection'
 

@@ -1,4 +1,4 @@
-import type { V3Repository } from './v3/repository'
+import type { V3Repository } from './repo/repository'
 
 export default async function diagnosis(
   repo: V3Repository,

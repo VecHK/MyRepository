@@ -1,4 +1,4 @@
-import type { Attributes } from 'server/core/Attributes'
+import type { Attributes } from '../../shared/attributes'
 
 export const PAGE_DIRECTION_ATTRIBUTE = 'page_direction'
 

@@ -8,7 +8,7 @@ import {
   RepoArchiveError,
   collect_entry_bytes,
   iterate_repo_archive_entries,
-} from '../../../src/server/v3/archive'
+} from '../../../src/server/archive'
 
 let tmp_dir: string
 

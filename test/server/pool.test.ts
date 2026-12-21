@@ -1,8 +1,8 @@
 import assert from 'node:assert'
 import { last, remove, update } from 'ramda'
-import { Item, ItemID, Item_raw, itemID, parseRawItems } from '../../src/server/core/Item'
-import { ItemPool, addItem, createItemPool, deleteItem, getItem, updateItem } from '../../src/server/core/ItemPool'
-import { PoolOperation, diffItemPoolMapFast } from '../../src/server/core/Pool'
+import { Item, ItemID, Item_raw, itemID, parseRawItems } from '../../src/server/legacy/core/Item'
+import { ItemPool, addItem, createItemPool, deleteItem, getItem, updateItem } from '../../src/server/legacy/core/ItemPool'
+import { PoolOperation, diffItemPoolMapFast } from '../../src/server/legacy/core/Pool'
 import { ItemOperation, createForm, generateRawItems, initPlainRawItem } from './common'
 
 function bigItems() {

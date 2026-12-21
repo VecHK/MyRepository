@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
 import {
   buildContentPolicyFilter,

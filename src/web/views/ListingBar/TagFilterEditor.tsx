@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 import TagSearchPicker from '../../components/TagSearchPicker'
 
 import { getTagColor, QUICK_TAG_COLOR_HEX, QUICK_TAG_COLORS } from '../../../shared/quick-tags'

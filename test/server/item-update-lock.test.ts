@@ -5,15 +5,15 @@ import path from 'node:path'
 import request from 'supertest'
 import { expect, test } from 'vitest'
 
-import { createApi } from '../../src/server/api'
-import { initConfig } from '../../src/server/init/config'
-import { initRepositoryInstance } from '../../src/server/init/repository'
-import { parseRawItems } from '../../src/server/core/Item'
+import { createApi } from '../../src/server/legacy/api'
+import { initConfig } from '../../src/server/legacy/init/config'
+import { initRepositoryInstance } from '../../src/server/legacy/init/repository'
+import { parseRawItems } from '../../src/server/legacy/core/Item'
 import {
   createItemPool,
   getItem,
   updateItemInLock,
-} from '../../src/server/core/ItemPool'
+} from '../../src/server/legacy/core/ItemPool'
 import { ItemOperation, createForm, generateRawItems } from './common'
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))

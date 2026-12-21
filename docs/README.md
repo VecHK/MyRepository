@@ -67,7 +67,7 @@ npm run v3:import -- backups/archives/*.repo.tar --storage storage --json
 
 ### SQLite schema
 
-所有表使用 `STRICT`，数据库为唯一事实源。完整 DDL 在 `src/server/v3/schema.ts`。
+所有表使用 `STRICT`，数据库为唯一事实源。完整 DDL 在 `src/server/schema.ts`。
 
 | 表 | 用途 | 关键字段/约束 |
 |---|---|---|
@@ -209,7 +209,7 @@ type FilterRule = {
 | `__tagname_contains` | `string` | 任一 tag 的 name（小写）包含该串 |
 | `__tagname_equal` | `string` | 有指定名称的 tag（大小写不敏感） |
 
-- `FilterGroup[]` 的短路语义沿用旧 UI 约定：逐个 group 走 `logic`/`invert`；group 内逐 rule 走各自 `logic`/`invert`。不是简单的“所有 AND 再 OR”；SQL 编译器 `src/server/v3/filter-sql.ts` 精确实现了原来的短路折叠。非 `and` 的 `logic` 按 OR 处理。
+- `FilterGroup[]` 的短路语义沿用旧 UI 约定：逐个 group 走 `logic`/`invert`；group 内逐 rule 走各自 `logic`/`invert`。不是简单的“所有 AND 再 OR”；SQL 编译器 `src/server/repo/filter-sql.ts` 精确实现了原来的短路折叠。非 `and` 的 `logic` 按 OR 处理。
 - `attribute_object_match` 是部分对象匹配：match 中的 key 都必须存在且相等，实际对象可以有多余 key；空 match、数组 match、非普通对象返回 false。用 JSON1 `json_type`/`json_extract` 递归编译，并区分 null 与 missing、布尔与数字。路径和值都是绑定参数。
 - `attribute_*` 没有专门索引时是 SQLite 内的 JSON 扫描；高频路径可加表达式索引。当前实现不使用 JS 过滤。
 - `listingItemAdvancedIds` 支持 `steps: BulkTagStep[]`；SQL 用递归 CTE 复现 `apply_bulk_tag_steps` 后的 tag 是否变化（包括 remove/append/replace、`when_source_missing` 和顺序）。
@@ -236,7 +236,7 @@ Content-Type: application/json
 
 成功响应是 JSON 的返回值；失败时是 `{ "message": "..." }`，通常 400；锁定状态返回 423；未知 action 400。客户端用 `src/web/api/action.ts` 的 `requestAction()`，会还原 Item 的日期字符串。
 
-Action 清单（`src/server/v3/api.ts`）：
+Action 清单（`src/server/api.ts`）：
 
 - **Item**：`addItem`、`getItem`、`getItems`、`deleteItem`、`deleteItemRecursive`、`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds`、`updateItem`、`lock`、`updateInLock`、`unlock`
 - **Tag**：`newTag`、`deleteTag`、`getTag`、`tagnameHasDuplicate`、`getTagByName`、`getTagIfNoexistsWillCreateIt`、`updateTag`、`searchTag`、`searchTagPage`、`getQuickTags`、`getServerStatus`
@@ -296,27 +296,38 @@ getServerStatus       无 payload → { tag_count, item_count }
 
 ```text
 src/shared/
+  attributes.ts          # Attributes / AttributeValueType
+  file-id.ts             # FileID 品牌类型（旧导出器仍用）
+  tag.ts                 # Tag DTO / TagID
   item.ts                # ItemView、ItemAddInput、ItemPatch、BlobMeta、Cover 类型
   filter.ts              # FilterGroup / FilterRule / 字段类型
   repo-export.ts         # archive v2 的文档类型与版本
   book-texture.ts        # book_texture 领域解析
-src/server/v3/
-  schema.ts              # 5 张表、索引、CHECK、trigger、schema version
-  db.ts                  # DatabaseSync 打开、PRAGMA、事务/校验 helper
-  storage.ts             # v3 目录布局、创建/打开
-  blobs.ts               # SHA-256 路径、上传、MIME/尺寸
-  thumbnails.ts          # 384 缩略图懒生成、in-flight 去重
-  filter-sql.ts          # SQL-only filter/bulk-transform 编译器
-  repository.ts          # V3Repository：ItemView 读取、CRUD、tag、blob
+src/server/
   api.ts                 # createApi + action 表 + Zod 输入
   api-blob-routes.ts     # /blobs 路由
+  blobs.ts               # SHA-256 路径、上传、MIME/尺寸
+  client-static.ts       # 生产静态资源与 SPA fallback
+  db.ts                  # DatabaseSync 打开、PRAGMA、事务/校验 helper
+  diagnosis.ts           # 启动诊断
+  main.ts                # 单端口 server 入口
   program-start.ts       # v3 启动配置
+  schema.ts              # 5 张表、索引、CHECK、trigger、schema version
+  storage.ts             # v3 目录布局、创建/打开
+  thumbnails.ts          # 384 缩略图懒生成、in-flight 去重
+  repo/
+    repository.ts        # V3Repository：ItemView 读取、CRUD、tag、blob
+    filter-sql.ts        # SQL-only filter/bulk-transform 编译器
   archive/               # archive v2 schema、tar、图校验、导入、legacy 导出
   commands/              # import-repo、export-legacy-v2 CLI
+  utils/
+    generate-image.ts    # 图片尺寸/缩略图 helper（仍被 v3 使用）
+    generate-book-texture.ts
+  legacy/                # 旧 v2 代码：api、core、repo、init、commands、config、utils、collect 等
 src/web/                 # React UI；通过 requestAction 使用 v3 ItemView
 ```
 
-旧的 `src/server/core` / `src/server/api` / `src/server/repo/storage` / `repo/file-pool` 等 v2 代码保留用于旧测试与 filter oracle，但 `src/server/main.ts` 不引用它们。v2-only 命令不属于 v3 运行时。
+v3 是 `src/server` 的本体；旧的 v2 代码全部在 `src/server/legacy/`，保留用于旧测试与 filter oracle，`src/server/main.ts` 不引用它们。v2-only 命令不属于 v3 运行时。
 
 ## 当前实现范围
 

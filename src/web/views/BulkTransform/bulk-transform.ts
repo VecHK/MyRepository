@@ -1,5 +1,5 @@
 import type { Item, ItemID } from '../../../shared/item'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../shared/tag'
 import { Executor } from 'vait'
 import {
   apply_bulk_tag_steps,

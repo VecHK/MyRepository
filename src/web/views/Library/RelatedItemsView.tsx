@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { parseRawItem, parseRawItems } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 
 import { withContentPolicyFilter } from '../../content-policy'

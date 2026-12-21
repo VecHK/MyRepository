@@ -1,4 +1,4 @@
-import { constructTag, tagID } from '../../src/server/core/Tag'
+import { constructTag, tagID } from '../../src/server/legacy/core/Tag'
 import {
   hasReachedQuickTagLimit,
   QUICK_TAG_COLORS,

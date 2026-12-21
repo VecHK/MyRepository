@@ -17,23 +17,23 @@ import {
   resolve_legacy_v2_root,
   sanitize_legacy_archive_filename_part,
   type LegacyV2Item,
-} from '../../../src/server/v3/archive/export-legacy-v2'
-import { parse_repo_archive_structure } from '../../../src/server/v3/archive/schema'
-import { validate_repo_archive_structure } from '../../../src/server/v3/archive/validate'
+} from '../../../src/server/archive/export-legacy-v2'
+import { parse_repo_archive_structure } from '../../../src/server/archive/schema'
+import { validate_repo_archive_structure } from '../../../src/server/archive/validate'
 import {
   collect_entry_bytes,
   iterate_repo_archive_entries,
-} from '../../../src/server/v3/archive/tar-reader'
+} from '../../../src/server/archive/tar-reader'
 import {
   import_repo_archive,
   import_repo_archives,
-} from '../../../src/server/v3/archive/import-repo'
-import { check_v3_database, open_v3_database } from '../../../src/server/v3/db'
+} from '../../../src/server/archive/import-repo'
+import { check_v3_database, open_v3_database } from '../../../src/server/db'
 import {
   parse_export_legacy_cli_args,
   run_export_legacy_cli,
-} from '../../../src/server/v3/commands/export-legacy-v2'
-import { run_import_repo_cli } from '../../../src/server/v3/commands/import-repo'
+} from '../../../src/server/commands/export-legacy-v2'
+import { run_import_repo_cli } from '../../../src/server/commands/import-repo'
 
 const CREATED = '2025-01-02T03:04:05.000Z'
 const UPDATED = '2025-02-03T04:05:06.000Z'

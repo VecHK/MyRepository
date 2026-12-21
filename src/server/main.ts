@@ -5,9 +5,9 @@ import { fileURLToPath } from 'url'
 import type { ServerResponse } from 'http'
 import type { ViteDevServer } from 'vite'
 
-import programStart, { type V3ServerConfig } from './v3/program-start'
-import { type V3Repository } from './v3/repository'
-import { createApi, isV3ApiLikePath } from './v3/api'
+import programStart, { type V3ServerConfig } from './program-start'
+import { type V3Repository } from './repo/repository'
+import { createApi, isV3ApiLikePath } from './api'
 import { createClientStatic } from './client-static'
 import diagnosis from './diagnosis'
 

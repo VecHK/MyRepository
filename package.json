@@ -16,8 +16,8 @@
     "test-watch": "vitest",
     "typecheck": "tsc --noEmit",
     "migrate-book-texture": "node --loader ts-node/esm ./src/server/commands/migrate-book-texture.ts",
-    "v3:import": "node --loader ts-node/esm ./src/server/v3/commands/import-repo.ts",
-    "v3:export-legacy": "node --loader ts-node/esm ./src/server/v3/commands/export-legacy-v2.ts"
+    "v3:import": "node --loader ts-node/esm ./src/server/commands/import-repo.ts",
+    "v3:export-legacy": "node --loader ts-node/esm ./src/server/commands/export-legacy-v2.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

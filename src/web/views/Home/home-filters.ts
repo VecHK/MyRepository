@@ -1,5 +1,5 @@
 import type { FilterGroup } from '../../../shared/filter'
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../shared/tag'
 import {
   RANK_VALUES,
   buildQueryViewExclusion,

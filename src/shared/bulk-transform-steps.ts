@@ -1,5 +1,5 @@
 import type { Item, ItemID } from './item'
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from './tag'
 
 export type BulkReplaceMissingSourceBehavior = 'append_target' | 'do_nothing'
 

@@ -1,16 +1,16 @@
 import fs from 'fs'
 import { partial, pathEq } from 'ramda'
 // import { fileId } from '../app/core/File'
-import { initFilePool, splitPoint } from '../../../src/server/repo/file-pool'
-import { FileID, constructFileID, parseFileID } from '../../../src/server/core/File'
+import { initFilePool, splitPoint } from '../../../src/server/legacy/repo/file-pool'
+import { FileID, constructFileID, parseFileID } from '../../../src/server/legacy/core/File'
 
 import cfg from './config'
 import { timeout } from 'vait'
-import { addItem, createItemPool } from '../../../src/server/core/ItemPool'
+import { addItem, createItemPool } from '../../../src/server/legacy/core/ItemPool'
 import { ItemOperation, createForm } from '../common'
 import path from 'path'
-import pathExists from '../../../src/server/utils/directory'
-import { Item } from '../../../src/server/core/Item'
+import pathExists from '../../../src/server/legacy/utils/directory'
+import { Item } from '../../../src/server/legacy/core/Item'
 
 beforeEach(() => {
   fs.rmSync(cfg.filepool_path, { recursive: true, force: true })

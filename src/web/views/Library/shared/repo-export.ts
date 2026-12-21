@@ -1,5 +1,5 @@
 import type { Item, ItemID } from '../../../../shared/item'
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../../shared/tag'
 import {
   collectBookTextureFileIds,
   getBookTexture,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
 
 export function useQuickTags() {

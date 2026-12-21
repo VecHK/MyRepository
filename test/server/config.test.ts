@@ -1,5 +1,5 @@
 import path from 'path'
-import { parseConfig } from '../../src/server/config/env'
+import { parseConfig } from '../../src/server/legacy/config/env'
 
 const base = path.resolve('test-config-base')
 

@@ -1,4 +1,4 @@
-import { tagID } from '../../src/server/core/Tag'
+import { tagID } from '../../src/server/legacy/core/Tag'
 import {
   DEFAULT_TAG_FILTER_MEANING,
   LEGACY_TAG_FILTER_MEANING,

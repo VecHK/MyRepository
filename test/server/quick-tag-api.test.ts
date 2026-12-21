@@ -4,9 +4,9 @@ import path from 'node:path'
 
 import request from 'supertest'
 
-import { createApi } from '../../src/server/api'
-import { initConfig } from '../../src/server/init/config'
-import { initRepositoryInstance } from '../../src/server/init/repository'
+import { createApi } from '../../src/server/legacy/api'
+import { initConfig } from '../../src/server/legacy/init/config'
+import { initRepositoryInstance } from '../../src/server/legacy/init/repository'
 
 let tmpdir: string
 let app: ReturnType<typeof createApi>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import type { Tag, TagID } from 'server/core/Tag'
+import type { Tag, TagID } from '../../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { isRelatedTagName } from '../../Bookshelf/book-texture-related'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../../../shared/quick-tags'

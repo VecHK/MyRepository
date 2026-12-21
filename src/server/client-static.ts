@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import type Koa from 'koa'
-import { isApiLikePath } from './api/paths'
+import { isV3ApiLikePath } from './api'
 
 function cacheControlFor(pathname: string): string {
   if (pathname === '/' || pathname.endsWith('.html')) {
@@ -29,7 +29,7 @@ export function createClientStatic(client_dir: string) {
       ctx.throw(400)
     }
 
-    if (isApiLikePath(pathname)) {
+    if (isV3ApiLikePath(pathname)) {
       return next()
     }
 

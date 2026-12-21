@@ -1,4 +1,4 @@
-import type { TagID } from 'server/core/Tag'
+import type { TagID } from '../../../shared/tag'
 import type { FilterGroup, FilterRule } from '../../../shared/filter'
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'

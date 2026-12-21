@@ -1,5 +1,5 @@
-import type { FileID } from '../server/core/File'
-import type { Attributes } from '../server/core/Attributes'
+import type { FileID } from './file-id'
+import type { Attributes } from './attributes'
 
 /** Only `attributes` is read; both the v2 Item and the v3 ItemView satisfy this. */
 type BookTextureItem = { attributes: Attributes }

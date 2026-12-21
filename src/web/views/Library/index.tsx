@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 
 import type { Item, ItemID } from '../../../shared/item'
-import type { Tag } from 'server/core/Tag'
+import type { Tag } from '../../../shared/tag'
 import type { LibraryViewId } from './display'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
 import { useLibraryArrowNavigation } from './shared/useLibraryArrowNavigation'

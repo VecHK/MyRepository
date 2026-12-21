@@ -1,5 +1,5 @@
 import { itemID } from '../../src/shared/item'
-import { tagID } from '../../src/server/core/Tag'
+import { tagID } from '../../src/server/legacy/core/Tag'
 import {
   buildBasePath,
   buildGalleryItemsPath,
