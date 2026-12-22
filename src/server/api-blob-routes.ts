@@ -1,16 +1,21 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
-import type { Context } from 'koa'
-import Router from '@koa/router'
-import { koaBody } from 'koa-body'
+import { Readable } from 'node:stream'
+
+import { Hono, type Context } from 'hono'
+import type { HttpBindings } from '@hono/node-server'
+import formidable from 'formidable'
 
 import { is_blob_id } from './blobs'
+import { blob_etag, resolve_byte_range } from './blob-range'
 import type { V3Repository } from './repo/repository'
 
 export const BLOB_ROUTE_PREFIX = '/blobs'
 
-/** Paths that must be handled by Koa rather than the Vite/static middleware. */
+export type ApiBindings = HttpBindings
+
+/** Paths that must be handled by Hono rather than the Vite/static middleware. */
 export function isBlobApiLikePath(pathname: string): boolean {
   return pathname === BLOB_ROUTE_PREFIX || pathname.startsWith(`${BLOB_ROUTE_PREFIX}/`)
 }
@@ -22,39 +27,35 @@ type UploadedFile = {
   size: number
 }
 
-function backData(ctx: Context, body: unknown, status: number = 200): void {
-  ctx.status = status
-  ctx.set('Content-Type', 'application/json; charset=utf-8')
-  ctx.body = JSON.stringify(body)
-}
-
-function backFail(ctx: Context, status: number, message: string): void {
-  backData(ctx, { message }, status)
+function json_response(body: unknown, status: number = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  })
 }
 
 function error_message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function detect_single_file(ctx: Context): UploadedFile {
-  const files = ctx.request.files as Record<string, unknown> | undefined
-  if (files === undefined || files === null) {
+function detect_single_file(files: unknown): UploadedFile {
+  if (files === undefined || files === null || typeof files !== 'object') {
     throw new Error("upload failure, require 'file' fieldname")
   }
-  if (Object.keys(files).length > 1) {
+  const record = files as Record<string, unknown>
+  if (Object.keys(record).length > 1) {
     throw new Error("upload failure, only require 'file' fieldname")
   }
-  const value = files['file']
+  const value = record['file']
   if (value === undefined) {
     throw new Error("upload failure, require 'file' fieldname")
   }
-  if (Array.isArray(value)) {
-    throw new Error('upload failure, require single upload')
-  }
-  if (typeof value !== 'object' || value === null) {
+  const single = Array.isArray(value) ? value[0] : value
+  if (Array.isArray(value) && value.length !== 1) throw new Error('upload failure, require single upload')
+  if (typeof single !== 'object' || single === null) {
     throw new Error("upload failure, require 'file' fieldname")
   }
-  const file = value as Partial<UploadedFile>
+  const file = single as Partial<UploadedFile>
   if (typeof file.filepath !== 'string' || file.filepath.length === 0) {
     throw new Error('upload failure, missing temporary file path')
   }
@@ -74,97 +75,148 @@ async function remove_temp_file(file_path: string): Promise<void> {
   }
 }
 
+type UploadedRequest = {
+  file: UploadedFile
+  purpose: string | undefined
+}
+
+async function parse_upload(req: HttpBindings['incoming']): Promise<UploadedRequest> {
+  const form = formidable({
+    uploadDir: os.tmpdir(),
+    maxFileSize: Infinity,
+    maxTotalFileSize: Infinity,
+    multiples: false,
+    maxFiles: 1,
+    maxFields: 1,
+    allowEmptyFiles: false,
+    keepExtensions: true,
+    filter: part => part.name === 'file' || part.name === 'purpose',
+  })
+  const [fields, files] = await new Promise<[Record<string, unknown>, Record<string, unknown>]>((resolve, reject) => {
+    form.parse(req, (error, parsed_fields, parsed_files) => {
+      if (error) reject(error)
+      else resolve([
+        parsed_fields as unknown as Record<string, unknown>,
+        parsed_files as unknown as Record<string, unknown>,
+      ])
+    })
+  })
+  const file = detect_single_file(files)
+  const raw_purpose = fields.purpose
+  let purpose: string | undefined
+  if (raw_purpose !== undefined) {
+    if (typeof raw_purpose === 'string') purpose = raw_purpose
+    else if (Array.isArray(raw_purpose) && raw_purpose.length === 1 && typeof raw_purpose[0] === 'string') {
+      purpose = raw_purpose[0]
+    } else {
+      await remove_temp_file(file.filepath)
+      throw new Error('purpose 必须是单个字符串字段')
+    }
+  }
+  return { file, purpose }
+}
+
+function headers_for_blob(
+  meta: { mime: string },
+  size: number,
+  etag: string,
+): Record<string, string> {
+  return {
+    'Content-Type': meta.mime,
+    'Content-Length': String(size),
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    ETag: etag,
+  }
+}
+
 /**
  * Blob HTTP routes.
  *
- * - `POST /blobs` accepts one multipart part named `file` and returns BlobMeta.
- *   Uploaded bytes are spooled into os.tmpdir() (never into storage_path) and
- *   removed after they have been content-addressed into the blob store.
- * - `GET /blobs/:blob_id` serves the immutable blob bytes.
+ * - `POST /blobs` accepts one multipart file part `file` plus optional
+ *   `purpose`, spools the upload into os.tmpdir(), and returns BlobMeta.
+ * - `GET /HEAD /blobs/:blob_id` serves the immutable blob. Single-range
+ *   Range requests return 206; unsatisfiable ranges return 416.
  */
-export function createBlobRouter(repo: V3Repository): Router {
-  const router = new Router()
+export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindings }> {
+  const router = new Hono<{ Bindings: ApiBindings }>()
 
-  const single_file_upload = koaBody({
-    multipart: true,
-    json: false,
-    urlencoded: false,
-    text: false,
-    formidable: {
-      uploadDir: os.tmpdir(),
-      maxFileSize: Infinity,
-      maxTotalFileSize: Infinity,
-      multiples: false,
-      maxFiles: 1,
-      maxFields: 1,
-      allowEmptyFiles: false,
-      keepExtensions: true,
-      filter: part => part.name === 'file' || part.name === 'purpose',
-    },
+  router.post(BLOB_ROUTE_PREFIX, async (c) => {
+    let parsed: UploadedRequest
+    try {
+      parsed = await parse_upload(c.env.incoming)
+    } catch (error) {
+      return json_response({ message: `upload failure: ${error_message(error)}` }, 400)
+    }
+    try {
+      const bytes = await fsp.readFile(parsed.file.filepath)
+      const meta = await repo.upload_blob({
+        bytes,
+        filename: parsed.file.originalFilename ?? '',
+        ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
+      })
+      return json_response(meta)
+    } catch (error) {
+      return json_response({ message: error_message(error) }, 400)
+    } finally {
+      await remove_temp_file(parsed.file.filepath)
+    }
   })
 
-  router.post(
-    BLOB_ROUTE_PREFIX,
-    async (ctx, next) => {
-      try {
-        await single_file_upload(ctx, next)
-      } catch (error) {
-        backFail(ctx, 400, `upload failure: ${error_message(error)}`)
-      }
-    },
-    async (ctx) => {
-      let file: UploadedFile | null = null
-      try {
-        file = detect_single_file(ctx)
-        const bytes = await fsp.readFile(file.filepath)
-        const body = ctx.request.body as Record<string, unknown> | undefined
-        const raw_purpose = body?.purpose
-        const purpose = raw_purpose === undefined
-          ? undefined
-          : typeof raw_purpose === 'string' ? raw_purpose : null
-        if (purpose === null) throw new Error('purpose 必须是单个字符串字段')
-        const meta = await repo.upload_blob({
-          bytes,
-          filename: file.originalFilename ?? '',
-          ...(purpose === undefined ? {} : { purpose }),
-        })
-        backData(ctx, meta)
-      } catch (error) {
-        backFail(ctx, 400, error_message(error))
-      } finally {
-        if (file !== null) {
-          await remove_temp_file(file.filepath)
-        }
-      }
-    },
-  )
-
-  router.get(`${BLOB_ROUTE_PREFIX}/:blob_id`, async (ctx) => {
-    const blob_id = ctx.params.blob_id
+  const get_blob = async (c: Context<{ Bindings: ApiBindings }>) => {
+    const blob_id = c.req.param('blob_id')
     if (typeof blob_id !== 'string' || !is_blob_id(blob_id)) {
-      backFail(ctx, 400, `非法 blob id: ${String(blob_id)}`)
-      return
+      return json_response({ message: `非法 blob id: ${String(blob_id)}` }, 400)
     }
     const meta = repo.get_blob_meta(blob_id)
-    if (meta === null) {
-      backFail(ctx, 404, `blob not found: ${blob_id}`)
-      return
-    }
+    if (meta === null) return json_response({ message: `blob not found: ${blob_id}` }, 404)
     const file_path = await repo.resolve_blob_path(blob_id)
-    if (file_path === null) {
-      backFail(ctx, 404, `blob not found: ${blob_id}`)
-      return
-    }
+    if (file_path === null) return json_response({ message: `blob not found: ${blob_id}` }, 404)
     const stat = await fsp.stat(file_path).catch(() => null)
     if (stat === null || !stat.isFile()) {
-      backFail(ctx, 404, `blob not found: ${blob_id}`)
-      return
+      return json_response({ message: `blob not found: ${blob_id}` }, 404)
     }
-    ctx.set('Content-Type', meta.mime)
-    ctx.set('Content-Length', String(stat.size))
-    ctx.set('Cache-Control', 'public, max-age=31536000, immutable')
-    ctx.body = fs.createReadStream(file_path)
-  })
+
+    const size = stat.size
+    const etag = blob_etag(blob_id)
+    const if_range = c.req.header('if-range')
+    const ranged = if_range === undefined || if_range.trim() === etag
+      ? resolve_byte_range(c.req.header('range'), size)
+      : { kind: 'full' as const }
+
+    if (ranged.kind === 'unsatisfiable') {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes */${size}`,
+          ETag: etag,
+        },
+      })
+    }
+
+    const is_head = c.req.method === 'HEAD'
+    if (ranged.kind === 'partial') {
+      const length = ranged.end - ranged.start + 1
+      const headers = {
+        ...headers_for_blob(meta, length, etag),
+        'Content-Range': `bytes ${ranged.start}-${ranged.end}/${size}`,
+      }
+      if (is_head) return new Response(null, { status: 206, headers })
+      return new Response(
+        Readable.toWeb(fs.createReadStream(file_path, { start: ranged.start, end: ranged.end })) as ReadableStream,
+        { status: 206, headers },
+      )
+    }
+
+    if (is_head) return new Response(null, { status: 200, headers: headers_for_blob(meta, size, etag) })
+    return new Response(
+      Readable.toWeb(fs.createReadStream(file_path)) as ReadableStream,
+      { status: 200, headers: headers_for_blob(meta, size, etag) },
+    )
+  }
+
+  router.on(['GET', 'HEAD'], `${BLOB_ROUTE_PREFIX}/:blob_id`, get_blob)
 
   return router
 }

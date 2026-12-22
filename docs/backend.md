@@ -6,7 +6,7 @@
 
 ## 1. 运行形态与模块地图
 
-v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middleware，生产时由 Koa 提供 `build/` 静态文件。没有单独的 worker 或独立后台进程；当前 `node:sqlite` 的 `DatabaseSync` 在主线程同步执行，repository 的 `async` 方法主要是为以后搬到 DB Worker 保留接口形状。
+v3 是一个单端口的 Hono 应用（`@hono/node-server` 的 Node adapter）。开发时同一个 Node HTTP server 上挂 Hono 的 `/action`、`/blobs` 和 Vite middleware；生产时 Hono 也提供 `build/` 静态文件。没有单独的 worker 或独立后台进程；当前 `node:sqlite` 的 `DatabaseSync` 在主线程同步执行，repository 的 `async` 方法主要是为以后搬到 DB Worker 保留接口形状。`src/server/legacy` 为了旧测试仍使用 Koa，但不在 v3 运行时路径。
 
 | 路径 | 职责 |
 |---|---|
@@ -15,8 +15,9 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 | [config.ts](../src/server/config.ts) | `myrepository.yaml` 的 YAML 解析、严格 schema 校验和路径解析。 |
 | [blob-store.ts](../src/server/blob-store.ts) | purpose → 写入根目录、跨位置读取、source 固定规则和启动冲突检查。 |
 | [storage-migration.ts](../src/server/storage-migration.ts) | 显式 storage v3→v4 blob 布局迁移。 |
-| [api.ts](../src/server/api.ts) | Koa app、`/action` 路由、action 表、Zod 输入校验、lock gate、错误响应。 |
-| [api-blob-routes.ts](../src/server/api-blob-routes.ts) | `POST /blobs`、`GET /blobs/:id`。 |
+| [api.ts](../src/server/api.ts) | Hono app、`POST /action` 路由、action 表、Zod 输入校验、lock gate、CORS/错误响应。 |
+| [api-blob-routes.ts](../src/server/api-blob-routes.ts) | `POST /blobs`、`GET/HEAD /blobs/:id`、Range 响应。 |
+| [blob-range.ts](../src/server/blob-range.ts) | 单段 `Range` header 解析、206/416 判定和 blob 强 ETag。 |
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：读取 ItemView、写入/删除、Tag、锁、blob、完整性检查。 |
 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) | FilterGroup/FilterRule → 参数化 SQL；排序 cursor；bulk-transform predicate。 |
 | [db.ts](../src/server/db.ts) | `DatabaseSync` 打开、PRAGMA、初始化、事务、完整性检查。 |
@@ -24,6 +25,7 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 | [schema.ts](../src/server/schema.ts) | 当前 v2 DDL、约束、trigger、版本常量。 |
 | [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) + [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 旧 `tags` 表 → Tag Item 的原地迁移，以及 structured TagID/`name` 重写。 |
 | [blobs.ts](../src/server/blobs.ts), [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256、MIME/尺寸探测、缩略图懒生成（文件定位由 BlobStore 做）。 |
+| [client-static.ts](../src/server/client-static.ts) | 生产模式下 Hono 静态文件中间件：缓存头、路径防护、SPA fallback。 |
 | [archive/](../src/server/archive) | archive v2 schema、tar 读取、图校验、导入计划、旧导出器。 |
 | [commands/](../src/server/commands) | `v3:import` / `v3:export-legacy` / `v3:migrate-blob-layout` CLI 入口。 |
 | [utils/generate-image.ts](../src/server/utils/generate-image.ts), [utils/generate-book-texture.ts](../src/server/utils/generate-book-texture.ts) | 图片、书封纹理的领域工具；被 API/缩略图复用。 |
@@ -35,14 +37,14 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 
 1. `main.ts` 调 `programStart()`：加载 `myrepository.yaml`，执行 blob location 的启动自检并创建基础目录，打开 `storage_path` 的 v3 storage，必要时创建或迁移 schema。
 2. `diagnosis()` 打印 storage 路径和 `getServerStatus()` 的 Item/Tag 数量。
-3. 创建 Koa app。`/action`、`/blobs` 由 Koa 处理；开发时其他路径交给 Vite middleware，生产时交给 `createClientStatic()` 的 `build/index.html` SPA fallback。
+3. 创建 Hono app。`/action`、`/blobs` 由 Hono 处理；开发时其他路径交给 Vite middleware，生产时交给 Hono 的 `createClientStatic()`（静态文件或 `build/index.html` SPA fallback）。`main.ts` 用 `getRequestListener(app.fetch)` 把 Hono fetch 接进现有 Node `http.Server`，以便开发模式共享 Vite 的 HMR server。
 4. 服务监听配置的 `http_port`，SIGINT/SIGTERM 时关闭 Vite、HTTP server 和 repository。
 
 `createApi()` 的总体处理顺序：
 
-- 顶层错误中间件把异常变成 JSON `{ message }`；未知的 5xx 会记录日志。
-- 先挂 `createBlobRouter()`，再 `bodyParser()`，再挂 `/action` 路由。
-- `/action` 检查请求体是 object、有非空字符串 action；如果 repository locked 且 action 不在允许集合，返回 423。
+- 用 Hono `app.onError` 把未捕获异常变成 JSON `{ message }`；未知的 5xx 会记录日志。
+- 先挂 CORS 和 `createBlobRouter()`，再挂 `POST /action` 路由。
+- `/action` 用 Hono 的 `await c.req.json()` 读取 JSON；请求体不是 object、JSON 非法、缺失 action，都返回 400。如果 repository locked 且 action 不在允许集合，返回 423。
 - 找到 action 后调用；Zod 错误和仓库异常在 action 的 try/catch 中变成 400（保留 `message`）。成功响应就是返回值本身，没有统一信封。
 
 ## 3. HTTP 协议
@@ -111,7 +113,10 @@ v3 是一个单端口的 Koa 应用。开发时同一端口上挂 Vite middlewar
 
 - `POST /blobs`：multipart 字段 `file`，以及可选的 `purpose` 字段。不传 purpose → `source`；非法/空 purpose → 400。上传文件先落到 `os.tmpdir()`（不占 storage）；读取后按内容 SHA-256 经 BlobStore 写到该 purpose 的位置并 upsert `blobs` 元数据，返回 `BlobMeta`；临时文件 finally 清理。空文件会被拒绝。
 - 写入位置：有 `blob_storage_locations[purpose]` → 该根目录；否则 → `<blob_storage_path>/<purpose>/`；`source` 永远 `<blob_storage_path>/source/`。配置了 location 但目录不存在/不可写 → 400，不回退默认。
-- `GET /blobs/:id`：id 必须是 64 位小写十六进制；通过 BlobStore 遍历所有候选根：其他 purpose 位置（配置的 location + 默认 purpose 目录）先查，最后 source。找到文件后设置数据库中 MIME、Content-Length 和 `Cache-Control: public, max-age=31536000, immutable`。非法 id 400，全部位置都没有 404。URL 不带 location。
+- `GET/HEAD /blobs/:id`：id 必须是 64 位小写十六进制；通过 BlobStore 遍历所有候选根：其他 purpose 位置（配置的 location + 默认 purpose 目录）先查，最后 source。非法 id 400，全部位置都没有 404。URL 不带 location。
+- blob 响应带 `Accept-Ranges: bytes`、强 `ETag: "<blob_id>"`、数据库中 MIME、Content-Length 和 `Cache-Control: public, max-age=31536000, immutable`。
+- Range 只支持单段 `bytes`：`bytes=start-end`、`bytes=start-`、`bytes=-suffix`。有效范围返回 206 和 `Content-Range: bytes start-end/size`；越界/不可满足返回 416 和 `Content-Range: bytes */size`；非法语法或多段 Range 忽略 Range 后返回完整 200。`If-Range` 与 blob 的 ETag 不匹配时也退化为完整 200。
+- Range/HEAD 的 body 都通过 `fs.createReadStream` 切片并转成 Web `ReadableStream`，不把文件整体读入内存；HEAD 返回同状态/同头部但没有 body。
 - `blobs` 没有修改或覆盖接口；删除 Item 不删除 blob（无 GC）。页面通过 blob URL 显示图片，不需要经过 `/action`。
 
 ## 4. 查询引擎

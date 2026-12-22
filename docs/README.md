@@ -17,7 +17,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
    GET  /blobs/:id                      GET  /blobs/:id
            │                                 │
            ▼                                 ▼
-┌────────────────────── 单端口 Koa（src/server/main.ts）─────────┐
+┌────────────────────── 单端口 Hono（src/server/main.ts）────────┐
 │ /action → createApi → Zod input → V3Repository → SQLite       │
 │ /blobs  → blob 上传/读取      blob 字节 → blob_storage_path/…   │
 │ 生产：build/ 静态文件；开发：Vite middleware                   │
@@ -35,7 +35,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 - **SQL 是查询执行器**。没有内存 ItemPool 过滤；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 都会编译成带绑定参数的 SQL。排序和翻页使用 keyset cursor。
 - **写边界有层次**。HTTP 输入由 Zod 校验，仓库层做领域规则，SQLite 的 CHECK、外键和触发器守住最终不变量。
 - **Tag 是平坦的词汇表**。Tag Item 没有 `tags`、`children`、`kind`、`blob`；`attributes.reference_count` 只统计真实的 `item_tags` 关系，由数据库触发器维护。
-- **blob 位置由 purpose 决定，接口不暴露位置**。`GET /blobs/:id` 在“其他 purpose 位置 → source”之间查找，URL 不变。
+- **blob 位置由 purpose 决定，接口不暴露位置**。`GET /blobs/:id` 在“其他 purpose 位置 → source”之间查找，URL 不变；支持 `Range` 的单段断点续传（206/416）。
 
 ## 核心词汇
 

@@ -3,6 +3,7 @@ import http from 'http'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import type { ServerResponse } from 'http'
+import { getRequestListener } from '@hono/node-server'
 import type { ViteDevServer } from 'vite'
 
 import programStart, { type V3ServerConfig } from './program-start'
@@ -51,11 +52,11 @@ async function createServerApi(config: V3ServerConfig, repo: V3Repository) {
 
   const app = createApi(repo)
   if (!is_dev) {
-    app.use(createClientStatic(client_dir))
+    app.use('*', createClientStatic(client_dir))
   }
 
   const http_server = http.createServer()
-  const api_listener = app.callback()
+  const api_listener = getRequestListener(app.fetch)
   let vite: ViteDevServer | undefined
 
   if (is_dev) {

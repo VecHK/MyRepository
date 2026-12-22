@@ -1,7 +1,5 @@
-import Koa from 'koa'
-import Router from '@koa/router'
-import cors from '@koa/cors'
-import { bodyParser } from '@koa/bodyparser'
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 import { ZodError, z } from 'zod'
 
 import type { Attributes } from '../shared/attributes'
@@ -21,7 +19,7 @@ import {
   generateBookTextureAssets,
   type GenerateBookTextureResult,
 } from './utils/generate-book-texture'
-import { createBlobRouter, isBlobApiLikePath } from './api-blob-routes'
+import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { is_blob_id } from './blobs'
 import type {
   ListingAdvancedIdsPayload,
@@ -189,14 +187,11 @@ const generate_book_texture_payload_schema = z.strictObject({
 
 // ------------------------------------------------------------------ responses
 
-function backData(ctx: Koa.Context, body: unknown, status: number = 200): void {
-  ctx.status = status
-  ctx.set('Content-Type', 'application/json; charset=utf-8')
-  ctx.body = JSON.stringify(body)
-}
-
-function backFail(ctx: Koa.Context, status: number, message: string): void {
-  backData(ctx, { message }, status)
+function json_response(body: unknown, status: number = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  })
 }
 
 function error_message(error: unknown): string {
@@ -472,71 +467,55 @@ export function isV3ApiLikePath(pathname: string): boolean {
   return pathname === '/action' || isBlobApiLikePath(pathname)
 }
 
-export function createApi(repo: V3Repository) {
-  const app = new Koa()
+export type ApiApp = Hono<{ Bindings: ApiBindings }>
 
-  app.use(async (ctx, next) => {
-    try {
-      await next()
-    } catch (error) {
-      if (ctx.headersSent) {
-        throw error
-      }
-      const status = error_status(error)
-      if (status >= 500) {
-        console.error(error)
-      }
-      backFail(ctx, status, error_message(error))
-    }
+export function createApi(repo: V3Repository): ApiApp {
+  const app = new Hono<{ Bindings: ApiBindings }>()
+
+  app.onError((error) => {
+    const status = error_status(error)
+    if (status >= 500) console.error(error)
+    return json_response({ message: error_message(error) }, status)
   })
 
-  app.use(cors())
+  app.use('*', cors())
 
-  const blob_router = createBlobRouter(repo)
-  app.use(blob_router.routes())
-  app.use(blob_router.allowedMethods())
+  app.route('/', createBlobRouter(repo))
 
-  app.use(bodyParser())
-
-  const router = new Router()
-
-  router.post('/action', async (ctx) => {
-    const body = ctx.request.body as unknown
+  app.post('/action', async (c) => {
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return c.json({ message: 'invalid action request body' }, 400)
+    }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      backFail(ctx, 400, 'invalid action request body')
-      return
+      return c.json({ message: 'invalid action request body' }, 400)
     }
     const request = body as Record<string, unknown>
     const action_name = request.action
     if (typeof action_name !== 'string' || action_name.length === 0) {
-      backFail(ctx, 400, 'invalid action request: missing action name')
-      return
+      return c.json({ message: 'invalid action request: missing action name' }, 400)
     }
     if (repo.is_locked() && !LOCK_ALLOWED_ACTIONS.has(action_name)) {
-      backFail(ctx, 423, 'repository is locked')
-      return
+      return c.json({ message: 'repository is locked' }, 423)
     }
 
     const routes = ActionRoute(repo) as unknown as Record<string, (payload: unknown) => unknown>
     if (!Object.prototype.hasOwnProperty.call(routes, action_name)) {
-      backFail(ctx, 400, `unknown ACTION: ${action_name}`)
-      return
+      return c.json({ message: `unknown ACTION: ${action_name}` }, 400)
     }
 
     try {
       const result = await routes[action_name](request.payload)
-      backData(ctx, result)
+      return json_response(result)
     } catch (error) {
       if (error instanceof ZodError) {
-        backFail(ctx, 400, format_zod_error(error))
-        return
+        return c.json({ message: format_zod_error(error) }, 400)
       }
-      backFail(ctx, 400, error_message(error))
+      return c.json({ message: error_message(error) }, 400)
     }
   })
-
-  app.use(router.routes())
-  app.use(router.allowedMethods())
 
   return app
 }

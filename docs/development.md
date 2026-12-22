@@ -18,12 +18,14 @@ src/shared/                 前后端共享的类型与纯逻辑（没有数据�
   book-texture.ts           book_texture 领域解析
 
 src/server/                  v3 运行时与离线数据处理
-  main.ts                   单端口 server、dev Vite / prod 静态路由
+  main.ts                   单端口 Hono + Node adapter、dev Vite / prod 静态路由
   program-start.ts          YAML 配置 + blob 准备 + storage 打开
   config.ts                 myrepository.yaml 解析与 Zod 校验
   blob-store.ts             BlobStore：purpose 写入位置/读取遍历/冲突检查
-  api.ts                    /action、Zod 输入、lock gate、action 表
-  api-blob-routes.ts        /blobs
+  api.ts                    Hono app、/action、Zod 输入、lock gate、action 表
+  api-blob-routes.ts        /blobs 上传、GET/HEAD、Range 206/416
+  blob-range.ts             Range header 解析/范围判定、blob ETag
+  client-static.ts          生产静态文件与 SPA fallback（Hono middleware）
   db.ts / storage.ts        SQLite 打开、PRAGMA、schema 初始化、事务、version.json
   storage-migration.ts      storage v3→v4 blob 布局迁移
   schema.ts                 表、索引、CHECK、trigger
@@ -35,7 +37,7 @@ src/server/                  v3 运行时与离线数据处理
   archive/                  archive v2 读写、校验、import、legacy export
   commands/                 导入导出、blob 布局迁移 CLI
   utils/                    图片/书封纹理领域工具
-  legacy/                   旧 v2 代码（导出器和 oracle 用，不在 v3 运行时路径）
+  legacy/                   旧 v2 代码（导出器和 oracle 用，不在 v3 运行时路径；仍用 Koa）
 
 src/web/                     React SPA（页面、组件、客户端 action 边界）
 test/server/                 后端与 shared 的 Vitest 测试
@@ -57,6 +59,7 @@ npm run build-front
 - 测试框架是 Vitest；配置在 [vitest.config.ts](../vitest.config.ts)，环境是 `node`，包含 `test/server/**/*.test.ts` 和 `test/web/**/*.test.ts`，使用 forks pool。
 - 测试文件是 TypeScript，由 Vitest 转换；`npm run typecheck` 的 `include` 是应用的 `src`（以及少量 `.js` 测试），**不覆盖这些 `.ts` 测试**。不要让测试里的类型问题靠 typecheck 兜底。
 - 测试大多用临时目录、临时 SQLite 和 fixture，在 afterAll/afterEach 清理；不写仓库的 `storage`。涉及真实 storage 的手工迁移要另做备份/副本验证。
+- v3 API 测试通过 `test/server/v3/hono-test-client.ts` 的 `hono_request(app)` 把 Hono 的 fetch 经 Node adapter 接到 supertest；这样上传测试能拿到 `c.env.incoming`，不依赖 Koa callback。旧 legacy Koa 测试保持原样。
 
 测试分层：
 
@@ -64,6 +67,7 @@ npm run build-front
 |---|---|---|
 | schema / 模型 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts` | v1→v2 迁移、Tag Item、name_key、reference_count、触发器、角色约束、删除路径。 |
 | blob 配置/位置 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts` | YAML schema/严格校验、purpose/location 写入、其他 purpose→source 读取、启动冲突、storage v3→v4、缩略图/derived 落点。 |
+| blob 下载/Range | `blob-range.test.ts`、`blob-range-http.test.ts`、`client-static.test.ts` | 单段 Range/416、If-Range、HEAD、流式 206、Hono 静态文件与 SPA fallback。 |
 | repository/API | `server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | action 合约、锁、keyset、SQL filter 与旧语义 parity、listing 排除 Tag。 |
 | archive | `archive-import.test.ts`、`archive-tar.test.ts`、`export-legacy-v2.test.ts` | archive 校验/导入、Tag ID 冲突重编号、多归档合并、blob 去重、回滚。 |
 | shared / 纯逻辑 | `test/web/bulk-transform.test.ts`、`repo-export.test.ts`、`action-response.test.ts` | 步骤算法、archive 生成、时间字符串/Date 边界。 |

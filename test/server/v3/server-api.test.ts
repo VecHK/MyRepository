@@ -2,7 +2,6 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import request from 'supertest'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -11,6 +10,7 @@ import { open_v3_repository, type V3Repository } from '../../../src/server/repo/
 import type { BlobMeta, ItemID, RepoTag } from '../../../src/shared/item'
 import type { FilterGroup } from '../../../src/shared/filter'
 import { test_blob_storage } from './blob-storage-fixture'
+import { hono_request } from './hono-test-client'
 
 let tmpdir: string
 let repo: V3Repository
@@ -32,7 +32,7 @@ afterAll(async () => {
 })
 
 function postAction(action_name: string, payload?: unknown) {
-  return request(app.callback())
+  return hono_request(app)
     .post('/action')
     .send({ action: action_name, payload })
 }
@@ -50,7 +50,7 @@ async function action_error(action_name: string, payload?: unknown, status: numb
 }
 
 async function upload(file: Buffer, filename: string) {
-  const response = await request(app.callback())
+  const response = await hono_request(app)
     .post('/blobs')
     .attach('file', file, filename)
   expect(response.status, response.text).toBe(200)
@@ -117,7 +117,7 @@ describe('v3 server API', () => {
     const storage_entries = await fs.readdir(path.join(tmpdir, 'storage'))
     expect(storage_entries).not.toContain('uploadtemp')
 
-    const served = await request(app.callback())
+    const served = await hono_request(app)
       .get(`/blobs/${png_meta.id}`)
       .buffer(true)
       .parse(binary_parser)
@@ -127,12 +127,12 @@ describe('v3 server API', () => {
     expect(served.headers['cache-control']).toContain('immutable')
     expect(Buffer.compare(served.body as Buffer, png)).toBe(0)
 
-    const missing = await request(app.callback()).get(`/blobs/${'0'.repeat(64)}`)
+    const missing = await hono_request(app).get(`/blobs/${'0'.repeat(64)}`)
     expect(missing.status).toBe(404)
-    const invalid = await request(app.callback()).get('/blobs/not-a-blob-id')
+    const invalid = await hono_request(app).get('/blobs/not-a-blob-id')
     expect(invalid.status).toBe(400)
 
-    const no_file = await request(app.callback()).post('/blobs').field('x', '1')
+    const no_file = await hono_request(app).post('/blobs').field('x', '1')
     expect(no_file.status).toBe(400)
   })
 
@@ -473,7 +473,7 @@ describe('v3 server API', () => {
       height: front.height,
     })
 
-    const served = await request(app.callback()).get(`/blobs/${front.file_id}`).buffer(true).parse(binary_parser)
+    const served = await hono_request(app).get(`/blobs/${front.file_id}`).buffer(true).parse(binary_parser)
     expect(served.status).toBe(200)
     expect(served.headers['content-type']).toBe('image/avif')
     expect((served.body as Buffer).length).toBe(front_blob?.size)
@@ -508,6 +508,22 @@ describe('v3 server API', () => {
         crop: { x: 0, y: 0, width: 1, height: 1 },
       }],
     })
+  })
+
+  test('malformed or non-object JSON action bodies are rejected with a JSON 400', async () => {
+    const malformed = await hono_request(app)
+      .post('/action')
+      .set('Content-Type', 'application/json')
+      .send('{"action":')
+    expect(malformed.status).toBe(400)
+    expect(JSON.parse(malformed.text).message).toBe('invalid action request body')
+
+    const array = await hono_request(app)
+      .post('/action')
+      .set('Content-Type', 'application/json')
+      .send('[]')
+    expect(array.status).toBe(400)
+    expect(JSON.parse(array.text).message).toBe('invalid action request body')
   })
 
   test('invalid payloads are rejected with 400 and unknown actions with 400', async () => {

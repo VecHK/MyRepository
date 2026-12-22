@@ -2,7 +2,6 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import request from 'supertest'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
@@ -17,6 +16,7 @@ import {
 import { load_v3_config, parse_v3_config } from '../../../src/server/config'
 import { open_v3_repository } from '../../../src/server/repo/repository'
 import { create_v3_storage } from '../../../src/server/storage'
+import { hono_request } from './hono-test-client'
 
 let tmpdir: string
 
@@ -217,7 +217,7 @@ describe('HTTP blob purpose handling', () => {
     const app = createApi(repo)
     try {
       const bytes = Buffer.from('purpose-upload', 'utf8')
-      const thumbnail = await request(app.callback())
+      const thumbnail = await hono_request(app)
         .post('/blobs')
         .field('purpose', 'thumbnail')
         .attach('file', bytes, 'note.txt')
@@ -226,7 +226,7 @@ describe('HTTP blob purpose handling', () => {
       await expect(fs.stat(shardPath(custom_root, thumbnail.body.id))).resolves.toBeDefined()
       await expect(fs.stat(path.join(config.blob_storage_path, 'source', thumbnail.body.id.slice(0, 2)))).rejects.toThrow()
 
-      const source = await request(app.callback())
+      const source = await hono_request(app)
         .post('/blobs')
         .attach('file', bytes, 'note.txt')
       expect(source.status, source.text).toBe(200)
@@ -236,16 +236,16 @@ describe('HTTP blob purpose handling', () => {
       // The thumbnail copy is first; when it disappears, GET still resolves
       // the same content through source.
       await fs.rm(shardPath(custom_root, thumbnail.body.id))
-      const fallback = await request(app.callback()).get(`/blobs/${thumbnail.body.id}`)
+      const fallback = await hono_request(app).get(`/blobs/${thumbnail.body.id}`)
       expect(fallback.status).toBe(200)
       expect(fallback.text).toBe('purpose-upload')
 
-      const bad = await request(app.callback())
+      const bad = await hono_request(app)
         .post('/blobs')
         .field('purpose', 'Bad')
         .attach('file', Buffer.from('bad-purpose'), 'bad.txt')
       expect(bad.status).toBe(400)
-      const empty = await request(app.callback())
+      const empty = await hono_request(app)
         .post('/blobs')
         .field('purpose', '')
         .attach('file', Buffer.from('empty-purpose'), 'empty.txt')
@@ -275,7 +275,7 @@ describe('HTTP blob purpose handling', () => {
       await expect(fs.stat(shardPath(thumbnail_root, view.cover!.blob_id))).resolves.toBeDefined()
       await expect(fs.stat(path.join(tmpdir, 'blobs', 'thumbnail'))).rejects.toThrow()
 
-      const action = await request(app.callback()).post('/action').send({
+      const action = await hono_request(app).post('/action').send({
         action: 'generateBookTexture',
         payload: {
           mode: 'no-spine',

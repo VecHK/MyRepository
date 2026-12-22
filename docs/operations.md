@@ -10,7 +10,7 @@
 
 ```bash
 npm install
-npm run dev-server       # Koa + Vite middleware，开发用，带 HMR
+npm run dev-server       # Hono + Vite middleware，开发用，带 HMR
 npm run start            # build-front + 生产 server（同一端口）
 npm run build-front      # 单独生成 build/
 npm run typecheck
@@ -76,6 +76,7 @@ blob_storage_locations:
 - 每个连接打开时设置 `foreign_keys=ON`、`journal_mode=WAL`、`busy_timeout=5000`。
 - blob 按内容 id 分片；同一个 `blobs` 元数据行可以在多个 purpose 位置有副本。数据库不记录每个 blob 的位置：配置 location、`<blob_storage_path>` 下默认 purpose 目录和 `source` 共同构成候选集合。
 - 读取顺序是：所有**其他 purpose**位置（配置的 location + 默认 purpose 目录）→ 最后 `<blob_storage_path>/source/`。`GET /blobs/:id` 不知道也不传递 location。
+- blob 下载（`GET/HEAD /blobs/:id`）支持 HTTP 单段 Range 断点续传：响应带 `Accept-Ranges: bytes` 和内容 hash ETag；有效 Range 返回 206/`Content-Range`，越界返回 416。
 - 当前没有 blob GC、完整 v3 备份/恢复 CLI；不要手工删 `blobs` 目录来“清缓存”，可能会破坏引用。
 
 ## 3. 打开 storage 时发生什么

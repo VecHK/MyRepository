@@ -28,7 +28,7 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
                                  │ requestAction / blob URL
                                  ▼
                   ┌─────────────────────────────────────┐
-                  │ src/server：单端口 Koa 应用           │
+                  │ src/server：单端口 Hono 应用          │
                   │  /action   /blobs   / 静态或 Vite     │
                   └───────┬──────────────────┬────────────┘
                           │                  │
@@ -55,7 +55,7 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
 | 层 | 负责 | 不负责 |
 |---|---|---|
 | 前端页面 | 让用户看见/操作状态、组织查询条件和编辑表单，保存少量 UI 偏好 | 不直接读数据库，不复制业务不变量 |
-| HTTP action | 把 JSON 输入通过 Zod，调用仓库，把返回值或错误变成 HTTP 响应 | 不做持久化细节；不解释 UI 状态 |
+| HTTP action (Hono) | 在 Hono app / Node adapter 上把 JSON 输入通过 Zod，调用仓库，把返回值或错误变成 HTTP 响应 | 不做持久化细节；不解释 UI 状态 |
 | `V3Repository` / `filter-sql` | 事务边界、查询、领域规则、派生 ItemView、Tag 语义 | 不信任客户端“服务器字段”；不渲染页面 |
 | SQLite schema | 行列类型、角色 CHECK、外键、唯一索引、引用计数 trigger | 不能表达所有“好数据”的语义（如树的路径约束），这些仍靠仓库 |
 | blob 仓库 | 内容寻址、MIME/尺寸、缩略图、文件路径 | 不做引用计数、不决定 Item 生命周期 |
@@ -68,7 +68,7 @@ MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图
 
 blob 的 id 由文件内容 SHA-256 决定，所以同一内容重复上传会自然复用。blob 本身不可变，没有修改文件接口；Item 引用 blob，但删除 Item 不立即删除 blob。当前没有 GC，这避免了共享引用下的误删风险，也意味着磁盘回收是后续工作。
 
-**blob 的“内容身份”和“物理位置”分开**：`blobs` 表仍是一行一个内容 id，不记录位置；位置由写入时的 `purpose` 和 YAML 配置推导。`source` 是内置用途，永远写 `<blob_storage_path>/source/`；其他 purpose 有自定义 location 就写该 location，否则写 `<blob_storage_path>/<purpose>/`。读取把全部 purpose 位置看成一个整体：先其他 purpose，最后 source；所以 URL 始终是 `/blobs/:id`，不带 location。
+**blob 的“内容身份”和“物理位置”分开**：`blobs` 表仍是一行一个内容 id，不记录位置；位置由写入时的 `purpose` 和 YAML 配置推导。`source` 是内置用途，永远写 `<blob_storage_path>/source/`；其他 purpose 有自定义 location 就写该 location，否则写 `<blob_storage_path>/<purpose>/`。读取把全部 purpose 位置看成一个整体：先其他 purpose，最后 source；所以 URL 始终是 `/blobs/:id`，不带 location。blob 是不可变内容，下载支持 HTTP 单段 Range：客户端可带 `Range: bytes=...` 拿 206 切片，越界返回 416；`HEAD` 可在下载前探测大小。
 
 不记录每个 blob 的位置意味着能扫描的位置集合就是“配置的自定义 location + `<blob_storage_path>` 下实际存在的默认 purpose 目录 + source”。因此已使用的 location 路径视为不可变（运维约束）：改路径必须迁移文件，否则旧文件会从候选集合中消失。启动时还会硬性检查“配置了自定义 location 的 purpose 不能同时在默认目录存在”，避免同一个 purpose 出现两个写入目的地。
 
