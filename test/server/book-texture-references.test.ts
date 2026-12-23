@@ -60,13 +60,26 @@ test('book texture source and asset files are protected from cleanup', () => {
     item(1, { book_texture: v2 }),
     item(3, {
       book_texture: {
-        version: 2, mode: 'no-spine', sources: v2.sources,
+        version: 2, mode: 'custom-spine', sources: v2.sources,
         assets: { kind: 'single', faces: { front: v2.assets.faces.left }, thumbs: { front: v2.assets.thumbs.left } },
         spine_design: {
           background: '#222222', mark_color: '#abcdef', thickness: 32,
           layers: [{
             kind: 'image', clip_shape: 'circle', x: 0.5, y: 0.4, width: 0.75,
             source: { ...v2.sources[0], file_id: 'avatar-only.png', crop: { x: 0.1, y: 0.2, width: 0.3, height: 0.2 } },
+          }],
+        },
+      },
+    }),
+    item(4, {
+      book_texture: {
+        version: 2, mode: 'no-spine', sources: v2.sources,
+        assets: { kind: 'single', faces: { front: v2.assets.faces.left }, thumbs: { front: v2.assets.thumbs.left } },
+        spine_design: {
+          background: '#222222', thickness: 32,
+          layers: [{
+            kind: 'image', clip_shape: 'square', x: 0.5, y: 0.5, width: 0.5,
+            source: { ...v2.sources[0], file_id: 'legacy-spine-art.png', crop: { x: 0, y: 0, width: 1, height: 1 } },
           }],
         },
       },
@@ -93,5 +106,6 @@ test('book texture source and asset files are protected from cleanup', () => {
     'legacy-front.jpg',
     'legacy-back.jpg',
     'avatar-only.png',
+    'legacy-spine-art.png',
   ]))
 })

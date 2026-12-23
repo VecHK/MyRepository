@@ -70,6 +70,14 @@ export function buildViewedSpineFilters(range: HomeDateRange): FilterGroup[] {
     },
     logic: 'or',
     invert: false,
+  }, {
+    name: 'attribute_object_match',
+    input: {
+      attr_name: 'book_texture',
+      match: { mode: 'custom-spine' },
+    },
+    logic: 'or',
+    invert: false,
   }]
   return [buildViewedBaseGroup(range), {
     invert: false,

@@ -14,7 +14,6 @@ type History = {
 
 export function useSpineDraft(item: Item) {
   const [initial] = useState(() => getBookTexture(item))
-  const [enabled, setEnabled] = useState(() => initial?.mode !== 'no-spine' || !!getSpineDesign(initial))
   const [history, setHistory] = useState<History>(() => {
     const design = getSpineDesign(initial) ?? defaultSpine(item.title)
     return { past: [], current: { design, selected: design.layers.length ? 0 : -1 }, future: [] }
@@ -75,7 +74,7 @@ export function useSpineDraft(item: Item) {
 
   return {
     itemId: item.id,
-    enabled, setEnabled, design, selected, select, change, replace, append, remove, reorder,
+    design, selected, select, change, replace, append, remove, reorder,
     canUndo: history.past.length > 0, canRedo: history.future.length > 0, undo, redo,
     reset: () => change(defaultSpine(item.title), 0),
     endGroup: () => setHistory(prev => prev.group ? { ...prev, group: undefined } : prev),

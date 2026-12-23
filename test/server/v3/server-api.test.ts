@@ -482,7 +482,18 @@ describe('v3 server API', () => {
     expect(thumb.file_id).toMatch(/^[0-9a-f]{64}$/)
     expect(repo.get_blob_meta(thumb.file_id)).not.toBeNull()
 
-    // A generated texture can be persisted through the normal updateItem patch.
+    const custom_result = await action('generateBookTexture', {
+      mode: 'custom-spine',
+      direction: 'rtl',
+      sources: [{
+        file_id: source.id,
+        crop: { x: 0, y: 0, width: 1, height: 1 },
+      }],
+    })
+    expect(custom_result.mode).toBe('custom-spine')
+    expect(custom_result.assets.kind).toBe('single')
+
+    // A generated custom-spine texture can be persisted through the normal updateItem patch.
     const host = await action('addItem', { role: 'entity', kind: 'manga', title: 'Textured' })
     const artwork = await upload(await make_png(160, 240, '#122334'), 'artwork.png')
     const page = await action('addItem', { role: 'image', blob_id: artwork.id, title: 'Original page' })
@@ -495,12 +506,12 @@ describe('v3 server API', () => {
     }
     await action('updateItem', {
       id: host.id,
-      data: { attributes: { book_texture: { ...result, version: 2, spine_design } } },
+      data: { attributes: { book_texture: { ...custom_result, version: 2, spine_design } } },
     })
     await action('deleteItem', page.id)
     const host_after = await action('getItem', { item_id: host.id })
     expect(host_after.attributes.book_texture).toMatchObject({
-      mode: 'no-spine',
+      mode: 'custom-spine',
       sources: [{ file_id: source.id }],
       spine_design,
     })
@@ -510,6 +521,15 @@ describe('v3 server API', () => {
     expect((original.body as Buffer).length).toBe(artwork.size)
     await action('deleteItem', host.id)
 
+    await action_error('generateBookTexture', {
+      mode: 'custom-spine',
+      direction: 'rtl',
+      sources: [
+        { file_id: source.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+        { file_id: artwork.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+        { file_id: source.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+      ],
+    })
     await action_error('generateBookTexture', {
       mode: 'no-spine',
       direction: 'ltr',

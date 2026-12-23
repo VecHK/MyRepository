@@ -60,7 +60,7 @@ test('viewed magazine filters match no-spine texture or missing texture', () => 
   })
 })
 
-test('viewed spine filters match complete or spine-no-back textures', () => {
+test('viewed spine filters match complete, spine-no-back, or custom-spine textures', () => {
   const groups = buildViewedSpineFilters(range)
   expect(groups[1]).toEqual({
     invert: false,
@@ -78,6 +78,14 @@ test('viewed spine filters match complete or spine-no-back textures', () => {
       input: {
         attr_name: 'book_texture',
         match: { mode: 'spine-no-back' },
+      },
+      logic: 'or',
+      invert: false,
+    }, {
+      name: 'attribute_object_match',
+      input: {
+        attr_name: 'book_texture',
+        match: { mode: 'custom-spine' },
       },
       logic: 'or',
       invert: false,

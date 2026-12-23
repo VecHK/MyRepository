@@ -48,7 +48,7 @@ export type GenerateBookTextureSourcePayload = {
 }
 
 export type GenerateBookTexturePayload = {
-  mode: 'complete' | 'spine-no-back' | 'no-spine'
+  mode: 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
   direction: BookDirection
   sources: GenerateBookTextureSourcePayload[]
   crop?: BookCropParams
@@ -176,7 +176,7 @@ const book_crop_params_schema = z.strictObject({
 })
 
 const generate_book_texture_payload_schema = z.strictObject({
-  mode: z.enum(['complete', 'spine-no-back', 'no-spine']),
+  mode: z.enum(['complete', 'spine-no-back', 'custom-spine', 'no-spine']),
   direction: z.enum(['rtl', 'ltr']),
   sources: z.array(z.strictObject({
     file_id: z.string().min(1),

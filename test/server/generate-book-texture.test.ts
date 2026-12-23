@@ -161,4 +161,35 @@ test('no-spine single and spread generate the expected face sets', async () => {
   expect(spread.mode).toBe('no-spine')
   if (spread.mode !== 'no-spine') return
   expect(spread.assets.kind).toBe('spread')
+
+  const custom_single = await generateBookTexture(store, {
+    mode: 'custom-spine',
+    direction: 'rtl',
+    sources: [{ file_id: front, crop: full_crop }],
+  })
+  expect(custom_single.mode).toBe('custom-spine')
+  if (custom_single.mode !== 'custom-spine') return
+  expect(custom_single.assets.kind).toBe('single')
+
+  const custom_spread = await generateBookTexture(store, {
+    mode: 'custom-spine',
+    direction: 'ltr',
+    sources: [
+      { file_id: front, crop: full_crop },
+      { file_id: back, crop: full_crop },
+    ],
+  })
+  expect(custom_spread.mode).toBe('custom-spine')
+  if (custom_spread.mode !== 'custom-spine') return
+  expect(custom_spread.assets.kind).toBe('spread')
+
+  await expect(generateBookTexture(store, {
+    mode: 'custom-spine',
+    direction: 'rtl',
+    sources: [
+      { file_id: front, crop: full_crop },
+      { file_id: back, crop: full_crop },
+      { file_id: front, crop: full_crop },
+    ],
+  })).rejects.toThrow('1 张或 2 张图片')
 }, 30000)

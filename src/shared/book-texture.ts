@@ -99,31 +99,41 @@ export type SpineDesign = {
   layers: SpineLayer[]
 }
 
+export type CoverOnlyAssetsV2 = {
+  kind: 'single'
+  faces: { front: TextureFileRef }
+  thumbs: { front: TextureFileRef }
+} | {
+  kind: 'spread'
+  faces: {
+    left: TextureFileRef
+    right: TextureFileRef
+  }
+  thumbs: {
+    left: TextureFileRef
+    right: TextureFileRef
+  }
+}
+
+export type CustomSpineTextureV2 = {
+  version: typeof BOOK_TEXTURE_CONFIG_VERSION
+  mode: 'custom-spine'
+  spine_design: SpineDesign
+  sources: [TextureSource] | [TextureSource, TextureSource]
+  assets: CoverOnlyAssetsV2
+}
+
 export type NoSpineTextureV2 = {
   version: typeof BOOK_TEXTURE_CONFIG_VERSION
   mode: 'no-spine'
-  spine_design?: SpineDesign
   sources: [TextureSource] | [TextureSource, TextureSource]
-  assets: {
-    kind: 'single'
-    faces: { front: TextureFileRef }
-    thumbs: { front: TextureFileRef }
-  } | {
-    kind: 'spread'
-    faces: {
-      left: TextureFileRef
-      right: TextureFileRef
-    }
-    thumbs: {
-      left: TextureFileRef
-      right: TextureFileRef
-    }
-  }
+  assets: CoverOnlyAssetsV2
 }
 
 export type BookTextureConfigV2 =
   | CompleteBookTextureV2
   | SpineNoBackTextureV2
+  | CustomSpineTextureV2
   | NoSpineTextureV2
 
 export type CompleteBookTexture = {
@@ -315,64 +325,78 @@ function parseV2(value: Record<string, unknown>): BookTextureConfigV2 | null {
     }
   }
 
-  if (value.mode === 'no-spine') {
+  if (value.mode === 'custom-spine' || value.mode === 'no-spine') {
     if (!isRecord(value.assets)) {
       return null
     }
-    const design = value.spine_design
-    if (design !== undefined && !isSpineDesign(design)) return null
-    const assets = value.assets
-    if (assets.kind === 'single') {
+    const raw_design = value.spine_design
+    if (value.mode === 'custom-spine' && !isSpineDesign(raw_design)) {
+      return null
+    }
+    if (value.mode === 'no-spine' && raw_design !== undefined && !isSpineDesign(raw_design)) {
+      return null
+    }
+    const design = raw_design as SpineDesign | undefined
+    const raw_assets = value.assets
+    let assets: CoverOnlyAssetsV2 | null = null
+    if (raw_assets.kind === 'single') {
       if (
         sources.length !== 1 ||
-        !isRecord(assets.faces) ||
-        !isRecord(assets.thumbs) ||
-        !isTextureFileRef(assets.faces.front) ||
-        !isTextureFileRef(assets.thumbs.front)
+        !isRecord(raw_assets.faces) ||
+        !isRecord(raw_assets.thumbs) ||
+        !isTextureFileRef(raw_assets.faces.front) ||
+        !isTextureFileRef(raw_assets.thumbs.front)
       ) {
         return null
       }
-      return {
-        version: BOOK_TEXTURE_CONFIG_VERSION,
-        mode: 'no-spine',
-        ...(design && { spine_design: design }),
-        sources: [sources[0]],
-        assets: {
-          kind: 'single',
-          faces: { front: assets.faces.front },
-          thumbs: { front: assets.thumbs.front },
+      assets = {
+        kind: 'single',
+        faces: { front: raw_assets.faces.front },
+        thumbs: { front: raw_assets.thumbs.front },
+      }
+    } else if (raw_assets.kind === 'spread') {
+      if (
+        sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT ||
+        !isRecord(raw_assets.faces) ||
+        !isRecord(raw_assets.thumbs) ||
+        !isTextureFileRef(raw_assets.faces.left) ||
+        !isTextureFileRef(raw_assets.faces.right) ||
+        !isTextureFileRef(raw_assets.thumbs.left) ||
+        !isTextureFileRef(raw_assets.thumbs.right)
+      ) {
+        return null
+      }
+      assets = {
+        kind: 'spread',
+        faces: {
+          left: raw_assets.faces.left,
+          right: raw_assets.faces.right,
+        },
+        thumbs: {
+          left: raw_assets.thumbs.left,
+          right: raw_assets.thumbs.right,
         },
       }
     }
-    if (assets.kind === 'spread') {
-      if (
-        sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT ||
-        !isRecord(assets.faces) ||
-        !isRecord(assets.thumbs) ||
-        !isTextureFileRef(assets.faces.left) ||
-        !isTextureFileRef(assets.faces.right) ||
-        !isTextureFileRef(assets.thumbs.left) ||
-        !isTextureFileRef(assets.thumbs.right)
-      ) {
-        return null
-      }
+    if (assets === null) {
+      return null
+    }
+    const normalized_sources: [TextureSource] | [TextureSource, TextureSource] =
+      assets.kind === 'single' ? [sources[0]] : [sources[0], sources[1]]
+    if (design !== undefined) {
       return {
         version: BOOK_TEXTURE_CONFIG_VERSION,
-        mode: 'no-spine',
-        ...(design && { spine_design: design }),
-        sources: [sources[0], sources[1]],
-        assets: {
-          kind: 'spread',
-          faces: {
-            left: assets.faces.left,
-            right: assets.faces.right,
-          },
-          thumbs: {
-            left: assets.thumbs.left,
-            right: assets.thumbs.right,
-          },
-        },
+        mode: 'custom-spine',
+        spine_design: design,
+        sources: normalized_sources,
+        assets,
       }
+    }
+    return {
+      version: BOOK_TEXTURE_CONFIG_VERSION,
+      mode: 'no-spine',
+      sources: normalized_sources,
+      assets,
     }
   }
   return null
@@ -608,7 +632,7 @@ export function collectBookTextureFileIds(config: BookTextureConfig): FileID[] {
   }
 
   const ids: FileID[] = config.sources.map(source => source.file_id)
-  if (config.mode === 'no-spine' && config.spine_design) {
+  if (config.mode === 'custom-spine') {
     for (const layer of config.spine_design.layers) {
       if (layer.kind === 'image') ids.push(layer.source.file_id)
     }

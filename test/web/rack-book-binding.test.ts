@@ -120,11 +120,50 @@ test('getBookPageCount reads the children array', () => {
   }))).toBe(0)
 })
 
-test('explicit book texture mode determines binding', () => {
+function makeV2NoSpineOrCustom(mode: 'no-spine' | 'custom-spine') {
+  return {
+    version: 2,
+    mode,
+    sources: [{
+      file_id: 'front-src.jpg',
+      width: 600,
+      height: 900,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+    }],
+    assets: {
+      kind: 'single',
+      faces: {
+        front: { file_id: 'front.avif', width: 960, height: 1440 },
+      },
+      thumbs: {
+        front: { file_id: 'thumb.avif', width: 480, height: 720 },
+      },
+    },
+    ...(mode === 'custom-spine'
+      ? {
+          spine_design: {
+            thickness: 40,
+            background: '#ffffff',
+            layers: [],
+          },
+        }
+      : {}),
+  }
+}
+
+test('any valid book texture uses spine binding regardless of mode or page count', () => {
   expect(getBookBinding(makeItem({
-    pages: 100,
+    pages: 1,
     attributes: { book_texture: makeTexture('no-spine') },
-  }))).toBe('no-spine')
+  }))).toBe('spine')
+  expect(getBookBinding(makeItem({
+    pages: 1,
+    attributes: { book_texture: makeV2NoSpineOrCustom('no-spine') },
+  }))).toBe('spine')
+  expect(getBookBinding(makeItem({
+    pages: 1,
+    attributes: { book_texture: makeV2NoSpineOrCustom('custom-spine') },
+  }))).toBe('spine')
   expect(getBookBinding(makeItem({
     pages: 1,
     attributes: { book_texture: makeTexture('complete') },
@@ -135,13 +174,17 @@ test('explicit book texture mode determines binding', () => {
   }))).toBe('spine')
 })
 
-test('missing texture uses the page-count binding threshold', () => {
+test('missing or invalid texture uses the page-count binding threshold', () => {
   expect(getBookBinding(makeItem({
     pages: SPINE_BINDING_MIN_PAGES,
   }))).toBe('no-spine')
   expect(getBookBinding(makeItem({
     pages: SPINE_BINDING_MIN_PAGES + 1,
   }))).toBe('spine')
+  expect(getBookBinding(makeItem({
+    pages: 12,
+    attributes: { book_texture: 'not-valid-json' },
+  }))).toBe('no-spine')
 })
 
 test('binding thickness grows with page count and is clamped', () => {

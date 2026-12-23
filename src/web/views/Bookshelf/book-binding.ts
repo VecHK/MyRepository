@@ -70,9 +70,8 @@ export function isBookBindingEligible(item: Item): boolean {
 }
 
 export function getBookBinding(item: Item): BookBinding {
-  const config = getBookTexture(item)
-  if (config !== null) {
-    return config.mode === 'no-spine' ? 'no-spine' : 'spine'
+  if (getBookTexture(item) !== null) {
+    return 'spine'
   }
   return getBookPageCount(item) > SPINE_BINDING_MIN_PAGES
     ? 'spine'

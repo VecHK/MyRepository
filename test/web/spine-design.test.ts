@@ -18,21 +18,35 @@ const design = defaultSpine('银河书店')
 design.thickness = 30
 design.layers.push(imageLayer(source, 0))
 
-test.each(['single', 'spread'])('keeps editable %s spines, separating image sources from covers', kind => {
+test.each(['single', 'spread'])('keeps editable %s spines in custom-spine and normalizes legacy no-spine spine_design', kind => {
   const faces = kind === 'single' ? { front: cover } : { left: cover, right: cover }
-  const config = {
+  const no_spine_config = {
     version: 2, mode: 'no-spine', sources: kind === 'single' ? [cover] : [cover, cover],
     assets: { kind, faces, thumbs: faces },
   }
-  const legacy = parseBookTexture(config)
-  expect(legacy).toEqual(config)
-  expect(bookThickness(legacy, 0.07)).toBe(52)
-  const saved = parseBookTexture(JSON.stringify({ ...config, spine_design: design }))
+  const plain_no_spine = parseBookTexture(no_spine_config)
+  expect(plain_no_spine).toEqual(no_spine_config)
+  expect(getSpineDesign(plain_no_spine)).toBeUndefined()
+  expect(bookThickness(plain_no_spine, 0.07)).toBe(52)
+
+  const custom_config = {
+    ...no_spine_config,
+    mode: 'custom-spine',
+    spine_design: design,
+  }
+  const saved = parseBookTexture(JSON.stringify(custom_config))
+  expect(saved).toEqual(custom_config)
   expect(getSpineDesign(saved)).toEqual(design)
   expect(bookThickness(saved, 0.07)).toBe(30)
   expect(collectBookTextureFileIds(saved!)).toContain(source.file_id)
-  expect(parseBookTexture({ ...config, spine_design: { ...design, thickness: 0 } })).toBeNull()
-  expect(parseBookTexture({ ...config, spine_design: { ...design, layers: [{ kind: 'image' }] } })).toBeNull()
+
+  const legacy_with_spine = parseBookTexture(JSON.stringify({ ...no_spine_config, spine_design: design }))
+  expect(legacy_with_spine).toEqual(custom_config)
+  expect(getSpineDesign(legacy_with_spine)).toEqual(design)
+
+  expect(parseBookTexture({ ...no_spine_config, mode: 'custom-spine' })).toBeNull()
+  expect(parseBookTexture({ ...custom_config, spine_design: { ...design, thickness: 0 } })).toBeNull()
+  expect(parseBookTexture({ ...custom_config, spine_design: { ...design, layers: [{ kind: 'image' }] } })).toBeNull()
 })
 
 test('text stays below the logo and fits long titles at minimum thickness', () => {

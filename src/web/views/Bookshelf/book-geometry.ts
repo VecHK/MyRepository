@@ -11,7 +11,7 @@ export const BOOK_MAX_DEPTH = 500
 export const BOOK_SPINE_FONT_SIZE_AT_REFERENCE = 12
 
 export function getSpineDesign(config: BookTextureConfig | null) {
-  return config?.version === 2 && config.mode === 'no-spine' ? config.spine_design : undefined
+  return config?.version === 2 && config.mode === 'custom-spine' ? config.spine_design : undefined
 }
 
 export function bookThickness(config: BookTextureConfig | null, ratio: number) {
