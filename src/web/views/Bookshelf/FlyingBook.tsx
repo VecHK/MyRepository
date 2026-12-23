@@ -25,7 +25,13 @@ import {
   isBookTextureV2,
   type BookTextureConfig,
 } from './book-texture'
-import { getFlyingBookGeometry, getFlyingBookPose } from './flying-geometry'
+import {
+  captureFlyingBookCloseOrigin,
+  getFlyingBookClosingPose,
+  getFlyingBookGeometry,
+  getFlyingBookPose,
+  type FlyingBookCloseOrigin,
+} from './flying-geometry'
 import {
   bookThickness,
   BOOK_REFERENCE_HEIGHT,
@@ -38,10 +44,6 @@ import './FlyingBook.scss'
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-function normalizeSignedDegrees(angle: number): number {
-  return ((angle + 180) % 360 + 360) % 360 - 180
 }
 
 function configFaceRatio(
@@ -200,6 +202,8 @@ export default function FlyingBook({
     dragPitch: 0,
     velYaw: 0,
     velPitch: 0,
+    closeOrigin: null as FlyingBookCloseOrigin | null,
+    closeElapsedMs: 0,
   })
   const [closing, setClosing] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -255,7 +259,12 @@ export default function FlyingBook({
   function close() {
     if (closing) return
     const state = motion.current
-    state.dragYaw = normalizeSignedDegrees(state.dragYaw)
+    const currentPose = getFlyingBookPose(geometry, state.progress, state.idleMs, {
+      yawOffset: state.dragYaw + state.hoverYaw,
+      pitchOffset: state.dragPitch + state.hoverPitch,
+    })
+    state.closeOrigin = captureFlyingBookCloseOrigin(currentPose)
+    state.closeElapsedMs = 0
     state.velYaw = 0
     state.velPitch = 0
     state.targetHoverYaw = 0
@@ -271,41 +280,54 @@ export default function FlyingBook({
     const style = overlay.style
     const state = motion.current
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (closing && reduced) {
+      onClose()
+      return
+    }
+
     let frame = 0
     let lastTime = performance.now()
 
     function animate(now: number) {
       const elapsed = Math.min(64, Math.max(0, now - lastTime))
       lastTime = now
-      if (reduced) {
-        state.progress = closing ? 0 : 1
-      } else if (closing) {
-        state.progress = Math.max(0, state.progress - elapsed / FLYING_BOOK_CLOSE_DURATION_MS)
-      } else if (state.progress < 1) {
-        state.progress = Math.min(1, state.progress + elapsed / FLYING_BOOK_OPEN_DURATION_MS)
-      } else if (dragRef.current === null) {
-        state.idleMs += elapsed
+
+      let pose
+      if (closing) {
+        state.closeElapsedMs += elapsed
+        const origin = state.closeOrigin ?? captureFlyingBookCloseOrigin(
+          getFlyingBookPose(geometry, state.progress, state.idleMs),
+        )
+        state.closeOrigin = origin
+        pose = getFlyingBookClosingPose(geometry, state.closeElapsedMs, origin)
+      } else {
+        if (reduced) {
+          state.progress = 1
+        } else if (state.progress < 1) {
+          state.progress = Math.min(1, state.progress + elapsed / FLYING_BOOK_OPEN_DURATION_MS)
+        } else if (dragRef.current === null) {
+          state.idleMs += elapsed
+        }
+
+        const hoverBlend = 1 - Math.exp(-elapsed / HOVER_DAMPING_MS)
+        state.hoverYaw += (state.targetHoverYaw - state.hoverYaw) * hoverBlend
+        state.hoverPitch += (state.targetHoverPitch - state.hoverPitch) * hoverBlend
+
+        if (dragRef.current === null) {
+          const decay = Math.exp(-elapsed / INERTIA_DECAY_MS)
+          state.dragYaw += state.velYaw * elapsed
+          state.dragPitch = clamp(state.dragPitch + state.velPitch * elapsed, -MAX_DRAG_PITCH_DEG, MAX_DRAG_PITCH_DEG)
+          state.velYaw *= decay
+          state.velPitch *= decay
+          if (Math.abs(state.velYaw) < 0.001) state.velYaw = 0
+          if (Math.abs(state.velPitch) < 0.001) state.velPitch = 0
+        }
+
+        pose = getFlyingBookPose(geometry, state.progress, state.idleMs, {
+          yawOffset: state.dragYaw + state.hoverYaw,
+          pitchOffset: state.dragPitch + state.hoverPitch,
+        })
       }
-
-      const hoverBlend = 1 - Math.exp(-elapsed / HOVER_DAMPING_MS)
-      state.hoverYaw += (state.targetHoverYaw - state.hoverYaw) * hoverBlend
-      state.hoverPitch += (state.targetHoverPitch - state.hoverPitch) * hoverBlend
-
-      if (dragRef.current === null && !closing) {
-        const decay = Math.exp(-elapsed / INERTIA_DECAY_MS)
-        state.dragYaw += state.velYaw * elapsed
-        state.dragPitch = clamp(state.dragPitch + state.velPitch * elapsed, -MAX_DRAG_PITCH_DEG, MAX_DRAG_PITCH_DEG)
-        state.velYaw *= decay
-        state.velPitch *= decay
-        if (Math.abs(state.velYaw) < 0.001) state.velYaw = 0
-        if (Math.abs(state.velPitch) < 0.001) state.velPitch = 0
-      }
-
-      const pose = getFlyingBookPose(geometry, state.progress, state.idleMs, {
-        yawOffset: state.dragYaw + state.hoverYaw,
-        pitchOffset: state.dragPitch + state.hoverPitch,
-        closing,
-      })
 
       style.setProperty('--fly-transform', [
         `translate3d(${pose.x}px, ${pose.y}px, 0)`,
@@ -316,15 +338,16 @@ export default function FlyingBook({
       style.setProperty('--fly-mask', String(pose.maskOpacity))
       style.setProperty('--fly-actions-opacity', String(pose.actionsOpacity))
       style.setProperty('--fly-actions-y', `${(1 - pose.actionsOpacity) * 10}px`)
+      style.setProperty('--fly-protrude', String(pose.protrude))
       style.setProperty('--fly-spine-shade', String(pose.spineShade))
       style.setProperty('--fly-front-shade', String(pose.frontShade))
       style.setProperty('--fly-back-shade', String(pose.backShade))
       style.setProperty('--fly-sheen-x', `${pose.sheenX}%`)
       style.setProperty('--fly-sheen-y', `${pose.sheenY}%`)
 
-      if (closing && state.progress === 0) {
+      if (closing && pose.done) {
         onClose()
-      } else if (!reduced || dragRef.current !== null) {
+      } else if (closing || !reduced || dragRef.current !== null) {
         frame = requestAnimationFrame(animate)
       }
     }
@@ -502,7 +525,6 @@ function previewThickness(
 // The unrotated solid faces spine-first, so a quarter turn presents the cover.
 const COVERFLOW_BOOK_ANGLE = 90
 const FLYING_BOOK_OPEN_DURATION_MS = 640
-const FLYING_BOOK_CLOSE_DURATION_MS = 460
 const HOVER_DAMPING_MS = 110
 const INERTIA_DECAY_MS = 180
 const HOVER_MAX_YAW_DEG = 6.5

@@ -1,5 +1,11 @@
 import {
+  captureFlyingBookCloseOrigin,
   DEFAULT_TARGET_ANGLE_DEG,
+  FLYING_BOOK_CLOSE_TOTAL_MS,
+  FLYING_BOOK_PUSH_IN_DURATION_MS,
+  FLYING_BOOK_RETURN_DURATION_MS,
+  FLYING_BOOK_SHELF_PAUSE_MS,
+  getFlyingBookClosingPose,
   getFlyingBookGeometry,
   getFlyingBookPose,
 } from '../../src/web/views/Bookshelf/flying-geometry'
@@ -30,7 +36,7 @@ test('flying book starts at the source spine size', () => {
   expect(geometry.angle).toBe(DEFAULT_TARGET_ANGLE_DEG)
 })
 
-test('RTL and LTR tip out, bank into opposite turns, cushion, and return cleanly', () => {
+test('RTL and LTR tip out, bank into opposite turns, and hover calmly when open', () => {
   const common = {
     from,
     viewportWidth: 1400,
@@ -71,20 +77,88 @@ test('RTL and LTR tip out, bank into opposite turns, cushion, and return cleanly
     const idlePose = getFlyingBookPose(geometry, 1, 8000)
     expect(Math.abs(idlePose.yaw - geometry.angle)).toBeLessThan(3)
 
-    // User drag/hover offsets apply when open and unwind completely when returned to shelf.
+    // User drag/hover offsets apply when open.
     const dragged = getFlyingBookPose(geometry, 1, 0, { yawOffset: 40, pitchOffset: 6 })
     expect(dragged.yaw).toBeCloseTo(geometry.angle + 40)
-    const closingCushion = getFlyingBookPose(geometry, 0.84, 0, { closing: true })
-    expect(Math.abs(closingCushion.yaw)).toBeLessThanOrEqual(Math.abs(geometry.angle))
-
-    const returnPose = getFlyingBookPose(geometry, 0, 16900, { yawOffset: 120, pitchOffset: -15, closing: true })
-    expect(returnPose.yaw).toBeCloseTo(0)
-    expect(returnPose.pitch).toBeCloseTo(0)
-    expect(returnPose.roll).toBeCloseTo(0)
-    expect(returnPose.y).toBeCloseTo(geometry.startY)
-    expect(returnPose.maskOpacity).toBe(0)
-    expect(returnPose.actionsOpacity).toBe(0)
   }
+})
+
+test('closing returns to the shelf slot, pauses for 500ms, and then pushes the book in', () => {
+  expect(FLYING_BOOK_SHELF_PAUSE_MS).toBe(500)
+  const geometry = getFlyingBookGeometry({
+    from,
+    viewportWidth: 1400,
+    viewportHeight: 900,
+    faceRatio: 0.68,
+    direction: 'rtl',
+  })
+  const openPose = getFlyingBookPose(geometry, 1, 2400, {
+    yawOffset: 380,
+    pitchOffset: -8,
+  })
+  const origin = captureFlyingBookCloseOrigin(openPose)
+  expect(Math.abs(origin.yaw)).toBeLessThanOrEqual(180)
+
+  // t = 0 starts continuously from the captured pose.
+  const start = getFlyingBookClosingPose(geometry, 0, origin)
+  expect(start.x).toBeCloseTo(origin.x)
+  expect(start.y).toBeCloseTo(origin.y)
+  expect(start.z).toBeCloseTo(origin.z)
+  expect(start.yaw).toBeCloseTo(origin.yaw)
+  expect(start.done).toBe(false)
+
+  // Stage 1 end: aligned at shelf X, upright spine, mask gone, still pulled out in Z.
+  const atShelf = getFlyingBookClosingPose(geometry, FLYING_BOOK_RETURN_DURATION_MS, origin)
+  const flushZ = -geometry.targetDepth * geometry.scale / 2
+  expect(atShelf.x).toBeCloseTo(geometry.startX)
+  expect(atShelf.yaw).toBeCloseTo(0)
+  expect(atShelf.pitch).toBeCloseTo(0)
+  expect(atShelf.roll).toBeCloseTo(0)
+  expect(atShelf.scale).toBeCloseTo(geometry.scale)
+  expect(atShelf.maskOpacity).toBe(0)
+  expect(atShelf.actionsOpacity).toBe(0)
+  expect(atShelf.protrude).toBe(1)
+  expect(atShelf.z).toBeGreaterThan(flushZ)
+  expect(atShelf.done).toBe(false)
+
+  // Pause stage: holds completely steady for the full 500ms rhythm beat.
+  for (const waitOffset of [1, 250, FLYING_BOOK_SHELF_PAUSE_MS - 1]) {
+    const paused = getFlyingBookClosingPose(
+      geometry,
+      FLYING_BOOK_RETURN_DURATION_MS + waitOffset,
+      origin,
+    )
+    expect(paused.x).toBeCloseTo(atShelf.x)
+    expect(paused.y).toBeCloseTo(atShelf.y)
+    expect(paused.z).toBeCloseTo(atShelf.z)
+    expect(paused.yaw).toBe(0)
+    expect(paused.protrude).toBe(1)
+    expect(paused.done).toBe(false)
+  }
+
+  // Stage 2: pushes straight back into the slot until flush with neighbouring spines.
+  const midPush = getFlyingBookClosingPose(
+    geometry,
+    FLYING_BOOK_RETURN_DURATION_MS + FLYING_BOOK_SHELF_PAUSE_MS + FLYING_BOOK_PUSH_IN_DURATION_MS / 2,
+    origin,
+  )
+  expect(midPush.x).toBeCloseTo(geometry.startX)
+  expect(midPush.z).toBeLessThan(atShelf.z)
+  expect(midPush.z).toBeGreaterThan(flushZ)
+  expect(midPush.protrude).toBeGreaterThan(0)
+  expect(midPush.protrude).toBeLessThan(1)
+  expect(midPush.done).toBe(false)
+
+  const pushedIn = getFlyingBookClosingPose(geometry, FLYING_BOOK_CLOSE_TOTAL_MS, origin)
+  expect(pushedIn.x).toBeCloseTo(geometry.startX)
+  expect(pushedIn.y).toBeCloseTo(geometry.startY)
+  expect(pushedIn.z).toBeCloseTo(flushZ)
+  expect(pushedIn.scale).toBeCloseTo(geometry.scale)
+  expect(pushedIn.yaw).toBe(0)
+  expect(pushedIn.pitch).toBe(0)
+  expect(pushedIn.roll).toBe(0)
+  expect(pushedIn.protrude).toBeCloseTo(0)
+  expect(pushedIn.done).toBe(true)
 })
 
 test('the book fits in a narrow viewport with room for perspective', () => {

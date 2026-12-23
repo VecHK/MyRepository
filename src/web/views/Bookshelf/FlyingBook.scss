@@ -79,7 +79,12 @@
   height: var(--fly-height);
   --face-transform: translateZ(calc(var(--fly-depth) / 2));
   background: #ddd0c0;
-  box-shadow: 0 -1px 3px rgba(0, 0, 0, 0.16);
+  box-shadow:
+    0 -1px 3px rgba(0, 0, 0, 0.16),
+    0 calc(10px * var(--fly-protrude, 0)) calc(22px * var(--fly-protrude, 0))
+      rgba(0, 0, 0, calc(0.3 * var(--fly-protrude, 0))),
+    0 calc(2px * var(--fly-protrude, 0)) calc(6px * var(--fly-protrude, 0))
+      rgba(0, 0, 0, calc(0.22 * var(--fly-protrude, 0)));
 }
 
 .flying-front-face,
