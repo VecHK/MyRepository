@@ -58,6 +58,19 @@ test('attributes validator accepts nested JSON objects', () => {
 test('book texture source and asset files are protected from cleanup', () => {
   const pool = createItemPool([
     item(1, { book_texture: v2 }),
+    item(3, {
+      book_texture: {
+        version: 2, mode: 'no-spine', sources: v2.sources,
+        assets: { kind: 'single', faces: { front: v2.assets.faces.left }, thumbs: { front: v2.assets.thumbs.left } },
+        spine_design: {
+          background: '#222222', mark_color: '#abcdef', thickness: 32,
+          layers: [{
+            kind: 'image', clip_shape: 'circle', x: 0.5, y: 0.4, width: 0.75,
+            source: { ...v2.sources[0], file_id: 'avatar-only.png', crop: { x: 0.1, y: 0.2, width: 0.3, height: 0.2 } },
+          }],
+        },
+      },
+    }),
     item(2, {
       book_texture: {
         version: 1,
@@ -79,5 +92,6 @@ test('book texture source and asset files are protected from cleanup', () => {
     'right-thumb.avif',
     'legacy-front.jpg',
     'legacy-back.jpg',
+    'avatar-only.png',
   ]))
 })

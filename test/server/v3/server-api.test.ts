@@ -484,15 +484,30 @@ describe('v3 server API', () => {
 
     // A generated texture can be persisted through the normal updateItem patch.
     const host = await action('addItem', { role: 'entity', kind: 'manga', title: 'Textured' })
+    const artwork = await upload(await make_png(160, 240, '#122334'), 'artwork.png')
+    const page = await action('addItem', { role: 'image', blob_id: artwork.id, title: 'Original page' })
+    const spine_design = {
+      background: '#000000', thickness: 48, mark_color: '#ffffff',
+      layers: [{
+        kind: 'image', clip_shape: 'circle', x: 0.5, y: 0.72, width: 0.75,
+        source: { file_id: artwork.id, width: 160, height: 240, crop: { x: 0.1, y: 0.2, width: 0.6, height: 0.4 } },
+      }],
+    }
     await action('updateItem', {
       id: host.id,
-      data: { attributes: { book_texture: { ...result, version: 2 } } },
+      data: { attributes: { book_texture: { ...result, version: 2, spine_design } } },
     })
+    await action('deleteItem', page.id)
     const host_after = await action('getItem', { item_id: host.id })
     expect(host_after.attributes.book_texture).toMatchObject({
       mode: 'no-spine',
       sources: [{ file_id: source.id }],
+      spine_design,
     })
+    const imageId = host_after.attributes.book_texture.spine_design.layers[0].source.file_id
+    const original = await hono_request(app).get(`/blobs/${imageId}`).buffer(true).parse(binary_parser)
+    expect(original.status).toBe(200)
+    expect((original.body as Buffer).length).toBe(artwork.size)
     await action('deleteItem', host.id)
 
     await action_error('generateBookTexture', {

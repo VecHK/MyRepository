@@ -558,6 +558,37 @@ describe('legacy tree planning and structure building', () => {
 })
 
 describe('export_legacy_v2_archives', () => {
+  it('exports and remaps an image referenced only by an editable spine', async () => {
+    const fixture = await write_full_fixture()
+    const illustration = await make_png(28, 32)
+    const source = { file_id: '2005.png', width: 28, height: 32, crop: { x: 0.1, y: 0.25, width: 0.5, height: 14 / 32 } }
+    fixture.book_texture.spine_design = {
+      thickness: 36, background: '#eeeeee', mark_color: '#bb403e',
+      layers: [{ kind: 'image', source, x: 0.5, y: 0.6, width: 0.8, clip_shape: 'circle' }],
+    }
+    await write_legacy_storage_files(fixture.storage_path, fixture.items, fixture.tags, { '2005.png': illustration })
+    const out_dir = path.join(tmp_dir, 'spine-archive')
+    await export_legacy_v2_archives({
+      storage_path: fixture.storage_path, filepool_path: fixture.filepool_path,
+      root_id: 100, out_dir, exported_at: EXPORTED,
+    })
+    const archive_path = path.join(out_dir, 'Root Book.repo.tar')
+    expect((await read_archive(archive_path)).files.get('2005.png')).toEqual(illustration)
+    const storage_path = path.join(tmp_dir, 'spine-restored')
+    await import_repo_archive({ archive_path, storage_path })
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      const row = db.prepare('SELECT attributes FROM items WHERE id = 100').get() as { attributes: string }
+      const design = JSON.parse(row.attributes).book_texture.spine_design
+      expect(design.layers[0].source).toEqual({ ...source, file_id: sha256_hex(illustration) })
+      expect(design.layers[0].clip_shape).toBe('circle')
+      expect(design.mark_color).toBe('#bb403e')
+      expect(design.thickness).toBe(36)
+    } finally {
+      db.close()
+    }
+  })
+
   it('exports one archive per top-level root and round-trips through the v3 importer', async () => {
     const fixture = await write_full_fixture()
     const out_dir = path.join(tmp_dir, 'export-out')

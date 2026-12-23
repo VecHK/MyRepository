@@ -5,11 +5,9 @@ import { useBookCover } from '../Library/shared/useBookCover'
 import type { CoverClickEvent } from '../Library/types'
 import {
   BOOK_MAX_DEPTH,
-  BOOK_MAX_THICKNESS,
+  bookThickness,
   BOOK_MIN_DEPTH,
-  BOOK_NO_SPINE_MIN_THICKNESS,
   BOOK_REFERENCE_HEIGHT,
-  BOOK_SPINE_MIN_THICKNESS,
   DEFAULT_BOOK_FACE_RATIO,
   DEFAULT_BOOK_SPINE_RATIO,
 } from './book-geometry'
@@ -46,8 +44,7 @@ export default function Book3D({
   const { cover_ref, get_click_event } = useBookCover(item, false)
   const face_ratio = faces?.face_ratio ?? DEFAULT_BOOK_FACE_RATIO
   const spine_ratio = faces?.spine_ratio ?? DEFAULT_BOOK_SPINE_RATIO
-  const min_thickness = config?.mode === 'no-spine' ? BOOK_NO_SPINE_MIN_THICKNESS : BOOK_SPINE_MIN_THICKNESS
-  const thickness = clamp(Math.round(spine_ratio * BOOK_REFERENCE_HEIGHT), min_thickness, BOOK_MAX_THICKNESS)
+  const thickness = bookThickness(config, spine_ratio)
   const depth = clamp(Math.round(face_ratio * BOOK_REFERENCE_HEIGHT), BOOK_MIN_DEPTH, BOOK_MAX_DEPTH)
   const has_texture = config !== null
   const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
@@ -96,8 +93,8 @@ export default function Book3D({
             {
               !has_texture
                 ? <MissingTextureSpine title={item.title} />
-                : spine === null
-                  ? <SyntheticSpine title={item.title} />
+                : spine === null || spine === undefined
+                  ? <SyntheticSpine item={item} config={config} />
                   : <div
                       className="book-face-texture"
                       style={{ backgroundImage: `url("${spine}")` }}
