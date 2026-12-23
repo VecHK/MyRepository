@@ -6,7 +6,7 @@ import { fitImage, INITIAL_VIEW, thumbnailTransform, viewTransform, type ThumbRe
 import { createGestures } from './gestures'
 import { supportsHdrDisplay } from '../../utils/browser'
 import { chooseDetailSource } from './hdr'
-import { downloadImage, prepareImage, type ImageDownload } from './image-loading'
+import { downloadImage, prepareImage, waitForImageEntrance, type ImageDownload } from './image-loading'
 import './style.scss'
 
 export type DetailInput = {
@@ -120,12 +120,9 @@ function Viewer({ detail, closing, onCancel, onExited }: {
       { transform: thumbnailTransform(detail.from, fitted), opacity: 0 },
       { transform: viewTransform(view), opacity: 1 },
     ], IMAGE_DURATION)
-    const maskEntrance = animate(mask, [{ opacity: 0 }, { opacity: 1 }], MASK_DURATION)
-    // Direct manipulation may interrupt the image flight. The mask still must finish.
-    const entrance = Promise.all([
-      imageEntrance.finished.catch(() => undefined),
-      maskEntrance.finished.catch(() => undefined),
-    ])
+    animate(mask, [{ opacity: 0 }, { opacity: 1 }], MASK_DURATION)
+    // Wait only for the image flight (or gesture interruption); do not let the longer mask fade hold back decoding.
+    const entrance = waitForImageEntrance(imageEntrance.finished)
     void entrance.then(() => {
       if (!lifetime.signal.aborted) setEntered(true)
     })
@@ -316,7 +313,7 @@ function Viewer({ detail, closing, onCancel, onExited }: {
         {entered && !closing && loading !== 'ready' && (
           <div className='imgLoading' role='status'>
             {loading === 'loading'
-              ? <><Spinner audioVolume={LOADING_SPINNER_VOLUME} /><span>加载中</span></>
+              ? <><Spinner audioVolume={LOADING_SPINNER_VOLUME} mute /><span>加载中</span></>
               : <><span>大图加载失败，仍显示缩略图</span><button type='button' onClick={() => retryRef.current()}>重试</button></>}
           </div>
         )}

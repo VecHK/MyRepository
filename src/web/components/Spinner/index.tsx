@@ -1,10 +1,17 @@
 import React, { useEffect, useRef } from 'react'
 
+import {
+  createSpinnerAudioController,
+  resolveSpinnerAudioVolume,
+} from './audio'
 import styles from './index.module.scss'
+
+export { resolveSpinnerAudioVolume }
 
 export type SpinnerProps = {
   size?: number
   audioVolume?: number
+  mute?: boolean
   blockLineWidth?: number
   blockLineLength?: number
   blockLineRadius?: number
@@ -26,15 +33,6 @@ const DEFAULT_SWEEP_SPEED = 1000 / 75
 const DEFAULT_HIGHLIGHT_COLOR = '#000'
 const DEFAULT_DECAY = 0.9
 const DEFAULT_DECAY_COLOR = '#e7e7e7'
-const TICK_NOISE_DURATION_S = 0.04
-const TICK_HIGH_FREQUENCY_HZ = 2450
-const TICK_LOW_FREQUENCY_HZ = 1750
-const TICK_FILTER_Q = 1.8
-const AUDIO_SILENCE_GAIN = 0.0001
-const TICK_VOLUME_RATIO = 0.55
-const TICK_ATTACK_DURATION_S = 0.0015
-const TICK_RELEASE_DURATION_S = 0.03
-const TICK_SOUND_DURATION_S = 0.04
 const MAX_FRAME_DELTA_MS = 100
 const MS_PER_SECOND = 1000
 const REFERENCE_FRAME_RATE_FPS = 60
@@ -47,53 +45,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-const tickNoiseBuffers = new WeakMap<AudioContext, AudioBuffer>()
-
-function getTickNoise(context: AudioContext): AudioBuffer {
-  const cached = tickNoiseBuffers.get(context)
-  if (cached !== undefined) {
-    return cached
-  }
-
-  const duration = TICK_NOISE_DURATION_S
-  const buffer = context.createBuffer(
-    1,
-    Math.ceil(context.sampleRate * duration),
-    context.sampleRate,
-  )
-  const data = buffer.getChannelData(0)
-  for (let index = 0; index < data.length; index += 1) {
-    data[index] = Math.random() * 2 - 1
-  }
-  tickNoiseBuffers.set(context, buffer)
-  return buffer
-}
-
-function playTick(context: AudioContext, volume: number, tick: boolean): void {
-  const now = context.currentTime
-  const source = context.createBufferSource()
-  const filter = context.createBiquadFilter()
-  const gain = context.createGain()
-
-  source.buffer = getTickNoise(context)
-  filter.type = 'bandpass'
-  filter.frequency.setValueAtTime(tick ? TICK_HIGH_FREQUENCY_HZ : TICK_LOW_FREQUENCY_HZ, now)
-  filter.Q.value = TICK_FILTER_Q
-
-  gain.gain.setValueAtTime(AUDIO_SILENCE_GAIN, now)
-  gain.gain.linearRampToValueAtTime(Math.max(AUDIO_SILENCE_GAIN, volume * TICK_VOLUME_RATIO), now + TICK_ATTACK_DURATION_S)
-  gain.gain.exponentialRampToValueAtTime(AUDIO_SILENCE_GAIN, now + TICK_RELEASE_DURATION_S)
-
-  source.connect(filter)
-  filter.connect(gain)
-  gain.connect(context.destination)
-  source.start(now)
-  source.stop(now + TICK_SOUND_DURATION_S)
-}
-
 export default function Spinner({
   size,
   audioVolume = 0,
+  mute = false,
   blockLineWidth = DEFAULT_BLOCK_LINE_WIDTH,
   blockLineLength = DEFAULT_BLOCK_LINE_LENGTH,
   blockLineRadius = DEFAULT_BLOCK_LINE_RADIUS,
@@ -113,9 +68,6 @@ export default function Spinner({
   const lineRadius = clamp(blockLineRadius, 0, Math.min(lineWidth / 2, lineLength / 2))
   const lineCount = Math.max(1, Math.floor(blockLineCount))
   const resolvedSize = Math.max(1, size ?? 2 * (lineDistance + lineLength))
-  const resolvedSpeed = Math.max(0, sweepSpeed)
-  const resolvedDecay = clamp(decay, 0, 1)
-  const resolvedVolume = clamp(audioVolume, 0, 1)
   const center = resolvedSize / 2
   const lineY = center - lineDistance - lineLength
   const rootClassName = [styles.spinner, className].filter(Boolean).join(' ')
@@ -143,63 +95,20 @@ export default function Spinner({
     const intensities = new Float32Array(count)
     const speed = Math.max(0, sweepSpeed)
     const decayPerFrame = clamp(decay, 0, 1)
-    const volume = clamp(audioVolume, 0, 1)
-    let audioContext: AudioContext | null = null
+    const audio = createSpinnerAudioController({
+      audioVolume,
+      mute,
+      createAudioContext: () => (
+        typeof window.AudioContext === 'function'
+          ? new window.AudioContext()
+          : null
+      ),
+      eventTarget: window,
+    })
     let frame = 0
     let lastTime: number | null = null
     let accumulator = 0
     let cursor = -1
-
-    const getAudioContext = (): AudioContext | null => {
-      if (volume <= 0) {
-        return null
-      }
-
-      if (audioContext === null) {
-        if (typeof window.AudioContext !== 'function') {
-          return null
-        }
-        try {
-          audioContext = new window.AudioContext()
-        } catch {
-          return null
-        }
-      }
-
-      if (audioContext.state === 'suspended') {
-        void audioContext.resume().catch(() => undefined)
-        return null
-      }
-
-      if (audioContext.state !== 'running') {
-        return null
-      }
-
-      return audioContext
-    }
-
-    const tickAudio = (tick: boolean) => {
-      const context = getAudioContext()
-      if (context === null) {
-        return
-      }
-      try {
-        playTick(context, volume, tick)
-      } catch {
-        // 音频不可用时静默降级，不影响动画。
-      }
-    }
-
-    const resumeAudio = () => {
-      if (audioContext !== null && audioContext.state === 'suspended') {
-        void audioContext.resume().catch(() => undefined)
-      }
-    }
-
-    if (volume > 0) {
-      window.addEventListener('pointerdown', resumeAudio, true)
-      window.addEventListener('keydown', resumeAudio, true)
-    }
 
     const animate = (now: number) => {
       if (lastTime === null) {
@@ -215,7 +124,7 @@ export default function Spinner({
           accumulator -= 1
           cursor = (cursor + 1) % count
           intensities[cursor] = 1
-          tickAudio(cursor % TICK_AUDIO_INTERVAL === 0)
+          audio.tick(cursor % TICK_AUDIO_INTERVAL === 0)
         }
       }
 
@@ -237,13 +146,9 @@ export default function Spinner({
 
     return () => {
       window.cancelAnimationFrame(frame)
-      window.removeEventListener('pointerdown', resumeAudio, true)
-      window.removeEventListener('keydown', resumeAudio, true)
-      if (audioContext !== null && audioContext.state !== 'closed') {
-        void audioContext.close().catch(() => undefined)
-      }
+      audio.dispose()
     }
-  }, [audioVolume, blockLineCount, decay, sweepSpeed])
+  }, [audioVolume, blockLineCount, decay, mute, sweepSpeed])
 
   return (
     <svg

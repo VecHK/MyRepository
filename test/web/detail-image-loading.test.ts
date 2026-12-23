@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { downloadImage, prepareImage } from '../../src/web/components/Detail/image-loading'
+import {
+  downloadImage,
+  prepareImage,
+  waitForImageEntrance,
+} from '../../src/web/components/Detail/image-loading'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -18,18 +22,41 @@ describe('detail image loading', () => {
     expect(await download.result).toEqual({ status: 'ready', blob })
   })
 
-  it('does not decode a cached image until both entrance animations finish', async () => {
+  it('does not decode during image flight, and decodes immediately once image flight finishes without waiting on mask fade', async () => {
     const imageAnimation = deferred<void>()
     const maskAnimation = deferred<void>()
     const decode = vi.fn(async () => 'decoded image')
     const download = downloadImage('/optimized.avif', async () => blob)
-    const ready = prepareImage(download, Promise.all([imageAnimation.promise, maskAnimation.promise]), decode, new AbortController().signal)
+    const ready = prepareImage(
+      download,
+      waitForImageEntrance(imageAnimation.promise),
+      decode,
+      new AbortController().signal,
+    )
     await download.result
     expect(decode).not.toHaveBeenCalled()
+
+    // Image flight finishes while the longer mask animation is still pending.
     imageAnimation.resolve()
-    await Promise.resolve()
-    expect(decode).not.toHaveBeenCalled()
+    expect(await ready).toEqual({ status: 'ready', image: 'decoded image' })
+    expect(decode).toHaveBeenCalledOnce()
     maskAnimation.resolve()
+  })
+
+  it('unblocks decoding immediately when image flight is interrupted by a direct gesture', async () => {
+    const imageAnimation = deferred<void>()
+    const decode = vi.fn(async () => 'decoded image')
+    const download = downloadImage('/optimized.avif', async () => blob)
+    const ready = prepareImage(
+      download,
+      waitForImageEntrance(imageAnimation.promise),
+      decode,
+      new AbortController().signal,
+    )
+    await download.result
+    expect(decode).not.toHaveBeenCalled()
+
+    imageAnimation.reject(new Error('AbortError'))
     expect(await ready).toEqual({ status: 'ready', image: 'decoded image' })
     expect(decode).toHaveBeenCalledOnce()
   })
