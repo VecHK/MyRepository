@@ -106,7 +106,6 @@
   width: auto;
   height: 220px;
   max-width: none;
-  transition: opacity 240ms ease;
 }
 
 .home-book-cover-placeholder {
@@ -137,7 +136,6 @@
   opacity: 0;
   pointer-events: none;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12);
-  transition: opacity 120ms ease;
 }
 
 .home-shelf:hover .home-shelf-arrow:not(:disabled),
@@ -369,7 +367,6 @@
   height: var(--home-rack-cover-height);
   max-width: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-  transition: opacity 240ms ease;
 }
 
 .home-rack-book-cover-placeholder {

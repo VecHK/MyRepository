@@ -268,11 +268,6 @@
   position: relative;
   outline-offset: 0;
   user-select: none;
-  transition:
-    outline-offset 0.1s,
-    box-shadow 0.2s,
-    transform 0.1s,
-    background 0.2s;
 }
 
 .tag-manager-name-save:focus-visible,
@@ -427,7 +422,6 @@
   padding: 10px 12px 12px;
   border-top: 1px solid rgba(0, 0, 0, 0.1);
   background: #fff;
-  transition: background 0.15s, box-shadow 0.15s;
 }
 
 .quick-tag-setting.is-over {
@@ -587,7 +581,6 @@
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s, background 0.15s, color 0.15s;
 }
 
 .quick-tag-setting-item:hover .quick-tag-setting-remove,
