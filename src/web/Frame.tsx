@@ -10,6 +10,7 @@ import { blobUrl, requestAction } from './api/action'
 import SideBarView, { SelectedItemsTagEditor } from './views/sidebar'
 import { useListing } from './views/ListingBar'
 import { AppContext } from './App'
+import { appAlert, appConfirm, appPrompt } from './components/AppDialog'
 import Spinner from './components/Spinner'
 import type { CoverClickEvent } from './views/Library/types'
 import PhotoDetail, { prepareDetail, Detail } from './components/Detail'
@@ -1244,7 +1245,7 @@ function FrameContent({
         setPendingImportDrop(payload)
       }).catch(error => {
         console.error('读取拖入文件失败', error)
-        window.alert('读取拖入文件失败')
+        void appAlert('读取拖入文件失败')
       })
     }
 
@@ -1272,7 +1273,7 @@ function FrameContent({
         setPendingImportDrop(payload)
       }).catch(error => {
         console.error('读取粘贴文件失败', error)
-        window.alert('读取粘贴文件失败')
+        void appAlert('读取粘贴文件失败')
       })
     }
 
@@ -1295,7 +1296,7 @@ function FrameContent({
 
   const markItemReaded = useCallback(async (item: Item) => {
     if (getBookTexture(item) === null) {
-      window.alert('请先设定图书贴图')
+      await appAlert('请先设定图书贴图')
       return
     }
 
@@ -1317,7 +1318,7 @@ function FrameContent({
       )))
     } catch (error) {
       console.error('标记为已读失败', error)
-      window.alert('标记为已读失败')
+      await appAlert('标记为已读失败')
     }
   }, [])
 
@@ -1361,7 +1362,7 @@ function FrameContent({
       return true
     } catch (error) {
       console.error('更新标签失败', error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
   }, [filter_groups])
@@ -1443,7 +1444,12 @@ function FrameContent({
       ? '选中的项目中含有子项目，删除会删掉所有的子项目，你确定吗？'
       : `确定删除选中的 ${selected_ids.length} 个项目吗？`
 
-    if (!window.confirm(message)) {
+    const confirmed = await appConfirm(message, {
+      title: '批量删除',
+      confirmLabel: '删除',
+      tone: 'danger',
+    })
+    if (!confirmed) {
       return
     }
 
@@ -1457,7 +1463,7 @@ function FrameContent({
       }
     } catch (error) {
       console.error('批量删除失败', error)
-      window.alert('批量删除失败')
+      await appAlert('批量删除失败')
     }
 
     if (deleted_ids.size > 0) {
@@ -1477,7 +1483,7 @@ function FrameContent({
       setSelectedID(prev => prev.filter(id => !deleted_id_set.has(id)))
     } catch (error) {
       console.error('删除失败', error)
-      window.alert('删除失败')
+      await appAlert('删除失败')
     }
   }, [])
 
@@ -1497,7 +1503,7 @@ function FrameContent({
       )))
     } catch (error) {
       console.error('重新命名失败', error)
-      window.alert('重新命名失败')
+      await appAlert('重新命名失败')
     }
   }, [])
 
@@ -1521,7 +1527,9 @@ function FrameContent({
   }
 
   async function addQueryView() {
-    const raw_name = window.prompt('请输入查询名称')
+    const raw_name = await appPrompt('请输入查询名称', {
+      title: '创建查询',
+    })
     if (raw_name === null) {
       return
     }
@@ -1537,12 +1545,17 @@ function FrameContent({
       navigate(buildQueryViewPath(view.id))
     } catch (error) {
       console.error('创建查询失败', error)
-      window.alert('创建查询失败')
+      await appAlert('创建查询失败')
     }
   }
 
   async function deleteQueryView(view: QueryView) {
-    if (!window.confirm(`确定删除查询「${view.name}」吗？`)) {
+    const confirmed = await appConfirm(`确定删除查询「${view.name}」吗？`, {
+      title: '删除查询',
+      confirmLabel: '删除',
+      tone: 'danger',
+    })
+    if (!confirmed) {
       return
     }
 
@@ -1560,7 +1573,7 @@ function FrameContent({
       }
     } catch (error) {
       console.error('删除查询失败', error)
-      window.alert('删除查询失败')
+      await appAlert('删除查询失败')
     }
   }
 

@@ -6,6 +6,7 @@ import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert, appConfirm } from 'web/components/AppDialog'
 import TabularNumber from 'web/components/TabularNumber'
 import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'
 import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
@@ -375,7 +376,7 @@ export default function BulkTransformView({
     const step_summary = complete_steps.map((step, index) => (
       `${index + 1}. ${describe_bulk_step(step)}`
     )).join('\n')
-    const confirmed = window.confirm(
+    const confirmed = await appConfirm(
       `筛选器匹配 ${match_count} 个 item，将修改其中 ${planned_count} 个。\n\n` +
       `${step_summary}\n\n` +
       `执行并发数：${concurrency}\n` +
@@ -383,6 +384,10 @@ export default function BulkTransformView({
       `每执行 ${BULK_TRANSFORM_UNLOCK_EVERY} 次会解锁，等待 ` +
       `${BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定。\n\n` +
       '建议先备份存储库并停止其它写入操作。是否继续？',
+      {
+        title: '确认批量转换',
+        confirmLabel: '继续执行',
+      },
     )
     if (!confirmed) {
       return
@@ -491,7 +496,7 @@ export default function BulkTransformView({
       return true
     } catch (error) {
       console.error('更新预览项目标签失败', error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
   }

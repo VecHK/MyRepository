@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 
 import type { Tag, TagSnapshot } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert } from 'web/components/AppDialog'
 import TagSearchPicker from 'web/components/TagSearchPicker'
 
 import { computePopoverPosition } from '../Library/shared/menu-position'
@@ -190,7 +191,7 @@ export default function BulkTagPicker({
                 })
                 .catch(error => {
                   console.error('创建标签失败', error)
-                  window.alert('创建标签失败')
+                  void appAlert('创建标签失败')
                 })
                 .finally(() => {
                   setCreating(false)

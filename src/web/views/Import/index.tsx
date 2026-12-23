@@ -15,6 +15,7 @@ import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
+import { appAlert, appConfirm } from 'web/components/AppDialog'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
 import { useConfirmActionArm } from '../Library/shared/confirm-action-arm'
@@ -715,14 +716,19 @@ function ImportOptionsPanel({
   }
 
   async function remove_option(option: ImportUploadOption) {
-    if (!window.confirm(`删除上传选项「${option.name}」？`)) {
+    const confirmed = await appConfirm(`删除上传选项「${option.name}」？`, {
+      title: '删除上传选项',
+      confirmLabel: '删除',
+      tone: 'danger',
+    })
+    if (!confirmed) {
       return
     }
     try {
       await on_delete(option)
     } catch (delete_error) {
       console.error('删除上传选项失败', delete_error)
-      window.alert(`删除上传选项失败：${error_message(delete_error)}`)
+      await appAlert(`删除上传选项失败：${error_message(delete_error)}`)
     }
   }
 

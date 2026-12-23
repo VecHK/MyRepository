@@ -9,6 +9,7 @@ import './App.css'
 import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
 import { useMenuChoiceFeedback } from './utils/menu-choice-feedback'
+import AppDialogLayer from './components/AppDialog'
 import TarDownloadLayer from './views/Library/shared/TarDownloadLayer'
 import ItemChildrenWindowLayer from './views/Library/shared/ItemChildrenWindowLayer'
 
@@ -81,6 +82,7 @@ function AppInner() {
 
     <TarDownloadLayer />
     <ItemChildrenWindowLayer />
+    <AppDialogLayer />
 
     {/* <GalleryHome /> */}
 

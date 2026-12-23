@@ -4,6 +4,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { itemID } from '../../../shared/item'
 import type { Item, ItemID } from '../../../shared/item'
 import { blobUrl, requestAction } from 'web/api/action'
+import { appAlert } from 'web/components/AppDialog'
 import { concurrentMap } from 'vait/legacy'
 
 import {
@@ -226,7 +227,7 @@ function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Prop
   const changePageDirection = useCallback(async (next: PageDirection) => {
     const saved = await savePageDirection(next)
     if (!saved) {
-      window.alert('保存阅读方向失败')
+      await appAlert('保存阅读方向失败')
     }
   }, [savePageDirection])
 
@@ -272,10 +273,14 @@ function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Prop
 
   const fetchImages = useCallback(async function fetchImages(ids: ItemID[]) {
     const items = await requestAction('getItems', ids)
+    let alerted_nested_entity = false
     const collected = await concurrentMap<Item, ViewerImage>(PAGE_IMAGE_FETCH_CONCURRENCY, items, async (item) => {
       if (item.role === 'entity') {
-        alert('项目中含有多项目的item')
-        onCancel()
+        if (!alerted_nested_entity) {
+          alerted_nested_entity = true
+          void appAlert('项目中含有多项目的item')
+          onCancel()
+        }
         throw new Error('项目中含有多项目的item')
       }
 
@@ -472,7 +477,7 @@ function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Prop
         return
       }
       if (item.role !== 'entity') {
-        alert('这似乎并不是一个多项目的item')
+        void appAlert('这似乎并不是一个多项目的item')
         onCancel()
         return
       }

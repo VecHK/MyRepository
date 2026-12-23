@@ -6,6 +6,7 @@ import { item_tag_ids, with_item_tags } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert } from 'web/components/AppDialog'
 
 import type { LibraryViewId } from './display'
 import Library from './index'
@@ -158,7 +159,7 @@ export default function GalleryItemsView({
       }
     } catch (update_error) {
       console.error('更新标签失败', update_error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
     const next_tags_by_id = new Map(new_items.map(item => [

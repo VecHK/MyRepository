@@ -7,6 +7,7 @@ import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert } from 'web/components/AppDialog'
 
 import { withContentPolicyFilter } from '../../content-policy'
 import type { LibraryViewId } from './display'
@@ -236,7 +237,7 @@ export default function RelatedItemsView({
       }
     } catch (error) {
       console.error('更新标签失败', error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
 
