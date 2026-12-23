@@ -7,6 +7,7 @@ import {
 } from './reader-layout'
 import {
   PAGE_TURN_ANGLE_DEG,
+  getPageTurnAnimation,
   type PageTurnAnimation,
 } from './page-turn'
 
@@ -57,7 +58,7 @@ function nearly_equal(a: number, b: number): boolean {
   )
 }
 
-function layoutSpread(
+export function layoutSpread(
   spread: ReaderSpread,
   direction: ReaderDirection,
   viewport_width: number,
@@ -98,7 +99,8 @@ export function canAnimatePageTurn(
   to: ReaderSpread,
   _direction: ReaderDirection,
 ): boolean {
-  return from.pages.length > 0 && to.pages.length > 0
+  return [from, to].every(spread => spread.pages.length > 0 &&
+    spread.pages.every(page => page.width > 0 && page.height > 0))
 }
 
 export function planPageTurn(
@@ -133,35 +135,33 @@ export function planPageTurn(
       front_page: front,
       back_page: back,
       leaf_rect: leaf,
-      animation: {
-        origin: 'center',
-        angle: direction === 'rtl' ? PAGE_TURN_ANGLE_DEG : -PAGE_TURN_ANGLE_DEG,
-      },
+      animation: getPageTurnAnimation(direction, delta),
     }
   }
 
   if (
     current.length !== READER_SPREAD_PAGE_COUNT ||
     target.length !== READER_SPREAD_PAGE_COUNT ||
+    !nearly_equal(current[0].width, current[1].width) ||
     !nearly_equal(current[0].width, target[0].width) ||
     !nearly_equal(current[1].width, target[1].width)
   ) {
     const first_page = from.pages[0]
+    const width = Math.max(...[current, target].map(slots =>
+      slots.reduce((sum, slot) => sum + slot.width, 0)))
+    const height = Math.max(...[...current, ...target].map(slot => slot.height))
     return {
       kind: 'spread-sheet',
       front_spread: from,
       back_spread: to,
       leaf_rect: {
         page: first_page,
-        left: 0,
-        top: 0,
-        width: viewport_width,
-        height: viewport_height,
+        left: (viewport_width - width) / 2,
+        top: (viewport_height - height) / 2,
+        width,
+        height,
       },
-      animation: {
-        origin: 'center',
-        angle: direction === 'rtl' ? PAGE_TURN_ANGLE_DEG : -PAGE_TURN_ANGLE_DEG,
-      },
+      animation: getPageTurnAnimation(direction, delta),
     }
   }
 

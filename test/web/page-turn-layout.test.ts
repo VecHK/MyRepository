@@ -115,3 +115,22 @@ test('single-page spreads use a centered sheet', () => {
   expect(plan.back_page.page.index).toBe(1)
   expect(plan.leaf_rect.left).toBe(250)
 })
+
+test('single and mixed sheets reverse with reading direction and navigation delta', () => {
+  for (const direction of ['ltr', 'rtl'] as const) {
+    for (const delta of [1, -1] as const) {
+      for (const target of [spread([2]), spread([2, 3])]) {
+        const plan = planPageTurn(spread([1]), target, direction, delta, 1600, 1000)
+        expect(plan.kind).toBe(target.pages.length === 1 ? 'single-sheet' : 'spread-sheet')
+        if (plan.kind === 'none') throw new Error('expected a turn')
+        expect(plan.animation.angle).toBe((direction === 'rtl' ? 180 : -180) * delta)
+        expect(plan.leaf_rect.width).toBe(target.pages.length * 500)
+        expect(plan.leaf_rect.left + plan.leaf_rect.width / 2).toBe(800)
+      }
+    }
+  }
+})
+
+test('a missing image is navigable without constructing a zero-sized mesh', () => {
+  expect(planPageTurn(spread([0]), spread([1], 0), 'ltr', 1, 1200, 1000)).toEqual({ kind: 'none' })
+})

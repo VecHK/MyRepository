@@ -17,13 +17,8 @@ import PageDirectionPrompt from './PageDirectionPrompt'
 import PageContentLayer from './PageContentLayer'
 import ReaderColorFilters from './ReaderColorFilters'
 import { detectColorPage } from './color-page'
-import {
-  PAGE_TURN_DURATION_MS,
-  PAGE_TURN_SETTLE_BUFFER_MS,
-  type PageTurnEffect,
-  type PageTurnTransition,
-} from './page-turn'
-import { canAnimatePageTurn } from './page-turn-layout'
+import type { PageTurnEffect } from './page-turn'
+import { usePageTurn } from './usePageTurn'
 import {
   getReaderBackgroundColor,
   type InkColorTheme,
@@ -74,7 +69,7 @@ export default function MangaViewer(p: {
   if (p.detail === null) {
     return <></>
   }
-  return <MangaViewerFrame {...{ ...p, detail: p.detail }} />
+  return <MangaViewerFrame key={p.detail.item_id} {...{ ...p, detail: p.detail }} />
 }
 
 const failureImage = (id: ItemID, failure: string | null): ViewerImage => ({
@@ -91,7 +86,11 @@ const PAGE_IMAGE_FETCH_CONCURRENCY = 10
 const READ_POSITION_SAVE_DELAY_MS = 5000
 const TOUCH_TAP_MOVE_TOLERANCE_PX = 10
 
-function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
+function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Props) {
+  // Frame supplies an inline callback. Updating a book must not restart the reader.
+  const closeRef = useRef(closeViewer)
+  useEffect(() => { closeRef.current = closeViewer }, [closeViewer])
+  const onCancel = useCallback(() => closeRef.current(), [])
   const [loaded, setLoaded] = useState(false)
   const [scroll_number, setScrollNumber] = useState(0)
   const [images, setImages] = useState<ViewerImage[]>([])
@@ -121,14 +120,15 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   const [direction_saving, setDirectionSaving] = useState(false)
   const [direction_error, setDirectionError] = useState<unknown>(null)
   const [mono_pages, setMonoPages] = useState<Set<ItemID>>(() => new Set())
-  const [page_turn, setPageTurn] = useState<PageTurnTransition | null>(null)
   const direction_saving_ref = useRef(false)
   const analyzed_pages_ref = useRef<Map<ItemID, boolean>>(new Map())
-  const page_turn_ref = useRef<PageTurnTransition | null>(null)
-  const prefers_reduced_motion = useMemo(() => (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  ), [])
+  const motionQuery = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)'), [])
+  const [reducedMotion, setReducedMotion] = useState(!!motionQuery?.matches)
+  useEffect(() => {
+    const update = () => setReducedMotion(!!motionQuery?.matches)
+    motionQuery?.addEventListener('change', update)
+    return () => motionQuery?.removeEventListener('change', update)
+  }, [motionQuery])
 
   const direction = page_direction ?? 'rtl'
 
@@ -201,6 +201,8 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     setPageDirection(next)
 
     const attributes = withPageDirection(item.attributes, next)
+    const position = current_page_ref.current
+    if (position !== null) attributes[LAST_READ_POSITION_ATTRIBUTE] = position
     try {
       await requestAction('updateItem', {
         id: item.id,
@@ -208,6 +210,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
       })
       const updated = { ...item, attributes }
       manga_item_ref.current = updated
+      if (position === current_page_ref.current) saved_page_ref.current = position
       onItemUpdated?.(updated)
       return true
     } catch (error) {
@@ -235,6 +238,9 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   }, [savePageDirection])
 
   const root_ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    root_ref.current?.focus({ preventScroll: true })
+  }, [])
   const viewer_ref = useRef<HTMLDivElement>(null)
   const toolbar_ref = useRef<HTMLDivElement>(null)
   const page_refs = useRef<Map<ItemID, HTMLImageElement>>(new Map())
@@ -659,82 +665,32 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     }
   }, [])
 
-  const finishPageTurn = useCallback(() => {
-    const turn = page_turn_ref.current
-    if (turn === null) {
-      return
+  function toggleUi() {
+    if (hide_ui_timer_ref.current !== null) {
+      window.clearTimeout(hide_ui_timer_ref.current)
+      hide_ui_timer_ref.current = null
     }
-    page_turn_ref.current = null
-    const target_page = images[turn.to.start]
-    if (target_page !== undefined) {
-      setCurrentPage(target_page.id, true)
-    }
-    setPageTurn(null)
-  }, [images, setCurrentPage])
+    setUiVisible(visible => !visible)
+  }
 
-  useEffect(() => {
-    if (page_turn === null) {
-      return
-    }
-    const timer = window.setTimeout(
-      finishPageTurn,
-      PAGE_TURN_DURATION_MS + PAGE_TURN_SETTLE_BUFFER_MS,
-    )
-    return () => window.clearTimeout(timer)
-  }, [page_turn, finishPageTurn])
+  const animated = !reducedMotion && page_turn_effect === 'flip-3d'
+  const { visible: page_turn, active, pointer, controls, turnPage: turnSpread } = usePageTurn({
+    enabled: mode === 'page' && !direction_prompt_visible,
+    animated, direction, spreads, index: active_spread_index, images,
+    toggleUi,
+    commit: page => {
+      ensurePageColorAnalyzed(page)
+      setCurrentPage(page.id, true)
+    },
+  })
 
-  useEffect(() => {
-    if (mode !== 'page' && page_turn !== null) {
-      finishPageTurn()
-    }
-  }, [mode, page_turn, finishPageTurn])
-
-  const turnPage = useCallback((delta: -1 | 1) => {
+  const turnPage = useCallback((delta: -1 | 1, repeat = false) => {
     if (images.length === 0) {
       return
     }
 
     if (mode === 'page') {
-      if (page_turn_ref.current !== null || active_spread_index < 0) {
-        return
-      }
-      const target = spreads[active_spread_index + delta]
-      if (target === undefined || active_spread === undefined) {
-        return
-      }
-      const effect: PageTurnEffect = prefers_reduced_motion
-        ? 'none'
-        : page_turn_effect
-      if (effect === 'none') {
-        const target_page = images[target.start]
-        if (target_page !== undefined) {
-          ensurePageColorAnalyzed(target_page)
-          setCurrentPage(target_page.id, true)
-        }
-        return
-      }
-
-      if (!canAnimatePageTurn(active_spread, target, direction)) {
-        const target_page = images[target.start]
-        if (target_page !== undefined) {
-          ensurePageColorAnalyzed(target_page)
-          setCurrentPage(target_page.id, true)
-        }
-        return
-      }
-
-      const transition: PageTurnTransition = {
-        from: active_spread,
-        to: target,
-        effect,
-        delta,
-      }
-      const target_page = images[target.start]
-      if (target_page !== undefined) {
-        ensurePageColorAnalyzed(target_page)
-      }
-      page_turn_ref.current = transition
-      setPageTurn(transition)
+      turnSpread(delta, repeat)
       return
     }
 
@@ -748,52 +704,35 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     setCurrentPage(target_page.id, true)
     window.requestAnimationFrame(() => scrollToPage(target_page.id))
   }, [
-    active_spread,
-    active_spread_index,
+    turnSpread,
     current_page_index,
-    direction,
-    ensurePageColorAnalyzed,
     images,
     mode,
-    page_turn_effect,
-    prefers_reduced_motion,
     scrollToPage,
     setCurrentPage,
-    spreads,
   ])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (direction_prompt_visible) {
+      if (direction_prompt_visible || event.isComposing || event.altKey || event.metaKey || event.ctrlKey) {
         return
       }
-      const target = event.target
-      if (
-        target instanceof HTMLElement && (
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable
-        )
-      ) {
-        return
-      }
-
       const delta = getKeyboardPageDelta(direction, event.key)
       if (delta === 0) {
         return
       }
       event.preventDefault()
-      turnPage(delta)
+      event.stopPropagation()
+      turnPage(delta, event.repeat)
     }
 
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [direction, direction_prompt_visible, turnPage])
 
   useEffect(() => {
     function onPointerMove(event: PointerEvent) {
-      if (event.pointerType !== 'mouse') {
+      if (event.pointerType !== 'mouse' || active.current || pointer.current) {
         return
       }
 
@@ -829,10 +768,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
         hide_ui_timer_ref.current = null
       }
     }
-  }, [])
+  }, [active, pointer])
 
   function onRootPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'touch') {
+    if (mode !== 'scroll' || event.pointerType !== 'touch') {
       return
     }
     touch_start_ref.current = {
@@ -844,7 +783,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
   function onRootPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const start = touch_start_ref.current
     touch_start_ref.current = null
-    if (start === null || event.pointerType !== 'touch') {
+    if (mode !== 'scroll' || start === null || event.pointerType !== 'touch') {
       return
     }
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOUCH_TAP_MOVE_TOLERANCE_PX) {
@@ -853,11 +792,7 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
 
     const zone = getPointerZone(event.clientX, window.innerWidth)
     if (zone === 'center') {
-      if (hide_ui_timer_ref.current !== null) {
-        window.clearTimeout(hide_ui_timer_ref.current)
-        hide_ui_timer_ref.current = null
-      }
-      setUiVisible(visible => !visible)
+      toggleUi()
       return
     }
 
@@ -875,7 +810,16 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
     <div
       className="manga-viewer"
       ref={root_ref}
+      role="dialog"
+      aria-modal="true"
+      aria-label="漫画查看器"
+      tabIndex={-1}
       style={{ backgroundColor: getReaderBackgroundColor(page_background) }}
+      onChange={event => {
+        if (event.target instanceof HTMLSelectElement) {
+          event.currentTarget.focus({ preventScroll: true })
+        }
+      }}
       onPointerDown={onRootPointerDown}
       onPointerUp={onRootPointerUp}
       onPointerCancel={onRootPointerCancel}
@@ -911,8 +855,10 @@ function MangaViewerFrame({ onCancel, detail, onItemUpdated }: Props) {
               ink_color={ink_color}
               is_mono_page={isMonoPage}
               on_page_load={analyzePageColor}
-              on_page_turn_end={finishPageTurn}
-              on_turn_page={turnPage}
+              viewport={viewport}
+              animated={animated}
+              preloads={preload_ref}
+              controls={controls}
             />
           )
         }

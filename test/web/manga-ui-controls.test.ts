@@ -38,3 +38,10 @@ test('maps keyboard arrows by reading direction', () => {
   expect(getKeyboardPageDelta('ltr', 'ArrowRight')).toBe(1)
   expect(getKeyboardPageDelta('rtl', 'Escape')).toBe(0)
 })
+
+test('vertical arrows remain available for the toolbar selects', () => {
+  for (const direction of ['ltr', 'rtl'] as const) {
+    expect(getKeyboardPageDelta(direction, 'ArrowDown')).toBe(0)
+    expect(getKeyboardPageDelta(direction, 'ArrowUp')).toBe(0)
+  }
+})
