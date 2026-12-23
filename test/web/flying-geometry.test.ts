@@ -33,6 +33,7 @@ test('flying book starts at the source spine size', () => {
   expect(geometry.targetTop + geometry.targetHeight / 2 + pose.y).toBeCloseTo(from.top + from.height / 2)
   expect(pose.z + geometry.targetDepth * pose.scale / 2).toBeCloseTo(0)
   expect(pose.roll).toBeCloseTo(0)
+  expect(pose.shelfBlend).toBeCloseTo(1)
   expect(geometry.angle).toBe(DEFAULT_TARGET_ANGLE_DEG)
 })
 
@@ -72,6 +73,7 @@ test('RTL and LTR tip out, bank into opposite turns, and hover calmly when open'
     expect(settled.x).toBeCloseTo(0)
     expect(settled.scale).toBeCloseTo(1)
     expect(settled.actionsOpacity).toBe(1)
+    expect(settled.shelfBlend).toBe(0)
 
     // Idle hover breathes gently around the hero cover angle instead of spinning away.
     const idlePose = getFlyingBookPose(geometry, 1, 8000)
@@ -83,8 +85,8 @@ test('RTL and LTR tip out, bank into opposite turns, and hover calmly when open'
   }
 })
 
-test('closing returns to the shelf slot, pauses for 500ms, and then pushes the book in', () => {
-  expect(FLYING_BOOK_SHELF_PAUSE_MS).toBe(500)
+test('closing returns to the shelf slot, pauses, and smoothly blends into shelf spine shading on push-in', () => {
+  expect(FLYING_BOOK_SHELF_PAUSE_MS).toBeGreaterThan(0)
   const geometry = getFlyingBookGeometry({
     from,
     viewportWidth: 1400,
@@ -118,11 +120,12 @@ test('closing returns to the shelf slot, pauses for 500ms, and then pushes the b
   expect(atShelf.maskOpacity).toBe(0)
   expect(atShelf.actionsOpacity).toBe(0)
   expect(atShelf.protrude).toBe(1)
+  expect(atShelf.shelfBlend).toBe(0)
   expect(atShelf.z).toBeGreaterThan(flushZ)
   expect(atShelf.done).toBe(false)
 
-  // Pause stage: holds completely steady for the full 500ms rhythm beat.
-  for (const waitOffset of [1, 250, FLYING_BOOK_SHELF_PAUSE_MS - 1]) {
+  // Pause stage: holds completely steady for the full pause beat.
+  for (const waitOffset of [1, Math.floor(FLYING_BOOK_SHELF_PAUSE_MS / 2), FLYING_BOOK_SHELF_PAUSE_MS - 1]) {
     const paused = getFlyingBookClosingPose(
       geometry,
       FLYING_BOOK_RETURN_DURATION_MS + waitOffset,
@@ -133,10 +136,11 @@ test('closing returns to the shelf slot, pauses for 500ms, and then pushes the b
     expect(paused.z).toBeCloseTo(atShelf.z)
     expect(paused.yaw).toBe(0)
     expect(paused.protrude).toBe(1)
+    expect(paused.shelfBlend).toBe(0)
     expect(paused.done).toBe(false)
   }
 
-  // Stage 2: pushes straight back into the slot until flush with neighbouring spines.
+  // Stage 2: pushes straight back into the slot while smoothly blending shelf spine shading 0 -> 1.
   const midPush = getFlyingBookClosingPose(
     geometry,
     FLYING_BOOK_RETURN_DURATION_MS + FLYING_BOOK_SHELF_PAUSE_MS + FLYING_BOOK_PUSH_IN_DURATION_MS / 2,
@@ -147,6 +151,8 @@ test('closing returns to the shelf slot, pauses for 500ms, and then pushes the b
   expect(midPush.z).toBeGreaterThan(flushZ)
   expect(midPush.protrude).toBeGreaterThan(0)
   expect(midPush.protrude).toBeLessThan(1)
+  expect(midPush.shelfBlend).toBeGreaterThan(0)
+  expect(midPush.shelfBlend).toBeLessThan(1)
   expect(midPush.done).toBe(false)
 
   const pushedIn = getFlyingBookClosingPose(geometry, FLYING_BOOK_CLOSE_TOTAL_MS, origin)
@@ -158,6 +164,8 @@ test('closing returns to the shelf slot, pauses for 500ms, and then pushes the b
   expect(pushedIn.pitch).toBe(0)
   expect(pushedIn.roll).toBe(0)
   expect(pushedIn.protrude).toBeCloseTo(0)
+  expect(pushedIn.shelfBlend).toBeCloseTo(1)
+  expect(pushedIn.spineShade).toBeCloseTo(0)
   expect(pushedIn.done).toBe(true)
 })
 

@@ -6,7 +6,7 @@ const TARGET_HEIGHT_MAX_PX = 580
 const MIN_SCALE = 0.01
 export const DEFAULT_TARGET_ANGLE_DEG = 72
 export const FLYING_BOOK_RETURN_DURATION_MS = 500
-export const FLYING_BOOK_SHELF_PAUSE_MS = 500
+export const FLYING_BOOK_SHELF_PAUSE_MS = 300
 export const FLYING_BOOK_PUSH_IN_DURATION_MS = 320
 export const FLYING_BOOK_CLOSE_TOTAL_MS =
   FLYING_BOOK_RETURN_DURATION_MS +
@@ -57,6 +57,7 @@ export type FlyingBookPose = {
   maskOpacity: number
   actionsOpacity: number
   protrude: number
+  shelfBlend: number
   frontLight: number
   spineLight: number
   frontShade: number
@@ -77,6 +78,7 @@ export type FlyingBookCloseOrigin = {
   roll: number
   maskOpacity: number
   actionsOpacity: number
+  shelfBlend: number
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -262,6 +264,7 @@ export function getFlyingBookPose(
     maskOpacity: smoothStep(0, 0.78, p),
     actionsOpacity: smoothStep(0.56, 0.96, p),
     protrude: pull * (1 - smoothStep(0.2, 0.44, p)),
+    shelfBlend: 1 - pull,
     ...lighting,
     done: false,
   }
@@ -278,13 +281,14 @@ export function captureFlyingBookCloseOrigin(pose: FlyingBookPose): FlyingBookCl
     roll: pose.roll,
     maskOpacity: pose.maskOpacity,
     actionsOpacity: pose.actionsOpacity,
+    shelfBlend: pose.shelfBlend,
   }
 }
 
 /**
  * Two-stage closing choreography with a deliberate rhythm beat:
  * 1. [0 .. RETURN_MS]: Close cover and fly back to the shelf slot position (protruding on the shelf ledge).
- * 2. [RETURN_MS .. RETURN_MS + PAUSE_MS]: Hold steady for 500ms in front of the slot.
+ * 2. [RETURN_MS .. RETURN_MS + PAUSE_MS]: Hold steady in front of the slot.
  * 3. [RETURN_MS + PAUSE_MS .. TOTAL_MS]: Push the book smoothly straight into the shelf slot.
  */
 export function getFlyingBookClosingPose(
@@ -334,12 +338,13 @@ export function getFlyingBookClosingPose(
       maskOpacity: origin.maskOpacity * (1 - smoothStep(0, 0.86, t1)),
       actionsOpacity: origin.actionsOpacity * (1 - smoothStep(0, 0.28, t1)),
       protrude: smoothStep(0.76, 1, t1),
+      shelfBlend: lerp(origin.shelfBlend, 0, eMove),
       ...lighting,
       done: false,
     }
   }
 
-  // Phase 2: Hold still at the shelf slot for 500ms before pushing in.
+  // Phase 2: Hold still at the shelf slot before pushing in.
   const pauseEndMs = FLYING_BOOK_RETURN_DURATION_MS + FLYING_BOOK_SHELF_PAUSE_MS
   if (t < pauseEndMs) {
     const lighting = computeSurfaceLighting(geometry.angle, 0, 0)
@@ -355,12 +360,13 @@ export function getFlyingBookClosingPose(
       maskOpacity: 0,
       actionsOpacity: 0,
       protrude: 1,
+      shelfBlend: 0,
       ...lighting,
       done: false,
     }
   }
 
-  // Phase 3: Push the book straight back into the shelf slot.
+  // Phase 3: Push the book straight back into the shelf slot and blend into shelf spine shading.
   const t3 = clamp((t - pauseEndMs) / FLYING_BOOK_PUSH_IN_DURATION_MS, 0, 1)
   const push = easeInOutCubic(0, 1, t3)
   const remainingPull = 1 - push
@@ -379,8 +385,8 @@ export function getFlyingBookClosingPose(
     maskOpacity: 0,
     actionsOpacity: 0,
     protrude: remainingPull,
+    shelfBlend: push,
     ...lighting,
-    spineShade: lighting.spineShade + 0.055 * push,
     done: t >= FLYING_BOOK_CLOSE_TOTAL_MS,
   }
 }

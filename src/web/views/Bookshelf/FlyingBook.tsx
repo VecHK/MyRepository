@@ -70,6 +70,7 @@ type FlyingBookSceneProps = {
   book_pos_ref?: RefObject<HTMLDivElement>
   front_face_ref?: RefObject<HTMLDivElement>
   show_floor_shadow?: boolean
+  has_left_neighbor?: boolean
 }
 
 function FlyingBookScene({
@@ -79,6 +80,7 @@ function FlyingBookScene({
   book_pos_ref,
   front_face_ref,
   show_floor_shadow = false,
+  has_left_neighbor = false,
 }: FlyingBookSceneProps) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
@@ -94,6 +96,7 @@ function FlyingBookScene({
     '--fly-depth': `${geometry.targetDepth}px`,
     '--fly-height': `${geometry.targetHeight}px`,
     '--fly-angle': `${geometry.angle}deg`,
+    '--fly-inv-shelf-scale': String(1 / geometry.scale),
     '--book-spine-font-size': `${spine_font_size}px`,
   } as CSSProperties
 
@@ -115,6 +118,9 @@ function FlyingBookScene({
                     style={{ backgroundImage: `url("${spine}")` }}
                   />
           }
+          <div className="flying-spine-gloss" aria-hidden />
+          {has_left_neighbor && <div className="flying-spine-shelf-ao" aria-hidden />}
+          <div className="flying-spine-shelf-after" aria-hidden />
         </div>
 
         <div ref={front_face_ref} className="flying-face flying-front-face">
@@ -207,6 +213,7 @@ export default function FlyingBook({
   })
   const [closing, setClosing] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [has_left_neighbor, setHasLeftNeighbor] = useState(false)
   const [viewport, setViewport] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -339,6 +346,7 @@ export default function FlyingBook({
       style.setProperty('--fly-actions-opacity', String(pose.actionsOpacity))
       style.setProperty('--fly-actions-y', `${(1 - pose.actionsOpacity) * 10}px`)
       style.setProperty('--fly-protrude', String(pose.protrude))
+      style.setProperty('--fly-shelf-blend', String(pose.shelfBlend))
       style.setProperty('--fly-spine-shade', String(pose.spineShade))
       style.setProperty('--fly-front-shade', String(pose.frontShade))
       style.setProperty('--fly-back-shade', String(pose.backShade))
@@ -355,9 +363,15 @@ export default function FlyingBook({
     return () => cancelAnimationFrame(frame)
   }, [geometry, closing, onClose])
 
+  useLayoutEffect(() => {
+    const slot = document.querySelector('.book-3d-slot.is-flying-source')
+    setHasLeftNeighbor(Boolean(slot?.previousElementSibling))
+  }, [item.id])
+
   useEffect(() => {
     function resize() {
       const slot = document.querySelector('.book-3d-slot.is-flying-source')
+      setHasLeftNeighbor(Boolean(slot?.previousElementSibling))
       setViewport({ width: window.innerWidth, height: window.innerHeight })
       setSource(slot?.getBoundingClientRect() ?? { ...event.from })
     }
@@ -479,6 +493,7 @@ export default function FlyingBook({
         spine_font_size={spine_font_size}
         book_pos_ref={bookPosRef}
         front_face_ref={frontFaceRef}
+        has_left_neighbor={has_left_neighbor}
       />
       <div
         className="flying-book-actions"
@@ -489,7 +504,7 @@ export default function FlyingBook({
       >
         <button
           type="button"
-          className="flying-book-action-btn is-primary"
+          className="listing-option listing-option-filter flying-book-action-btn"
           onClick={openReader}
         >
           打开
@@ -497,7 +512,7 @@ export default function FlyingBook({
         {onEditCover !== undefined && (
           <button
             type="button"
-            className="flying-book-action-btn"
+            className="listing-option listing-option-filter flying-book-action-btn"
             onClick={editCover}
           >
             编辑封面
