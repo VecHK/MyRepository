@@ -1,5 +1,7 @@
 import {
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -34,6 +36,14 @@ import {
 import { useBookFaces } from './useBookFaces'
 import './FlyingBook.scss'
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function normalizeSignedDegrees(angle: number): number {
+  return ((angle + 180) % 360 + 360) % 360 - 180
+}
+
 function configFaceRatio(
   config: BookTextureConfig | null,
   direction: 'rtl' | 'ltr',
@@ -55,21 +65,22 @@ type FlyingBookSceneProps = {
   item: Item
   geometry: ReturnType<typeof getFlyingBookGeometry>
   spine_font_size: number
-  thumb_blob_url: string
-  on_activate?: (event: CoverClickEvent) => void
+  book_pos_ref?: RefObject<HTMLDivElement>
+  front_face_ref?: RefObject<HTMLDivElement>
+  show_floor_shadow?: boolean
 }
 
 function FlyingBookScene({
   item,
   geometry,
   spine_font_size,
-  thumb_blob_url,
-  on_activate,
+  book_pos_ref,
+  front_face_ref,
+  show_floor_shadow = false,
 }: FlyingBookSceneProps) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
   const { faces, loading } = useBookFaces(item, config, direction)
-  const front_ref = useRef<HTMLDivElement>(null)
   const has_texture = config !== null
   const front = has_texture ? (loading ? null : (faces?.front ?? null)) : null
   const spine = faces?.spine
@@ -84,35 +95,12 @@ function FlyingBookScene({
     '--book-spine-font-size': `${spine_font_size}px`,
   } as CSSProperties
 
-  function activate() {
-    if (on_activate === undefined) {
-      return
-    }
-    const front_element = front_ref.current
-    if (front_element === null) {
-      return
-    }
-    const rect = front_element.getBoundingClientRect()
-    on_activate({
-      from: {
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      },
-      thumbBlobUrl: thumb_blob_url,
-    })
-  }
-
   return (
     <div className="flying-book-stage">
       <div
+        ref={book_pos_ref}
         className="flying-book-pos"
         style={style}
-        onClick={on_activate === undefined ? undefined : event => {
-          event.stopPropagation()
-          activate()
-        }}
       >
         <div className="flying-face flying-spine-face">
           {
@@ -127,7 +115,7 @@ function FlyingBookScene({
           }
         </div>
 
-        <div ref={front_ref} className="flying-face flying-front-face">
+        <div ref={front_face_ref} className="flying-face flying-front-face">
           {
             !has_texture
               ? <MissingTextureFront title={item.title} />
@@ -157,16 +145,29 @@ function FlyingBookScene({
         <div className="flying-pages flying-pages-bottom" />
         <div className="flying-pages flying-pages-fore-edge" />
       </div>
-      <div
-        className="flying-book-floor-shadow"
-        style={{
-          left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
-          top: `${geometry.targetTop + geometry.targetHeight - FLOOR_SHADOW_OFFSET_PX}px`,
-          width: `var(--fly-shadow-width, ${geometry.targetDepth * FLOOR_SHADOW_WIDTH_RATIO}px)`,
-        }}
-      />
+      {show_floor_shadow && (
+        <div
+          className="flying-book-floor-shadow"
+          style={{
+            left: `${geometry.targetLeft + geometry.targetThickness / 2}px`,
+            top: `${geometry.targetTop + geometry.targetHeight - FLOOR_SHADOW_OFFSET_PX}px`,
+            width: `${geometry.targetDepth * FLOOR_SHADOW_WIDTH_RATIO}px`,
+          }}
+        />
+      )}
     </div>
   )
+}
+
+type DragGesture = {
+  pointerId: number
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  lastTime: number
+  moved: boolean
+  onBook: boolean
 }
 
 export default function FlyingBook({
@@ -174,28 +175,95 @@ export default function FlyingBook({
   event,
   onClose,
   onOpen,
+  onEditCover,
 }: {
   item: Item
   event: CoverClickEvent
   onClose: () => void
   onOpen: (item: Item, event: CoverClickEvent) => void
+  onEditCover?: (item: Item) => void
 }) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
   const overlayRef = useRef<HTMLDivElement>(null)
-  const motion = useRef({ progress: 0, idleMs: 0 })
+  const bookPosRef = useRef<HTMLDivElement>(null)
+  const frontFaceRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<DragGesture | null>(null)
+  const motion = useRef({
+    progress: 0,
+    idleMs: 0,
+    hoverYaw: 0,
+    hoverPitch: 0,
+    targetHoverYaw: 0,
+    targetHoverPitch: 0,
+    dragYaw: 0,
+    dragPitch: 0,
+    velYaw: 0,
+    velPitch: 0,
+  })
   const [closing, setClosing] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }))
   const [source, setSource] = useState(event.from)
   const geometry = getFlyingBookGeometry({
     from: source,
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
     faceRatio: configFaceRatio(config, direction),
     direction,
   })
   const spine_font_size = BOOK_SPINE_FONT_SIZE_AT_REFERENCE * geometry.targetHeight / BOOK_REFERENCE_HEIGHT
+  const actions_top = Math.min(
+    viewport.height - ACTION_BAR_BOTTOM_MARGIN_PX,
+    Math.round(geometry.targetTop + geometry.targetHeight * 1.085 + ACTION_BAR_BOOK_GAP_PX),
+  )
 
   useDisableScroll(true)
+
+  function openReader() {
+    if (closing) return
+    const front_rect = frontFaceRef.current?.getBoundingClientRect()
+    const pos_rect = bookPosRef.current?.getBoundingClientRect()
+    const rect = front_rect && front_rect.width > 8
+      ? front_rect
+      : pos_rect
+    onOpen(item, {
+      from: rect
+        ? {
+            top: rect.top,
+            left: rect.left,
+            width: rect.width,
+            height: rect.height,
+          }
+        : event.from,
+      thumbBlobUrl: event.thumbBlobUrl,
+    })
+  }
+
+  function editCover() {
+    if (closing) return
+    if (onEditCover !== undefined) {
+      onEditCover(item)
+    } else {
+      onClose()
+    }
+  }
+
+  function close() {
+    if (closing) return
+    const state = motion.current
+    state.dragYaw = normalizeSignedDegrees(state.dragYaw)
+    state.velYaw = 0
+    state.velPitch = 0
+    state.targetHoverYaw = 0
+    state.targetHoverPitch = 0
+    setDragging(false)
+    dragRef.current = null
+    setClosing(true)
+  }
 
   useLayoutEffect(() => {
     const overlay = overlayRef.current
@@ -207,7 +275,7 @@ export default function FlyingBook({
     let lastTime = performance.now()
 
     function animate(now: number) {
-      const elapsed = Math.max(0, now - lastTime)
+      const elapsed = Math.min(64, Math.max(0, now - lastTime))
       lastTime = now
       if (reduced) {
         state.progress = closing ? 0 : 1
@@ -215,30 +283,48 @@ export default function FlyingBook({
         state.progress = Math.max(0, state.progress - elapsed / FLYING_BOOK_CLOSE_DURATION_MS)
       } else if (state.progress < 1) {
         state.progress = Math.min(1, state.progress + elapsed / FLYING_BOOK_OPEN_DURATION_MS)
-      } else {
+      } else if (dragRef.current === null) {
         state.idleMs += elapsed
       }
 
-      const pose = getFlyingBookPose(geometry, state.progress, state.idleMs)
+      const hoverBlend = 1 - Math.exp(-elapsed / HOVER_DAMPING_MS)
+      state.hoverYaw += (state.targetHoverYaw - state.hoverYaw) * hoverBlend
+      state.hoverPitch += (state.targetHoverPitch - state.hoverPitch) * hoverBlend
+
+      if (dragRef.current === null && !closing) {
+        const decay = Math.exp(-elapsed / INERTIA_DECAY_MS)
+        state.dragYaw += state.velYaw * elapsed
+        state.dragPitch = clamp(state.dragPitch + state.velPitch * elapsed, -MAX_DRAG_PITCH_DEG, MAX_DRAG_PITCH_DEG)
+        state.velYaw *= decay
+        state.velPitch *= decay
+        if (Math.abs(state.velYaw) < 0.001) state.velYaw = 0
+        if (Math.abs(state.velPitch) < 0.001) state.velPitch = 0
+      }
+
+      const pose = getFlyingBookPose(geometry, state.progress, state.idleMs, {
+        yawOffset: state.dragYaw + state.hoverYaw,
+        pitchOffset: state.dragPitch + state.hoverPitch,
+        closing,
+      })
+
       style.setProperty('--fly-transform', [
         `translate3d(${pose.x}px, ${pose.y}px, 0)`,
         `perspective(${pose.perspective}px) translateZ(${pose.z}px)`,
-        `rotateX(${pose.pitch}deg) rotateY(${pose.yaw}deg)`,
+        `rotateZ(${pose.roll}deg) rotateX(${pose.pitch}deg) rotateY(${pose.yaw}deg)`,
         `scale3d(${pose.scale}, ${pose.scale}, ${pose.scale})`,
       ].join(' '))
       style.setProperty('--fly-mask', String(pose.maskOpacity))
-      style.setProperty('--fly-shadow-x', `${pose.x}px`)
-      style.setProperty('--fly-shadow-y', `${pose.shadowY}px`)
-      style.setProperty('--fly-shadow-width', `${pose.shadowWidth}px`)
-      style.setProperty('--fly-shadow-opacity', String(pose.shadowOpacity))
-      style.setProperty('--fly-spine-shade', String(0.34 * (1 - pose.spineLight)))
-      style.setProperty('--fly-front-shade', String(0.32 * (1 - pose.frontLight)))
-      style.setProperty('--fly-back-shade', String(0.32 * (1 + pose.frontLight)))
-      style.setProperty('--fly-sheen', `${50 + 92 * pose.spineLight}%`)
+      style.setProperty('--fly-actions-opacity', String(pose.actionsOpacity))
+      style.setProperty('--fly-actions-y', `${(1 - pose.actionsOpacity) * 10}px`)
+      style.setProperty('--fly-spine-shade', String(pose.spineShade))
+      style.setProperty('--fly-front-shade', String(pose.frontShade))
+      style.setProperty('--fly-back-shade', String(pose.backShade))
+      style.setProperty('--fly-sheen-x', `${pose.sheenX}%`)
+      style.setProperty('--fly-sheen-y', `${pose.sheenY}%`)
 
       if (closing && state.progress === 0) {
         onClose()
-      } else if (!reduced) {
+      } else if (!reduced || dragRef.current !== null) {
         frame = requestAnimationFrame(animate)
       }
     }
@@ -249,6 +335,7 @@ export default function FlyingBook({
   useEffect(() => {
     function resize() {
       const slot = document.querySelector('.book-3d-slot.is-flying-source')
+      setViewport({ width: window.innerWidth, height: window.innerHeight })
       setSource(slot?.getBoundingClientRect() ?? { ...event.from })
     }
     window.addEventListener('resize', resize)
@@ -267,40 +354,139 @@ export default function FlyingBook({
     }
   })
 
-  function close() {
-    if (closing) {
+  function handlePointerDown(pointerEvent: ReactPointerEvent<HTMLDivElement>) {
+    if (closing || pointerEvent.button !== 0 || !pointerEvent.isPrimary) return
+    const target = pointerEvent.target as Node | null
+    const onBook = !!(target && bookPosRef.current?.contains(target))
+    motion.current.velYaw = 0
+    motion.current.velPitch = 0
+    dragRef.current = {
+      pointerId: pointerEvent.pointerId,
+      startX: pointerEvent.clientX,
+      startY: pointerEvent.clientY,
+      lastX: pointerEvent.clientX,
+      lastY: pointerEvent.clientY,
+      lastTime: performance.now(),
+      moved: false,
+      onBook,
+    }
+    if (pointerEvent.isTrusted) {
+      pointerEvent.currentTarget.setPointerCapture(pointerEvent.pointerId)
+    }
+  }
+
+  function handlePointerMove(pointerEvent: ReactPointerEvent<HTMLDivElement>) {
+    if (closing) return
+    const state = motion.current
+    const gesture = dragRef.current
+    if (gesture && gesture.pointerId === pointerEvent.pointerId) {
+      const now = performance.now()
+      const dt = Math.max(8, now - gesture.lastTime)
+      const dx = pointerEvent.clientX - gesture.lastX
+      const dy = pointerEvent.clientY - gesture.lastY
+      if (!gesture.moved && Math.hypot(pointerEvent.clientX - gesture.startX, pointerEvent.clientY - gesture.startY) > DRAG_THRESHOLD_PX) {
+        gesture.moved = true
+        setDragging(true)
+      }
+      if (gesture.moved) {
+        const deltaYaw = dx * DRAG_YAW_PER_PX
+        const deltaPitch = -dy * DRAG_PITCH_PER_PX
+        state.dragYaw += deltaYaw
+        state.dragPitch = clamp(state.dragPitch + deltaPitch, -MAX_DRAG_PITCH_DEG, MAX_DRAG_PITCH_DEG)
+        state.velYaw = clamp(deltaYaw / dt, -MAX_SPIN_VELOCITY, MAX_SPIN_VELOCITY)
+        state.velPitch = clamp(deltaPitch / dt, -MAX_SPIN_VELOCITY * 0.5, MAX_SPIN_VELOCITY * 0.5)
+      }
+      gesture.lastX = pointerEvent.clientX
+      gesture.lastY = pointerEvent.clientY
+      gesture.lastTime = now
       return
     }
-    setClosing(true)
+
+    const nx = (pointerEvent.clientX / Math.max(1, viewport.width)) * 2 - 1
+    const ny = (pointerEvent.clientY / Math.max(1, viewport.height)) * 2 - 1
+    state.targetHoverYaw = nx * HOVER_MAX_YAW_DEG
+    state.targetHoverPitch = -ny * HOVER_MAX_PITCH_DEG
+  }
+
+  function finishPointer(pointerEvent: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const gesture = dragRef.current
+    if (!gesture || gesture.pointerId !== pointerEvent.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+    if (cancelled || gesture.moved) {
+      if (performance.now() - gesture.lastTime > 60) {
+        motion.current.velYaw = 0
+        motion.current.velPitch = 0
+      }
+      return
+    }
+    // Clicking the 3D book itself does nothing; clicking backdrop closes.
+    if (!gesture.onBook) {
+      close()
+    }
   }
 
   return (
     <div
       ref={overlayRef}
-      className={`flying-book-overlay is-${direction} ${closing ? 'is-closing' : ''}`}
+      className={[
+        'flying-book-overlay',
+        `is-${direction}`,
+        closing ? 'is-closing' : '',
+        dragging ? 'is-dragging' : '',
+      ].filter(Boolean).join(' ')}
       role="dialog"
       aria-modal="true"
       aria-label={item.title}
-      onClick={close}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={pointerEvent => finishPointer(pointerEvent, false)}
+      onPointerCancel={pointerEvent => finishPointer(pointerEvent, true)}
+      onPointerLeave={() => {
+        if (!dragRef.current) {
+          motion.current.targetHoverYaw = 0
+          motion.current.targetHoverPitch = 0
+        }
+      }}
     >
       <div className="flying-book-mask" />
       <FlyingBookScene
         item={item}
         geometry={geometry}
         spine_font_size={spine_font_size}
-        thumb_blob_url={event.thumbBlobUrl}
-        on_activate={next_event => {
-          if (!closing) {
-            onOpen(item, next_event)
-          }
-        }}
+        book_pos_ref={bookPosRef}
+        front_face_ref={frontFaceRef}
       />
+      <div
+        className="flying-book-actions"
+        role="toolbar"
+        aria-label="图书操作"
+        style={{ top: `${actions_top}px` }}
+        onPointerDown={pointerEvent => pointerEvent.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="flying-book-action-btn is-primary"
+          onClick={openReader}
+        >
+          打开
+        </button>
+        {onEditCover !== undefined && (
+          <button
+            type="button"
+            className="flying-book-action-btn"
+            onClick={editCover}
+          >
+            编辑封面
+          </button>
+        )}
+      </div>
     </div>
   )
 }
 
 function previewThickness(
-  item: Item,
+  _item: Item,
   config: BookTextureConfig | null,
   direction: 'rtl' | 'ltr',
   target_height: number,
@@ -315,8 +501,19 @@ function previewThickness(
 
 // The unrotated solid faces spine-first, so a quarter turn presents the cover.
 const COVERFLOW_BOOK_ANGLE = 90
-const FLYING_BOOK_OPEN_DURATION_MS = 760
-const FLYING_BOOK_CLOSE_DURATION_MS = 560
+const FLYING_BOOK_OPEN_DURATION_MS = 640
+const FLYING_BOOK_CLOSE_DURATION_MS = 460
+const HOVER_DAMPING_MS = 110
+const INERTIA_DECAY_MS = 180
+const HOVER_MAX_YAW_DEG = 6.5
+const HOVER_MAX_PITCH_DEG = 4
+const DRAG_THRESHOLD_PX = 6
+const DRAG_YAW_PER_PX = 0.44
+const DRAG_PITCH_PER_PX = 0.24
+const MAX_DRAG_PITCH_DEG = 24
+const MAX_SPIN_VELOCITY = 0.36
+const ACTION_BAR_BOOK_GAP_PX = 20
+const ACTION_BAR_BOTTOM_MARGIN_PX = 58
 const COVERFLOW_PREVIEW_MAX_HEIGHT_PX = 620
 const COVERFLOW_PREVIEW_HEIGHT_RATIO = 0.78
 const COVERFLOW_PREVIEW_FALLBACK_THICKNESS_PX = 24
@@ -399,7 +596,7 @@ export function FlyingBookPreview({ item }: { item: Item }) {
             item={item}
             geometry={geometry}
             spine_font_size={BOOK_SPINE_FONT_SIZE_AT_REFERENCE * target_height / BOOK_REFERENCE_HEIGHT}
-            thumb_blob_url=""
+            show_floor_shadow
           />
         </div>
       )}

@@ -233,6 +233,10 @@ export default function ViewedView({
               setFlyingBook(null)
               onOpenItem(item, event)
             }}
+            onEditCover={item => {
+              setFlyingBook(null)
+              onSetupBookTexture(item)
+            }}
           />,
           document.body,
         )
