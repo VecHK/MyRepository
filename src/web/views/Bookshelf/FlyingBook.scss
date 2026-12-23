@@ -33,6 +33,15 @@
   pointer-events: none;
 }
 
+.flying-slot-seam {
+  position: absolute;
+  z-index: 1;
+  width: 1px;
+  background: #444;
+  opacity: var(--fly-shelf-blend, 0);
+  pointer-events: none;
+}
+
 .flying-book-pos {
   position: absolute;
   width: var(--fly-thickness);

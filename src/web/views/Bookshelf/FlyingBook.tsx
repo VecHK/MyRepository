@@ -71,6 +71,8 @@ type FlyingBookSceneProps = {
   front_face_ref?: RefObject<HTMLDivElement>
   show_floor_shadow?: boolean
   has_left_neighbor?: boolean
+  has_right_neighbor?: boolean
+  source_rect?: CoverClickEvent['from']
 }
 
 function FlyingBookScene({
@@ -81,6 +83,8 @@ function FlyingBookScene({
   front_face_ref,
   show_floor_shadow = false,
   has_left_neighbor = false,
+  has_right_neighbor = false,
+  source_rect,
 }: FlyingBookSceneProps) {
   const config = getBookTexture(item)
   const direction = getPageDirection(item) ?? 'rtl'
@@ -102,6 +106,17 @@ function FlyingBookScene({
 
   return (
     <div className="flying-book-stage">
+      {has_right_neighbor && source_rect !== undefined && (
+        <div
+          className="flying-slot-seam"
+          aria-hidden
+          style={{
+            left: `${source_rect.left + source_rect.width}px`,
+            top: `${source_rect.top + BOOK_TOP_RADIUS_PX}px`,
+            height: `${Math.max(0, source_rect.height - BOOK_TOP_RADIUS_PX)}px`,
+          }}
+        />
+      )}
       <div
         ref={book_pos_ref}
         className="flying-book-pos"
@@ -214,6 +229,7 @@ export default function FlyingBook({
   const [closing, setClosing] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [has_left_neighbor, setHasLeftNeighbor] = useState(false)
+  const [has_right_neighbor, setHasRightNeighbor] = useState(false)
   const [viewport, setViewport] = useState(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -366,12 +382,25 @@ export default function FlyingBook({
   useLayoutEffect(() => {
     const slot = document.querySelector('.book-3d-slot.is-flying-source')
     setHasLeftNeighbor(Boolean(slot?.previousElementSibling))
+    setHasRightNeighbor(Boolean(slot?.nextElementSibling))
+    if (slot) {
+      const rect = slot.getBoundingClientRect()
+      setSource(current => (
+        Math.abs(current.left - rect.left) < SIZE_MEASURE_EPSILON_PX
+        && Math.abs(current.top - rect.top) < SIZE_MEASURE_EPSILON_PX
+        && Math.abs(current.width - rect.width) < SIZE_MEASURE_EPSILON_PX
+        && Math.abs(current.height - rect.height) < SIZE_MEASURE_EPSILON_PX
+          ? current
+          : rect
+      ))
+    }
   }, [item.id])
 
   useEffect(() => {
     function resize() {
       const slot = document.querySelector('.book-3d-slot.is-flying-source')
       setHasLeftNeighbor(Boolean(slot?.previousElementSibling))
+      setHasRightNeighbor(Boolean(slot?.nextElementSibling))
       setViewport({ width: window.innerWidth, height: window.innerHeight })
       setSource(slot?.getBoundingClientRect() ?? { ...event.from })
     }
@@ -494,6 +523,8 @@ export default function FlyingBook({
         book_pos_ref={bookPosRef}
         front_face_ref={frontFaceRef}
         has_left_neighbor={has_left_neighbor}
+        has_right_neighbor={has_right_neighbor}
+        source_rect={source}
       />
       <div
         className="flying-book-actions"
@@ -555,6 +586,7 @@ const COVERFLOW_PREVIEW_MAX_HEIGHT_PX = 620
 const COVERFLOW_PREVIEW_HEIGHT_RATIO = 0.78
 const COVERFLOW_PREVIEW_FALLBACK_THICKNESS_PX = 24
 const SIZE_MEASURE_EPSILON_PX = 0.5
+const BOOK_TOP_RADIUS_PX = 2
 const FLOOR_SHADOW_OFFSET_PX = 4
 const FLOOR_SHADOW_WIDTH_RATIO = 0.78
 
