@@ -383,6 +383,17 @@ export function sortQueryViews(views: readonly QueryView[]): QueryView[] {
   })
 }
 
+export function reorderQueryViews(views: QueryView[], sourceId: ItemID, targetId: ItemID): QueryView[] {
+  if (sourceId === targetId) return views
+  const ordered = sortQueryViews(views)
+  const from = ordered.findIndex(view => view.id === sourceId)
+  const to = ordered.findIndex(view => view.id === targetId)
+  if (from < 0 || to < 0) return views
+  const [moved] = ordered.splice(from, 1)
+  ordered.splice(to, 0, moved)
+  return ordered.map((view, index) => view.index === index ? view : { ...view, index })
+}
+
 export function getNextQueryViewIndex(views: readonly QueryView[]): number {
   if (views.length === 0) {
     return 0

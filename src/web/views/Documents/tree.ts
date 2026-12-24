@@ -12,7 +12,10 @@ export function indexTree(tree: DocumentTree) {
     children.set(node.parent_id, siblings)
   }
   for (const siblings of children.values()) {
-    siblings.sort((a, b) => collator.compare(a.title, b.title) || a.id - b.id)
+    siblings.sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'dir' ? -1 : 1
+      return collator.compare(a.title, b.title) || a.id - b.id
+    })
   }
 
   function path(id: ItemID) {

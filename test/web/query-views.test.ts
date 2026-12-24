@@ -20,6 +20,7 @@ import {
   parseDocumentFontSize,
   parseQueryView,
   parseRepositoryOptionsAttributes,
+  reorderQueryViews,
   serializeRepositoryOptionsAttributes,
   sortQueryViews,
   type QueryView,
@@ -151,6 +152,25 @@ test('serializes and parses consolidated sys/repository_options attributes inclu
       font_size: 20,
     },
   })
+})
+
+test('dragging queries reindexes the displayed order and persists IDs, filters and view modes', () => {
+  const views: QueryView[] = [
+    { id: itemID(9), name: 'A', index: 7, listing, view_mode: 'list' },
+    { id: itemID(5), name: 'B', index: 2, listing, view_mode: 'grid' },
+    { id: itemID(3), name: 'C', index: 2, listing: { ...listing, desc: false }, view_mode: 'coverflow' },
+  ]
+  const moved = reorderQueryViews(views, itemID(3), itemID(9))
+  expect(moved.map(view => [view.id, view.index])).toEqual([[5, 0], [9, 1], [3, 2]])
+  expect(views.map(view => view.index)).toEqual([7, 2, 2])
+  expect(getNextQueryViewIndex(moved)).toBe(3)
+  const saved = serializeRepositoryOptionsAttributes({
+    views: moved, sidebar: DEFAULT_SIDEBAR_OPTIONS, document_editor: DEFAULT_DOCUMENT_EDITOR_OPTIONS,
+  })
+  expect(parseRepositoryOptionsAttributes(saved)?.views).toEqual(moved)
+  expect(reorderQueryViews(moved, itemID(3), itemID(5)).map(view => view.id)).toEqual([3, 5, 9])
+  expect(reorderQueryViews(moved, itemID(3), itemID(3))).toBe(moved)
+  expect(reorderQueryViews(moved, itemID(5), itemID(99))).toBe(moved)
 })
 
 test('sorts query views and allocates monotonic next index and query ID', () => {

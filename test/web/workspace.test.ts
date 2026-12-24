@@ -21,6 +21,20 @@ test('open at the far right, keep the first route and give duplicate documents s
   expect(activate(four, 'missing')).toBe(four)
 })
 
+test('related items open immediately after the originating pane, including when the same query is open twice', () => {
+  const two = openPage(single(), 'middle', '/query/12', true)
+  const three = openPage(two, 'last', '/document/7', true)
+  const path = '/query/12/related-items/44'
+  const result = openPage(three, 'new', path, true, '/query/12', 'middle')
+  expect(result.panes.map(p => p.id)).toEqual(['main', 'middle', 'new', 'last'])
+  expect(result.active).toBe('new')
+  expect(result.panes[0].path).toBe('/query/12')
+  expect(result.panes[2]).toMatchObject({ path, back: '/query/12', route: { related_item_id: 44 } })
+  expect(openPage(result, 'fifth', path, true, '/query/12', 'middle')).toBe(result)
+  expect(openPage(three, 'new', path, true, '/query/12', 'closed')).toBe(three)
+  expect(restoreLayout('/query/12', serializeLayout(result))).toEqual(result)
+})
+
 test('reordering promotes the new left pane; closing selects a neighbor and keeps the final pane', () => {
   const layout = openPage(openPage(single(), 'b', '/tags', true), 'c', '/document/4', true)
   const moved = movePane(layout, 'c', 'main')

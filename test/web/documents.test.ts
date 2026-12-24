@@ -35,6 +35,21 @@ test('document sidebar sorts siblings, disambiguates by ID and validates moves',
   expect(tree.canMove(d, root)).toBe(true)
 })
 
+test('folders precede documents at every depth, with natural title order within each role', () => {
+  const root = itemID(1)
+  const folder = itemID(2)
+  const tree = indexTree({ root_id: root, nodes: [
+    { id: itemID(3), parent_id: root, role: 'doc', title: 'A' },
+    { id: folder, parent_id: root, role: 'dir', title: 'Z' },
+    { id: itemID(4), parent_id: folder, role: 'doc', title: 'A10' },
+    { id: itemID(5), parent_id: folder, role: 'dir', title: 'Z10' },
+    { id: itemID(6), parent_id: folder, role: 'doc', title: 'A2' },
+    { id: itemID(7), parent_id: folder, role: 'dir', title: 'Z2' },
+  ] })
+  expect(tree.children.get(root)?.map(node => node.title)).toEqual(['Z', 'A'])
+  expect(tree.children.get(folder)?.map(node => node.title)).toEqual(['Z2', 'Z10', 'A2', 'A10'])
+})
+
 test('saved full text conditions keep inversion and skip whitespace', () => {
   const rule = { type: 'full_text', id: 7, init_value: { logic: 'and', invert: false, input: ' ' } } as const
   expect(buildServerFilterGroups({}, [rule])[0].rules).toEqual([])

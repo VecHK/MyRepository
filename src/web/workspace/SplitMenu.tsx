@@ -5,8 +5,8 @@ import { buildBasePath, buildDocumentPath, buildGalleryItemsPath, buildRelatedIt
 import type { MenuPoint } from '../views/Library/types'
 import { PaneContext } from './useWorkspace'
 
-function SplitAction({ path, close, back, label = '在右侧分栏打开' }: {
-  path: string; close?(): void; back?: string; label?: string
+function SplitAction({ path, close, back, afterId, label = '在右侧分栏打开' }: {
+  path: string; close?(): void; back?: string; afterId?: string; label?: string
 }) {
   const owner = useContext(PaneContext)
   if (!owner) return null
@@ -14,7 +14,7 @@ function SplitAction({ path, close, back, label = '在右侧分栏打开' }: {
   return <button type="button" role="menuitem" disabled={!enabled}
     title={enabled ? label : '最多支持 4 个分栏'} onClick={() => {
       close?.()
-      owner.split(path, back)
+      owner.split(path, back, afterId)
     }}>{label}</button>
 }
 
@@ -30,7 +30,7 @@ export function ItemSplits({ id, role, gallery, related, close }: {
     {role === 'doc' && <SplitAction path={buildDocumentPath(id)} close={close} />}
     {gallery && <SplitAction path={buildGalleryItemsPath(base, id, search)} back={pane.path} close={close} />}
     {related && <SplitAction path={buildRelatedItemsPath(base, id, search)} back={pane.path} close={close}
-      label="在右侧分栏查看关联项" />}
+      afterId={pane.id} label="在右侧分栏查看关联项" />}
   </>
 }
 

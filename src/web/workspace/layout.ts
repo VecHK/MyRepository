@@ -72,7 +72,9 @@ export function activate(layout: Layout, id: string): Layout {
   return layout.active === id || !layout.panes.some(p => p.id === id) ? layout : { ...layout, active: id }
 }
 
-export function openPage(layout: Layout, id: string, path: string, split = false, back?: string): Layout {
+export function openPage(
+  layout: Layout, id: string, path: string, split = false, back?: string, afterId?: string,
+): Layout {
   const target = page(path)
   if (!target) return layout
   const existing = existingTool(layout, target.route)
@@ -80,8 +82,11 @@ export function openPage(layout: Layout, id: string, path: string, split = false
   if (split) {
     const count = layout.panes.length
     if (count >= MAX_PANES) return layout
-    const panes = normalize([...layout.panes, { ...target, id, width: 1 / count, back }])
-    return { active: id, panes }
+    const source = afterId === undefined ? count - 1 : layout.panes.findIndex(p => p.id === afterId)
+    if (source < 0) return layout
+    const panes = [...layout.panes]
+    panes.splice(source + 1, 0, { ...target, id, width: 1 / count, back })
+    return { active: id, panes: normalize(panes) }
   }
   const current = layout.panes.find(p => p.id === id)
   if (!current || current.path === path) return layout

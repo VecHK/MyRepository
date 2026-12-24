@@ -71,7 +71,7 @@ item_thumbnails
 
 `kind` 非空时要求长度 1..64，以小写字母开头，只含小写字母、数字和 `. _ -`。`kind` 是开放集合，服务端不硬编码所有值的业务含义。常见值有 `manga`、`saved-query`、`import-option`。**Tag 不是 kind**：Tag 的 `role='tag'`，`kind` 必为 NULL。
 
-`entity` 可包含 `entity`、`image` 和 `file`；`dir` 可包含 `dir` 和 `doc`。第一层文档和目录的父项是唯一的顶层 `dir`，由服务端用保留标签 `sys/document/root` 定位。根目录受保护，一般查询隐藏它。移动文档节点使用 `moveDocumentNode`，同级位置写入末尾，侧边栏独立按标题排序。
+`entity` 可包含 `entity`、`image` 和 `file`；`dir` 可包含 `dir` 和 `doc`。第一层文档和目录的父项是唯一的顶层 `dir`，由服务端用保留标签 `sys/document/root` 定位。根目录受保护，一般查询隐藏它。移动文档节点使用 `moveDocumentNode`，同级位置写入末尾，侧边栏按目录优先、标题、ID 的顺序显示同级节点。
 
 **正文与索引**：`item_texts(item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, content TEXT, revision TEXT)` 的正文和版本号都必填。新建 `doc` 时初始化空正文和独立版本号。`ItemView` 与目录树只返回元数据。FTS5 虚表 `item_fts` 按 Item ID 索引标题及正文，使用 `trigram` 和 `contentless_delete`，由触发器维护。其他内容 Item 也可以关联文本，例如图片 OCR 结果。
 

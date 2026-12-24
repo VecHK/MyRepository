@@ -147,6 +147,18 @@
   background: rgba(255, 255, 255, 0.18);
 }
 
+.sortable-query {
+  position: relative;
+  -webkit-touch-callout: none;
+}
+
+.sortable-query.is-dragging {
+  z-index: 101;
+  pointer-events: none;
+  background: #edf2fa;
+  box-shadow: 0 3px 10px rgba(25, 48, 82, 0.2);
+}
+
 .query-view-add {
   display: block;
   box-sizing: border-box;

@@ -28,15 +28,15 @@ function Divider({ index, widths, adjust }: { index: number; widths: number[]; a
     }} />
 }
 
-function PaneHeader({ pane, controls, title, multiple }: {
-  pane: Pane; controls: Controls; title: string; multiple: boolean
+function PaneHeader({ pane, controls, title }: {
+  pane: Pane; controls: Controls; title: string
 }) {
-  const drag = useDraggable({ id: pane.id, disabled: !multiple })
+  const drag = useDraggable({ id: pane.id })
   const drop = useDroppable({ id: pane.id })
   const canSplit = controls.canSplit(pane.path)
   return <div ref={drop.setNodeRef} className={`pane-header${drop.isOver ? ' is-over' : ''}`}>
     <div className="pane-caption" ref={drag.setNodeRef} {...drag.listeners} title={title}>
-      {multiple && <span className="pane-grip" aria-hidden="true">⠿</span>}
+      <span className="pane-grip" aria-hidden="true">⠿</span>
       <span>{title}</span>
     </div>
     {!singleton(pane.route) && <button type="button" aria-label="向右分栏" disabled={!canSplit}
@@ -45,8 +45,8 @@ function PaneHeader({ pane, controls, title, multiple }: {
         <rect x="1.5" y="2" width="13" height="12" rx="2" /><path d="M8 2v12" />
       </svg>
     </button>}
-    {multiple && <button type="button" aria-label={`关闭分栏 ${title}`} title="关闭分栏"
-      onClick={() => controls.close(pane.id)}>×</button>}
+    <button type="button" aria-label={`关闭分栏 ${title}`} title="关闭分栏"
+      onClick={() => controls.close(pane.id)}>×</button>
   </div>
 }
 
@@ -57,7 +57,7 @@ function PaneView({ pane, active, controls, width, multiple, title, children }: 
   return <section className="workspace-pane" data-pane-id={pane.id} data-active={active}
     aria-label={title} style={{ width }} onPointerDownCapture={() => controls.focus(pane.id)}
     onFocusCapture={() => controls.focus(pane.id)}>
-    <PaneHeader pane={pane} controls={controls} title={title} multiple={multiple} />
+    {multiple && <PaneHeader pane={pane} controls={controls} title={title} />}
     <PaneContext.Provider value={{ pane, active, split: controls.split, canSplit: controls.canSplit, busy }}>
       {children}
     </PaneContext.Provider>

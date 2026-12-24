@@ -3,8 +3,11 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
+import { DndContext, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 
 import type { ItemID } from '../../../shared/item'
 import { SidebarMenu } from '../../workspace/SplitMenu'
@@ -33,11 +36,27 @@ type Props = {
   on_select_import: () => void
   on_add_view: (name: string) => void | Promise<void>
   on_delete_view: (view: QueryView) => void | Promise<void>
+  on_move_view: (sourceId: ItemID, targetId: ItemID) => void
 }
 
-const LONG_PRESS_DELAY = 600
-const CLICK_SUPPRESSION_MS = 800
-const TOUCH_MOVE_TOLERANCE_PX = 10
+function SortableQuery({ id, children }: { id: ItemID; children: ReactNode }) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      className={`sortable-query${isDragging ? ' is-dragging' : ''}`}
+      style={{ transform: CSS.Translate.toString(transform && { ...transform, x: 0 }), transition }}
+      onMouseDown={event => {
+        if (!(event.target as Element).closest('button')) listeners?.onMouseDown(event)
+      }}
+      onTouchStart={event => {
+        if (!(event.target as Element).closest('button')) listeners?.onTouchStart(event)
+      }}
+    >
+      {children}
+    </div>
+  )
+}
 
 function get_button_click_point(event: ReactMouseEvent<HTMLButtonElement>): MenuPoint {
   if (event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)) {
@@ -68,77 +87,7 @@ function QueryViewRow({
   on_delete?: (point: MenuPoint) => void
 }) {
   const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const long_press_timer_ref = useRef<number | null>(null)
-  const touch_start_ref = useRef<{ x: number, y: number } | null>(null)
-  const touch_last_ref = useRef<{ x: number, y: number } | null>(null)
-  const suppress_click_ref = useRef(false)
-
-  function clearLongPress() {
-    if (long_press_timer_ref.current !== null) {
-      window.clearTimeout(long_press_timer_ref.current)
-      long_press_timer_ref.current = null
-    }
-  }
-
-  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!deletable || on_delete === undefined || event.pointerType !== 'touch') {
-      return
-    }
-    const point = {
-      x: event.clientX,
-      y: event.clientY,
-    }
-    touch_start_ref.current = point
-    touch_last_ref.current = point
-    long_press_timer_ref.current = window.setTimeout(() => {
-      long_press_timer_ref.current = null
-      const trigger_point = touch_last_ref.current ?? point
-      touch_start_ref.current = null
-      touch_last_ref.current = null
-      suppress_click_ref.current = true
-      window.setTimeout(() => {
-        suppress_click_ref.current = false
-      }, CLICK_SUPPRESSION_MS)
-      on_delete(trigger_point)
-    }, LONG_PRESS_DELAY)
-  }
-
-  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const start = touch_start_ref.current
-    if (start === null) {
-      return
-    }
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOUCH_MOVE_TOLERANCE_PX) {
-      clearLongPress()
-      touch_start_ref.current = null
-      touch_last_ref.current = null
-      return
-    }
-    touch_last_ref.current = {
-      x: event.clientX,
-      y: event.clientY,
-    }
-  }
-
-  function onPointerUp() {
-    clearLongPress()
-    touch_start_ref.current = null
-    touch_last_ref.current = null
-  }
-
-  function onPointerCancel() {
-    clearLongPress()
-    touch_start_ref.current = null
-    touch_last_ref.current = null
-  }
-
-  function onClick() {
-    if (suppress_click_ref.current) {
-      suppress_click_ref.current = false
-      return
-    }
-    on_select()
-  }
+  const touch = useRef(false)
 
   const row_class_name = [
     'query-view-row',
@@ -151,15 +100,13 @@ function QueryViewRow({
       className={row_class_name}
       onContextMenu={event => {
         event.preventDefault()
+        if (touch.current && deletable) return
         setMenu({ x: event.clientX, y: event.clientY })
       }}
       role="button"
       tabIndex={0}
-      onClick={onClick}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
+      onClick={on_select}
+      onPointerDown={event => { touch.current = event.pointerType === 'touch' }}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -208,8 +155,13 @@ export default function QueryViews({
   on_select_import,
   on_add_view,
   on_delete_view,
+  on_move_view,
 }: Props) {
   const can_delete = views.length >= 2
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  )
   const add_button_ref = useRef<HTMLButtonElement>(null)
   const [adding, setAdding] = useState(false)
   const [pending_delete, setPendingDelete] = useState<{
@@ -300,24 +252,32 @@ export default function QueryViews({
         </button>
         {!collapsed && (
           <>
-            {views.map(view => (
-              <QueryViewRow
-                key={view.id}
-                name={view.name}
-                path={buildQueryViewPath(view.id)}
-                active={
-                  active_query.kind === 'listing' &&
-                  active_view_id === view.id
-                }
-                deletable={can_delete}
-                confirming_delete={pending_delete?.view.id === view.id}
-                on_select={() => on_select_view(view.id)}
-                on_delete={point => {
-                  setAdding(false)
-                  setPendingDelete({ view, point })
-                }}
-              />
-            ))}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={pointerWithin}
+              onDragEnd={({ active, over }) => {
+                if (over && active.id !== over.id) on_move_view(active.id as ItemID, over.id as ItemID)
+              }}
+            >
+              <SortableContext items={views} strategy={verticalListSortingStrategy} disabled={loading || views.length < 2}>
+                {views.map(view => (
+                  <SortableQuery key={view.id} id={view.id}>
+                    <QueryViewRow
+                      name={view.name}
+                      path={buildQueryViewPath(view.id)}
+                      active={active_query.kind === 'listing' && active_view_id === view.id}
+                      deletable={can_delete}
+                      confirming_delete={pending_delete?.view.id === view.id}
+                      on_select={() => on_select_view(view.id)}
+                      on_delete={point => {
+                        setAdding(false)
+                        setPendingDelete({ view, point })
+                      }}
+                    />
+                  </SortableQuery>
+                ))}
+              </SortableContext>
+            </DndContext>
             <button
               ref={add_button_ref}
               type="button"

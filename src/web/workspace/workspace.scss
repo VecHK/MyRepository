@@ -88,10 +88,7 @@
 }
 
 .is-single .workspace-pane {
-  --pane-header-height: 28px;
-  .pane-caption { cursor: default; }
-  .pane-header { box-shadow: none; }
-  .pane-header:not(:has(button)) { display: none; }
+  --pane-header-height: 0px;
 }
 
 .pane-divider {

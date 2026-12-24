@@ -1500,6 +1500,9 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
       }}
       on_add_view={addQueryView}
       on_delete_view={deleteQueryView}
+      on_move_view={(sourceId, targetId) => {
+        void query_views.moveView(sourceId, targetId).catch(() => appAlert('保存查询顺序失败'))
+      }}
     />
   )
 

@@ -24,7 +24,7 @@ export type PaneCommands = {
   pane: Pane
   active: boolean
   canSplit(path: string): boolean
-  split(path: string, back?: string): void
+  split(path: string, back?: string, afterId?: string): void
   busy(reason: string | null): void
 }
 export const PaneContext = createContext<PaneCommands | null>(null)
@@ -100,10 +100,10 @@ export function useWorkspace(views: QueryView[]) {
       const target = page(path)
       return !!target && (current.panes.length < MAX_PANES || !!existingTool(current, target.route))
     }
-    function split(path: string, back?: string) {
+    function split(path: string, back?: string, afterId?: string) {
       const current = store.getState()
       const id = `pane-${Date.now()}-${Math.random().toString(36).slice(2)}`
-      commit(openPage(current, id, path, true, back))
+      commit(openPage(current, id, path, true, back, afterId))
     }
     function close(id: string) {
       if (blocked(id)) return

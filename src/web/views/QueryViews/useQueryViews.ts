@@ -26,6 +26,7 @@ import {
   loadOrMigrateRepositoryOptions,
   normalizeExpandedItemIds,
   parseDocumentFontSize,
+  reorderQueryViews,
   serializeRepositoryOptionsAttributes,
   sortQueryViews,
   type DocumentEditorOptions,
@@ -382,8 +383,25 @@ export function useQueryViews() {
     })
   }, [enqueuePersist])
 
+  const moveView = useCallback(async (sourceId: ItemID, targetId: ItemID) => {
+    const previous = data_ref.current
+    const reordered = reorderQueryViews(previous.views, sourceId, targetId)
+    if (reordered === previous.views) return
+
+    const write = enqueuePersist(current => ({ ...current, views: reordered }))
+    const optimistic = data_ref.current
+    try {
+      await write
+    } catch (error) {
+      // A later queued write already includes the latest order and preferences.
+      if (data_ref.current === optimistic) applyData(previous)
+      throw error
+    }
+  }, [applyData, enqueuePersist])
+
   return {
     views,
+    moveView,
     sidebar_options,
     sidebar_collapse: sidebar_options,
     document_editor_options,
