@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import type { SpineClipShape, SpineImageLayer } from './book-texture'
+import {
+  fitView, frameCenter, initialCrop, moveFrame, resizeFrame, sourceCrop, squareFrame,
+  transformImage, type CropCorner, type CropView, type Point,
+} from './spine-crop'
+import { SpineArtwork, spineImageUrl } from './SpineRenderer'
+import './SpineCropEditor.scss'
+
+const shapes: Record<SpineClipShape, string> = { circle: '圆形', square: '正方形', rect: '自由矩形' }
+const corners = ['nw', 'ne', 'sw', 'se'] as const
+
+type Drag = {
+  action: CropCorner | 'move' | 'pan' | 'pinch'
+  start: Point
+  view: CropView
+  distance?: number
+}
+
+function stagePoint(stage: HTMLElement, event: { clientX: number; clientY: number }): Point {
+  const rect = stage.getBoundingClientRect()
+  return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height }
+}
+
+function pinch(points: Map<number, Point>, stage: HTMLElement) {
+  const [a, b] = points.values()
+  const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const distance = Math.hypot((b.x - a.x) * stage.clientWidth, (b.y - a.y) * stage.clientHeight)
+  return { center, distance: Math.max(1, distance) }
+}
+
+export default function SpineCropEditor({ layer, background, onCancel, onConfirm }: {
+  layer: SpineImageLayer
+  background: string
+  onCancel: () => void
+  onConfirm: (layer: SpineImageLayer) => void
+}) {
+  const { source } = layer
+  const [shape, setShape] = useState<SpineClipShape>(layer.clip_shape ?? 'rect')
+  const [view, setView] = useState(() => fitView(source.crop))
+  const [panMode, setPanMode] = useState(false)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const stage = useRef<HTMLDivElement>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const drag = useRef<Drag | null>(null)
+  const { frame, zoom, origin } = view
+  const crop = sourceCrop(view)
+  const preview = { ...layer, clip_shape: shape, source: { ...source, crop } }
+  const ratio = source.width / source.height
+  const cropRatio = ratio * crop.width / crop.height
+  const url = spineImageUrl(source.file_id)
+
+  useEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      if (drag.current) return
+      const anchor = stagePoint(element, event)
+      const factor = Math.exp(-event.deltaY * (event.deltaMode === 0 ? 0.002 : 0.05))
+      setView(current => transformImage(current, current.zoom * factor, anchor))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [])
+
+  function start(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || pointers.current.size >= 2) return
+    const element = event.currentTarget
+    const point = stagePoint(element, event)
+    if (event.isTrusted) element.setPointerCapture(event.pointerId)
+    pointers.current.set(event.pointerId, point)
+    if (pointers.current.size === 2) {
+      const { center, distance } = pinch(pointers.current, element)
+      drag.current = { action: 'pinch', view, start: center, distance }
+      return
+    }
+    const target = event.target as HTMLElement
+    const corner = corners.find(name => name === target.dataset.corner)
+    const inside = target.closest('.spine-crop-selection')
+    const pan = zoom > 1 && (panMode || !inside)
+    drag.current = { action: corner ?? (pan ? 'pan' : 'move'), view, start: point }
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current
+    if (!gesture || !pointers.current.has(event.pointerId)) return
+    const point = stagePoint(event.currentTarget, event)
+    pointers.current.set(event.pointerId, point)
+    const { action, view: base, start } = gesture
+    if (action === 'pinch') {
+      const { center, distance } = pinch(pointers.current, event.currentTarget)
+      setView(transformImage(base, base.zoom * distance / gesture.distance!, start, center))
+    } else if (action === 'pan') {
+      setView(transformImage(base, base.zoom, start, point))
+    } else {
+      const delta = { x: point.x - start.x, y: point.y - start.y }
+      const next = action === 'move'
+        ? moveFrame(base.frame, delta)
+        : resizeFrame(base.frame, action, delta, source, shape !== 'rect')
+      setView({ ...base, frame: next })
+    }
+  }
+
+  function end(event: PointerEvent<HTMLDivElement>) {
+    if (!pointers.current.delete(event.pointerId)) return
+    drag.current = null
+    // A pinch ends when either finger lifts; wait for a new gesture before moving the frame.
+    pointers.current.clear()
+  }
+
+  function chooseShape(next: SpineClipShape) {
+    if (next !== 'rect' && shape === 'rect') setView({ ...view, frame: squareFrame(frame, source) })
+    setShape(next)
+  }
+
+  const selection = {
+    left: `${frame.x * 100}%`, top: `${frame.y * 100}%`,
+    width: `${frame.width * 100}%`, height: `${frame.height * 100}%`,
+  }
+  return (
+    <div className="book-texture-crop-editor" onKeyDown={event => {
+      if (event.key === 'Escape') { event.stopPropagation(); onCancel() }
+    }}>
+      <section className="spine-crop" role="dialog" aria-modal="true" aria-label="裁剪书脊配图">
+        <header>
+          <strong>裁剪书脊配图</strong>
+          <button type="button" onClick={onCancel} aria-label="关闭" autoFocus>×</button>
+        </header>
+        <div className="spine-crop-workspace">
+          <div ref={stage} className={`spine-crop-stage${panMode && zoom > 1 ? ' is-pan' : ''}`}
+            style={{ aspectRatio: String(ratio), width: `min(100cqw, ${100 * ratio}cqh)` }}
+            onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+            <div className="spine-crop-viewport">
+              <img src={url} alt="配图原图" draggable={false}
+                onLoad={() => setStatus('ready')} onError={() => setStatus('error')}
+                style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, left: `${origin.x * 100}%`, top: `${origin.y * 100}%` }} />
+              {status === 'ready' && <div className={`spine-crop-selection is-${shape}`} style={selection} />}
+            </div>
+            {status === 'ready' && (
+              <div className="spine-crop-handles" style={selection}>
+                {corners.map(corner => <span key={corner} data-corner={corner} />)}
+              </div>
+            )}
+          </div>
+          {status !== 'ready' && <span role="status">{status === 'error' ? '原图加载失败，请重新选图' : '正在读取原图…'}</span>}
+        </div>
+        <aside>
+          <strong>裁剪形状</strong>
+          <div className="spine-crop-shapes">
+            {(Object.keys(shapes) as SpineClipShape[]).map(key => (
+              <button type="button" key={key} aria-pressed={key === shape} onClick={() => chooseShape(key)}>{shapes[key]}</button>
+            ))}
+          </div>
+          <strong>裁剪预览</strong>
+          <div className="spine-crop-preview" style={{ background }}>
+            <svg viewBox={`0 0 ${cropRatio} 1`} width="100%" height="100%">
+              <SpineArtwork layer={preview} bounds={{ x: 0, y: 0, width: cropRatio, height: 1 }} />
+            </svg>
+          </div>
+          <div className="spine-crop-tools">
+            <label>缩放 <output>{Math.round(zoom * 100)}%</output>
+              <input type="range" aria-label="缩放原图" min={1} max={8} step={0.01} value={zoom}
+                onChange={event => setView(transformImage(view, event.currentTarget.valueAsNumber, frameCenter(frame)))} />
+            </label>
+            <button type="button" disabled={zoom <= 1} aria-pressed={panMode && zoom > 1}
+              onClick={() => setPanMode(!panMode)}>平移原图</button>
+            <small>拖动选区或四角调整取景。滚轮或双指缩放，放大后可拖动暗部平移。</small>
+          </div>
+        </aside>
+        <footer>
+          <button type="button" onClick={() => { setView(fitView(initialCrop(source, shape))); setPanMode(false) }}>重置</button>
+          <button type="button" onClick={() => { setView(fitView(crop)); setPanMode(false) }}>适应窗口</button>
+          <button type="button" onClick={onCancel}>取消</button>
+          <button type="button" disabled={status !== 'ready'} onClick={() => onConfirm(preview)}>确定</button>
+        </footer>
+      </section>
+    </div>
+  )
+}

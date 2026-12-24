@@ -3,7 +3,7 @@ import path from 'node:path'
 import { backup } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 import type { Attributes } from '../../shared/attributes'
-import type { BlobMeta, ContentItemRole, ItemRole } from '../../shared/item'
+import type { BlobMeta, ItemRole } from '../../shared/item'
 import { blob_metadata_for_file, image_blob_metadata } from '../blobs'
 import {
   BlobStore,
@@ -88,7 +88,7 @@ export type RepoImportArchiveReport = {
   root_key: string
   root_item_id: number
   item_count: number
-  items_by_role: Record<ContentItemRole, number>
+  items_by_role: ArchiveRoleCounts
   tag_count: number
   item_tag_count: number
   archive_file_count: number
@@ -118,7 +118,7 @@ export type RepoImportBatchReport = {
   archive_count: number
   mode: RepoImportMode
   item_count: number
-  items_by_role: Record<ContentItemRole, number>
+  items_by_role: ArchiveRoleCounts
   /** Distinct tags represented by the archives (all archives carry all tags). */
   tag_count: number
   /** Tags actually inserted (0 for repeated identical all-tags on append). */
@@ -278,8 +278,10 @@ function merge_blob_meta(target: Map<string, BlobMeta>, candidate: BlobMeta): vo
   }
 }
 
-function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): Record<ContentItemRole, number> {
-  const counts: Record<ContentItemRole, number> = { entity: 0, image: 0, file: 0 }
+type ArchiveRoleCounts = Record<RepoArchiveItemV2['role'], number>
+
+function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): ArchiveRoleCounts {
+  const counts: ArchiveRoleCounts = { entity: 0, image: 0, file: 0 }
   for (const entry of items) {
     counts[entry.item.role] += 1
   }
@@ -287,8 +289,8 @@ function role_counts(items: readonly { item: RepoArchiveItemV2 }[]): Record<Cont
 }
 
 function add_role_counts(
-  target: Record<ContentItemRole, number>,
-  source: Readonly<Record<ContentItemRole, number>>,
+  target: ArchiveRoleCounts,
+  source: Readonly<ArchiveRoleCounts>,
 ): void {
   target.entity += source.entity
   target.image += source.image
@@ -758,6 +760,13 @@ function insert_batch_into_database(
         'INSERT INTO item_tags (item_id, tag_id, position) VALUES (?, ?, ?)',
       )
       for (const plan of plans) {
+        // Imported bytes can also be an old orphan reused by content hash.
+        const reset = db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?')
+        const refresh = db.prepare('INSERT OR IGNORE INTO blob_changed VALUES(?)')
+        for (const id of plan.archive_blobs.keys()) {
+          reset.run(id)
+          refresh.run(id)
+        }
         for (const item_tag of plan.item_tags) {
           insert_item_tag.run(item_tag.item_id, item_tag.tag_id, item_tag.position)
         }
@@ -1192,7 +1201,7 @@ export async function import_repo_archives(
     let cover_reference_count = 0
     let book_texture_item_count = 0
     let book_texture_file_ref_count = 0
-    const items_by_role: Record<ContentItemRole, number> = { entity: 0, image: 0, file: 0 }
+    const items_by_role: ArchiveRoleCounts = { entity: 0, image: 0, file: 0 }
     const union_blobs = new Map<string, BlobMeta>()
     for (let index = 0; index < scanned.length; index += 1) {
       const archive = scanned[index]!

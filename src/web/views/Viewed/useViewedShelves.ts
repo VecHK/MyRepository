@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { parseRawItems } from '../../../shared/item'
 import type { Item, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
+import { VIEWED_AT } from '../../../shared/attributes'
 import { requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
 import type { HomeShelfState } from '../Home/useHomeShelves'
@@ -33,7 +34,7 @@ async function loadAllViewedItems(filter_groups: FilterGroup[]): Promise<Item[]>
 
   while (true) {
     const raw_items = await requestAction('listingItemAdvanced', {
-      sort_by: 'update_date',
+      sort_by: { kind: 'attribute', name: VIEWED_AT },
       after_id,
       desc: true,
       limit: PAGE_SIZE,

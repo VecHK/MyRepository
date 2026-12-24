@@ -1,10 +1,13 @@
 import type { AttributeObjectMatch } from '../../../shared/filter'
 
-export type AttributeObjectDraftValue =
+export type AttributeScalar =
   | { kind: 'string'; value: string }
   | { kind: 'number'; value: string }
   | { kind: 'boolean'; value: boolean }
   | { kind: 'null' }
+
+export type AttributeObjectDraftValue =
+  | AttributeScalar
   | { kind: 'object'; fields: AttributeObjectDraftField[] }
 
 export type AttributeObjectDraftField = {
@@ -38,6 +41,8 @@ export function createAttributeObjectDraftField(): AttributeObjectDraftField {
   }
 }
 
+export function createEmptyAttributeObjectDraftValue(kind: AttributeScalar['kind']): AttributeScalar
+export function createEmptyAttributeObjectDraftValue(kind: AttributeObjectDraftValue['kind']): AttributeObjectDraftValue
 export function createEmptyAttributeObjectDraftValue(
   kind: AttributeObjectDraftValue['kind'],
 ): AttributeObjectDraftValue {
@@ -177,7 +182,7 @@ export function validateAttributeObjectDraft(
   }
 }
 
-function parseFiniteNumber(value: string): number | null {
+export function parseFiniteNumber(value: string): number | null {
   const trimmed = value.trim()
   if (trimmed === '') {
     return null

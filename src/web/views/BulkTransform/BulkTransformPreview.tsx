@@ -58,6 +58,7 @@ export default function BulkTransformPreview({
   multi_select,
   on_select_only,
   on_toggle_select,
+  on_select_many,
   blocked = false,
 }: {
   items: Item[]
@@ -67,6 +68,7 @@ export default function BulkTransformPreview({
   multi_select: boolean
   on_select_only: (item_id: ItemID) => void
   on_toggle_select: (item_id: ItemID) => void
+  on_select_many: (item_ids: ItemID[]) => void
   blocked?: boolean
 }) {
   return (
@@ -89,9 +91,10 @@ export default function BulkTransformPreview({
           onClickCover={ignore}
           onSelectOnly={on_select_only}
           onToggleSelect={on_toggle_select}
+          onSelectMany={on_select_many}
           onRenameItem={ignore}
           onSetupBookTexture={ignore}
-          onMarkReaded={ignore}
+          onSetViewed={ignore}
           onDeleteItem={ignore}
           onOpenRelatedItems={ignore}
           onOpenGalleryItems={ignore}

@@ -6,8 +6,23 @@ export type TagID = ItemID
 export const itemID = (id: number) => id as ItemID
 export const tagID = (id: number) => id as TagID
 
-export type ItemRole = 'entity' | 'image' | 'file' | 'tag'
+export type DocumentRole = 'dir' | 'doc'
+export type ItemRole = 'entity' | 'image' | 'file' | 'tag' | DocumentRole
 export type ContentItemRole = Exclude<ItemRole, 'tag'>
+
+export function isDocumentRole(role: ItemRole): role is DocumentRole {
+  return role === 'dir' || role === 'doc'
+}
+
+export type DocumentNode = {
+  id: ItemID
+  role: DocumentRole
+  title: string
+  parent_id: ItemID
+}
+
+export type DocumentTree = { root_id: ItemID; nodes: DocumentNode[] }
+export type ItemText = { content: string; revision: string }
 
 export type BlobMeta = {
   id: string
@@ -109,7 +124,16 @@ export type TagAddInput = {
   release_date?: string | null
 }
 
-export type ItemAddInput = EntityAddInput | FileAddInput | TagAddInput
+export type DocumentAddInput = {
+  role: DocumentRole
+  parent_id: ItemID
+  title: string
+  tags?: TagID[]
+  attributes?: Attributes
+  release_date?: string | null
+}
+
+export type ItemAddInput = EntityAddInput | FileAddInput | TagAddInput | DocumentAddInput
 
 export type ContentItemPatch = {
   title?: string

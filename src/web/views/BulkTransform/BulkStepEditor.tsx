@@ -1,4 +1,5 @@
 import { to_tag_snapshot, type Tag, type TagSnapshot } from '../../../shared/tag'
+import MenuSelect from '../../components/Menu/MenuSelect'
 
 import BulkTagPicker from './BulkTagPicker'
 import {
@@ -130,25 +131,14 @@ export function BulkStepRow({
     <li className="bulk-transform-step">
       <div className="bulk-transform-step-head">
         <span className="bulk-transform-step-number">步骤 {index + 1}</span>
-        <select
-          className="bulk-transform-step-kind-select"
-          aria-label={`步骤 ${index + 1} 的步骤种类`}
-          value={step.kind ?? ''}
+        <MenuSelect
+          label={`步骤 ${index + 1} 的步骤种类`}
+          placeholder="请选择步骤种类"
+          value={step.kind}
+          options={BULK_STEP_KIND_OPTIONS}
           disabled={disabled}
-          onChange={event => {
-            const kind = event.target.value
-            if (kind === 'remove' || kind === 'append' || kind === 'replace') {
-              on_change(create_step_draft(step.id, kind))
-            }
-          }}
-        >
-          <option value="" disabled>请选择步骤种类</option>
-          {BULK_STEP_KIND_OPTIONS.map(option => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          onChange={kind => on_change(create_step_draft(step.id, kind))}
+        />
         <div className="bulk-transform-step-actions">
           <button
             type="button"
@@ -229,28 +219,16 @@ export function BulkStepRow({
           </span>
           <span className="bulk-transform-step-behavior-action">
             <span>要</span>
-            <select
+            <MenuSelect
+              label={`步骤 ${index + 1}：当无法找到「${step.from.title}」时，要`}
               value={step.when_source_missing}
+              options={BULK_REPLACE_MISSING_SOURCE_OPTIONS.map(value => ({
+                value,
+                label: format_bulk_replace_missing_source_behavior(value, step.to?.title ?? null),
+              }))}
               disabled={disabled}
-              aria-label={`步骤 ${index + 1}：当无法找到「${step.from.title}」时，要`}
-              onChange={event => {
-                const value: BulkReplaceMissingSourceBehavior = (
-                  event.target.value === 'append_target'
-                    ? 'append_target'
-                    : 'do_nothing'
-                )
-                on_change({ ...step, when_source_missing: value })
-              }}
-            >
-              {BULK_REPLACE_MISSING_SOURCE_OPTIONS.map(behavior => (
-                <option key={behavior} value={behavior}>
-                  {format_bulk_replace_missing_source_behavior(
-                    behavior,
-                    step.to?.title ?? null,
-                  )}
-                </option>
-              ))}
-            </select>
+              onChange={when_source_missing => on_change({ ...step, when_source_missing })}
+            />
           </span>
         </label>
       )}

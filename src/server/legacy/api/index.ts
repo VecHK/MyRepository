@@ -518,7 +518,7 @@ function ActionRoute(
     },
 
     async generateBookTexture(payload: {
-      mode: 'complete' | 'spine-no-back' | 'no-spine'
+      mode: 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
       direction: BookDirection
       sources: BookTextureSourceInput[]
       crop?: BookCropParams
@@ -535,6 +535,7 @@ function ActionRoute(
       if (
         payload.mode !== 'complete' &&
         payload.mode !== 'spine-no-back' &&
+        payload.mode !== 'custom-spine' &&
         payload.mode !== 'no-spine'
       ) {
         throw new Error('图书贴图模式无效')

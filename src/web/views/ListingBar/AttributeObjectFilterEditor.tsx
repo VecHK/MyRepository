@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import MenuSelect from '../../components/Menu/MenuSelect'
+import { AttributeValueInput, scalarTypes } from './AttributeValueInput'
 
 import { parseAttributeMatcher } from './filter-data'
 import {
@@ -8,78 +10,10 @@ import {
   validateAttributeObjectDraft,
   type AttributeObjectDraft,
   type AttributeObjectDraftField,
-  type AttributeObjectDraftValue,
   type AttributeObjectDraftValidation,
 } from './attribute-object-draft'
 
-const VALUE_KIND_LABELS: Record<AttributeObjectDraftValue['kind'], string> = {
-  string: '文本',
-  number: '数字',
-  boolean: '布尔值',
-  null: '空值',
-  object: '嵌套对象',
-}
-
-function AttributeObjectValueInput({
-  field,
-  onChange,
-}: {
-  field: AttributeObjectDraftField
-  onChange(field: AttributeObjectDraftField): void
-}) {
-  const value = field.value
-  if (value.kind === 'string') {
-    return (
-      <input
-        aria-label="字段值"
-        placeholder="值"
-        value={value.value}
-        onChange={event => onChange({
-          ...field,
-          value: { ...value, value: event.currentTarget.value },
-        })}
-      />
-    )
-  }
-  if (value.kind === 'number') {
-    return (
-      <input
-        aria-label="字段值"
-        type="number"
-        placeholder="数字"
-        value={value.value}
-        onChange={event => onChange({
-          ...field,
-          value: { ...value, value: event.currentTarget.value },
-        })}
-      />
-    )
-  }
-  if (value.kind === 'boolean') {
-    return (
-      <select
-        aria-label="布尔值"
-        value={value.value ? 'true' : 'false'}
-        onChange={event => onChange({
-          ...field,
-          value: { kind: 'boolean', value: event.target.value === 'true' },
-        })}
-      >
-        <option value="true">真</option>
-        <option value="false">假</option>
-      </select>
-    )
-  }
-  if (value.kind === 'null') {
-    return <span className="attribute-object-null-value">空值</span>
-  }
-
-  return (
-    <span className="attribute-object-object-value">
-      {`嵌套对象 · ${value.fields.length} 个字段`}
-    </span>
-  )
-}
+const objectTypes = [...scalarTypes, { value: 'object', label: '嵌套对象' }] as const
 
 function AttributeObjectFieldsEditor({
   fields,
@@ -115,26 +49,18 @@ function AttributeObjectFieldsEditor({
                   name: event.currentTarget.value,
                 })}
               />
-              <select
-                className="attribute-object-field-kind"
-                aria-label="值类型"
+              <MenuSelect
+                label="值类型"
                 value={field.value.kind}
-                onChange={event => update_field({
+                options={objectTypes}
+                onChange={kind => update_field({
                   ...field,
-                  value: createEmptyAttributeObjectDraftValue(
-                    event.target.value as AttributeObjectDraftValue['kind'],
-                  ),
+                  value: createEmptyAttributeObjectDraftValue(kind),
                 })}
-              >
-                {(Object.keys(VALUE_KIND_LABELS) as AttributeObjectDraftValue['kind'][])
-                  .map(kind => (
-                    <option key={kind} value={kind}>{VALUE_KIND_LABELS[kind]}</option>
-                  ))}
-              </select>
-              <AttributeObjectValueInput
-                field={field}
-                onChange={update_field}
               />
+              {field.value.kind === 'object'
+                ? <span className="attribute-object-object-value">嵌套对象 · {field.value.fields.length} 个字段</span>
+                : <AttributeValueInput value={field.value} onChange={value => update_field({ ...field, value })} />}
               <button
                 type="button"
                 className="attribute-object-remove"

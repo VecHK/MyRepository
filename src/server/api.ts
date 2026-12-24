@@ -2,11 +2,11 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { ZodError, z } from 'zod'
 
-import type { Attributes } from '../shared/attributes'
+import { isAttributeName, type Attributes } from '../shared/attributes'
 import type { FileID } from '../shared/file-id'
 import type { BookCropParams, BookDirection } from '../shared/book-texture'
 import type { BulkTagStep } from '../shared/bulk-transform-steps'
-import type { FilterGroup } from '../shared/filter'
+import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
 import type {
   ItemAddInput,
   ItemID,
@@ -20,7 +20,8 @@ import {
   type GenerateBookTextureResult,
 } from './utils/generate-book-texture'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
-import { is_blob_id } from './blobs'
+import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
+import { gcActions } from './gc/actions'
 import type {
   ListingAdvancedIdsPayload,
   ListingAdvancedPayload,
@@ -48,7 +49,7 @@ export type GenerateBookTextureSourcePayload = {
 }
 
 export type GenerateBookTexturePayload = {
-  mode: 'complete' | 'spine-no-back' | 'no-spine'
+  mode: 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
   direction: BookDirection
   sources: GenerateBookTextureSourcePayload[]
   crop?: BookCropParams
@@ -75,7 +76,7 @@ const entity_add_input_schema = z.strictObject({
 
 const file_add_input_schema = z.strictObject({
   role: z.enum(['image', 'file']),
-  blob_id: z.string().min(1),
+  blob_id: z.string().min(1).transform(id => parseBlobId(id) ?? id),
   title: z.string(),
   attributes: attributes_schema.optional(),
   tags: tag_ids_schema.optional(),
@@ -89,7 +90,23 @@ const tag_add_input_schema = z.strictObject({
   release_date: release_date_schema,
 })
 
+const document_input_schema = z.strictObject({
+  role: z.enum(['dir', 'doc']),
+  parent_id: item_id_schema,
+  title: z.string().trim().min(1),
+  tags: tag_ids_schema.optional(),
+  attributes: attributes_schema.optional(),
+  release_date: release_date_schema,
+})
+const move_document_schema = z.strictObject({ item_id: item_id_schema, parent_id: item_id_schema })
+const update_text_schema = z.strictObject({
+  item_id: item_id_schema,
+  revision: z.string().min(1),
+  content: z.string().refine(value => !value.includes('\0'), '正文不能包含空字符'),
+})
+
 const item_add_input_schema = z.discriminatedUnion('role', [
+  document_input_schema,
   entity_add_input_schema,
   file_add_input_schema,
   tag_add_input_schema,
@@ -125,7 +142,10 @@ const filter_list_payload_schema = z.strictObject({
 })
 
 const listing_advanced_payload_schema = z.strictObject({
-  sort_by: z.enum(['id', 'release_date', 'create_date', 'update_date']).optional(),
+  sort_by: z.union([
+    z.enum(ITEM_SORT_FIELDS),
+    z.strictObject({ kind: z.literal('attribute'), name: z.string().refine(isAttributeName) }),
+  ]).optional(),
   after_id: item_id_schema.optional(),
   desc: z.boolean().optional(),
   limit: z.number(),
@@ -176,7 +196,7 @@ const book_crop_params_schema = z.strictObject({
 })
 
 const generate_book_texture_payload_schema = z.strictObject({
-  mode: z.enum(['complete', 'spine-no-back', 'no-spine']),
+  mode: z.enum(['complete', 'spine-no-back', 'custom-spine', 'no-spine']),
   direction: z.enum(['rtl', 'ltr']),
   sources: z.array(z.strictObject({
     file_id: z.string().min(1),
@@ -259,7 +279,7 @@ async function render_book_texture(
   const parsed = generate_book_texture_payload_schema.parse(input)
 
   for (const source of parsed.sources) {
-    if (!is_blob_id(source.file_id)) {
+    if (!parseBlobId(source.file_id)) {
       throw new Error(`blob id 非法: ${source.file_id}`)
     }
     if (repo.get_blob_meta(source.file_id) === null) {
@@ -289,6 +309,7 @@ async function render_book_texture(
     },
   }
 
+  const releases = parsed.sources.map(source => repo.blob_store.pin(parseBlobId(source.file_id)!))
   const result = await generateBookTextureAssets(store, {
     mode: parsed.mode,
     direction: parsed.direction,
@@ -297,24 +318,69 @@ async function render_book_texture(
       crop: source.crop,
     })),
     ...(parsed.crop === undefined ? {} : { crop: parsed.crop }),
-  })
+  }).finally(() => releases.forEach(release => release()))
 
-  return rewrite_book_texture_file_ids(result, uploaded_file_ids)
+  return publicTextureIds(rewrite_book_texture_file_ids(result, uploaded_file_ids)) as GenerateBookTextureResult
+}
+
+function publicActionResult(result: unknown): unknown {
+  if (Array.isArray(result)) return result.map(publicActionResult)
+  if (!result || typeof result !== 'object') return result
+  if ('tags' in result && 'has_more' in result) return { ...result, tags: publicActionResult(result.tags) }
+  if (!('role' in result && 'attributes' in result && 'blob_id' in result)) return result
+  const item = result as ItemView
+  const { blob_id, blob, cover, attributes } = item
+  return {
+    ...item,
+    blob_id: blob_id && formatBlobId(blob_id),
+    blob: blob && { ...blob, id: formatBlobId(blob.id) },
+    cover: cover && { ...cover, blob_id: formatBlobId(cover.blob_id) },
+    attributes: attributes.book_texture
+      ? { ...attributes, book_texture: publicTextureIds(attributes.book_texture) } : attributes,
+  }
 }
 
 // --------------------------------------------------------------- action table
 
 function ActionRoute(repo: V3Repository) {
   return {
+    ...gcActions(repo),
     // ------------------------------------------------------------------ items
     async addItem(payload: ItemAddInput): Promise<ItemView> {
       const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput
       return repo.add_item(input)
     },
 
+    async getDocumentTree(payload?: Record<string, never>) {
+      z.strictObject({}).parse(payload ?? {})
+      return repo.get_document_tree()
+    },
+
+    async moveDocumentNode(payload: { item_id: ItemID, parent_id: ItemID }) {
+      const { item_id, parent_id } = move_document_schema.parse(payload)
+      return repo.move_document_node(item_id as ItemID, parent_id as ItemID)
+    },
+
+    async getItemText(payload: GetItemActionPayload) {
+      const { item_id } = get_item_payload_schema.parse(payload)
+      return repo.get_item_text(item_id as ItemID)
+    },
+
+    async updateItemText(payload: { item_id: ItemID, content: string, revision: string }) {
+      const { item_id, ...text } = update_text_schema.parse(payload)
+      return { revision: repo.update_item_text(item_id as ItemID, text) }
+    },
+
     async getItem(payload: GetItemActionPayload): Promise<ItemView> {
       const { item_id } = get_item_payload_schema.parse(payload)
       return repo.get_item(item_id as ItemID)
+    },
+
+    async setItemViewed(payload: { item_id: ItemID; viewed: boolean }): Promise<ItemView> {
+      const { item_id, viewed } = z.strictObject({
+        item_id: item_id_schema, viewed: z.boolean(),
+      }).parse(payload)
+      return repo.set_item_viewed(item_id as ItemID, viewed)
     },
 
     async getItems(ids: ItemID[]): Promise<ItemView[]> {
@@ -508,12 +574,12 @@ export function createApi(repo: V3Repository): ApiApp {
 
     try {
       const result = await routes[action_name](request.payload)
-      return json_response(result)
+      return json_response(publicActionResult(result))
     } catch (error) {
       if (error instanceof ZodError) {
         return c.json({ message: format_zod_error(error) }, 400)
       }
-      return c.json({ message: error_message(error) }, 400)
+      return c.json({ message: error_message(error) }, error_status(error) === 409 ? 409 : 400)
     }
   })
 

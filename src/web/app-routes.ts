@@ -13,6 +13,7 @@ export type AppBaseRoute =
   | { kind: 'viewed' }
   | { kind: 'rank', rank: RankValue }
   | { kind: 'query', view_id: ItemID }
+  | { kind: 'document', item_id: ItemID }
   | { kind: 'tags', tag_id: TagID | null }
   | { kind: 'bulk_transform' }
   | { kind: 'import' }
@@ -63,6 +64,10 @@ export function buildRankSearch(rank: RankValue): string {
   return new URLSearchParams({ rank }).toString()
 }
 
+export function buildDocumentPath(item_id: ItemID): string {
+  return `/document/${item_id}`
+}
+
 export function buildQueryViewPath(view_id: ItemID): string {
   return `/query/${view_id}`
 }
@@ -72,6 +77,7 @@ export function buildTagManagerPath(tag_id: TagID | null = null): string {
 }
 
 export function buildBasePath(base: AppBaseRoute): string {
+  if (base.kind === 'document') return buildDocumentPath(base.item_id)
   if (base.kind === 'home') {
     return '/home'
   }
@@ -163,6 +169,15 @@ export function parseAppRoute(
   }
   if (path === '/query') {
     return { kind: 'query-index' }
+  }
+  const document_match = path.match(/^\/document\/([^/]+)$/)
+  if (document_match !== null) {
+    const item_id = parseItemId(document_match[1])
+    if (item_id === null) return { kind: 'invalid' }
+    return {
+      kind: 'route',
+      route: { base: { kind: 'document', item_id }, manga_item_id: null, related_item_id: null },
+    }
   }
 
   const gallery_items_match = path.match(/^(.*)\/gallery-items\/([^/]+)$/)

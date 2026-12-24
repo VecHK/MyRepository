@@ -2,176 +2,169 @@
 
 [返回文档总览](./README.md)
 
-这篇文档描述 v3 的**规范数据模型**：数据库里存什么、允许什么形状、写入如何改变它、读取时又怎样变成 `ItemView`。设计原因见 [design.md](./design.md)；查询与 action 的执行见 [backend.md](./backend.md)。
+这篇文档描述 v3 的**规范数据模型**：SQLite 里有哪些表、每种 `role` 允许什么形状、写入如何改变关系、读取时如何派生为 `ItemView`，以及系统保留标签和标准 `attributes` 的结构约定。架构取舍见 [design.md](./design.md)，HTTP 接口与查询执行见 [backend.md](./backend.md)，归档格式与旧版本升级见 [migration-and-archive.md](./migration-and-archive.md)。
 
-权威 DDL 在 [src/server/schema.ts](../src/server/schema.ts)，共享类型在 [src/shared/item.ts](../src/shared/item.ts) 和 [src/shared/tag.ts](../src/shared/tag.ts)。
+权威 DDL 在 [src/server/schema.ts](../src/server/schema.ts)，共享类型在 [src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts) 和 [src/shared/book-texture.ts](../src/shared/book-texture.ts)。
 
 ## 1. 模型总览
 
 ```text
-items
+items (STRICT)
   id, role, kind, title, name_key, attributes,
-  parent_id/order_index, blob_id, dates
+  parent_id / order_index, blob_id, release_date / create_date / update_date
     │
-    ├─ parent_id → items.id          内容 Item 的树
-    ├─ blob_id → blobs.id            file / image
-    ├─ item_tags.item_id → items.id  一个内容 Item 的 Tag 列表
-    └─ item_tags.tag_id  → items.id  必须指向 role='tag' 的 Item
-                  │
-                  └─ items(role='tag').attributes.reference_count
+    ├─ parent_id → items.id          两类树：entity 内容树 / dir+doc 文档树
+    ├─ blob_id   → blobs.id          image / file 的原始文件元数据
+    ├─ item_tags.item_id → items.id  被标注的内容 Item（非 tag）
+    ├─ item_tags.tag_id  → items.id  目标 Tag Item（role='tag'）
+    │               └─ 触发器同步维护 tag.attributes.reference_count
+    ├─ item_texts.item_id → items.id 文档正文与乐观锁版本号（ON DELETE CASCADE）
+    └─ item_fts(rowid)    → items.id FTS5 trigram 虚表（索引非 tag 行的 title + content）
 
-blobs
-  id, size, mime, width, height, create_date
-    └─ blob bytes 由 BlobStore 按 purpose 定位（默认 <blob_storage_path>/<purpose>/<id[0:2]>/<id[2:4]>/<id>）
+blobs (STRICT)
+  id (SHA-256), size, mime, width, height, create_date
+    └─ 物理字节由 BlobStore 按 purpose 定位（不在数据库中记录路径）
 
-item_thumbnails
-  image_id → items.id (role='image'), size, blob_id, width, height, create_date
+item_thumbnails (STRICT)
+  (image_id, size) → items.id (role='image', ON DELETE CASCADE) + blobs.id
 ```
 
-四条关键事实：
+核心事实：
 
-- **没有独立的 `tags` 表**。Tag 就是 `items` 中的一行，`id` 参与同一个 `ItemID` 空间。`TagID` 是 `ItemID` 的别名。
-- **Tag 不进入 Item 树**：`parent_id`、`order_index` 为 NULL，且不能成为其他 Item 的父项。
-- **`item_tags` 只有内容 Item 指向 Tag Item 一种方向**；Tag 不能引用 Tag。
-- **`reference_count` 是冗余计数**，事实来源仍是 `item_tags` 的行数。
+- **没有独立的 `tags` 表**。Tag 是 `items` 中 `role='tag'` 的行，与内容共用同一个 `ItemID` 主键空间（`TagID` 即 `ItemID` 的类型别名）。
+- **Tag 不进入任何树**，也不能再被贴标签：`parent_id`、`order_index` 恒为 `NULL`，不能出现在 `item_tags.item_id` 中。
+- **`reference_count` 是冗余缓存**，真实事实来源始终是 `item_tags` 的关联行数。
+- **正文与列表元数据分离**：`doc` 的正文存放在 `item_texts`，列表与目录树只读 `items` 元数据，全文搜索通过触发器同步的 `item_fts` 执行。
 
 ## 2. 表定义
 
-所有表都是 `STRICT`。下面给字段的语义；精确 CHECK 以 [schema.ts](../src/server/schema.ts) 为准。
+除 FTS5 虚表 `item_fts` 外，所有业务表均为 SQLite `STRICT` 表。
 
 ### 2.1 `items`
 
-所有 Item 共用这一张表。
+| 列 | 类型与约束 | 语义 |
+|---|---|---|
+| `id` | `INTEGER PRIMARY KEY` | `ItemID` / `TagID` 的数字身份，新增取 `MAX(id) + 1`。 |
+| `role` | `TEXT NOT NULL` | `'entity'`、`'image'`、`'file'`、`'dir'`、`'doc'`、`'tag'` 之一。 |
+| `kind` | `TEXT` | 仅 `role='entity'` 非空；开放的小写 slug（`[a-z][a-z0-9._-]{0,63}`）。 |
+| `title` | `TEXT NOT NULL` | 显示标题；`tag` 要求非空，`dir`/`doc` 要求 `trim(title)` 非空。 |
+| `name_key` | `TEXT` | 仅 `role='tag'` 非空；存 JS `title.toLowerCase()`，支撑唯一索引与等值查找。 |
+| `attributes` | `TEXT NOT NULL` | 合法的 JSON object（`json_type = 'object'`）；`tag` 额外含非负整数 `reference_count`。 |
+| `parent_id` | `INTEGER REFERENCES items(id)` | 直接父项 ID；顶层为 `NULL`，禁止自指（`parent_id <> id`）。 |
+| `order_index` | `INTEGER` | 同父下的非负顺序号；与 `parent_id` 同时为 `NULL` 或同时非 `NULL`。 |
+| `blob_id` | `TEXT REFERENCES blobs(id)` | 仅 `image` / `file` 非空。 |
+| `release_date` | `INTEGER` | 可空的发布时间（epoch 毫秒）。 |
+| `create_date` / `update_date` | `INTEGER NOT NULL` | 创建与最后修改时间（epoch 毫秒）。 |
 
-| 列 | 语义 |
-|---|---|
-| `id` | `INTEGER PRIMARY KEY`。`ItemID` / `TagID` 都是这个数字的品牌类型。 |
-| `role` | `entity`、`image`、`file`、`tag` 之一。 |
-| `kind` | 开放的语义标签，只有 `entity` 非空。 |
-| `title` | 显示标题；Tag 的 `title` 就是它的名称。 |
-| `name_key` | 只有 Tag 非空；`title.toLowerCase()`（JS 大小写折叠），用于大小写不敏感的等值查询和唯一性。 |
-| `attributes` | JSON object。开放的用户/领域字段；Tag 额外带服务器维护的 `reference_count`。 |
-| `parent_id` | 直接父项的 `ItemID`，顶层为 NULL。 |
-| `order_index` | 同一个父项下的顺序，顶层为 NULL。 |
-| `blob_id` | image/file 的 blob id，其它 role 为 NULL。 |
-| `release_date` | 可空的发布日期（epoch 毫秒 INTEGER）。 |
-| `create_date` / `update_date` | epoch 毫秒 INTEGER，非空。 |
+`role` 决定每一行的合法形状：
 
-`role` 决定行的形状：
+| 字段 / 关系 | `entity` | `image` | `file` | `dir` | `doc` | `tag` |
+|---|---:|---:|---:|---:|---:|---:|
+| `kind` | 必填 | `NULL` | `NULL` | `NULL` | `NULL` | `NULL` |
+| `name_key` | `NULL` | `NULL` | `NULL` | `NULL` | `NULL` | 必填 |
+| `blob_id` | `NULL` | 图片 blob | 任意 blob | `NULL` | `NULL` | `NULL` |
+| `parent_id` / `order_index` | 可空成对 | 可空成对 | 可空成对 | 仅隐藏根为 `NULL` | 必填（指向 `dir`） | 恒为 `NULL` |
+| `title` 约束 | 任意字符串 | 任意字符串 | 任意字符串 | `trim` 后非空 | `trim` 后非空 | 非空 |
+| `attributes.reference_count` | 不要求 | 不要求 | 不要求 | 不要求 | 不要求 | 非负整数 |
+| 可作为 `item_tags.item_id` | 是 | 是 | 是 | 是 | 是 | **否** |
+| 可作为 `item_tags.tag_id` | 否 | 否 | 否 | 否 | 否 | **是** |
 
-| 字段 | entity | image | file | tag |
-|---|---:|---:|---:|---:|
-| `kind` | 非空 | NULL | NULL | NULL |
-| `name_key` | NULL | NULL | NULL | 非空 |
-| `blob_id` | NULL | image blob | 任意文件 blob | NULL |
-| `parent_id` / `order_index` | 可空成对 | 可空成对 | 可空成对 | 都为 NULL |
-| `attributes.reference_count` | 不要求 | 不要求 | 不要求 | 非负 integer |
-| 可作为 `item_tags.item_id` | 是 | 是 | 是 | **否** |
-| 可作为 `item_tags.tag_id` | 否 | 否 | 否 | **是** |
+### 2.2 `blobs` 与物理位置规则
 
-`kind` 非空时要求长度 1..64，以小写字母开头，只含小写字母、数字和 `. _ -`。`kind` 是开放集合，服务端不硬编码所有值的业务含义。常见值有 `manga`、`saved-query`、`import-option`。**Tag 不是 kind**：Tag 的 `role='tag'`，`kind` 必为 NULL。
+| 列 | 类型与约束 | 语义 |
+|---|---|---|
+| `id` | `TEXT PRIMARY KEY` | 64 位小写十六进制 SHA-256，同时作为磁盘分片文件名。 |
+| `size` | `INTEGER NOT NULL` | 字节大小（`>= 0`；上传接口拒绝 0 字节空文件）。 |
+| `mime` | `TEXT NOT NULL` | 非空 MIME 类型。 |
+| `width` / `height` | `INTEGER` | 图片像素宽高（经 EXIF 方向归一）；必须同时为 `NULL` 或同时 `> 0`。 |
+| `create_date` | `INTEGER NOT NULL` | 首次写入数据库的时间（epoch 毫秒）。 |
 
-`entity` 是唯一可以拥有 children 的 role；`image` / `file` 只能是树中的普通节点，不能再有子项。
+`blobs` 表**不记录物理文件路径**。文件落点由写入时的 `purpose`（匹配 `^[a-z0-9_-]+$`，默认 `source`）与 `myrepository.yaml` 共同决定：
 
-### 2.2 `blobs`
-
-| 列 | 语义 |
-|---|---|
-| `id` | 64 位小写 SHA-256 hex，也是 blob 的文件名与主键。 |
-| `size` | 字节数，`>= 0`。 |
-| `mime` | 非空 MIME 字符串。 |
-| `width` / `height` | 可空；必须同时为空或同时为正整数。 |
-| `create_date` | 首次写入数据库的时间。 |
-
-`blob_id` 的 CHECK 还禁止任何非十六进制字符。blob 没有修改接口；相同内容再次上传保持同一 id。blob 行只记录内容元数据，**不记录文件位置**；位置由 `purpose` + `blob_storage_path` / `blob_storage_locations` 配置推导，读取时由 `BlobStore` 在候选位置中查找。
-
-### Blob 文件位置（配置层，不在 schema 中）
-
-YAML 运行配置（`myrepository.yaml`）有：
-
-- `blob_storage_path`：必填的 blob 基础目录。
-- `blob_storage_locations`：可选 map，`purpose → 该 purpose 的直接 blob 根目录`。
-- `source` 是内置 purpose，不能出现在 map 中；它永远写 `<blob_storage_path>/source/`。
-- `purpose`（上传参数和 map 的 key）只能是小写字母、数字、`_`、`-` 组成且非空的字符串。未传 `purpose` 才等于 `source`；显式空串/非法字符报错。
-
-写路径：有 location → 该 location 根；否则 → `<blob_storage_path>/<purpose>/`。具体文件仍按 hash 分片：`<根>/<id[0:2]>/<id[2:4]>/<id>`。配置了 location 但目录不可用时写入失败，不回退默认。
-
-读路径：`GET /blobs/:id` 没有 location 参数。先遍历所有 **非 source** purpose 的位置（配置的 location 与 `<blob_storage_path>` 下实际存在的默认 purpose 目录），最后才 `<blob_storage_path>/source/`；命中哪个都返回同一份按内容 hash 命名的字节。没有任何位置存在才是 404。
-
-这些位置不是数据库表；不存在每个 blob 的 location 记录。由此产生一个运维约束：已使用的 location 路径不可随意改；改路径前必须搬迁 blob，否则旧文件不再出现在候选集合中。
+- `source` 为内置用途，不可在 `blob_storage_locations` 中覆盖，固定写入 `<blob_storage_path>/source/<id[0:2]>/<id[2:4]>/<id>`。
+- 其他 `purpose`（如缩略图 `thumbnail`、书封派生图 `derived`）：若配置了 `blob_storage_locations[purpose]` 则直接写入该根目录下的两级分片，否则写入 `<blob_storage_path>/<purpose>/` 下。
+- 读取 `GET /blobs/:id` 时，`BlobStore` 先遍历所有非 `source` 位置（配置的自定义根目录 + `<blob_storage_path>` 下已存在的子目录），最后回退 `<blob_storage_path>/source/`。详细运维约束见 [operations.md](./operations.md)。
 
 ### 2.3 `item_tags`
 
-内容 Item 与 Tag Item 的有序关系。
+| 列 | 类型与约束 | 语义 |
+|---|---|---|
+| `item_id` | `INTEGER NOT NULL REFERENCES items(id)` | 被标记的内容 Item（触发器禁止 `role='tag'`）。 |
+| `tag_id` | `INTEGER NOT NULL REFERENCES items(id)` | 目标标签 Item（触发器强制 `role='tag'`）。 |
+| `position` | `INTEGER NOT NULL CHECK (position >= 0)` | 该 Item 上的标签排列序号，从 `0` 起。 |
 
-| 列 | 语义 |
-|---|---|
-| `item_id` | 被标记的内容 Item；不能是 `role='tag'`。 |
-| `tag_id` | 目标 Tag Item；必须是 `role='tag'`。 |
-| `position` | 该 Item 的标签顺序，`>= 0`；同一 `item_id` 内唯一。 |
-
-主键是 `(item_id, tag_id)`，所以一个 Item 不会重复拥有同一个 Tag；`UNIQUE(item_id, position)` 保证列表顺序可确定。索引 `item_tags_by_tag(tag_id, item_id)` 支撑按 Tag 反查和计数。外键**没有级联删除**，删除 Item/Tag 前必须由仓库显式删关系行。
+主键为 `(item_id, tag_id)`，另设 `UNIQUE (item_id, position)` 与反向索引 `item_tags_by_tag(tag_id, item_id)`。外键**不设 `ON DELETE CASCADE`**，原因见 3.3 节。
 
 ### 2.4 `item_thumbnails`
 
-图片 Item 的派生缩略图缓存。
+| 列 | 类型与约束 | 语义 |
+|---|---|---|
+| `image_id` | `INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE` | 源图片 Item（触发器要求 `role='image'`）。 |
+| `size` | `INTEGER NOT NULL CHECK (size IN (96, 384, 800, 1440))` | 缩略图规格；当前 `ItemView.cover` 默认生成并使用 `384`。 |
+| `blob_id` | `TEXT NOT NULL REFERENCES blobs(id)` | 缩略图对应的 blob（按 `purpose='thumbnail'` 写入）。 |
+| `width` / `height` | `INTEGER NOT NULL CHECK (> 0)` | 缩略图实际像素尺寸。 |
+| `create_date` | `INTEGER NOT NULL` | 生成时间（epoch 毫秒）。 |
 
-| 列 | 语义 |
-|---|---|
-| `image_id` | 必须指向 `role='image'` 的 Item，`ON DELETE CASCADE`。 |
-| `size` | `96`、`384`、`800`、`1440` 之一。当前读取封面默认用 384。 |
-| `blob_id` | 缩略图 blob，仍在同一个 blob 池。 |
-| `width` / `height` | 正整数。 |
-| `create_date` | 生成时间。 |
+主键为 `(image_id, size)`。删除图片 Item 时缓存行随外键级联清理，底层文件进入 Blob 引用检查流程。
 
-主键 `(image_id, size)`；同一个图片同一尺寸最多一行。缩略图是派生数据，删除 image 时随 FK 级联删行（不依赖 trigger）；blob 文件本身不删。
+**Blob 反向索引与清理状态（Schema 4）**
 
-## 3. 关系、约束与触发器
+- `blob_uses` 合并 `items.blob_id`、`item_thumbnails.blob_id` 和 `blob_references(blob_id, item_id, source)`。属性与文档引用按来源去重，允许跟踪目标已缺失的引用。`blob_dirty` 与 `blob_changed` 记录待处理的来源和哈希，写事务提交前增量更新。
+- `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 和 `blob_gc_files` 保存扫描批次、目录身份及物理文件快照，读取文件时仍由 `BlobStore` 按配置定位。`blob_gc_history` 与 `blob_gc_pending` 保存任务结果及中断恢复所需的移动日志。
 
-### 3.1 树关系
+### 2.5 `item_texts`
 
-- `parent_id` 与 `order_index` 必须同时为 NULL 或同时非 NULL；`order_index >= 0`。
-- `parent_id <> id`；同一个父项下 `order_index` 唯一。
-- 顶层 Item 无父项；没有独立的“children 列”，`children` 是按 `(order_index, id)` 排序的 `parent_id` 子行。
+| 列 | 类型与约束 | 语义 |
+|---|---|---|
+| `item_id` | `INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE` | 关联的内容 Item（新建 `doc` 时自动初始化一行）。 |
+| `content` | `TEXT NOT NULL DEFAULT ''` | 纯文本正文（API 禁止包含空字符 `\0`）。 |
+| `revision` | `TEXT NOT NULL` | 每次正文变更生成的 UUID 乐观锁令牌。 |
 
-应用层（`write_item_children`）还保证：父项必须是 `entity`，children 不重复、都存在、不包含 Tag Item、不会形成环；`children` 是**完整有序列表**，传空数组会清空该 parent 的原直接子项。除此之外的“孤儿/共享/环”直接 SQL 写入不由 CHECK 完整表达，正式写路径只能是 `V3Repository`。
+`ItemView` 与文档目录树均不内联 `content`；前端打开文档时按需调用 `getItemText` / `updateItemText`。虽然在线编辑器只针对 `role='doc'`，表结构本身也允许为其他非 `tag` 内容关联检索文本。
 
-### 3.2 行级 CHECK 和唯一索引
+### 2.6 `item_fts`
 
-| 规则 | 数据库落点 |
-|---|---|
-| role 集合 | `role IN ('entity','image','file','tag')` |
-| entity 的 kind 必填，非 entity 的 kind 必须 NULL | `CHECK ((role='entity') = (kind IS NOT NULL))` |
-| 只有 Tag 有 `name_key` | `CHECK ((role='tag') = (name_key IS NOT NULL))` |
-| image/file 必须有 blob，其它 role 必须 NULL | `CHECK ((role IN ('image','file')) = (blob_id IS NOT NULL))` |
-| kind 的格式 | `CHECK kind IS NULL OR (length 1..64 AND 小写/数字/._- 格式)` |
-| Tag 是平坦叶子；标题非空；引用计数非负整数 | role-tag CHECK：parent/order NULL、`length(title)>0`、`json_type(attributes,'$.reference_count')='integer'` 且 `>=0` |
-| 同父顺序唯一 | `UNIQUE INDEX items_sibling_order(parent_id, order_index) WHERE parent_id IS NOT NULL` |
-| Tag 名唯一（大小写不敏感） | `UNIQUE INDEX items_tag_name_key(name_key) WHERE role='tag'` |
-| item_tags 的 tag_id 必须是 Tag | `item_tags_tag_role_insert` / `_update` trigger |
-| item_tags 的 item_id 不能是 Tag | 同上 |
-| image 必须有 image MIME + 宽高的 blob | `items_image_blob_insert` / `_update` trigger |
-| 缩略图的 image 必须是 image role | `item_thumbnails_image_only` trigger |
+```sql
+CREATE VIRTUAL TABLE item_fts USING fts5(
+  title, content, tokenize='trigram', content='', contentless_delete=1
+);
+```
 
-名称唯一性不建立在 `lower(title)` 上，而是用 JS `toLowerCase()` 生成并存储 `name_key`：这样和旧 v3 的 Tag 语义一致（包括非 ASCII 大小写折叠），并让 `role='tag' AND name_key=?` 能走部分唯一索引。
+- `rowid` 对应 `items.id`，仅索引 `role <> 'tag'` 的内容行。
+- 采用 `trigram` 分词器，支持三字符及以上的中英文子串快速匹配（短于三字符的词由查询编译器回退 `instr(lower(...))`）。
+- 开启 `content=''` 与 `contentless_delete=1` 以免在虚表内重复保存一份全量正文，因此更新时必须由触发器将 `title` 与 `content` 两列一并 `INSERT OR REPLACE`。
 
-### 3.3 `reference_count` 的维护
+## 3. 树、约束与触发器
 
-`items(role='tag').attributes.reference_count` 表示这个 Tag 被多少个**内容 Item 通过 `item_tags`** 引用；一个 Item 对同一 Tag 只计一次。顶层/子项都相同，不按子树累计。`attributes.listing` 或 `attributes.steps` 中出现的 TagID **不算**。
+### 3.1 两类树结构
 
-- 新 Tag 初始为 0；`addItem(role='tag')` 或 `newTag` 忽略客户端传入的计数。
-- `item_tags` INSERT：目标 Tag 的 count +1。
-- `DELETE`：目标 Tag 的 count −1（底限 0）。
-- `UPDATE OF tag_id` 且 tag_id 改变：旧 Tag −1，新 Tag +1。
-- 只更新 attributes 中的 `reference_count`，**不改变 Tag 的 `update_date`**。
-- `updateTag` 替换 attributes 时保留当前计数；客户端给的 `reference_count` 不会成为新的权威值。
-- 删除 Tag / 内容 Item 时，仓库先显式删 `item_tags`，触发计数下降，再删 `items`。
+1. **普通收藏树（`entity` 容器树）**：只有 `role='entity'` 可以拥有 `children`，子项允许是 `entity`、`image`、`file`（禁止 `tag`、`dir`、`doc`）。父子顺序通过向 `addItem` / `updateItem` 传入完整有序 `children: ItemID[]` 维护，仓库在事务内先释放原直接子项槽位，再逐项校验存在性、角色与无环后重排 `0..n-1`。
+2. **文档树（`dir` / `doc` 树）**：全库仅允许唯一一个顶层 `dir`（`parent_id IS NULL`），由保留标签 `sys/document/root` 定位并在首次调用 `getDocumentTree` 时自动创建。用户创建的 `dir` 与 `doc` 必须挂在某个 `dir` 下；移动节点使用 `moveDocumentNode`，在事务内校验目标 `dir` 及祖先链无环，并将 `order_index` 追加到目标目录末尾（侧栏展示时按“目录优先 → 标题自然序 → ID”排序）。
 
-`item_tags` 没有 `ON DELETE CASCADE` 的原因就在这：SQLite 对级联删除的行不会执行该表上的 DELETE trigger。若依赖 cascade，计数就失去维护。
+### 3.2 数据库索引与触发器清单
 
-## 4. 读取模型：`ItemView`
+| 约束 / 对象 | 数据库落点 | 作用 |
+|---|---|---|
+| 同父顺序与查询索引 | `items_parent_order` + 部分唯一索引 `items_sibling_order` | 加速子项按 `(parent_id, order_index, id)` 读取，禁止同父重号。 |
+| Tag 名称唯一 | 部分唯一索引 `items_tag_name_key(name_key) WHERE role = 'tag'` | 保证 Tag 名称在 JS `toLowerCase()` 语义下全局唯一。 |
+| 唯一顶层文档根 | 部分唯一索引 `items_document_root(role) WHERE role = 'dir' AND parent_id IS NULL` | 数据库层保证顶层 `dir` 最多只有一个。 |
+| 文档根标签排他保护 | `document_root_tag_only` BEFORE INSERT trigger | 禁止将 `sys/document/root` 标签贴到非顶层 `dir` 的任何 Item 上。 |
+| 标签关联角色守卫 | `item_tags_tag_role_insert` / `_update` trigger | 强制 `tag_id` 指向 `tag`、`item_id` 指向非 `tag`。 |
+| 标签引用计数同步 | `item_tags_reference_count_insert` / `_delete` / `_update` trigger | 随 `item_tags` 增删改自动加减目标 Tag 的 `$.reference_count`。 |
+| 图片与缩略图角色守卫 | `items_image_blob_insert` / `_update`、`item_thumbnails_image_only` trigger | 强制 `image` Item 绑定带宽高的 `image/*` blob，缩略图仅关联 `image` Item。 |
+| FTS5 全文索引同步 | `items_index_insert` / `_title` / `_delete` + `text_index_INSERT` / `_UPDATE` / `_DELETE` | 在非 `tag` Item 增删改标题或 `item_texts` 增删改正文时同步维护 `item_fts`。 |
 
-[src/shared/item.ts](../src/shared/item.ts) 中的 `Item` 是 `ItemView` 的别名。它是 discriminated union：
+### 3.3 `reference_count` 的维护规则
+
+`items(role='tag').attributes.reference_count` 统计有多少个内容 Item 通过 `item_tags` 关联了该标签（同一 Item 不重复关联，不按父子树累加，也不统计 `attributes` JSON 内嵌的查询或步骤快照）：
+
+- 创建 Tag 时固定写入 `reference_count: 0`，忽略客户端传入值；`updateTag` 整体替换用户 `attributes` 时自动读出并保留当前 `reference_count`。
+- `item_tags` 增删改触发器只更新 `$.reference_count`，**不修改 Tag 自身的 `update_date`**。
+- SQLite 外键 `ON DELETE CASCADE` 删除子表行时不会触发子表上的 `DELETE` 触发器；因此 `item_tags` 故意不设级联删除，所有删除入口必须先显式执行 `DELETE FROM item_tags` 再删除 `items` 行。
+
+## 4. 读取模型：`ItemView` 与辅助视图
+
+[src/shared/item.ts](../src/shared/item.ts) 中的 `Item`（即 `ItemView`）是按 `role` 区分的联合类型：
 
 ```ts
 type ItemBase = {
@@ -184,190 +177,93 @@ type ItemBase = {
   release_date: Date | null
   create_date: Date
   update_date: Date
-  children: ItemID[]
-  blob: BlobMeta | null
-  cover: ItemCover | null
+  children: ItemID[]        // 派生：直接子项 ID，按 order_index, id 升序
+  blob: BlobMeta | null     // 派生：关联 blobs 行的 id/size/mime/width/height
+  cover: ItemCover | null   // 派生：首张图片后代的 384px 缩略图 {image_id, blob_id, width, height}
 }
 
 type ContentItemView = ItemBase & {
-  role: 'entity' | 'image' | 'file'
+  role: 'entity' | 'image' | 'file' | 'dir' | 'doc'
   kind: string | null
-  tags: TagID[]
+  tags: TagID[]             // 派生：按 item_tags.position 排序
 }
 
-type TagItemView = {
-  id: ItemID
+type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | 'blob_id' | 'children' | 'blob' | 'cover'> & {
   role: 'tag'
   kind: null
-  title: string
-  attributes: TagAttributes        // Attributes & { reference_count: number }
+  attributes: TagAttributes // Attributes & { reference_count: number }
   parent_id: null
   order_index: null
   blob_id: null
-  release_date: Date | null
-  create_date: Date
-  update_date: Date
   children: []
   blob: null
   cover: null
-  // 没有 tags 字段：Tag 不能再被 Tag 标注
-}
-
-type ItemView = ContentItemView | TagItemView
-```
-
-读取模型的规则：
-
-- `children`：直接子项的 `ItemID[]`，按 `order_index, id` 排；与数据库 `parent_id` 一致，不是可写列。
-- `blob`：`blob_id` 的 `BlobMeta`（id、size、mime、width、height）；没有 blob 时为 NULL。
-- `cover`：先按顺序找“第一张图片后代”（image Item 自己就是封面图；只沿 entity 子树找）；确保/懒生成它的 384 缩略图，返回 `{image_id, blob_id, width, height}`；没有图片则 NULL。没有 `cover_blob_id` 列。
-- `tags` 只存在于 `ContentItemView`。`item_tag_ids(item)` 是读标签的安全 helper：Tag Item 返回 `[]`，不会在 union 上读不存在的字段。
-- 日期在线协议是 ISO 字符串；`Item_raw` 是日期为字符串的对应形状，`parseRawItem(s)` 可接受两种形态；客户端 action 响应边界负责把字符串还原为 `Date`。
-
-一个内容 ItemView（线协议里日期是字符串）大致是：
-
-```json
-{
-  "id": 123,
-  "role": "entity",
-  "kind": "manga",
-  "title": "示例",
-  "attributes": { "page_direction": "rtl" },
-  "tags": [1466],
-  "parent_id": null,
-  "order_index": null,
-  "blob_id": null,
-  "release_date": null,
-  "create_date": "2026-12-01T00:00:00.000Z",
-  "update_date": "2026-12-02T00:00:00.000Z",
-  "children": [124],
-  "blob": null,
-  "cover": { "image_id": 124, "blob_id": "…", "width": 523, "height": 384 }
+  // 故意不包含 tags 字段
 }
 ```
 
-一个 Tag ItemView：
+补充读取契约：
 
-```json
-{
-  "id": 1466,
-  "role": "tag",
-  "kind": null,
-  "title": "type/manga",
-  "attributes": { "tag_color": "red", "quick_tag_order": 1, "reference_count": 93 },
-  "parent_id": null,
-  "order_index": null,
-  "blob_id": null,
-  "release_date": null,
-  "create_date": "2026-12-01T00:00:00.000Z",
-  "update_date": "2026-12-02T00:00:00.000Z",
-  "children": [],
-  "blob": null,
-  "cover": null
-}
-```
+- **`cover` 派生规则**：`image` 以自身为源图，`entity` 沿 `entity` 子树深度优先找到第一张 `image` 后代，其余角色为 `null`；命中源图后由 `ensure_image_thumbnail` 查找或懒生成 `384` 规格缩略图。
+- **安全读取标签**：联合类型上使用 `item_tag_ids(item)` 获取 `TagID[]`（对 `TagItemView` 返回 `[]`）。
+- **文档专用读取类型**：`getDocumentTree` 返回 `DocumentTree`（`{ root_id: ItemID, nodes: Array<{ id, role: 'dir'|'doc', title, parent_id }> }`，不含隐藏根自身）；`getItemText` 返回 `ItemText`（`{ content: string, revision: string }`）。
+- **标签轻量快照**：`TagSnapshot`（`{ id: TagID, title: string, attributes: Attributes }`，通过 `to_tag_snapshot` 剥离 `reference_count`）用于把标签信息嵌入 `import-option` 步骤等 JSON 配置中。
 
-`TagSnapshot` 是另一个小类型：`{id: TagID, title: string, attributes: Attributes}`。它用于 import-option 的 `steps` 等“把标签信息存进 attributes”的场景，不是完整 Tag ItemView；写入这种快照时应去掉服务器字段（见 `to_tag_snapshot`）。旧 `name` 快照形态会在迁移/导入中被改写成 `title`。
+## 5. 写入、删除与保护规则
 
-## 5. 写入模型
+- **`addItem`**：按 `role` 分支校验（`entity` 必带 `kind`；`image`/`file` 必带已存在的 `blob_id`；`dir`/`doc` 必带有效目录 `parent_id` 且标题非空白，`doc` 同时初始化空 `item_texts` 行并刷新父目录 `update_date`；`tag` 禁止携带 `tags`/`children`/`kind`/`blob_id`）。
+- **`updateItem` / `updateInLock`**：`role`、`kind`、`blob_id` 创建后不可变；`attributes` 为**整体替换**（Tag 自动保留当前 `reference_count`）；`tags` 去重后全量重插；`children` 仅允许 `entity` 传入并全量重排直接子项。`updateItem` 刷新 `update_date`，`updateInLock` 仅在持锁期间可用且不改 `update_date`。
+- **`moveDocumentNode` 与 `updateItemText`**：文档树父子变更只走 `moveDocumentNode`（同时刷新新旧父目录及自身 `update_date`）。`updateItemText` 校验传入 `revision`：若 `content` 与当前库内完全一致则幂等返回当前 `revision`；否则若 `revision` 不匹配则抛出 HTTP `409` 冲突；写入成功生成新 UUID 并刷新文档 `update_date`。
+- **删除与系统根保护**：
+  - 隐藏文档根 `dir`（`role='dir' AND parent_id IS NULL`）禁止通过 `updateItem` 修改，也禁止通过 `deleteItem` / `deleteItemRecursive` 删除。
+  - 系统标签 `sys/document/root` 禁止改名（也不能把其他标签改名为它），且禁止删除。
+  - `deleteItem` 仅允许删除无父项且无子项的内容 Item，或删除一个普通 Tag（自动更新所有原关联 Item 的 `update_date` 并清理 `item_tags`）。
+  - `deleteItemRecursive` 支持删除顶层收藏树或文档树中的任意非根 `dir`/`doc` 子树，按自底向上顺序先删 `item_tags` 再删 `items`（触发 `item_texts`、`item_thumbnails` 与 `item_fts` 联动清理），返回 `deleted_ids`。
 
-[src/shared/item.ts](../src/shared/item.ts) 的类型和 HTTP Zod 是入口契约；最终约束由 `V3Repository` 和 SQLite 检查。
+## 6. 系统保留标签与标准 `attributes` 约定
 
-### 5.1 `addItem`
+数据库只约束 `attributes` 为合法 JSON 对象，跨前后端与归档迁移复用的领域结构约定集中定义如下：
 
-```ts
-type EntityAddInput = {
-  role: 'entity'; kind: string; title: string
-  attributes?: Attributes; tags?: TagID[]
-  release_date?: string | null
-  children?: ItemID[]
-}
-type FileAddInput = {
-  role: 'image' | 'file'; blob_id: string; title: string
-  attributes?: Attributes; tags?: TagID[]
-  release_date?: string | null
-}
-type TagAddInput = {
-  role: 'tag'; title: string; attributes?: Attributes
-  release_date?: string | null
-}
-```
+### 6.1 系统与内置约定标签
 
-- `entity` 的 kind 必填；file/image 的 blob_id 必填；Tag 的 title 必填。
-- Tag 分支**没有** `tags`、`children`、`kind`、`blob_id`；HTTP 用 strict object，仓库也会对绕过类型的调用做运行时拒绝。
-- 新 Tag 的 `attributes` 会合并 `reference_count: 0`；`tags`（内容 Item）去重并保留数组顺序，每个 id 必须指向 role=tag 的 Item。
-- 创建 entity 时 `children` 的语义与 update 一样：把它们设为本 parent 的直接子项。
+| 标签名（`name_key`） | 用途与保护级别 |
+|---|---|
+| `sys/document/root` | **强保护系统标签**。唯一绑定顶层隐藏文档根 `dir`，数据库触发器与仓库层共同禁止误绑、改名和删除。 |
+| `sys/repository_options` | 标记全局单例配置项（`role='entity', kind='repository-options'`）。旧版 `sys/repository_query` 标签在前端首次加载时会自动重命名合并至此。 |
+| `sys/repository_import_options` | 标记导入页面的上传选项模板（`role='entity', kind='import-option'`）。 |
+| `sys/imported_in_whiteboard` | 标记当前仍停留在导入白板画布上的已导入 Item。 |
+| `tbr/*`、`nsfw` | 分别驱动待读队列以及全局内容策略（`nsfw` / `sfw` / `off`）过滤。 |
 
-### 5.2 `updateItem` / `updateInLock`
+### 6.2 标准 `attributes` 载荷
 
-```ts
-type ContentItemPatch = {
-  title?: string; attributes?: Attributes; tags?: TagID[]
-  release_date?: string | null; children?: ItemID[]
-}
-type TagItemPatch = { title?: string; attributes?: Attributes; release_date?: string | null }
-```
+1. **仓库选项单例（`kind='repository-options'`，代码见 [query-view-data.ts](../src/web/views/QueryViews/query-view-data.ts)）**
+   - `version`: 当前固定为 `2`。
+   - `queries`: 一般查询数组 `Array<{ id: number, name: string, index: number, listing: string, view_mode: string | null }>`，其中 `listing` 是序列化后的筛选与排序配置（内含 TagID 选项）。旧版独立的 `kind='saved-query'` Item 会在加载仓库选项时惰性迁移进 `queries` 数组并清理旧项。
+   - `sidebar`: `{ query_views_collapsed: boolean, documents_collapsed: boolean, document_expanded_ids: number[], content_policy: 'nsfw' | 'sfw' | 'off' }`。
+   - `document_editor`: `{ font_size: 10 | 12 | 16 | 20 | 24 }`（默认 `16`）。
+   - `blob_gc`: `{ auto_cleanup_days: 7 | 30 | 365 | null, policy_changed_at: number | null }`，默认两个字段均为 `null`。服务端通过 `setBlobGcPolicy` 单独写入；常规查询和侧栏配置保存会保留当前策略。
+2. **上传选项与白板坐标（`kind='import-option'` 及白板节点，代码见 [import-option-data.ts](../src/web/views/Import/import-option-data.ts)）**
+   - `steps`: JSON 字符串形式的 `BulkTagStep[]`（支持 `remove` / `append` / `replace`，内嵌 `TagSnapshot`）。
+   - `import_whiteboard`: `{ x: number, y: number }`，记录上传选项卡片或已导入节点在白板上的画布坐标。
+3. **图书贴图（`book_texture`，代码见 [src/shared/book-texture.ts](../src/shared/book-texture.ts)）**
+   - 当前为 `version: 2`，按 `mode` 区分四种并列模式：`complete`（完整展开封皮：左封、书脊、右封）、`spine-no-back`（含正面与书脊、缺失背面）、`custom-spine`（1–2 张封面源图 + 必填 `spine_design` 自定义书脊厚度、底色与文字/图片图层）、`no-spine`（1–2 张平铺封面源图，无自定义书脊设计）。
+   - 历史 `{ version: 2, mode: 'no-spine', spine_design }` 数据以及 `version: 1` 贴图在 `parseBookTexture` 读取时自动兼容归一（带合法 `spine_design` 的旧 `no-spine` 归一为 `custom-spine`）。
+   - 结构内的 `file_id` 字段沿用历史命名，接口输出 `$blob_<hash>`，读取兼容裸哈希。
+4. **阅读器与标签展示属性**
+   - `viewed_at`：最近一次手动标记已读的 Unix 毫秒整数，取值范围与 JavaScript `Date` 一致。取消已读时移除该键，阅读进度由 `last_read_position` 单独记录。
+   - 历史 `status/Viewed` 标签可继续用于标签查询。旧书由用户自行补录 `viewed_at`，例如 `{"viewed_at":1735689600000}` 表示 `2025-01-01T00:00:00.000Z`。使用 `updateItem` 补录时需合并原有全部属性。
+   - 内容 Item：`page_direction`（`'rtl' | 'ltr'`，翻页方向）、`last_read_position`（上次阅读到的子页 `ItemID`）。
+   - Tag Item：`reference_count`（服务端只读维护）、`tag_color`（标签配色）、`quick_tag_order`（正数表示启用为快捷标签并决定排序）。
 
-- `role`、`kind`、`blob_id` 创建后不可改；不能写 `parent_id`/`order_index`。修改它们只能通过更换 children 列表或重新创建 Item。
-- `attributes` 是**整体替换**，不是深合并；传什么对象就存什么对象（Tag 会另外保留服务器 `reference_count`）。
-- `children` 是完整有序列表；移出列表的旧子项变回顶层。重复、不存在、自指、成环、Tag 子项都会被拒绝，父项必须是 entity。
-- 写入 `tags` 会先删该 Item 的全部旧关系再按数组顺序插入；重复输入先去重。
-- 通用 `updateItem`/`updateInLock` 的 patch 类型是 union，但 payload 没有 role，TypeScript 不能按行判断；仓库会读该 id 的真实 role，所以 **Tag Item 带 tags/children 会被拒绝**，而不是被忽略。
-- `updateItem` 更新 `update_date`；`updateInLock` 是锁定期间的不改 `update_date` 更新入口。`updateInLock` 要求当前 repository 处于 lock 状态。
-- Tag 专属的 `updateTag` 只接受 `{title?, attributes?}`；它先确认目标是 Tag，再走同一更新逻辑（也会更新 `name_key`）。
+## 7. ID、时间与版本摘要
 
-### 5.3 删除
+- **ID 稳定性**：`ItemID` 会被 `last_read_position` 等属性直接引用，导入与升级时始终原样保留内容 Item 的 ID；旧 `TagID` 若发生冲突则分配新 ID，并由 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 精确重写 `attributes.listing`、`attributes.queries[*].listing` 与 `attributes.steps` 中的标签 ID。
+- **时间表示**：`create_date`、`update_date` 非空，`release_date` 可空；数据库存 epoch 毫秒整数，HTTP JSON 传 ISO 8601 字符串，客户端在响应边界还原为 `Date`。
+- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 4`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
-- `deleteItem(id)`：不能删有子项的 Item，也不能删仍在父项下的 Item；内容 Item 先删其 `item_tags` 再删行。对 Tag id 等价于删 Tag，会从所有内容 Item 上解除关联并更新受影响 Item 的 `update_date`。
-- `deleteItemRecursive(id)`：只接受顶层树；按先收集子树再自底向上的顺序删除，逐个显式删 `item_tags`，返回删除的 `ItemID[]`。Tag id 也接受，返回 `[id]`。
-- `deleteTag(id)`：删 Tag Item，解除所有关系并更新受影响 Item 的 `update_date`。
-- 删除 Item 不删 blob / 缩略图 blob 文件；image 删除时 `item_thumbnails` 行随 FK cascade 删。
-- 删除逻辑不能省掉显式删 `item_tags`：外键无 cascade，且计数 trigger 必须看到 DELETE。
+## 8. 规则执行落点
 
-### 5.4 锁定
-
-`lock()` / `unlock()` 是 repository 实例内的布尔状态，不持久化、不跨进程。锁定期间 HTTP action 只允许 `updateInLock`、`unlock`、`getItems`；`updateInLock` 不更新 `update_date`。批量转换用它对一批 Item 做“一个锁下的多次更新”，并在批次间 unlock/relock 让别的读写能插入。
-
-## 6. ID、时间与名称
-
-- `ItemID` 和 `TagID` 都是数字品牌类型；`TagID` 现在直接是 `ItemID` 的别名。新增行用当前 `max(id)+1`，不是 `AUTOINCREMENT` 序列。
-- `ItemID` 会嵌在 `attributes.last_read_position` 等数据里，导入时 Item `source_id` 原样保留；冲突会拒绝整个操作。Tag 旧 ID 会冲突，所以迁移/导入会分配新 ID 并重写引用（见下节）。
-- `create_date`、`update_date` 非空；`release_date` 可空。它们在线协议中是 ISO 字符串，在 SQLite 是 epoch 毫秒。
-- Tag 名称唯一性与查询用 `name_key`，不是直接 `lower(title)`；`title` 保留用户输入的大小写。非 Tag 的 Item 可以拥有和 Tag 相同的 title。
-- Tag `attributes.reference_count` 是服务器保留字段；普通 attributes 查询仍可直接读取它。
-
-## 7. 版本与迁移
-
-- storage format：`version.json = 4`；SQLite schema：`PRAGMA user_version = 2`。前者是存储布局，后者是表结构修订，两者互不替代。v4 起 blob 不再固定在 `storage_path/blobs`，而由 YAML 的 `blob_storage_path` / 位置配置定位。
-- storage v3（旧 blob 布局）需要显式运行 `npm run v3:migrate-blob-layout`：把 `<storage_path>/blobs/<id 分片>` 复制并验证到 `<blob_storage_path>/source/`，之后才把 `version.json` 改为 4，最后清理旧 hash 分片；失败时原 v3 storage 保留可读。新代码拒绝直接打开未迁移的 v3。
-- 启动时对每个配置了 location 的 purpose 检查 `<blob_storage_path>/<purpose>` 是否存在；若存在则打印自定义与默认两个路径并硬失败（无 bypass，必须由用户处理）。
-- 初次打开空目录会按完整 DDL 建 schema；打开任一 v1 库会自动执行一次 `migrate_v3_schema_v1_to_v2`；打开 user_version 0 且有未知表会拒绝；未知版本也会拒绝。
-- 迁移是**一个事务内的整表重建**：读取旧 blobs/items/tags/item_tags/item_thumbnails，关闭本次连接的 FK，DROP 后按 v2 DDL 重建，重新插入，校验，最后设 `user_version=2`；失败回滚，blob 文件不动。
-- v1 的独立 `tags` 行变成 `role='tag'` 的 Item：`name → title`、保留 `name_key`，attributes 增加 `reference_count`；旧 tag id 与 item id 冲突，所以按旧 tag id 升序重新分配到 `旧 max(items.id)+1` 起的新 ID。
-- 同时重写所有已保存引用：`item_tags.tag_id`；`attributes.listing` 的 `value_table[*].input[*].value` 与 `client_filter_rules[*].init_value.input[*].value`；`attributes.steps` 的 `tag/from/to.id`，并把旧快照的 `name` 改成 `title`。不是全局替换数字。
-- 分配新 Tag ID 时会跳过 `listing` / `steps` 中仍引用的旧 TagID。这样早已删除的 Tag 留下的悬空引用不会恰好命中一个新 Tag；悬空值保持不变。
-- 迁移会重算/验证 `reference_count`（新 Tag 以 0 插入，`item_tags` INSERT trigger 累加；另跑一致性查询）、`PRAGMA foreign_key_check` 和 `integrity_check`。
-- storage v3→v4 的 blob 布局迁移不改 DB 的 tables/columns；只是文件布局和 `version.json` 的版本变化（见上）。
-- 浏览器 `localStorage` 的 `LISTING_DATA_VERSION` 从 2 升到 3：旧列表偏好里的 TagID 不再直接信，下一次读取回到默认设置；数据库里的 saved-query `attributes.listing` 已随迁移改好。
-
-## 8. 与 archive v2 的对应
-
-archive v2 是外部线格式，不是内部表的 dump，详见 [repo-export.md](./repo-export.md)。要点：
-
-- 归档的 `items` 只含 `entity/image/file`；顶层 `tags` 每项 `{source_id, name, attributes}`，导入后成为 Tag Item。
-- 归档 Item 的 `source_id` 原样成为 `items.id`，冲突就拒绝整个导入；归档 Tag 的 `source_id` 若未被任何 Item 占用可沿用，否则分配到最大 Item id 之后。
-- item 的 `tags` 是名称数组，导入时按名称映射到 Tag id，再变成 `item_tags.position`。
-- 导入还按同样的结构化规则重写 `attributes.listing` / `attributes.steps`；旧快照的 `name` 变 `title`。archive 中 Tag attributes 的 `reference_count` 不信任、不保留，导入后按实际关系重算。
-- 导入的 file_pool 原始文件按 `purpose='source'` 写到 blob storage（配置的 location 也可以）；archive 本身不记录 location，导出时按全局 blob 身份读取。
-- Tag ID 分配同样会跳过归档或目标存储的 `listing/steps` 里仍引用的旧 TagID，防止悬空引用被新 Tag 意外接管。
-
-## 9. 这些规则由谁执行
-
-- `src/shared/item.ts`：`ItemRole`、`ContentItemView` / `TagItemView`、`ItemAddInput` / `ItemPatch`、`item_tag_ids`、`with_item_tags`。
-- `src/shared/tag.ts`：`Tag = TagItemView`、`TagID`、`TagSnapshot`、`to_tag_snapshot`。
-- `src/shared/attributes.ts`：`Attributes`、`TagAttributes`。
-- `src/server/schema.ts`：表、CHECK、索引、trigger、schema version。
-- `src/server/repo/repository.ts`：事务写入、关系顺序、删除、计数维护后的读取、Tag API。
-- `src/server/migrations/v1-to-v2.ts`：schema v1 → v2；`src/server/tag-id-rewrite.ts`：listing/steps 的结构化 TagID 重写与引用收集。
-- `src/server/blob-store.ts`：purpose 路径规则、多位置读写/遍历与冲突校验；`src/server/config.ts`：YAML 配置加载；`src/server/storage-migration.ts`：storage v3→v4 blob 布局迁移。
-- `src/server/archive/import-repo.ts`：archive → 内部模型、Tag ID 映射、blob/attribute 重写。
+- [src/server/schema.ts](../src/server/schema.ts)：表结构、`STRICT` / `CHECK`、部分唯一索引、引用计数与 FTS5 触发器。
+- [src/server/repo/repository.ts](../src/server/repo/repository.ts) 与 [src/server/repo/documents.ts](../src/server/repo/documents.ts)：事务写入、`ItemView` 派生、树无环校验、文档树移动与乐观锁正文更新。
+- [src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts)、[src/shared/book-texture.ts](../src/shared/book-texture.ts)：前后端共享读写类型、安全辅助函数与贴图解析器。
+- [src/server/tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts)：`listing`、`queries[*].listing` 与 `steps` 内嵌 TagID 的收集与重写。

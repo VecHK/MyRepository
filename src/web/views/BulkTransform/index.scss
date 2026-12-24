@@ -300,30 +300,16 @@
 }
 
 .bulk-transform-step-number {
+  flex-shrink: 0;
   color: #6b7785;
   font-size: 12px;
   font-weight: 600;
 }
 
-.bulk-transform-step-kind-select {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
+.bulk-transform-step-head .app-menu-select {
+  min-height: 25px;
   padding: 2px 6px;
-  border: 1px solid #cdd7e1;
-  border-radius: 6px;
-  background: #fff;
-  color: #2e3a45;
-  font: inherit;
-  font-size: 13px;
   font-weight: 600;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.bulk-transform-step-kind-select:disabled {
-  cursor: default;
-  opacity: 0.55;
 }
 
 .bulk-transform-step-actions {
@@ -417,24 +403,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
 }
 
-.bulk-transform-step-behavior select {
-  box-sizing: border-box;
+.bulk-transform-step-behavior .app-menu-select {
   min-height: 28px;
   padding: 2px 7px;
-  border: 1px solid #d0d8e0;
-  border-radius: 6px;
-  background: #fff;
-  color: #556575;
-  font: inherit;
   font-size: 12px;
-  cursor: pointer;
-}
-
-.bulk-transform-step-behavior select:disabled {
-  cursor: default;
-  opacity: 0.55;
 }
 
 .bulk-tag-picker {
@@ -636,11 +611,7 @@
   pointer-events: none;
 }
 
-body:has(.bulk-transform-view[data-bulk-running='true']) .sidebar-view {
-  pointer-events: none;
-}
-
-@media (max-width: 1300px) {
+@container pane (max-width: 1300px) {
   .bulk-transform-content {
     display: block;
     flex: 0 0 auto;

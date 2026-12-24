@@ -1,6 +1,9 @@
-import type { TagID } from '../../../shared/tag'
+import type { ItemID, TagID } from '../../../shared/item'
 import type { FilterGroup, FilterRule } from '../../../shared/filter'
-import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
+import {
+  LEGACY_REPOSITORY_QUERY_TAG_NAME,
+  REPOSITORY_OPTIONS_TAG_NAME,
+} from '../QueryViews/query-view-data'
 import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'
 
 export const RANK_VALUES = ['💘💘💘', '💘💘', '💘'] as const
@@ -9,6 +12,7 @@ export const DEFAULT_RANK: RankValue = '💘💘💘'
 
 export type FrameQuery =
   | { kind: 'listing' }
+  | { kind: 'document', item_id: ItemID }
   | { kind: 'rank', rank: RankValue }
   | { kind: 'home' }
   | { kind: 'viewed' }
@@ -28,7 +32,12 @@ export function buildQueryViewExclusion(): FilterGroup {
     invert: false,
     logic: 'and',
     rules: [{
-      input: QUERY_VIEW_TAG_NAME,
+      input: REPOSITORY_OPTIONS_TAG_NAME,
+      logic: 'and',
+      invert: true,
+      name: '__tagname_contains',
+    }, {
+      input: LEGACY_REPOSITORY_QUERY_TAG_NAME,
       logic: 'and',
       invert: true,
       name: '__tagname_contains',

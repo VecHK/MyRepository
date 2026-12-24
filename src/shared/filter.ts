@@ -1,8 +1,17 @@
 import type { Attributes, AttributeValueType } from './attributes'
+import { isAttributeName } from './attributes'
 import type { ItemID, TagID } from './item'
 
-export type ItemDateField = 'release_date' | 'create_date' | 'update_date'
-export type ItemIndexedField = 'id' | ItemDateField
+export const ITEM_SORT_FIELDS = ['id', 'release_date', 'create_date', 'update_date'] as const
+export type ItemIndexedField = typeof ITEM_SORT_FIELDS[number]
+export type ItemDateField = Exclude<ItemIndexedField, 'id'>
+export type ItemSortField = ItemIndexedField | { kind: 'attribute'; name: string }
+
+export function isItemSortField(value: unknown): value is ItemSortField {
+  if (typeof value === 'string') return ITEM_SORT_FIELDS.some(field => field === value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 2
+    && 'kind' in value && value.kind === 'attribute' && 'name' in value && isAttributeName(value.name)
+}
 
 export type FilterRuleLogic = Readonly<'and'> | Readonly<'or'>
 
@@ -16,7 +25,13 @@ type DefineFilterRule<R = FilterRuleName, I = never> = {
 
 type FilterRuleName = 'tag_contains' | 'has_tag' | 'search'
 
-export type ChildCountOperator = '<' | '<=' | '>' | '>=' | '='
+export const NUMBER_OPERATORS = ['=', '<', '<=', '>', '>='] as const
+export type NumberOperator = typeof NUMBER_OPERATORS[number]
+export type ChildCountOperator = NumberOperator
+
+export type AttributeNumberInput = { name: string; operator: NumberOperator; value: number }
+export type DateRange = { start_date: string | null; end_date: string | null }
+export type AttributeDateInput = DateRange & { name: string }
 
 export type ChildCountFilterInput = {
   operator: ChildCountOperator
@@ -41,6 +56,7 @@ export type AttributeObjectMatchInput = {
 
 export type FilterRule =
   DefineFilterRule<'title', string> |
+  DefineFilterRule<'full_text', string> |
   DefineFilterRule<'has_children', null> |
   DefineFilterRule<'is_child_item', null> |
   DefineFilterRule<'parent', null | ItemID> |
@@ -50,13 +66,11 @@ export type FilterRule =
   DefineFilterRule<'empty_release_date', null> |
   DefineFilterRule<'attribute_equal', { name: string, value: AttributeValueType }> |
   DefineFilterRule<'attribute_exists', string> |
+  DefineFilterRule<'attribute_number_compare', AttributeNumberInput> |
+  DefineFilterRule<'attribute_date_range', AttributeDateInput> |
   DefineFilterRule<'child_count', ChildCountFilterInput> |
   DefineFilterRule<'attribute_object_match', AttributeObjectMatchInput> |
-  DefineFilterRule<'date_range', {
-    field: ItemDateField
-    start_date: string | null
-    end_date: string | null
-  }> |
+  DefineFilterRule<'date_range', DateRange & { field: ItemDateField }> |
   DefineFilterRule<'__tagname_contains', string> |
   DefineFilterRule<'__tagname_equal', string>
 

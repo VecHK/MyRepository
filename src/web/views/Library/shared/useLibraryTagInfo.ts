@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { Tag, TagID } from '../../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { useChanges } from 'web/api/item-store'
 import { isRelatedTagName } from '../../Bookshelf/book-texture-related'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../../../shared/quick-tags'
 
@@ -83,12 +84,15 @@ function load_library_tag_info(): Promise<LibraryTagInfo | null> {
   return tag_info_promise
 }
 
+let cachedVersion = -1
 export function useLibraryTagInfo(): LibraryTagInfo | null {
   const [tag_info, setTagInfo] = useState<LibraryTagInfo | null>(cached_tag_info)
+  const revision = useChanges('tags')
 
   useEffect(() => {
-    if (tag_info !== null) {
-      return
+    if (cachedVersion !== revision) {
+      cachedVersion = revision
+      tag_info_promise = null
     }
     let active = true
     void load_library_tag_info().then(info => {
@@ -99,7 +103,7 @@ export function useLibraryTagInfo(): LibraryTagInfo | null {
     return () => {
       active = false
     }
-  }, [tag_info])
+  }, [revision])
 
   return tag_info
 }

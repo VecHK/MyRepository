@@ -4,14 +4,11 @@ import type { CSSProperties } from 'react'
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual'
 
 import type { Item } from '../../../../shared/item'
-import ItemMenu from '../ItemMenu'
+import type { MenuAnchor } from '../../../components/Menu'
+import { LibraryItemMenu } from '../ItemMenu'
 import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
 import { resolveCoverShower } from '../cover-shower/selection'
-import {
-  download_single_item,
-  get_download_label,
-} from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
 import ParentItemButton from '../shared/ParentItemButton'
 import ItemQuickTags from '../shared/ItemQuickTags'
@@ -23,6 +20,20 @@ import { set_item_drag_data } from '../shared/item-drag'
 import { GridMeasurementReadinessContext } from '../shared/grid-measurement-readiness'
 import type { GridMeasurementReadiness } from '../shared/grid-measurement-readiness'
 import { wait_for_grid_measurement } from '../shared/grid-measurement'
+import {
+  MARQUEE_DRAG_THRESHOLD_PX,
+  buildMarqueeBox,
+  collectIntersectingIds,
+  computeAutoScrollStep,
+  computeGridLayoutItemBoxes,
+  mergeMarqueeSelection,
+  resolveMarqueeSelectionMode,
+  sameIdList,
+  suppressNextClickOnce,
+  type MarqueeBox,
+  type MarqueeSelectionMode,
+  type RectBounds,
+} from '../../../utils/marquee-selection'
 import type { LibraryViewProps } from '../types'
 import './GridView.scss'
 
@@ -31,8 +42,7 @@ export function GridBook({
   quick_tags,
   selected,
   multi_select,
-  menu_open,
-  menu_point,
+  menu_anchor,
   actions,
   item_drag_enabled = false,
   measurement = false,
@@ -43,8 +53,7 @@ export function GridBook({
   quick_tags: LibraryViewProps['quick_tags']
   selected: boolean
   multi_select: boolean
-  menu_open: boolean
-  menu_point: LibraryViewProps['menu_point']
+  menu_anchor: MenuAnchor | null
   actions: LibraryViewProps['actions']
   item_drag_enabled?: boolean
   measurement?: boolean
@@ -52,9 +61,6 @@ export function GridBook({
   style?: CSSProperties
 }) {
   const cover_ref = useRef<CoverShowerHandle>(null)
-  const more_button_ref = useRef<HTMLDivElement>(null)
-  const download_label = get_download_label(item)
-  const has_children = item.children.length > 0
   const tag_info = useLibraryTagInfo()
   const cover_shower_kind = tag_info === null
     ? null
@@ -81,7 +87,7 @@ export function GridBook({
     open_item,
     on_select_only: actions.onSelectOnly,
     on_toggle_select: actions.onToggleSelect,
-    on_open_context_menu: point => actions.onOpenMenu(item.id, point),
+    on_open_context_menu: anchor => actions.onOpenMenu(item.id, anchor),
     item_drag_enabled,
     on_drag_start: event => set_item_drag_data(event.dataTransfer, item),
   })
@@ -115,44 +121,24 @@ export function GridBook({
             <ParentItemButton parent_id={item.parent_id} />
           )}
           <ItemMoreButton
-            ref={more_button_ref}
-            open={menu_open}
-            on_open={() => actions.onOpenMenu(item.id)}
+            open={!!menu_anchor}
+            on_open={anchor => actions.onOpenMenu(item.id, anchor)}
             on_close={actions.onCloseMenu}
           />
         </div>
       </div>
 
       {
-        menu_open && (
-          <ItemMenu
-            anchor_ref={more_button_ref}
-            point={menu_point}
-            item_id={item.id}
-            item_title={item.title}
-            has_children={has_children}
-            download_label={download_label}
+        menu_anchor && (
+          <LibraryItemMenu
+            gallery={cover_shower_kind === 'gallery'}
+            anchor={menu_anchor}
+            item={item}
+            actions={actions}
             dates={item}
             quick_tags={quick_tags}
-            item_tags={item_tag_ids(item)}
-            on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             has_related_tags={has_related_tags}
             on_open={open_item}
-            on_open_related_items={() => actions.onOpenRelatedItems(item)}
-            on_browse_children={() => actions.onBrowseChildren(item)}
-            on_download={point => {
-              if (download_label === '导出') {
-                actions.onDownloadTar(item, point)
-              } else {
-                download_single_item(item)
-              }
-            }}
-            on_rename={point => actions.onRename(item, point)}
-            on_setup_book_texture={() => actions.onSetupBookTexture(item)}
-            on_mark_readed={() => actions.onMarkReaded(item)}
-            on_view_raw_data={() => actions.onViewRawData(item)}
-            on_delete={(point, message) => actions.onDelete(item, point, message)}
-            on_close={actions.onCloseMenu}
           />
         )
       }
@@ -234,8 +220,7 @@ export default function GridView({
   quick_tags,
   selected_id_list,
   multi_select,
-  menu_item_id,
-  menu_point,
+  menu,
   item_drag_enabled,
   restore_anchor = null,
   on_anchor_restored,
@@ -274,9 +259,10 @@ export default function GridView({
         setScrollIdleTick(tick => tick + 1)
       }, 100)
     }
-    window.addEventListener('scroll', on_scroll, { capture: true, passive: true })
+    const scope = grid_ref.current?.closest('.workspace-pane') ?? window
+    scope.addEventListener('scroll', on_scroll, { capture: true, passive: true })
     return () => {
-      window.removeEventListener('scroll', on_scroll, { capture: true })
+      scope.removeEventListener('scroll', on_scroll, { capture: true })
       if (timer !== null) {
         window.clearTimeout(timer)
       }
@@ -294,7 +280,7 @@ export default function GridView({
         return
       }
       const width = grid.clientWidth
-      const narrow = window.matchMedia('(max-width: 700px)').matches
+      const narrow = (grid.closest('.workspace-pane')?.clientWidth ?? window.innerWidth) <= 700
       const min_width = narrow ? 135 : 160
       const gap_x = narrow ? 14 : 22
       const gap_y = narrow ? 24 : 30
@@ -662,7 +648,8 @@ export default function GridView({
     }
     // offset_info is the item's absolute scroll coordinate; a saved negative
     // viewport offset means the row starts above the viewport top.
-    const target = Math.max(0, offset_info[0] - restore_anchor.offset)
+    const viewportTop = scroll_parent?.getBoundingClientRect().top ?? 0
+    const target = Math.max(0, offset_info[0] - (restore_anchor.offset - viewportTop))
     if (scroll_parent === null) {
       window.scrollTo({ top: target })
     } else {
@@ -678,13 +665,342 @@ export default function GridView({
     virtualizer,
   ])
 
+  const [marquee_box, setMarqueeBox] = useState<MarqueeBox | null>(null)
+  const marquee_active_ref = useRef(false)
+  const skip_scroll_for_selected_id_ref = useRef<Item['id'] | null>(null)
+  const marquee_env_ref = useRef({
+    layout_entries,
+    columns,
+    grid_width: grid_metrics.width,
+    gap_x: grid_metrics.gap_x,
+    gap_y: grid_metrics.gap_y,
+    scroll_parent,
+    selected_id_list,
+    item_drag_enabled,
+    on_select_many: actions.onSelectMany,
+  })
+  marquee_env_ref.current = {
+    layout_entries,
+    columns,
+    grid_width: grid_metrics.width,
+    gap_x: grid_metrics.gap_x,
+    gap_y: grid_metrics.gap_y,
+    scroll_parent,
+    selected_id_list,
+    item_drag_enabled,
+    on_select_many: actions.onSelectMany,
+  }
+
+  useEffect(() => {
+    const grid = grid_ref.current
+    if (grid === null) {
+      return
+    }
+    const view_host = grid.closest<HTMLElement>('.library-view') ?? grid
+
+    type GridMarqueeSession = {
+      pointer_id: number
+      start_client_x: number
+      start_client_y: number
+      last_client_x: number
+      last_client_y: number
+      start_gx: number
+      start_gy: number
+      started_on_item: boolean
+      mode: MarqueeSelectionMode
+      initial_selected_ids: Item['id'][]
+      last_emitted_ids: Item['id'][]
+      moved: boolean
+    }
+
+    let session: GridMarqueeSession | null = null
+    let auto_scroll_raf: number | null = null
+
+    function stop_auto_scroll() {
+      if (auto_scroll_raf !== null) {
+        window.cancelAnimationFrame(auto_scroll_raf)
+        auto_scroll_raf = null
+      }
+    }
+
+    function client_to_grid_point(client_x: number, client_y: number) {
+      const current_grid = grid_ref.current
+      if (current_grid === null) {
+        return { x: 0, y: 0 }
+      }
+      const grid_rect = current_grid.getBoundingClientRect()
+      const view_rect = view_host.getBoundingClientRect()
+      const min_x = view_rect.left - grid_rect.left
+      const max_x = Math.max(min_x, view_rect.right - grid_rect.left)
+      const min_y = Math.min(0, view_rect.top - grid_rect.top)
+      const max_y = Math.max(
+        current_grid.offsetHeight,
+        view_rect.bottom - grid_rect.top,
+      )
+      return {
+        x: Math.min(Math.max(min_x, client_x - grid_rect.left), max_x),
+        y: Math.min(Math.max(min_y, client_y - grid_rect.top), max_y),
+      }
+    }
+
+    function collect_dom_overrides(current_grid: HTMLElement): Map<Item['id'], RectBounds> {
+      const grid_rect = current_grid.getBoundingClientRect()
+      const overrides = new Map<Item['id'], RectBounds>()
+      for (const element of Array.from(
+        current_grid.querySelectorAll<HTMLElement>('[data-library-item-id]'),
+      )) {
+        const raw_id = Number(element.dataset.libraryItemId)
+        if (!Number.isSafeInteger(raw_id) || raw_id <= 0) {
+          continue
+        }
+        const rect = element.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) {
+          continue
+        }
+        overrides.set(raw_id as Item['id'], {
+          left: rect.left - grid_rect.left,
+          top: rect.top - grid_rect.top,
+          right: rect.right - grid_rect.left,
+          bottom: rect.bottom - grid_rect.top,
+        })
+      }
+      return overrides
+    }
+
+    function apply_marquee_update(active: GridMarqueeSession) {
+      const current_grid = grid_ref.current
+      if (current_grid === null) {
+        return
+      }
+      const current_point = client_to_grid_point(
+        active.last_client_x,
+        active.last_client_y,
+      )
+      const box = buildMarqueeBox(
+        { x: active.start_gx, y: active.start_gy },
+        current_point,
+      )
+      setMarqueeBox(box)
+
+      const env = marquee_env_ref.current
+      const item_boxes = computeGridLayoutItemBoxes({
+        rows: env.layout_entries,
+        columns: env.columns,
+        grid_width: env.grid_width,
+        gap_x: env.gap_x,
+        gap_y: env.gap_y,
+        dom_overrides: collect_dom_overrides(current_grid),
+      })
+      const hit_ids = collectIntersectingIds(box, item_boxes)
+      const next_ids = mergeMarqueeSelection({
+        initial_ids: active.initial_selected_ids,
+        hit_ids,
+        mode: active.mode,
+      })
+      if (!sameIdList(active.last_emitted_ids, next_ids)) {
+        active.last_emitted_ids = next_ids
+        env.on_select_many(next_ids)
+      }
+    }
+
+    function tick_auto_scroll() {
+      auto_scroll_raf = null
+      if (session === null || !session.moved) {
+        return
+      }
+      const current_grid = grid_ref.current
+      if (current_grid === null) {
+        return
+      }
+      const { scroll_parent: active_scroll_parent } = marquee_env_ref.current
+      let edge_top = 0
+      let edge_bottom = window.innerHeight
+      if (active_scroll_parent !== null) {
+        const sp_rect = active_scroll_parent.getBoundingClientRect()
+        const sticky_bar = active_scroll_parent.querySelector<HTMLElement>('.main-top-bar')
+        edge_top = sticky_bar !== null
+          ? Math.max(sp_rect.top, sticky_bar.getBoundingClientRect().bottom)
+          : sp_rect.top
+        edge_bottom = sp_rect.bottom
+      } else {
+        const sticky_bar = current_grid
+          .closest('.main-view')
+          ?.querySelector<HTMLElement>('.main-top-bar') ?? null
+        edge_top = sticky_bar !== null
+          ? Math.max(0, sticky_bar.getBoundingClientRect().bottom)
+          : 0
+        edge_bottom = window.innerHeight
+      }
+
+      const step_y = computeAutoScrollStep(
+        session.last_client_y,
+        edge_top,
+        edge_bottom,
+      )
+      if (step_y !== 0) {
+        const before = active_scroll_parent !== null
+          ? active_scroll_parent.scrollTop
+          : window.scrollY
+        if (active_scroll_parent !== null) {
+          active_scroll_parent.scrollBy(0, step_y)
+        } else {
+          window.scrollBy(0, step_y)
+        }
+        const after = active_scroll_parent !== null
+          ? active_scroll_parent.scrollTop
+          : window.scrollY
+        if (after !== before) {
+          apply_marquee_update(session)
+        }
+      }
+
+      auto_scroll_raf = window.requestAnimationFrame(tick_auto_scroll)
+    }
+
+    function on_window_scroll() {
+      if (session !== null && session.moved) {
+        apply_marquee_update(session)
+      }
+    }
+
+    function cleanup_session() {
+      stop_auto_scroll()
+      window.removeEventListener('pointermove', on_window_pointer_move)
+      window.removeEventListener('pointerup', on_window_pointer_up)
+      window.removeEventListener('pointercancel', on_window_pointer_cancel)
+      window.removeEventListener('scroll', on_window_scroll, true)
+      document.body.classList.remove('is-marquee-selecting')
+      marquee_active_ref.current = false
+      session = null
+      setMarqueeBox(null)
+    }
+
+    function on_window_pointer_move(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      session.last_client_x = event.clientX
+      session.last_client_y = event.clientY
+      if (!session.moved) {
+        const dist = Math.hypot(
+          event.clientX - session.start_client_x,
+          event.clientY - session.start_client_y,
+        )
+        if (dist < MARQUEE_DRAG_THRESHOLD_PX) {
+          return
+        }
+        session.moved = true
+        marquee_active_ref.current = true
+        document.body.classList.add('is-marquee-selecting')
+        window.addEventListener('scroll', on_window_scroll, true)
+        auto_scroll_raf = window.requestAnimationFrame(tick_auto_scroll)
+      }
+      apply_marquee_update(session)
+    }
+
+    function on_window_pointer_up(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      const finished = session
+      cleanup_session()
+      if (finished.moved) {
+        if (finished.last_emitted_ids.length === 1) {
+          skip_scroll_for_selected_id_ref.current = finished.last_emitted_ids[0] ?? null
+        }
+        suppressNextClickOnce()
+        return
+      }
+      if (!finished.started_on_item && finished.mode === 'replace') {
+        const env = marquee_env_ref.current
+        if (env.selected_id_list.length > 0) {
+          env.on_select_many([])
+        }
+      }
+    }
+
+    function on_window_pointer_cancel(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      cleanup_session()
+    }
+
+    function on_pointer_down(event: PointerEvent) {
+      if (
+        event.button !== 0
+        || !event.isPrimary
+        || event.pointerType === 'touch'
+        || session !== null
+      ) {
+        return
+      }
+      const target = event.target
+      if (!(target instanceof Element)) {
+        return
+      }
+      if (
+        target.closest(
+          'button, a, input, textarea, select, [role="button"], [contenteditable="true"], .library-item-menu',
+        ) !== null
+      ) {
+        return
+      }
+      const started_on_item = target.closest('.library-grid-item') !== null
+      const env = marquee_env_ref.current
+      if (started_on_item && env.item_drag_enabled) {
+        return
+      }
+      const start_point = client_to_grid_point(event.clientX, event.clientY)
+      session = {
+        pointer_id: event.pointerId,
+        start_client_x: event.clientX,
+        start_client_y: event.clientY,
+        last_client_x: event.clientX,
+        last_client_y: event.clientY,
+        start_gx: start_point.x,
+        start_gy: start_point.y,
+        started_on_item,
+        mode: resolveMarqueeSelectionMode(event),
+        initial_selected_ids: [...env.selected_id_list],
+        last_emitted_ids: [...env.selected_id_list],
+        moved: false,
+      }
+      window.addEventListener('pointermove', on_window_pointer_move)
+      window.addEventListener('pointerup', on_window_pointer_up)
+      window.addEventListener('pointercancel', on_window_pointer_cancel)
+    }
+
+    function on_drag_start(event: DragEvent) {
+      if (!marquee_env_ref.current.item_drag_enabled) {
+        event.preventDefault()
+      }
+    }
+
+    view_host.addEventListener('pointerdown', on_pointer_down)
+    view_host.addEventListener('dragstart', on_drag_start)
+    return () => {
+      view_host.removeEventListener('pointerdown', on_pointer_down)
+      view_host.removeEventListener('dragstart', on_drag_start)
+      cleanup_session()
+    }
+  }, [])
+
   const only_selected_id = selected_id_list.length === 1
     ? selected_id_list[0]
     : null
   useEffect(() => {
-    if (only_selected_id === null || restore_anchor !== null) {
+    if (
+      only_selected_id === null
+      || restore_anchor !== null
+      || marquee_active_ref.current
+    ) {
       return
     }
+    if (skip_scroll_for_selected_id_ref.current === only_selected_id) {
+      return
+    }
+    skip_scroll_for_selected_id_ref.current = null
     const row_index = layout_entries.findIndex(entry => (
       entry.items.some(item => item.id === only_selected_id)
     ))
@@ -706,6 +1022,18 @@ export default function GridView({
         className="library-grid is-virtualized"
         style={{ height: virtualizer.getTotalSize() }}
       >
+        {marquee_box !== null && (
+          <div
+            className="selection-marquee"
+            aria-hidden="true"
+            style={{
+              left: marquee_box.left,
+              top: marquee_box.top,
+              width: marquee_box.width,
+              height: marquee_box.height,
+            }}
+          />
+        )}
         {virtualizer.getVirtualItems().map(virtual_row => {
           const entry = layout_entries[virtual_row.index]
           if (entry === undefined) {
@@ -769,8 +1097,7 @@ export default function GridView({
                     quick_tags={quick_tags}
                     selected={selected_id_list.includes(item.id)}
                     multi_select={multi_select}
-                    menu_open={menu_item_id === item.id}
-                    menu_point={menu_point}
+                    menu_anchor={menu?.item_id === item.id ? menu.anchor : null}
                     actions={actions}
                     item_drag_enabled={item_drag_enabled}
                     style={size === undefined
@@ -817,8 +1144,7 @@ export default function GridView({
                     quick_tags={quick_tags}
                     selected={selected_id_list.includes(item.id)}
                     multi_select={multi_select}
-                    menu_open={false}
-                    menu_point={null}
+                    menu_anchor={null}
                     actions={actions}
                     measurement
                   />

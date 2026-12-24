@@ -70,11 +70,23 @@ export function assert_no_blob_location_conflicts(config: BlobStorageConfig): vo
  */
 export async function prepare_blob_storage(config: BlobStorageConfig): Promise<void> {
   assert_no_blob_location_conflicts(config)
-  await fsp.mkdir(config.blob_storage_path, { recursive: true })
+  await fsp.mkdir(path.join(config.blob_storage_path, SOURCE_PURPOSE), { recursive: true })
 }
 
 export class BlobStore {
   readonly config: BlobStorageConfig
+  private active = new Map<string, number>()
+
+  pin(id: string) {
+    this.active.set(id, (this.active.get(id) ?? 0) + 1)
+    return () => {
+      const remaining = (this.active.get(id) ?? 1) - 1
+      if (remaining) this.active.set(id, remaining)
+      else this.active.delete(id)
+    }
+  }
+
+  inUse(id: string) { return this.active.has(id) }
 
   constructor(config: BlobStorageConfig) {
     assert_config_locations(config)
@@ -185,11 +197,15 @@ export class BlobStore {
     const root = await this.ensure_write_root(purpose)
     const id = await sha256_buffer(bytes)
     const target = this.path_for_blob(root, id)
-    await fsp.mkdir(path.dirname(target), { recursive: true })
+    const release = this.pin(id)
     try {
+      await fsp.mkdir(path.dirname(target), { recursive: true })
       await fsp.writeFile(target, bytes, { flag: 'wx' })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (!(await fsp.stat(target)).isFile()) throw error
+    } finally {
+      release()
     }
     return {
       id,

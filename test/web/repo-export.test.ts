@@ -140,6 +140,23 @@ function loader_for(items: Item[]) {
   return async (ids: ItemID[]) => ids.map(id => by_id.get(id) as Item)
 }
 
+test('current archives normalize original, cover and texture references to the public ID', async () => {
+  const hash = 'a'.repeat(64)
+  const id = `$blob_${hash}`
+  const root = make_item({
+    id: 1, title: 'image', role: 'image', blob_id: hash,
+    cover: { image_id: itemID(1), blob_id: id, width: 10, height: 10 },
+    attributes: { custom: hash, book_texture: { version: 1, mode: 'no-spine', front_file_id: hash, back_file_id: null } },
+  })
+  const tree = await collect_export_tree(root, loader_for([root]))
+  expect(tree.files.map(entry => entry.file_id)).toEqual([id])
+  const archive = build_repo_export_structure({ root, items: tree.items, tags: [], exported_at: new Date().toISOString() })
+  expect(archive.items[0]).toMatchObject({
+    file: `file_pool/${id}`, cover: `file_pool/${id}`,
+    attributes: { custom: hash, book_texture: { front_file_id: id } },
+  })
+})
+
 test('resolves through the parent chain to the top-level ancestor', async () => {
   const items = make_tree()
   const load_items = loader_for(items)

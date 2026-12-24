@@ -15,14 +15,11 @@ import {
 import { requestAction } from 'web/api/action'
 import TagSearchPicker from '../components/TagSearchPicker'
 import { getTagColor, QUICK_TAG_COLOR_HEX } from '../../shared/quick-tags'
-import {
-  CONTENT_POLICY_LABELS,
-  CONTENT_POLICY_VALUES,
-  type ContentPolicy,
-} from 'web/content-policy'
+import type { ContentPolicy } from 'web/content-policy'
+import ContentPolicySelect from './ContentPolicySelect'
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
 import type { LibraryViewId } from './Library/display'
-import { computePopoverPosition } from './Library/shared/menu-position'
+import { computePopoverPosition } from '../utils/menu-position'
 import { computeSelectionEditorCenter } from './Library/shared/selection-editor-position'
 import {
   getTagStickerTilt,
@@ -78,24 +75,7 @@ export default function SideBarView(props: {
                 </span>
               )
               : (
-                <label>
-                  <span>内容策略：</span>
-                  <select
-                    value={props.content_policy}
-                    onChange={event => {
-                      const value = event.target.value
-                      if ((CONTENT_POLICY_VALUES as ReadonlyArray<string>).includes(value)) {
-                        props.on_content_policy_change(value as ContentPolicy)
-                      }
-                    }}
-                  >
-                    {CONTENT_POLICY_VALUES.map(value => (
-                      <option key={value} value={value}>
-                        {CONTENT_POLICY_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <ContentPolicySelect value={props.content_policy} onChange={props.on_content_policy_change} />
               )}
           </div>
         </div>
@@ -240,23 +220,28 @@ export function SelectedItemsTagEditor({
       return
     }
     const editor_element = editor
+    const pane = editor.closest<HTMLElement>('.workspace-pane')
     const selected_ids = new Set(display_selected_items.map(item => Number(item.id)))
     const selected_elements = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-library-item-id]'),
-    ).filter(element => selected_ids.has(Number(element.dataset.libraryItemId)))
+      (pane ?? document).querySelectorAll<HTMLElement>('[data-library-item-id], [data-import-item-id]'),
+    ).filter(element => (
+      selected_ids.has(Number(element.dataset.libraryItemId ?? element.dataset.importItemId))
+    ))
     const sidebar = document.querySelector<HTMLElement>('.sidebar-float')
 
     function update_center() {
+      const bounds = pane?.getBoundingClientRect()
       const rects = selected_elements
         .map(element => element.getBoundingClientRect())
         .filter(rect => rect.width > 0 && rect.height > 0)
         .map(rect => ({ left: rect.left, right: rect.right }))
       const next_center = computeSelectionEditorCenter(rects, {
-        sidebar_right: sidebar?.getBoundingClientRect().right ?? 0,
-        viewport_width: document.documentElement.clientWidth,
+        sidebar_right: bounds?.left ?? sidebar?.getBoundingClientRect().right ?? 0,
+        viewport_width: bounds?.right ?? document.documentElement.clientWidth,
         editor_width: editor_element.offsetWidth,
       })
-      setSelectionCenterX(current => current === next_center ? current : next_center)
+      const center = next_center == null ? null : next_center - (bounds?.left ?? 0)
+      setSelectionCenterX(current => current === center ? current : center)
     }
 
     update_center()
@@ -266,6 +251,7 @@ export function SelectedItemsTagEditor({
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(update_center)
       observer.observe(editor_element)
+      if (pane) observer.observe(pane)
       for (const element of selected_elements) {
         observer.observe(element)
       }
@@ -453,6 +439,7 @@ export function SelectedItemsTagEditor({
       const view_rect = (
         region.closest('.items-view')
         ?? region.closest('.bulk-transform-tag-sidebar')
+        ?? region.closest('.workspace-pane')
       )?.getBoundingClientRect()
       const top_bar_rect = region
         .closest('.main-view, .bulk-transform-view')

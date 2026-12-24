@@ -1,20 +1,40 @@
+import { PaneContext } from '../../workspace/useWorkspace'
+import { menuClickPoint, useContextMenuTrigger, type MenuAnchor } from '../../components/Menu'
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 
 import { item_tag_ids } from '../../../shared/item'
+import { viewedAt } from '../../../shared/attributes'
 import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
+import { appAlert, appConfirm } from 'web/components/AppDialog'
+import { useAppDialogStore } from 'web/components/AppDialog/store'
+import {
+  MARQUEE_DRAG_THRESHOLD_PX,
+  buildMarqueeBox,
+  collectIntersectingIds,
+  computeAutoScrollStep,
+  mergeMarqueeSelection,
+  resolveMarqueeSelectionMode,
+  sameIdList,
+  suppressNextClickOnce,
+  type MarqueeBox,
+  type MarqueeSelectionMode,
+  type PositionedItemBox,
+} from 'web/utils/marquee-selection'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
 import { useConfirmActionArm } from '../Library/shared/confirm-action-arm'
@@ -78,26 +98,45 @@ type LocalUploadNode = {
   upload_option: ImportUploadOption | null
 }
 
-type DragView = {
-  kind: 'item' | 'option'
-  id: ItemID
-  x: number
-  y: number
-  hovered_option_id: ItemID | null
-}
+type DragView =
+  | {
+    kind: 'option'
+    id: ItemID
+    x: number
+    y: number
+    hovered_option_id: null
+  }
+  | {
+    kind: 'item'
+    positions: ReadonlyMap<ItemID, ImportWhiteboardPosition>
+    hovered_option_id: ItemID | null
+  }
 
-type BoardDragState = {
-  kind: 'item' | 'option'
-  id: ItemID
-  pointer_id: number
-  start_client_x: number
-  start_client_y: number
-  start_x: number
-  start_y: number
-  current_x: number
-  current_y: number
-  moved: boolean
-}
+type BoardDragState =
+  | {
+    kind: 'option'
+    id: ItemID
+    pointer_id: number
+    start_client_x: number
+    start_client_y: number
+    start_x: number
+    start_y: number
+    current_x: number
+    current_y: number
+    moved: boolean
+  }
+  | {
+    kind: 'item'
+    anchor_id: ItemID
+    pointer_id: number
+    start_client_x: number
+    start_client_y: number
+    modifier_kind: 'toggle' | 'add' | 'none'
+    items: Array<{ id: ItemID; start_x: number; start_y: number }>
+    dx: number
+    dy: number
+    moved: boolean
+  }
 
 let next_node_number = 0
 
@@ -433,15 +472,7 @@ function ImportDeleteControl({
           if (open) {
             close()
           } else {
-            const rect = event.currentTarget.getBoundingClientRect()
-            setAnchorPoint(
-              event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)
-                ? { x: event.clientX, y: event.clientY }
-                : {
-                    x: rect.left + rect.width / 2,
-                    y: rect.top + rect.height / 2,
-                  },
-            )
+            setAnchorPoint(menuClickPoint(event))
             setPosition(null)
             setOpen(true)
           }
@@ -489,9 +520,11 @@ function WhiteboardItemNodeView({
   entry,
   x,
   y,
+  is_selected,
   is_dragging,
   is_busy,
   on_context_menu,
+  on_double_click,
   on_delete,
   on_pointer_down,
   on_pointer_move,
@@ -501,9 +534,11 @@ function WhiteboardItemNodeView({
   entry: ImportWhiteboardEntry
   x: number
   y: number
+  is_selected: boolean
   is_dragging: boolean
   is_busy: boolean
-  on_context_menu: (event: ReactMouseEvent<HTMLElement>) => void
+  on_context_menu: (anchor: MenuAnchor) => void
+  on_double_click: () => void
   on_delete: () => void
   on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
   on_pointer_move: (event: ReactPointerEvent<HTMLElement>) => void
@@ -511,16 +546,30 @@ function WhiteboardItemNodeView({
   on_pointer_cancel: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
   const item = entry.item
+  const contextMenu = useContextMenuTrigger(on_context_menu, true)
   const is_folder = item.role === 'entity'
   const child_ids = item.children
   const cover_url = item.cover === null ? null : blobUrl(item.cover.blob_id)
   return (
     <article
-      className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
+      className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_selected ? ' is-selected' : ''}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
       style={{ left: x, top: y, width: NODE_WIDTH_PX }}
       data-import-item-id={item.id}
-      onContextMenu={on_context_menu}
-      onPointerDown={on_pointer_down}
+      onContextMenu={contextMenu.onContextMenu}
+      onDoubleClick={event => {
+        if (
+          event.target instanceof Element
+          && event.target.closest('button, input, select, textarea, a') !== null
+        ) {
+          return
+        }
+        event.preventDefault()
+        on_double_click()
+      }}
+      onPointerDown={event => {
+        contextMenu.onPointerDown(event)
+        if (!event.defaultPrevented) on_pointer_down(event)
+      }}
       onPointerMove={on_pointer_move}
       onPointerUp={on_pointer_up}
       onPointerCancel={on_pointer_cancel}
@@ -715,14 +764,19 @@ function ImportOptionsPanel({
   }
 
   async function remove_option(option: ImportUploadOption) {
-    if (!window.confirm(`删除上传选项「${option.name}」？`)) {
+    const confirmed = await appConfirm(`删除上传选项「${option.name}」？`, {
+      title: '删除上传选项',
+      confirmLabel: '删除',
+      tone: 'danger',
+    })
+    if (!confirmed) {
       return
     }
     try {
       await on_delete(option)
     } catch (delete_error) {
       console.error('删除上传选项失败', delete_error)
-      window.alert(`删除上传选项失败：${error_message(delete_error)}`)
+      await appAlert(`删除上传选项失败：${error_message(delete_error)}`)
     }
   }
 
@@ -837,10 +891,12 @@ export default function ImportView({
   onOpenItem,
   onRenameItem,
   onSetupBookTexture,
-  onMarkReaded,
+  onSetViewed,
   onOpenRelatedItems,
   onOpenGalleryItems,
   onToggleItemTag,
+  on_selected_items_change,
+  update_selected_items_tags_ref,
 }: {
   pending_drop: ImportDropPayload | null
   dragging_option_id: ItemID | null
@@ -849,16 +905,39 @@ export default function ImportView({
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onMarkReaded: (item: Item) => void | Promise<void>
+  onSetViewed: (item: Item, viewed: boolean) => void | Promise<void>
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
+  on_selected_items_change?: (items: Item[]) => void
+  update_selected_items_tags_ref?: MutableRefObject<
+    ((new_items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>) | null
+  >
 }) {
   const [local_nodes, setLocalNodes] = useState<LocalUploadNode[]>([])
   const [drag_view, setDragView] = useState<DragView | null>(null)
+  const [selected_item_ids, setSelectedItemIds] = useState<ItemID[]>([])
+  const [marquee_box, setMarqueeBox] = useState<MarqueeBox | null>(null)
   const [drop_notice, setDropNotice] = useState<string | null>(null)
   const [options_open, setOptionsOpen] = useState(false)
   const [applying_item_ids, setApplyingItemIds] = useState<ItemID[]>([])
+  const pane = useContext(PaneContext)
+  const busy = pane?.busy
+  const running = !!pending_drop || applying_item_ids.length > 0 || local_nodes.some(node => node.status === 'uploading')
+  useLayoutEffect(() => {
+    if (!running) return
+    busy?.('正在上传或整理文件，请等待任务完成。')
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', protect)
+    return () => {
+      busy?.(null)
+      window.removeEventListener('beforeunload', protect)
+    }
+  }, [busy, running])
+  const scroll_ref = useRef<HTMLDivElement>(null)
   const board_ref = useRef<HTMLDivElement>(null)
   const drag_ref = useRef<BoardDragState | null>(null)
   const uploading_ids_ref = useRef(new Set<string>())
@@ -884,7 +963,7 @@ export default function ImportView({
   } = useImportWhiteboardItems()
   const [item_menu_state, setItemMenuState] = useState<{
     item_id: ItemID
-    point: MenuPoint
+    anchor: MenuAnchor
   } | null>(null)
   const [menu_delete_state, setMenuDeleteState] = useState<{
     entry: ImportWhiteboardEntry
@@ -917,6 +996,320 @@ export default function ImportView({
       setItemMenuState(null)
     }
   }, [entries, item_menu_state])
+
+  useEffect(() => {
+    const valid_ids = new Set(entries.map(entry => entry.item.id))
+    setSelectedItemIds(current => {
+      const filtered = current.filter(id => valid_ids.has(id))
+      return filtered.length === current.length ? current : filtered
+    })
+  }, [entries])
+
+  const selected_id_set = useMemo(
+    () => new Set(selected_item_ids),
+    [selected_item_ids],
+  )
+  const selected_entries = useMemo(
+    () => entries.filter(entry => selected_id_set.has(entry.item.id)),
+    [entries, selected_id_set],
+  )
+
+  useEffect(() => {
+    on_selected_items_change?.(selected_entries.map(entry => entry.item))
+  }, [on_selected_items_change, selected_entries])
+
+  const selected_item_ids_ref = useRef(selected_item_ids)
+  selected_item_ids_ref.current = selected_item_ids
+
+  useEffect(() => {
+    const board = board_ref.current
+    const scroller = scroll_ref.current
+    if (board === null || scroller === null) {
+      return
+    }
+
+    type BoardMarqueeSession = {
+      pointer_id: number
+      start_client_x: number
+      start_client_y: number
+      last_client_x: number
+      last_client_y: number
+      start_bx: number
+      start_by: number
+      mode: MarqueeSelectionMode
+      initial_selected_ids: ItemID[]
+      last_emitted_ids: ItemID[]
+      moved: boolean
+    }
+
+    let session: BoardMarqueeSession | null = null
+    let auto_scroll_raf: number | null = null
+
+    function stop_auto_scroll() {
+      if (auto_scroll_raf !== null) {
+        window.cancelAnimationFrame(auto_scroll_raf)
+        auto_scroll_raf = null
+      }
+    }
+
+    function client_to_board_point(client_x: number, client_y: number) {
+      const current_board = board_ref.current
+      if (current_board === null) {
+        return { x: 0, y: 0 }
+      }
+      const rect = current_board.getBoundingClientRect()
+      return {
+        x: clamp(client_x - rect.left, 0, current_board.clientWidth),
+        y: clamp(client_y - rect.top, 0, current_board.clientHeight),
+      }
+    }
+
+    function collect_board_item_boxes(current_board: HTMLElement): Array<PositionedItemBox<ItemID>> {
+      const boxes: Array<PositionedItemBox<ItemID>> = []
+      for (const node of Array.from(
+        current_board.querySelectorAll<HTMLElement>('[data-import-item-id]'),
+      )) {
+        const raw_id = Number(node.dataset.importItemId)
+        if (
+          !Number.isSafeInteger(raw_id)
+          || raw_id <= 0
+          || applying_item_ids_ref.current.has(raw_id as ItemID)
+        ) {
+          continue
+        }
+        const left = node.offsetLeft
+        const top = node.offsetTop
+        const width = node.offsetWidth
+        const height = node.offsetHeight
+        if (width <= 0 || height <= 0) {
+          continue
+        }
+        boxes.push({
+          id: raw_id as ItemID,
+          left,
+          top,
+          right: left + width,
+          bottom: top + height,
+        })
+      }
+      return boxes
+    }
+
+    function apply_marquee_update(active: BoardMarqueeSession) {
+      const current_board = board_ref.current
+      if (current_board === null) {
+        return
+      }
+      const current_point = client_to_board_point(
+        active.last_client_x,
+        active.last_client_y,
+      )
+      const box = buildMarqueeBox(
+        { x: active.start_bx, y: active.start_by },
+        current_point,
+      )
+      setMarqueeBox(box)
+
+      const hit_ids = collectIntersectingIds(
+        box,
+        collect_board_item_boxes(current_board),
+      )
+      const next_ids = mergeMarqueeSelection({
+        initial_ids: active.initial_selected_ids,
+        hit_ids,
+        mode: active.mode,
+      })
+      if (!sameIdList(active.last_emitted_ids, next_ids)) {
+        active.last_emitted_ids = next_ids
+        setSelectedItemIds(next_ids)
+      }
+    }
+
+    function tick_auto_scroll() {
+      auto_scroll_raf = null
+      const current_scroller = scroll_ref.current
+      if (session === null || !session.moved || current_scroller === null) {
+        return
+      }
+      const rect = current_scroller.getBoundingClientRect()
+      const step_x = computeAutoScrollStep(
+        session.last_client_x,
+        rect.left,
+        rect.right,
+      )
+      const step_y = computeAutoScrollStep(
+        session.last_client_y,
+        rect.top,
+        rect.bottom,
+      )
+      if (step_x !== 0 || step_y !== 0) {
+        const before_left = current_scroller.scrollLeft
+        const before_top = current_scroller.scrollTop
+        current_scroller.scrollBy(step_x, step_y)
+        if (
+          current_scroller.scrollLeft !== before_left
+          || current_scroller.scrollTop !== before_top
+        ) {
+          apply_marquee_update(session)
+        }
+      }
+      auto_scroll_raf = window.requestAnimationFrame(tick_auto_scroll)
+    }
+
+    function on_board_scroll() {
+      if (session !== null && session.moved) {
+        apply_marquee_update(session)
+      }
+    }
+
+    function cleanup_session() {
+      stop_auto_scroll()
+      window.removeEventListener('pointermove', on_window_pointer_move)
+      window.removeEventListener('pointerup', on_window_pointer_up)
+      window.removeEventListener('pointercancel', on_window_pointer_cancel)
+      scroll_ref.current?.removeEventListener('scroll', on_board_scroll)
+      document.body.classList.remove('is-marquee-selecting')
+      session = null
+      setMarqueeBox(null)
+    }
+
+    function on_window_pointer_move(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      session.last_client_x = event.clientX
+      session.last_client_y = event.clientY
+      if (!session.moved) {
+        const dist = Math.hypot(
+          event.clientX - session.start_client_x,
+          event.clientY - session.start_client_y,
+        )
+        if (dist < MARQUEE_DRAG_THRESHOLD_PX) {
+          return
+        }
+        session.moved = true
+        document.body.classList.add('is-marquee-selecting')
+        scroll_ref.current?.addEventListener('scroll', on_board_scroll, { passive: true })
+        auto_scroll_raf = window.requestAnimationFrame(tick_auto_scroll)
+      }
+      apply_marquee_update(session)
+    }
+
+    function on_window_pointer_up(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      const finished = session
+      cleanup_session()
+      if (finished.moved) {
+        suppressNextClickOnce()
+        return
+      }
+      if (finished.mode === 'replace' && selected_item_ids_ref.current.length > 0) {
+        setSelectedItemIds([])
+      }
+    }
+
+    function on_window_pointer_cancel(event: PointerEvent) {
+      if (session === null || event.pointerId !== session.pointer_id) {
+        return
+      }
+      cleanup_session()
+    }
+
+    function on_board_pointer_down(event: PointerEvent) {
+      if (
+        event.button !== 0
+        || !event.isPrimary
+        || event.pointerType === 'touch'
+        || session !== null
+        || drag_ref.current !== null
+      ) {
+        return
+      }
+      const target = event.target
+      if (!(target instanceof Element)) {
+        return
+      }
+      if (
+        target.closest(
+          '.import-node, button, a, input, select, textarea, [role="button"], [contenteditable="true"]',
+        ) !== null
+      ) {
+        return
+      }
+      setItemMenuState(null)
+      const start_point = client_to_board_point(event.clientX, event.clientY)
+      session = {
+        pointer_id: event.pointerId,
+        start_client_x: event.clientX,
+        start_client_y: event.clientY,
+        last_client_x: event.clientX,
+        last_client_y: event.clientY,
+        start_bx: start_point.x,
+        start_by: start_point.y,
+        mode: resolveMarqueeSelectionMode(event),
+        initial_selected_ids: [...selected_item_ids_ref.current],
+        last_emitted_ids: [...selected_item_ids_ref.current],
+        moved: false,
+      }
+      window.addEventListener('pointermove', on_window_pointer_move)
+      window.addEventListener('pointerup', on_window_pointer_up)
+      window.addEventListener('pointercancel', on_window_pointer_cancel)
+    }
+
+    board.addEventListener('pointerdown', on_board_pointer_down)
+    return () => {
+      board.removeEventListener('pointerdown', on_board_pointer_down)
+      cleanup_session()
+    }
+  }, [])
+
+  useEffect(() => {
+    function on_key_down(event: KeyboardEvent) {
+      if (
+        board_ref.current?.closest('[data-active="false"], [inert]')
+        || options_open
+        || item_menu_state !== null
+        || menu_rename_state !== null
+        || menu_delete_state !== null
+        || raw_data_item !== null
+        || useAppDialogStore.getState().queue.length > 0
+      ) {
+        return
+      }
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement
+        && (
+          active.isContentEditable
+          || active.closest('input, textarea, select, [role="dialog"], [role="alertdialog"]') !== null
+        )
+      ) {
+        return
+      }
+      if (event.key === 'Escape' && selected_item_ids_ref.current.length > 0) {
+        event.preventDefault()
+        setSelectedItemIds([])
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        if (entries.length > 0) {
+          event.preventDefault()
+          setSelectedItemIds(entries.map(entry => entry.item.id))
+        }
+      }
+    }
+    window.addEventListener('keydown', on_key_down)
+    return () => window.removeEventListener('keydown', on_key_down)
+  }, [
+    entries,
+    item_menu_state,
+    menu_delete_state,
+    menu_rename_state,
+    options_open,
+    raw_data_item,
+  ])
 
   function get_whiteboard_tag_id(): Promise<TagID> {
     const cached = whiteboard_tag_promise_ref.current
@@ -1064,7 +1457,7 @@ export default function ImportView({
       await requestAction('updateItem', {
         id: entry.item.id,
         data: { attributes },
-      })
+      }, entry.item)
       return next
     } catch (save_error) {
       console.error('保存白板坐标失败', save_error)
@@ -1073,15 +1466,23 @@ export default function ImportView({
     }
   }
 
-  async function apply_option_to_whiteboard_entry(
-    entry: ImportWhiteboardEntry,
+  async function apply_option_to_whiteboard_entries(
+    target_entries: ImportWhiteboardEntry[],
     option: ImportUploadOption,
   ) {
-    if (applying_item_ids_ref.current.has(entry.item.id)) {
+    const actionable = target_entries.filter(
+      entry => !applying_item_ids_ref.current.has(entry.item.id),
+    )
+    if (actionable.length === 0) {
       return
     }
-    applying_item_ids_ref.current.add(entry.item.id)
-    setApplyingItemIds(current => [...current, entry.item.id])
+    const ids = actionable.map(entry => entry.item.id)
+    for (const id of ids) {
+      applying_item_ids_ref.current.add(id)
+    }
+    setApplyingItemIds(current => [...new Set([...current, ...ids])])
+
+    let applied_count = 0
     try {
       const whiteboard_tag_id = await get_whiteboard_tag_id()
       const next_tags = (tags: readonly TagID[]) => (
@@ -1089,31 +1490,45 @@ export default function ImportView({
           tag_id !== whiteboard_tag_id
         ))
       )
-
-      if (entry.item.role === 'entity' && entry.item.children.length > 0) {
-        const children = await requestAction('getItems', entry.item.children)
-        for (const child of children) {
-          await requestAction('updateItem', {
-            id: child.id,
-            data: { tags: next_tags(item_tag_ids(child)) },
-          })
+      const applied_ids = new Set<ItemID>()
+      for (const entry of actionable) {
+        if (entry.item.role === 'entity' && entry.item.children.length > 0) {
+          const children = await requestAction('getItems', entry.item.children)
+          for (const child of children) {
+            await requestAction('updateItem', {
+              id: child.id,
+              data: { tags: next_tags(item_tag_ids(child)) },
+            }, child)
+          }
         }
+        await requestAction('updateItem', {
+          id: entry.item.id,
+          data: {
+            tags: next_tags(item_tag_ids(entry.item)),
+            attributes: withoutImportWhiteboardPosition(entry.item.attributes),
+          },
+        }, entry.item)
+        applied_ids.add(entry.item.id)
+        applied_count += 1
       }
-      await requestAction('updateItem', {
-        id: entry.item.id,
-        data: {
-          tags: next_tags(item_tag_ids(entry.item)),
-          attributes: withoutImportWhiteboardPosition(entry.item.attributes),
-        },
-      })
-      setEntries(current => current.filter(item => item.item.id !== entry.item.id))
-      setDropNotice(`已应用上传选项「${option.name}」`)
+      setEntries(current => current.filter(item => !applied_ids.has(item.item.id)))
+      setDropNotice(
+        applied_count > 1
+          ? `已对 ${applied_count} 个项目应用上传选项「${option.name}」`
+          : `已应用上传选项「${option.name}」`,
+      )
     } catch (apply_error) {
       console.error('应用上传选项失败', apply_error)
       setDropNotice(`应用上传选项失败：${error_message(apply_error)}`)
+      if (applied_count > 0) {
+        await reload_whiteboard()
+      }
     } finally {
-      applying_item_ids_ref.current.delete(entry.item.id)
-      setApplyingItemIds(current => current.filter(id => id !== entry.item.id))
+      for (const id of ids) {
+        applying_item_ids_ref.current.delete(id)
+      }
+      const id_set = new Set(ids)
+      setApplyingItemIds(current => current.filter(id => !id_set.has(id)))
     }
   }
 
@@ -1136,6 +1551,107 @@ export default function ImportView({
       setApplyingItemIds(current => current.filter(id => id !== entry.item.id))
     }
   }
+
+  async function delete_selected_whiteboard_entries() {
+    const actionable = selected_entries.filter(
+      entry => !applying_item_ids_ref.current.has(entry.item.id),
+    )
+    if (actionable.length === 0) {
+      return
+    }
+    const message = actionable.some(entry => entry.item.children.length > 0)
+      ? '选中的白板项目中含有子项目，删除会删掉所有的子项目，你确定吗？'
+      : `确定删除选中的 ${actionable.length} 个白板项目吗？`
+    const confirmed = await appConfirm(message, {
+      title: '批量删除',
+      confirmLabel: '删除',
+      tone: 'danger',
+    })
+    if (!confirmed) {
+      return
+    }
+    const ids = actionable.map(entry => entry.item.id)
+    for (const id of ids) {
+      applying_item_ids_ref.current.add(id)
+    }
+    setApplyingItemIds(current => [...new Set([...current, ...ids])])
+    const deleted_ids = new Set<ItemID>()
+    try {
+      for (const entry of actionable) {
+        const result = await requestAction('deleteItemRecursive', entry.item.id)
+        for (const deleted_id of result.deleted_ids) {
+          deleted_ids.add(deleted_id)
+        }
+      }
+      setDropNotice(null)
+    } catch (delete_error) {
+      console.error('批量删除白板项目失败', delete_error)
+      await appAlert('批量删除失败')
+    } finally {
+      if (deleted_ids.size > 0) {
+        setEntries(current => current.filter(item => !deleted_ids.has(item.item.id)))
+      }
+      for (const id of ids) {
+        applying_item_ids_ref.current.delete(id)
+      }
+      const id_set = new Set(ids)
+      setApplyingItemIds(current => current.filter(id => !id_set.has(id)))
+    }
+  }
+
+  async function update_selected_items_tags(
+    new_items: Pick<ContentItemView, 'id' | 'tags'>[],
+  ): Promise<boolean> {
+    try {
+      const whiteboard_tag_id = await get_whiteboard_tag_id()
+      const next_tags_by_id = new Map(new_items.map(item => [
+        item.id,
+        [...new Set(item_tag_ids(item))],
+      ]))
+      for (const [id, next_tags] of next_tags_by_id.entries()) {
+        const current_entry = entries.find(entry => entry.item.id === id)
+        const still_on_whiteboard = next_tags.includes(whiteboard_tag_id)
+        await requestAction('updateItem', {
+          id,
+          data: still_on_whiteboard || current_entry === undefined
+            ? { tags: next_tags }
+            : {
+                tags: next_tags,
+                attributes: withoutImportWhiteboardPosition(current_entry.item.attributes),
+              },
+        }, current_entry?.item)
+      }
+      setEntries(current => current.flatMap(entry => {
+        const next_tags = next_tags_by_id.get(entry.item.id)
+        if (next_tags === undefined) {
+          return [entry]
+        }
+        if (!next_tags.includes(whiteboard_tag_id)) {
+          return []
+        }
+        return [entry]
+      }))
+      return true
+    } catch (error) {
+      console.error('更新标签失败', error)
+      await appAlert('更新标签失败')
+      return false
+    }
+  }
+
+  useEffect(() => {
+    if (update_selected_items_tags_ref !== undefined) {
+      update_selected_items_tags_ref.current = update_selected_items_tags
+    }
+  })
+
+  useEffect(() => {
+    return () => {
+      if (update_selected_items_tags_ref !== undefined) {
+        update_selected_items_tags_ref.current = null
+      }
+    }
+  }, [update_selected_items_tags_ref])
 
   function remove_local_node(node_id: string) {
     setLocalNodes(current => current.filter(node => node.id !== node_id))
@@ -1162,16 +1678,12 @@ export default function ImportView({
     return null
   }
 
-  function begin_node_drag(
+  function begin_option_drag(
     event: ReactPointerEvent<HTMLElement>,
-    kind: 'item' | 'option',
     id: ItemID,
     start: ImportWhiteboardPosition,
   ) {
     if (event.button !== 0) {
-      return
-    }
-    if (kind === 'item' && applying_item_ids_ref.current.has(id)) {
       return
     }
     if (
@@ -1183,7 +1695,7 @@ export default function ImportView({
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     drag_ref.current = {
-      kind,
+      kind: 'option',
       id,
       pointer_id: event.pointerId,
       start_client_x: event.clientX,
@@ -1194,7 +1706,76 @@ export default function ImportView({
       current_y: start.y,
       moved: false,
     }
-    setDragView({ kind, id, x: start.x, y: start.y, hovered_option_id: null })
+    setDragView({ kind: 'option', id, x: start.x, y: start.y, hovered_option_id: null })
+  }
+
+  function begin_item_drag(
+    event: ReactPointerEvent<HTMLElement>,
+    entry: ImportWhiteboardEntry,
+  ) {
+    if (event.button !== 0 || applying_item_ids_ref.current.has(entry.item.id)) {
+      return
+    }
+    if (
+      event.target instanceof Element
+      && event.target.closest('button, input, select, textarea, a') !== null
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+
+    const modifier_kind: 'toggle' | 'add' | 'none' = (event.metaKey || event.ctrlKey)
+      ? 'toggle'
+      : event.shiftKey
+        ? 'add'
+        : 'none'
+    const already_selected = selected_id_set.has(entry.item.id)
+    let group_entries: ImportWhiteboardEntry[]
+    if (already_selected) {
+      group_entries = selected_entries.filter(
+        candidate => !applying_item_ids_ref.current.has(candidate.item.id),
+      )
+      if (group_entries.length === 0) {
+        group_entries = [entry]
+      }
+    } else if (modifier_kind !== 'none') {
+      const existing = selected_entries.filter(
+        candidate => !applying_item_ids_ref.current.has(candidate.item.id),
+      )
+      group_entries = [...existing, entry]
+    } else {
+      setSelectedItemIds([entry.item.id])
+      group_entries = [entry]
+    }
+
+    const drag_items = group_entries.map(candidate => ({
+      id: candidate.item.id,
+      start_x: candidate.x,
+      start_y: candidate.y,
+    }))
+    drag_ref.current = {
+      kind: 'item',
+      anchor_id: entry.item.id,
+      pointer_id: event.pointerId,
+      start_client_x: event.clientX,
+      start_client_y: event.clientY,
+      modifier_kind,
+      items: drag_items,
+      dx: 0,
+      dy: 0,
+      moved: false,
+    }
+    setDragView({
+      kind: 'item',
+      positions: new Map(
+        drag_items.map(candidate => [
+          candidate.id,
+          { x: candidate.start_x, y: candidate.start_y },
+        ]),
+      ),
+      hovered_option_id: null,
+    })
   }
 
   function move_node_drag(event: ReactPointerEvent<HTMLElement>) {
@@ -1202,22 +1783,50 @@ export default function ImportView({
     if (drag === null || drag.pointer_id !== event.pointerId) {
       return
     }
-    const x = Math.max(0, drag.start_x + event.clientX - drag.start_client_x)
-    const y = Math.max(0, drag.start_y + event.clientY - drag.start_client_y)
-    drag.current_x = x
-    drag.current_y = y
-    drag.moved = drag.moved || Math.hypot(
+    const moved = drag.moved || Math.hypot(
       event.clientX - drag.start_client_x,
       event.clientY - drag.start_client_y,
     ) >= DRAG_MOVE_THRESHOLD_PX
-    const hovered_option_id = drag.kind === 'item' && drag.moved
+
+    if (drag.kind === 'option') {
+      const x = Math.max(0, drag.start_x + event.clientX - drag.start_client_x)
+      const y = Math.max(0, drag.start_y + event.clientY - drag.start_client_y)
+      drag.current_x = x
+      drag.current_y = y
+      drag.moved = moved
+      setDragView({
+        kind: 'option',
+        id: drag.id,
+        x,
+        y,
+        hovered_option_id: null,
+      })
+      return
+    }
+
+    if (moved && !drag.moved && drag.modifier_kind !== 'none') {
+      setSelectedItemIds(current => (
+        current.includes(drag.anchor_id) ? current : [...current, drag.anchor_id]
+      ))
+    }
+    drag.moved = moved
+    const min_dx = -Math.min(...drag.items.map(candidate => candidate.start_x))
+    const min_dy = -Math.min(...drag.items.map(candidate => candidate.start_y))
+    const dx = Math.max(min_dx, event.clientX - drag.start_client_x)
+    const dy = Math.max(min_dy, event.clientY - drag.start_client_y)
+    drag.dx = dx
+    drag.dy = dy
+    const hovered_option_id = moved
       ? option_at_point(event.clientX, event.clientY)
       : null
     setDragView({
-      kind: drag.kind,
-      id: drag.id,
-      x,
-      y,
+      kind: 'item',
+      positions: new Map(
+        drag.items.map(candidate => [
+          candidate.id,
+          { x: candidate.start_x + dx, y: candidate.start_y + dy },
+        ]),
+      ),
       hovered_option_id,
     })
   }
@@ -1247,6 +1856,23 @@ export default function ImportView({
     setDragView(null)
     release_drag_pointer(event)
     if (!drag.moved) {
+      if (drag.kind === 'item') {
+        if (drag.modifier_kind === 'toggle') {
+          setSelectedItemIds(current => (
+            current.includes(drag.anchor_id)
+              ? current.filter(id => id !== drag.anchor_id)
+              : [...current, drag.anchor_id]
+          ))
+        } else if (drag.modifier_kind === 'add') {
+          setSelectedItemIds(current => (
+            current.includes(drag.anchor_id)
+              ? current
+              : [...current, drag.anchor_id]
+          ))
+        } else {
+          setSelectedItemIds([drag.anchor_id])
+        }
+      }
       return
     }
 
@@ -1265,19 +1891,29 @@ export default function ImportView({
       return
     }
 
-    const entry = entries.find(candidate => candidate.item.id === drag.id)
-    if (entry === undefined) {
-      return
-    }
-    const position = { x: drag.current_x, y: drag.current_y }
+    const entry_by_id = new Map(entries.map(candidate => [candidate.item.id, candidate]))
     const target_id = option_at_point(event.clientX, event.clientY)
     const target_option = target_id === null
       ? null
       : options.find(option => option.id === target_id) ?? null
     void (async () => {
-      const moved_entry = await persist_whiteboard_entry_position(entry, position)
-      if (moved_entry !== null && target_option !== null) {
-        await apply_option_to_whiteboard_entry(moved_entry, target_option)
+      const moved_results = await Promise.all(
+        drag.items.map(async moved_item => {
+          const entry = entry_by_id.get(moved_item.id)
+          if (entry === undefined) {
+            return null
+          }
+          return persist_whiteboard_entry_position(entry, {
+            x: moved_item.start_x + drag.dx,
+            y: moved_item.start_y + drag.dy,
+          })
+        }),
+      )
+      const moved_entries = moved_results.filter(
+        (candidate): candidate is ImportWhiteboardEntry => candidate !== null,
+      )
+      if (moved_entries.length > 0 && target_option !== null) {
+        await apply_option_to_whiteboard_entries(moved_entries, target_option)
       }
     })()
   }
@@ -1310,6 +1946,12 @@ export default function ImportView({
     const max_y = Math.max(NODE_EDGE_PADDING_PX, board.clientHeight - 150)
     let anchor_x = clamp(pending_drop.point.x - rect.left, NODE_EDGE_PADDING_PX, max_x)
     let anchor_y = clamp(pending_drop.point.y - rect.top, NODE_EDGE_PADDING_PX, max_y)
+    const viewport = scroll_ref.current?.getBoundingClientRect()
+    if (viewport && (pending_drop.point.x < viewport.left || pending_drop.point.x > viewport.right ||
+        pending_drop.point.y < viewport.top || pending_drop.point.y > viewport.bottom)) {
+      anchor_x = clamp(viewport.left - rect.left + (viewport.width - NODE_WIDTH_PX) / 2, NODE_EDGE_PADDING_PX, max_x)
+      anchor_y = clamp(viewport.top - rect.top + viewport.height / 3, NODE_EDGE_PADDING_PX, max_y)
+    }
     if (target_option !== null && option_id !== null) {
       const option_element = board.querySelector<HTMLElement>(
         `[data-import-option-id="${option_id}"]`,
@@ -1376,22 +2018,13 @@ export default function ImportView({
   )
   const menu_download_label = menu_item === null ? null : get_download_label(menu_item)
 
-  function open_import_item_menu(
-    entry: ImportWhiteboardEntry,
-    event: ReactMouseEvent<HTMLElement>,
-  ) {
-    event.preventDefault()
-    event.stopPropagation()
-    const rect = event.currentTarget.getBoundingClientRect()
-    setItemMenuState({
-      item_id: entry.item.id,
-      point: event.clientX !== 0 || event.clientY !== 0
-        ? { x: event.clientX, y: event.clientY }
-        : {
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2,
-          },
-    })
+  function open_import_item_menu(entry: ImportWhiteboardEntry, anchor: MenuAnchor) {
+    setSelectedItemIds(current => (
+      current.length === 1 && current[0] === entry.item.id
+        ? current
+        : [entry.item.id]
+    ))
+    setItemMenuState({ item_id: entry.item.id, anchor })
   }
 
   function open_import_item(item: Item) {
@@ -1442,17 +2075,55 @@ export default function ImportView({
           <div className="import-top-bar-main">
             <h1 className="import-title">导入</h1>
             <p className="import-description">
-              拖入文件或复制文件后粘贴；拖到上传选项上执行上传选项。
+              拖入文件或复制文件后粘贴；空白处拖动可框选项目，拖到上传选项上执行上传选项。
             </p>
           </div>
-          <button type="button" className="import-options-open" onClick={() => setOptionsOpen(true)}>
-            管理上传选项
-            {!options_loading && options.length > 0 && <span>{options.length}</span>}
-          </button>
+          <div className="import-top-bar-actions">
+            {selected_entries.length > 0 && (
+              <>
+                <span className="import-selection-count">
+                  已选 {selected_entries.length} 项
+                </span>
+                {selected_entries.length < entries.length && (
+                  <button
+                    type="button"
+                    className="import-selection-btn"
+                    onClick={() => setSelectedItemIds(entries.map(entry => entry.item.id))}
+                  >全选</button>
+                )}
+                <button
+                  type="button"
+                  className="import-selection-btn"
+                  onClick={() => setSelectedItemIds([])}
+                >取消选择</button>
+                <button
+                  type="button"
+                  className="main-top-bar-batch-delete"
+                  onClick={() => { void delete_selected_whiteboard_entries() }}
+                >批量删除</button>
+              </>
+            )}
+            <button type="button" className="import-options-open" onClick={() => setOptionsOpen(true)}>
+              管理上传选项
+              {!options_loading && options.length > 0 && <span>{options.length}</span>}
+            </button>
+          </div>
         </header>
         {drop_notice !== null && <div className="import-drop-notice" role="status">{drop_notice}</div>}
-        <div className="import-board-scroll">
+        <div className="import-board-scroll" ref={scroll_ref}>
           <div className="import-board" ref={board_ref}>
+            {marquee_box !== null && (
+              <div
+                className="selection-marquee"
+                aria-hidden="true"
+                style={{
+                  left: marquee_box.left,
+                  top: marquee_box.top,
+                  width: marquee_box.width,
+                  height: marquee_box.height,
+                }}
+              />
+            )}
             {whiteboard_loading && (
               <div className="import-board-message" role="status">正在加载白板…</div>
             )}
@@ -1473,9 +2144,12 @@ export default function ImportView({
               </div>
             )}
             {entries.map(entry => {
-              const dragging = drag_view?.kind === 'item' && drag_view.id === entry.item.id
-              const x = dragging ? drag_view.x : entry.x
-              const y = dragging ? drag_view.y : entry.y
+              const dragged_position = drag_view?.kind === 'item'
+                ? drag_view.positions.get(entry.item.id)
+                : undefined
+              const dragging = dragged_position !== undefined
+              const x = dragged_position?.x ?? entry.x
+              const y = dragged_position?.y ?? entry.y
               const is_busy = applying_item_ids.includes(entry.item.id)
               return (
                 <WhiteboardItemNodeView
@@ -1483,11 +2157,13 @@ export default function ImportView({
                   entry={entry}
                   x={x}
                   y={y}
+                  is_selected={selected_id_set.has(entry.item.id)}
                   is_dragging={dragging}
                   is_busy={is_busy}
-                  on_context_menu={event => open_import_item_menu(entry, event)}
+                  on_context_menu={anchor => open_import_item_menu(entry, anchor)}
+                  on_double_click={() => open_import_item(entry.item)}
                   on_delete={() => { void delete_whiteboard_entry(entry) }}
-                  on_pointer_down={event => begin_node_drag(event, 'item', entry.item.id, entry)}
+                  on_pointer_down={event => begin_item_drag(event, entry)}
                   on_pointer_move={move_node_drag}
                   on_pointer_up={end_node_drag}
                   on_pointer_cancel={cancel_node_drag}
@@ -1523,7 +2199,7 @@ export default function ImportView({
                     || absorbing
                   }
                   is_dragging={dragging}
-                  on_pointer_down={event => begin_node_drag(event, 'option', option.id, base_position)}
+                  on_pointer_down={event => begin_option_drag(event, option.id, base_position)}
                   on_pointer_move={move_node_drag}
                   on_pointer_up={end_node_drag}
                   on_pointer_cancel={cancel_node_drag}
@@ -1546,7 +2222,9 @@ export default function ImportView({
       )}
       {item_menu_state !== null && item_menu_entry !== null && menu_item !== null && (
         <ItemMenu
-          point={item_menu_state.point}
+          anchor={item_menu_state.anchor}
+          item_role={menu_item.role}
+          viewed_at={viewedAt(menu_item.attributes)}
           item_id={menu_item.id}
           item_title={menu_item.title}
           has_children={menu_item.children.length > 0}
@@ -1555,50 +2233,25 @@ export default function ImportView({
           quick_tags={quick_tags}
           item_tags={item_tag_ids(menu_item)}
           has_related_tags={menu_has_related_tags}
-          on_open={() => {
-            setItemMenuState(null)
-            open_import_item(menu_item)
-          }}
-          on_open_related_items={() => {
-            setItemMenuState(null)
-            onOpenRelatedItems(menu_item)
-          }}
-          on_browse_children={() => {
-            setItemMenuState(null)
-            useItemChildrenWindowStore.getState().open_window(menu_item, quick_tags)
-          }}
+          on_open={() => open_import_item(menu_item)}
+          on_open_related_items={() => onOpenRelatedItems(menu_item)}
+          on_browse_children={() => useItemChildrenWindowStore.getState().open_window(menu_item, quick_tags)}
           on_toggle_tag={async tag => {
             await onToggleItemTag(menu_item, tag)
             await reload_whiteboard()
           }}
           on_download={point => {
-            setItemMenuState(null)
             if (menu_download_label === '导出') {
               useTarDownloadStore.getState().start(menu_item, point)
             } else {
               download_single_item(menu_item)
             }
           }}
-          on_rename={point => {
-            setItemMenuState(null)
-            setMenuRenameState({ entry: item_menu_entry, point })
-          }}
-          on_setup_book_texture={() => {
-            setItemMenuState(null)
-            onSetupBookTexture(menu_item)
-          }}
-          on_mark_readed={() => {
-            setItemMenuState(null)
-            reload_after_item_action(() => onMarkReaded(menu_item))
-          }}
-          on_view_raw_data={() => {
-            setItemMenuState(null)
-            setRawDataItem(menu_item)
-          }}
-          on_delete={(point, message) => {
-            setItemMenuState(null)
-            setMenuDeleteState({ entry: item_menu_entry, point, message })
-          }}
+          on_rename={point => setMenuRenameState({ entry: item_menu_entry, point })}
+          on_setup_book_texture={() => onSetupBookTexture(menu_item)}
+          on_set_viewed={viewed => reload_after_item_action(() => onSetViewed(menu_item, viewed))}
+          on_view_raw_data={() => setRawDataItem(menu_item)}
+          on_delete={(point, message) => setMenuDeleteState({ entry: item_menu_entry, point, message })}
           on_close={() => setItemMenuState(null)}
         />
       )}

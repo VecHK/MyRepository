@@ -1,7 +1,11 @@
-import type { AttributeValueType } from '../../shared/attributes'
+import { isAttributeName, MAX_DATE_MS, type AttributeValueType } from '../../shared/attributes'
+import { NUMBER_OPERATORS } from '../../shared/filter'
 import type {
+  AttributeDateInput,
+  AttributeNumberInput,
   AttributeObjectMatchInput,
   ChildCountFilterInput,
+  DateRange,
   FilterGroup,
   FilterRule,
   ItemDateField,
@@ -84,8 +88,20 @@ function json_path_index(parent: string, index: number): string {
   return `${parent}[${index}]`
 }
 
-function attribute_path(name: string): string {
+export function attribute_path(name: string): string {
   return json_path_label('$', name)
+}
+
+// Unbounded attribute dates still require a valid integer timestamp.
+export function valid_attribute_date(path: string): SqlFilter {
+  // JSON writers may encode a whole millisecond as 1000.0. Match Number.isInteger
+  // in the UI while keeping booleans, strings and fractional values out.
+  return {
+    sql: `json_type(items.attributes, ?) IN ('integer', 'real')
+      AND json_extract(items.attributes, ?) BETWEEN ? AND ?
+      AND json_extract(items.attributes, ?) = CAST(json_extract(items.attributes, ?) AS INTEGER)`,
+    params: [path, path, -MAX_DATE_MS, MAX_DATE_MS, path, path],
+  }
 }
 
 function is_plain_object(value: unknown): value is Record<string, unknown> {
@@ -276,13 +292,7 @@ function compile_child_count(input: ChildCountFilterInput): Fragment {
     return literal(false)
   }
   const operator = input.operator
-  if (
-    operator !== '<'
-    && operator !== '<='
-    && operator !== '>'
-    && operator !== '>='
-    && operator !== '='
-  ) {
+  if (!NUMBER_OPERATORS.includes(operator)) {
     return literal(false)
   }
   return {
@@ -291,11 +301,23 @@ function compile_child_count(input: ChildCountFilterInput): Fragment {
   }
 }
 
-function compile_date_range(input: {
-  field: ItemDateField
-  start_date: string | null
-  end_date: string | null
-}): Fragment {
+function compile_attribute_number(input: AttributeNumberInput): Fragment {
+  if (!is_plain_object(input) || !isAttributeName(input.name)
+    || !NUMBER_OPERATORS.includes(input.operator) || !Number.isFinite(input.value)) return literal(false)
+  const path = attribute_path(input.name)
+  return {
+    sql: `json_type(items.attributes, ?) IN ('integer', 'real') AND json_extract(items.attributes, ?) ${input.operator} ?`,
+    params: [path, path, input.value],
+  }
+}
+
+function compile_attribute_date(input: AttributeDateInput): Fragment {
+  if (!is_plain_object(input) || !isAttributeName(input.name)) return literal(false)
+  const path = attribute_path(input.name)
+  return date_bounds(input, valid_attribute_date(path), { sql: 'json_extract(items.attributes, ?)', params: [path] })
+}
+
+function compile_date_range(input: DateRange & { field: ItemDateField }): Fragment {
   if (!is_plain_object(input)) {
     return literal(false)
   }
@@ -310,31 +332,17 @@ function compile_date_range(input: {
     throw new Error(`unknown date_range field: ${String(field)}`)
   }
 
-  let start: number | null = null
-  let end: number | null = null
+  const column = `items.${field}`
+  return date_bounds(input, { sql: `${column} IS NOT NULL`, params: [] }, { sql: column, params: [] })
+}
 
-  if (start_date !== null) {
-    start = Date.parse(start_date)
-    if (!Number.isFinite(start)) {
-      return literal(false)
-    }
-  }
-  if (end_date !== null) {
-    end = Date.parse(end_date)
-    if (!Number.isFinite(end)) {
-      return literal(false)
-    }
-  }
-
-  const parts: Fragment[] = [{
-    sql: `items.${field} IS NOT NULL`,
-    params: [],
-  }]
-  if (start !== null) {
-    parts.push({ sql: `items.${field} >= ?`, params: [start] })
-  }
-  if (end !== null) {
-    parts.push({ sql: `items.${field} <= ?`, params: [end] })
+function date_bounds(range: DateRange, valid: Fragment, value: Fragment): Fragment {
+  const parts = [valid]
+  for (const [operator, date] of [['>=', range.start_date], ['<=', range.end_date]] as const) {
+    if (date === null) continue
+    const time = typeof date === 'string' ? Date.parse(date) : NaN
+    if (!Number.isFinite(time)) return literal(false)
+    parts.push({ sql: `${value.sql} ${operator} ?`, params: [...value.params, time] })
   }
   return join_fragments('AND', parts)
 }
@@ -359,8 +367,36 @@ function compile_tagname_equal(input: string): Fragment {
   }
 }
 
+function compile_full_text(input: string): Fragment {
+  if (typeof input !== 'string' || input.includes('\0')) throw new Error('全文搜索需要有效文本')
+  const terms = new Set(input.split(/\s+/u).filter(Boolean))
+  const phrases: string[] = []
+  const predicates: Fragment[] = []
+  for (const term of terms) {
+    if (Array.from(term).length >= 3) {
+      // Quote every term as an FTS phrase, including literal operators and quotes.
+      phrases.push(`"${term.replaceAll('"', '""')}"`)
+    } else {
+      predicates.push({
+        sql: `instr(lower(items.title), lower(?)) > 0 OR EXISTS (
+          SELECT 1 FROM item_texts WHERE item_id = items.id AND instr(lower(content), lower(?)) > 0
+        )`,
+        params: [term, term],
+      })
+    }
+  }
+  if (phrases.length) {
+    predicates.unshift({
+      sql: 'items.id IN (SELECT rowid FROM item_fts WHERE item_fts MATCH ?)',
+      params: [phrases.join(' AND ')],
+    })
+  }
+  return join_fragments('AND', predicates)
+}
+
 function compile_rule_predicate(rule: FilterRule): Fragment {
   switch (rule.name) {
+    case 'full_text': return compile_full_text(rule.input)
     case 'title': {
       return {
         sql: `instr(items.title, ?) > 0`,
@@ -418,6 +454,12 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
       return compile_attribute_equal(rule.input)
     }
 
+    case 'attribute_number_compare':
+      return compile_attribute_number(rule.input)
+
+    case 'attribute_date_range':
+      return compile_attribute_date(rule.input)
+
     case 'attribute_exists': {
       return {
         sql: `json_type(items.attributes, ?) IS NOT NULL`,
@@ -457,7 +499,11 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
  * Its `logic` field is only meaningful inside a FilterGroup.
  */
 export function compile_filter_rule_sql(rule: FilterRule): SqlFilter {
-  return as_boolean(compile_rule_predicate(rule), rule.invert)
+  const predicate = compile_rule_predicate(rule)
+  // Both the rowid set and the short-term checks are two-valued. Exposing
+  // the IN directly lets SQLite seek matching items by primary key.
+  if (rule.name === 'full_text' && !rule.invert) return predicate
+  return as_boolean(predicate, rule.invert)
 }
 
 /**
@@ -481,7 +527,10 @@ function compile_rule_sequence(
   }
 
   const rule = rules[index]
-  const predicate = as_boolean(compile_rule_predicate(rule), rule.invert)
+  if (rule.name === 'full_text' && typeof rule.input === 'string' && !rule.input.trim()) {
+    return compile_rule_sequence(rules, index + 1, any)
+  }
+  const predicate = compile_filter_rule_sql(rule)
   const is_and = rule.logic === 'and'
   const rest = compile_rule_sequence(rules, index + 1, is_and ? any : false)
 
@@ -495,7 +544,8 @@ function compile_rule_sequence(
  * The group's own `logic` is applied by compile_filter_groups_sql.
  */
 export function compile_filter_group_sql(group: FilterGroup): SqlFilter {
-  return as_boolean(compile_rule_sequence(group.rules, 0, true), group.invert)
+  const predicate = compile_rule_sequence(group.rules, 0, true)
+  return group.invert ? as_boolean(predicate, true) : predicate
 }
 
 function compile_group_sequence(

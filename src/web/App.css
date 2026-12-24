@@ -49,16 +49,6 @@
   display: none;
 }
 
-@media (min-width: 901px) {
-  /* Keep the top bar full width so its content continues under the fixed
-   * frosted sidebar. Add a trailing blank *inside its own scroll area* so the
-   * last filter can still be scrolled left of the sidebar. */
-  .main-top-bar--coverflow .main-top-bar-left {
-    padding-right: var(--coverflow-sidebar-width);
-    scroll-padding-right: var(--coverflow-sidebar-width);
-  }
-}
-
 .main-top-bar-left {
   flex: 1 1 0;
   min-width: 0;
@@ -139,32 +129,25 @@ body, html { margin: 0; padding: 0; }
   -webkit-tap-highlight-color: transparent;
 }
 
-/* src/components/thaons-disintegration.js 要用到的样式 */
-.disintegration-container {
-  position: absolute;
-  pointer-events: none;
-}
-
-.disintegration-container canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transition: transform 1s ease-out, opacity 1s ease-out;
-  opacity: 1;
-  transform:
-    rotate(0deg) translate(0px, 0px) rotate(0deg);
-}
-
-@keyframes debug-pulse {
-  0% { filter: none; }
-  95% { filter: none; }
-  95% { filter: drop-shadow(0 1px 0 rgba(255,0,0,1)); }
-  100% { filter: drop-shadow(0 1px 0 rgba(255,0,0,1)); }
-}
-
 .route-loading {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+}
+
+.selection-marquee {
+  position: absolute;
+  z-index: 15;
+  box-sizing: border-box;
+  border: 1px solid rgba(11, 87, 208, 0.78);
+  border-radius: 2px;
+  background: rgba(11, 87, 208, 0.12);
+  pointer-events: none;
+}
+
+body.is-marquee-selecting,
+body.is-marquee-selecting * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }

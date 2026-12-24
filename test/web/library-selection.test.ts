@@ -1,6 +1,7 @@
 import { itemID, type Item } from '../../src/shared/item'
 import { makeItemView } from './item-view-fixtures'
 import {
+  getCoverFlowActiveItem,
   getCoverFlowTagEditorItems,
   getSelectedRootItems,
 } from '../../src/web/views/Library/selection'
@@ -12,6 +13,19 @@ function item(id: number, parent: number | null = null): Item {
     parent_id: parent === null ? null : itemID(parent),
   })
 }
+
+test('two CoverFlow panes select independently and resolve the latest items for their own details', () => {
+  const rows = [item(1), item(2), item(3)]
+  const left = [itemID(2)]
+  const right = [itemID(3)]
+  expect(getCoverFlowActiveItem(rows, left)).toBe(rows[1])
+  expect(getCoverFlowActiveItem(rows, right)).toBe(rows[2])
+  const renamed = { ...rows[1], title: 'updated' }
+  const next = [rows[0], renamed]
+  expect(getCoverFlowActiveItem(next, left)).toBe(renamed)
+  expect(getCoverFlowActiveItem(next, right)).toBe(rows[0])
+  expect(getCoverFlowActiveItem([], right)).toBeNull()
+})
 
 test('selected parents replace selected descendants', () => {
   const items = [item(1), item(2, 1), item(3, 2), item(4)]

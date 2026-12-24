@@ -17,11 +17,13 @@ export function align_window_to_anchor(
   let frames = 0
 
   function cancel_for_user_input() {
+    if (cancelled) return
     cancelled = true
     if (frame !== null) {
       window.cancelAnimationFrame(frame)
       frame = null
     }
+    on_done()
   }
 
   function tick() {
@@ -29,7 +31,8 @@ export function align_window_to_anchor(
       return
     }
     frames += 1
-    const element = document.querySelector<HTMLElement>(
+    const root = scroll_target instanceof HTMLElement ? scroll_target : document
+    const element = root.querySelector<HTMLElement>(
       `[data-library-item-id="${anchor.item_id}"]`,
     )
     if (element === null) {
@@ -58,15 +61,15 @@ export function align_window_to_anchor(
     frame = window.requestAnimationFrame(tick)
   }
 
-  window.addEventListener('wheel', cancel_for_user_input, { passive: true })
-  window.addEventListener('touchmove', cancel_for_user_input, { passive: true })
-  window.addEventListener('keydown', cancel_for_user_input)
+  scroll_target.addEventListener('wheel', cancel_for_user_input, { passive: true })
+  scroll_target.addEventListener('touchmove', cancel_for_user_input, { passive: true })
+  scroll_target.addEventListener('keydown', cancel_for_user_input)
   frame = window.requestAnimationFrame(tick)
   return () => {
     cancelled = true
-    window.removeEventListener('wheel', cancel_for_user_input)
-    window.removeEventListener('touchmove', cancel_for_user_input)
-    window.removeEventListener('keydown', cancel_for_user_input)
+    scroll_target.removeEventListener('wheel', cancel_for_user_input)
+    scroll_target.removeEventListener('touchmove', cancel_for_user_input)
+    scroll_target.removeEventListener('keydown', cancel_for_user_input)
     if (frame !== null) {
       window.cancelAnimationFrame(frame)
     }

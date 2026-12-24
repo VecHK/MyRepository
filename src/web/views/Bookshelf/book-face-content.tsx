@@ -1,9 +1,14 @@
 import type { Item } from '../../../shared/item'
+import type { BookTextureConfig } from './book-texture'
+import { getSpineDesign } from './book-geometry'
+import SpineRenderer from './SpineRenderer'
 
-export function SyntheticSpine({ title }: { title: string }) {
+export function SyntheticSpine({ item, config }: { item: Item; config: BookTextureConfig | null }) {
+  const design = getSpineDesign(config)
+  if (design) return <SpineRenderer design={design} itemId={item.id} />
   return (
     <div className="book-synthetic-spine">
-      <span>{title}</span>
+      <span>{item.title}</span>
     </div>
   )
 }

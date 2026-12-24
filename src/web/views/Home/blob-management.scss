@@ -1,0 +1,75 @@
+.gc-card {
+  align-items: flex-start;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  small { color: #697886; }
+  &:hover { border-color: #829bbc; background: #f6f9ff; }
+}
+
+.gc-policy-menu { width: min(295px, 94vw); }
+
+.gc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  background: #1b283946;
+}
+
+.gc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  padding: clamp(12px, 2vw, 24px);
+  width: min(960px, 96vw);
+  height: min(740px, 92dvh);
+  overflow: auto;
+  color: #263342;
+  border: 1px solid #cbd3dc;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 70px #10233942;
+  font: 14px/1.45 var(--app-default-font);
+  font-variant-numeric: tabular-nums;
+
+  h2 { margin: 0 auto 0 0; font-size: 20px; }
+  p { margin: 0; }
+  [role='alert'] { color: #b6302b; overflow-wrap: anywhere; }
+  small { display: block; color: #728192; }
+  button { font-family: inherit; }
+  button:not(.app-menu-select) {
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: #eef2f7;
+    color: inherit;
+    cursor: pointer;
+    &:disabled { opacity: .48; cursor: default; }
+    &:enabled:hover, &[aria-pressed=true] { color: #244f91; background: #dfeaff; }
+    &.gc-danger { color: white; background: #b63328; }
+    &.gc-danger:enabled:hover { background: #9f2d25; }
+    &.gc-copy, &.gc-id { background: transparent; color: #3063a0; padding-inline: 4px; }
+    &.gc-id { font-family: ui-monospace, monospace; }
+    &.gc-link { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 10px; margin-bottom: 4px; text-align: left; }
+  }
+  input[type='search'] { flex: 1; min-width: 0; padding: 8px; border: 1px solid #bbc7d5; border-radius: 7px; }
+  input[type='checkbox'] { width: 16px; height: 16px; cursor: pointer; }
+  nav { padding-bottom: 10px; border-bottom: 1px solid #dde4ec; }
+  footer { justify-content: space-between; }
+}
+
+.gc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gc-tools > span, .gc-note { color: #647180; font-size: 13px; }
+.gc-info { overflow-wrap: anywhere; }
+.gc-table {
+  flex: 1 0 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  table { border-collapse: collapse; width: 100%; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: #f1f5f9; font-size: 13px; font-weight: 600; }
+  td, th, > p { border-bottom: 1px solid #e3e9ee; padding: 9px 6px; }
+  tr:hover { background: #f6f9fc; }
+}

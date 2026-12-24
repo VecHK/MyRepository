@@ -50,15 +50,6 @@
   white-space: nowrap;
 }
 
-.home-shelf-controls select {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 6px;
-  background: white;
-  font-size: 13px;
-}
-
 .home-shelf-message {
   margin-left: calc(var(--side-bar-width) + 24px);
   padding: 20px 0;
@@ -106,7 +97,6 @@
   width: auto;
   height: 220px;
   max-width: none;
-  transition: opacity 240ms ease;
 }
 
 .home-book-cover-placeholder {
@@ -137,7 +127,6 @@
   opacity: 0;
   pointer-events: none;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12);
-  transition: opacity 120ms ease;
 }
 
 .home-shelf:hover .home-shelf-arrow:not(:disabled),
@@ -369,7 +358,6 @@
   height: var(--home-rack-cover-height);
   max-width: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-  transition: opacity 240ms ease;
 }
 
 .home-rack-book-cover-placeholder {

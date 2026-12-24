@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
+import { formatBlobId, parseBlobId } from '../../shared/blob-id'
+import { GC_DAY, type GcFilter, type GcHistory } from '../../shared/blob-gc'
+import { with_v3_transaction, type V3Database } from '../db'
+import type { V3Repository } from '../repo/repository'
+import { checkRoots, hashMatches, inventoryRoots, shards, type Root } from './files'
+import { flushBlobReferences, reconcileOrphans } from './references'
+
+export type ScanState = { scan: string; scanned_at: number | null; roots: string; error: string | null; ready: number }
+export function state(db: V3Database) {
+  return db.prepare('SELECT * FROM blob_gc_state WHERE id=1').get() as ScanState
+}
+
+// Publish only a complete generation. A detached volume or interrupted traversal
+// leaves the last successful inventory and the original clocks intact.
+export async function scanFiles(repo: V3Repository, signal: AbortSignal, progress: (count: number) => void) {
+  const { db, blob_store } = repo
+  const roots = await inventoryRoots(blob_store)
+  const previous: Root[] = JSON.parse(state(db).roots)
+  if (previous.some(old => !roots.some(current => current.root === old.root || current.purpose === old.purpose))) {
+    throw new Error('上次扫描的存储位置缺失，请检查磁盘和存储配置')
+  }
+  db.exec(`CREATE TEMP TABLE gc_scan(root TEXT, purpose TEXT, blob_id TEXT, signature TEXT, size INTEGER, issue TEXT,
+    PRIMARY KEY(root,blob_id)); CREATE INDEX temp.gc_scan_hash ON gc_scan(blob_id)`)
+  try {
+    const insert = db.prepare('INSERT INTO gc_scan VALUES(?,?,?,?,?,?)')
+    const known = db.prepare(`SELECT EXISTS(SELECT 1 FROM blobs WHERE id=?) AS registered,
+      (SELECT issue FROM blob_gc_files WHERE root=? AND blob_id=? AND signature=?) AS issue`)
+    let count = 0
+    for (const location of roots) {
+      for await (const file of shards(blob_store, location, signal)) {
+        const entry = known.get(file.blob_id, file.root, file.blob_id, file.signature)!
+        let issue = entry.issue === '哈希不符' ? '哈希不符' : null
+        if (!entry.registered && !entry.issue && !blob_store.inUse(file.blob_id)) {
+          if (!await hashMatches(blob_store, file, signal)) issue = '哈希不符'
+        }
+        insert.run(file.root, location.purpose, file.blob_id, file.signature, file.size, issue)
+        if (++count % 128 === 0) {
+          progress(count)
+          await yieldTurn()
+          signal.throwIfAborted()
+        }
+      }
+    }
+    progress(count)
+    signal.throwIfAborted()
+    checkRoots(roots)
+    if (repo.is_locked()) throw new Error('批量操作进行中，请稍后重新扫描')
+    with_v3_transaction(db, () => {
+      flushBlobReferences(db)
+      const now = Date.now()
+      db.exec(`DELETE FROM blob_unreferenced WHERE blob_id IN (
+          SELECT s.blob_id FROM gc_scan s LEFT JOIN blob_gc_files f USING(root,blob_id)
+          WHERE f.signature<>s.signature OR (f.signature IS NULL AND
+            NOT EXISTS (SELECT 1 FROM blobs WHERE id=s.blob_id))
+        ) OR (NOT EXISTS (SELECT 1 FROM blobs b WHERE b.id=blob_unreferenced.blob_id)
+          AND NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=blob_unreferenced.blob_id));`)
+      reconcileOrphans(db)
+      db.prepare(`INSERT OR IGNORE INTO blob_unreferenced
+        SELECT s.blob_id, ? FROM gc_scan s WHERE NOT EXISTS
+        (SELECT 1 FROM blob_uses u WHERE u.blob_id=s.blob_id)`).run(now)
+      db.exec(`DELETE FROM blob_gc_files;
+        INSERT INTO blob_gc_files(root,purpose,blob_id,signature,size,issue,candidate)
+        SELECT s.root,s.purpose,s.blob_id,s.signature,s.size,
+          CASE WHEN s.issue IS NOT NULL THEN s.issue WHEN b.size<>s.size THEN '大小异常' WHEN b.id IS NULL THEN '未登记' END,
+          CASE WHEN s.issue IS NULL AND o.since IS NOT NULL AND (b.id IS NULL OR b.size=s.size) THEN lower(hex(randomblob(16))) END
+        FROM gc_scan s LEFT JOIN blobs b ON s.blob_id=b.id LEFT JOIN blob_unreferenced o ON s.blob_id=o.blob_id;
+        INSERT INTO blob_gc_files(root,purpose,blob_id,signature,size,issue)
+        SELECT '', 'missing', id, '', 0, '文件缺失' FROM (
+          SELECT id FROM blobs UNION SELECT blob_id FROM blob_references
+        ) AS known WHERE NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=known.id)`)
+      db.prepare('UPDATE blob_gc_state SET scan=?, scanned_at=?, roots=?, error=NULL WHERE id=1')
+        .run(randomUUID(), now, JSON.stringify(roots))
+    })
+    return roots
+  } finally {
+    db.exec('DROP TABLE temp.gc_scan')
+  }
+}
+
+export function counts(db: V3Database) {
+  return db.prepare(`SELECT (SELECT COUNT(*) FROM blobs) AS registered,
+    COUNT(*) FILTER (WHERE root<>'') AS files, COALESCE(SUM(size),0) AS bytes,
+    COUNT(candidate) AS unused, COALESCE(SUM(size) FILTER(WHERE candidate IS NOT NULL),0) AS unused_bytes,
+    COUNT(issue) AS issues FROM blob_gc_files`).get() as {
+    registered: number; files: number; bytes: number; unused: number; unused_bytes: number; issues: number
+  }
+}
+
+export function matchingFiles(db: V3Database, filter: GcFilter, asOf: number) {
+  const where = [filter.tab === 'issues' ? 'f.issue IS NOT NULL' : 'f.candidate IS NOT NULL']
+  const params: (number | string)[] = []
+  if (filter.purpose) {
+    where.push('f.purpose=?')
+    params.push(filter.purpose)
+  }
+  if (filter.registered !== undefined) where.push(filter.registered ? 'b.id IS NOT NULL' : 'b.id IS NULL')
+  if (filter.min_days) {
+    where.push('o.since<=?')
+    params.push(asOf - filter.min_days * GC_DAY)
+  }
+  const from = `FROM blob_gc_files f LEFT JOIN blob_unreferenced o USING(blob_id)
+    LEFT JOIN blobs b ON b.id=f.blob_id WHERE ${where.join(' AND ')}`
+  const order = { largest: 'f.size DESC', smallest: 'f.size', oldest: 'o.since', newest: 'o.since DESC' }[filter.order]
+  const select = `SELECT f.*,o.since,b.id IS NOT NULL AS registered ${from} ORDER BY ${order}, f.blob_id,f.root`
+  return {
+    rows: db.prepare(select + ' LIMIT ? OFFSET ?'), params, from,
+    totals: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(f.size),0) AS bytes ${from}`),
+  }
+}
+
+export function listCandidates(db: V3Database, filter: GcFilter, page: number, asOf: number) {
+  const { rows, params, totals } = matchingFiles(db, filter, asOf)
+  const summary = totals.get(...params) as { total: number; bytes: number }
+  return {
+    scan: state(db).scan, ...summary,
+    rows: rows.all(...params, 50, page * 50).map(row => ({
+      blob_id: formatBlobId(String(row.blob_id)), purpose: String(row.purpose), size: Number(row.size),
+      issue: row.issue as string | null, registered: !!row.registered, since: row.since as number | null,
+      key: row.candidate as string | null,
+    })),
+  }
+}
+
+export function references(repo: V3Repository, value: string, page: number) {
+  const id = parseBlobId(value)
+  if (!id) throw new Error('请输入完整的 Blob ID')
+  const db = repo.db
+  with_v3_transaction(db, () => flushBlobReferences(db))
+  const sources = `FROM (SELECT DISTINCT item_id,source FROM blob_uses WHERE blob_id=?) u JOIN items i ON u.item_id=i.id`
+  const meta = repo.get_blob_meta(id)
+  return {
+    blob_id: formatBlobId(id), mime: meta?.mime, size: meta?.size,
+    locations: db.prepare(`SELECT purpose FROM blob_gc_files WHERE blob_id=? AND root<>''`).all(id).map(r => String(r.purpose)),
+    total: Number(db.prepare(`SELECT COUNT(*) AS n ${sources}`).get(id)?.n),
+    rows: db.prepare(`SELECT i.id,i.title,i.role,u.source ${sources} ORDER BY i.id,u.source LIMIT 50 OFFSET ?`)
+      .all(id, page * 50) as { id: number; title: string; role: string; source: string }[],
+  }
+}
+
+export function history(db: V3Database, page: number) {
+  return db.prepare('SELECT * FROM blob_gc_history ORDER BY id DESC LIMIT 50 OFFSET ?').all(page * 50) as GcHistory[]
+}

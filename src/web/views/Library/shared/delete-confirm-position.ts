@@ -1,4 +1,4 @@
-import type { RectLike, ViewportLike } from './menu-position'
+import type { RectLike, ViewportLike } from '../../../utils/menu-position'
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(min, value), max)

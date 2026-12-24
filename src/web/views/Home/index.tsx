@@ -11,11 +11,13 @@ import './index.scss'
 
 export default function HomeView({
   query_views,
+  onOpenReference,
   onOpenItem,
   refresh_key = 0,
   content_filter,
 }: {
   query_views: QueryView[]
+  onOpenReference(item: Item): void
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   refresh_key?: number
   content_filter: FilterGroup | null
@@ -33,7 +35,7 @@ export default function HomeView({
   return (
     <LibraryTagContext.Provider value={tag_info}>
       <main className="home-view">
-        <HomeServerStatus />
+        <HomeServerStatus open={onOpenReference} />
 
         <HomeShelf
           title="精选"

@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { getThumbTargetSize } from './utils/generate-image'
 import type { BlobStore } from './blob-store'
-import type { V3Database } from './db'
+import { with_v3_transaction, type V3Database } from './db'
 import type { ItemCover } from '../shared/item'
 
 export const V3_THUMBNAIL_SIZES = [96, 384, 800, 1440] as const
@@ -88,24 +88,32 @@ async function generate_if_missing(
   }
 
   const target = getThumbTargetSize(image.width, image.height, size)
-  const source_path = await blob_store.resolve_path(image.id)
-  if (source_path === null) throw new Error(`blob file not found: ${image.id}`)
-  const data = await sharp(source_path)
-    .rotate()
-    .flatten({ background: '#FFFFFF' })
-    .resize(target.width, target.height)
-    .avif({ quality: 40, effort: 8 })
-    .toBuffer()
+  const release = blob_store.pin(image.id)
+  let data: Buffer
+  try {
+    const source_path = await blob_store.resolve_path(image.id)
+    if (source_path === null) throw new Error(`blob file not found: ${image.id}`)
+    data = await sharp(source_path)
+      .rotate()
+      .flatten({ background: '#FFFFFF' })
+      .resize(target.width, target.height)
+      .avif({ quality: 40, effort: 8 })
+      .toBuffer()
+  } finally {
+    release()
+  }
   const meta = await blob_store.write_bytes(data, {
     mime: 'image/avif',
     width: target.width,
     height: target.height,
   }, 'thumbnail')
-  ensure_blob_row(db, meta)
-  db.prepare(`
-    INSERT OR IGNORE INTO item_thumbnails(image_id, size, blob_id, width, height, create_date)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(image_id, size, meta.id, target.width, target.height, Date.now())
+  with_v3_transaction(db, () => {
+    ensure_blob_row(db, meta)
+    db.prepare(`
+      INSERT OR IGNORE INTO item_thumbnails(image_id, size, blob_id, width, height, create_date)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(image_id, size, meta.id, target.width, target.height, Date.now())
+  })
 
   return { image_id: image_id as ItemCover['image_id'], blob_id: meta.id, width: target.width, height: target.height }
 }

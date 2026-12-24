@@ -1,33 +1,20 @@
 import { item_tag_ids } from '../../../../shared/item'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
 
-import type { Item, ItemID } from '../../../../shared/item'
+import type { ItemID } from '../../../../shared/item'
 
 import { getBookTexture } from '../../Bookshelf/book-texture'
 import { resolveCoverShower } from '../cover-shower/selection'
 import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
-import ItemMenu from '../ItemMenu'
-import {
-  download_single_item,
-  get_download_label,
-} from '../shared/download'
+import { LibraryItemMenu } from '../ItemMenu'
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import { set_item_drag_data } from '../shared/item-drag'
 import type { LibraryViewProps } from '../types'
 import { CoverFlowTagEditorContext } from '../coverflow-tag-editor-context'
+import { getCoverFlowActiveItem } from '../selection'
 import './CoverFlowView.scss'
-
-function findActiveItem(items: Item[], selected: ItemID[]): Item | null {
-  for (let index = selected.length - 1; index >= 0; index -= 1) {
-    const item = items.find(candidate => candidate.id === selected[index])
-    if (item !== undefined) {
-      return item
-    }
-  }
-  return items[0] ?? null
-}
 
 export default function CoverFlowView({
   items,
@@ -44,8 +31,7 @@ export default function CoverFlowView({
   const render_coverflow_tag_editor = useContext(CoverFlowTagEditorContext)
   const strip_ref = useRef<HTMLDivElement>(null)
   const preview_ref = useRef<CoverShowerHandle>(null)
-  const sidebar_ref = useRef<HTMLElement>(null)
-  const active_item = findActiveItem(items, selected_id_list)
+  const active_item = getCoverFlowActiveItem(items, selected_id_list)
   const active_kind = (
     active_item !== null && tag_info !== null
       ? resolveCoverShower(active_item, tag_info, 'coverflow')
@@ -61,43 +47,13 @@ export default function CoverFlowView({
   const COVERFLOW_ITEM_GAP = 10
   const COVERFLOW_OVERSCAN = 8
 
-  function get_visible_strip_center(strip: HTMLElement) {
-    const strip_rect = strip.getBoundingClientRect()
-    const stage_rect = strip
-      .closest('.coverflow-view')
-      ?.querySelector('.coverflow-stage')
-      ?.getBoundingClientRect()
-    const left_sidebar = document.querySelector<HTMLElement>('.sidebar-float')
-    const right_sidebar = sidebar_ref.current
-    if (
-      left_sidebar !== null
-      && right_sidebar !== null
-      && stage_rect !== undefined
-      && stage_rect !== null
-      && right_sidebar.getBoundingClientRect().left >= stage_rect.right - 1
-    ) {
-      // Two-column CoverFlow: use the midpoint between the two sidebars.
-      const left = left_sidebar.getBoundingClientRect().right
-      const right = right_sidebar.getBoundingClientRect().left
-      return (left + right) / 2 - strip_rect.left
-    }
-    if (stage_rect !== undefined && stage_rect !== null) {
-      // Narrow layout: the details sidebar is below the stage, so use the
-      // stage's own center as the visible center.
-      return (stage_rect.left + stage_rect.right) / 2 - strip_rect.left
-    }
-    return document.documentElement.clientWidth / 2 - strip_rect.left
-  }
-
   useLayoutEffect(() => {
     function measure() {
       const strip = strip_ref.current
       if (strip === null) {
         return
       }
-      // The desired center is the midpoint between the left sidebar and the
-      // right details sidebar, not the center of the preview stage.
-      const visible_center = get_visible_strip_center(strip)
+      const visible_center = strip.clientWidth / 2
       const next = {
         client_width: strip.clientWidth,
         // Add enough leading/trailing scroll space that the first and last
@@ -152,9 +108,8 @@ export default function CoverFlowView({
       + active_index * stride
       + COVERFLOW_ITEM_WIDTH / 2
     )
-    // The desired center is the midpoint between the left sidebar and the
-    // right details sidebar, not the center of the preview stage.
-    const visible_center = get_visible_strip_center(strip)
+    // The strip spans only this pane's preview column.
+    const visible_center = strip.clientWidth / 2
     const max_scroll_left = Math.max(
       0,
       strip.scrollWidth - strip.clientWidth,
@@ -226,8 +181,6 @@ export default function CoverFlowView({
     return <></>
   }
 
-  const has_children = active_item.children.length > 0
-  const download_label = get_download_label(active_item)
   const has_related_tags = hasRelatedTag(
     item_tag_ids(active_item),
     tag_info.related_tag_ids,
@@ -357,36 +310,19 @@ export default function CoverFlowView({
       </div>
 
       {!preview_mode && (
-        <aside ref={sidebar_ref} className="coverflow-sidebar" aria-label="当前项目">
+        <aside className="coverflow-sidebar" aria-label={`当前项目：${active_item.title}`}>
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
           <hr className="library-item-menu-divider" />
-          <ItemMenu
+          <LibraryItemMenu
+            gallery={active_kind === 'gallery'}
             key={active_item.id}
             variant="sidebar"
-            item_id={active_item.id}
-            item_title={active_item.title}
-            has_children={has_children}
-            download_label={download_label}
+            item={active_item}
+            actions={actions}
             dates={active_item}
             quick_tags={quick_tags}
-            item_tags={item_tag_ids(active_item)}
             on_open={open_active}
             has_related_tags={has_related_tags}
-            on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
-            on_browse_children={() => actions.onBrowseChildren(active_item)}
-            on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
-            on_download={point => {
-              if (download_label === '导出') {
-                actions.onDownloadTar(active_item, point)
-              } else {
-                download_single_item(active_item)
-              }
-            }}
-            on_rename={point => actions.onRename(active_item, point)}
-            on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
-            on_mark_readed={() => actions.onMarkReaded(active_item)}
-            on_view_raw_data={() => actions.onViewRawData(active_item)}
-            on_delete={(point, message) => actions.onDelete(active_item, point, message)}
           />
           {coverflow_tag_editor !== null && (
             <div className="coverflow-tag-editor-slot">

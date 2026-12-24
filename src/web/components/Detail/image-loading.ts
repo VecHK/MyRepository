@@ -25,6 +25,13 @@ export function downloadImage(url: string, download: Download = fetchImage): Ima
 
 type PreparedImage<T> = { status: 'ready'; image: T } | { status: 'failed' | 'canceled' }
 
+export function waitForImageEntrance(imageEntranceFinished: Promise<unknown>): Promise<void> {
+  return imageEntranceFinished.then(
+    () => undefined,
+    () => undefined,
+  )
+}
+
 export async function prepareImage<T>(
   download: ImageDownload,
   entrance: Promise<unknown>,

@@ -2,16 +2,18 @@ import type { ContentItemView } from '../../../shared/item'
 import { useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
-import { item_tag_ids, with_item_tags } from '../../../shared/item'
+import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert } from 'web/components/AppDialog'
 
 import type { LibraryViewId } from './display'
 import Library from './index'
 import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import { orderGalleryChildItems } from './shared/gallery-items'
+import { useChanges, useItemWindow } from '../../api/item-store'
 import { subscribe_item_deletions, subscribe_item_updates } from './shared/item-updates'
 import type { CoverClickEvent } from './types'
 
@@ -24,7 +26,7 @@ export default function GalleryItemsView({
   on_open_item,
   on_rename_item,
   on_setup_book_texture,
-  on_mark_readed,
+  on_set_viewed,
   on_delete_item,
   on_toggle_item_tag,
   on_open_related_items,
@@ -40,7 +42,7 @@ export default function GalleryItemsView({
   on_open_item: (item: Item, event: CoverClickEvent) => void
   on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
-  on_mark_readed: (item: Item) => void | Promise<void>
+  on_set_viewed: (item: Item, viewed: boolean) => void | Promise<void>
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
@@ -51,16 +53,14 @@ export default function GalleryItemsView({
   }
 }) {
   const [source_item, setSourceItem] = useState<Item | null>(null)
-  const [items, setItems] = useState<Item[]>([])
+  const [items, setItems] = useItemWindow()
+  const relations = useChanges('relations')
   const [selected_id_list, setSelectedIdList] = useState<ItemID[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
 
   useEffect(() => subscribe_item_updates(updated_item => {
-    setItems(current => current.map(item => (
-      item.id === updated_item.id ? updated_item : item
-    )))
     setSourceItem(current => (
       current !== null && current.id === updated_item.id ? updated_item : current
     ))
@@ -73,11 +73,13 @@ export default function GalleryItemsView({
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     setError(null)
-    setSourceItem(null)
-    setItems([])
-    setSelectedIdList([])
+    if (source_item?.id !== source_item_id) {
+      setLoading(true)
+      setSourceItem(null)
+      setItems([])
+      setSelectedIdList([])
+    }
 
     async function load() {
       try {
@@ -86,8 +88,10 @@ export default function GalleryItemsView({
           return
         }
         setSourceItem(source)
-        const child_ids = source.children
+        const child_ids: ItemID[] = source.children
+        setSelectedIdList(ids => ids.filter(id => child_ids.includes(id)))
         if (child_ids.length === 0) {
+          setItems([])
           setLoading(false)
           return
         }
@@ -111,7 +115,7 @@ export default function GalleryItemsView({
     return () => {
       active = false
     }
-  }, [reload_key, source_item_id])
+  }, [reload_key, relations, source_item_id])
 
   useEffect(() => {
     on_selected_items_change(items.filter(item => selected_id_list.includes(item.id)))
@@ -135,15 +139,7 @@ export default function GalleryItemsView({
   }
 
   async function toggle_item_tag(item: Item, tag: Tag) {
-    const next_tags = item_tag_ids(item).includes(tag.id)
-      ? item_tag_ids(item).filter(tag_id => tag_id !== tag.id)
-      : [...new Set([...item_tag_ids(item), tag.id])]
     await on_toggle_item_tag(item, tag)
-    setItems(current_items => current_items.map(current => (
-      current.id === item.id
-        ? with_item_tags(current, next_tags)
-        : current
-    )))
   }
 
   async function update_selected_items_tags(
@@ -154,21 +150,13 @@ export default function GalleryItemsView({
         await requestAction('updateItem', {
           id: item.id,
           data: { tags: [...new Set(item_tag_ids(item))] },
-        })
+        }, items.find(row => row.id === item.id))
       }
     } catch (update_error) {
       console.error('更新标签失败', update_error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
-    const next_tags_by_id = new Map(new_items.map(item => [
-      item.id,
-      [...new Set(item_tag_ids(item))],
-    ]))
-    setItems(current_items => current_items.map(item => {
-      const next_tags = next_tags_by_id.get(item.id)
-      return next_tags === undefined ? item : with_item_tags(item, next_tags)
-    }))
     return true
   }
 
@@ -252,9 +240,10 @@ export default function GalleryItemsView({
                         }}
                         onSelectOnly={item_id => setSelectedIdList([item_id])}
                         onToggleSelect={toggle_item_selection}
+                        onSelectMany={setSelectedIdList}
                         onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
                         onSetupBookTexture={on_setup_book_texture}
-                        onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
+                        onSetViewed={(item, viewed) => mutate_then_reload(() => on_set_viewed(item, viewed))}
                         onDeleteItem={item => mutate_then_reload(() => on_delete_item(item))}
                         onOpenRelatedItems={on_open_related_items}
                         onOpenGalleryItems={on_open_gallery_items}

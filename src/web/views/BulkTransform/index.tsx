@@ -1,11 +1,14 @@
 import type { ContentItemView } from '../../../shared/item'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PaneContext } from '../../workspace/useWorkspace'
+import { changes } from '../../api/item-store'
 
 import { parseRawItems } from '../../../shared/item'
 import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appAlert, appConfirm } from 'web/components/AppDialog'
 import TabularNumber from 'web/components/TabularNumber'
 import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'
 import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
@@ -191,6 +194,15 @@ export default function BulkTransformView({
   const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
   const next_step_id_ref = useRef(INITIAL_STEP_ID)
   const [running, set_running] = useState(false)
+  const busy = useContext(PaneContext)?.busy
+  useLayoutEffect(() => {
+    if (!running) return
+    busy?.('批量转换正在执行，请先停止任务并等待解锁。')
+    return () => busy?.(null)
+  }, [running, busy])
+  useEffect(() => changes.subscribe((next, previous) => {
+    if (!running && next.items !== previous.items) setReload_key(key => key + 1)
+  }), [running])
   const [stop_requested, set_stop_requested] = useState(false)
   const stop_ref = useRef(false)
   const [progress, set_progress] = useState<BulkTransformProgress | null>(null)
@@ -375,7 +387,7 @@ export default function BulkTransformView({
     const step_summary = complete_steps.map((step, index) => (
       `${index + 1}. ${describe_bulk_step(step)}`
     )).join('\n')
-    const confirmed = window.confirm(
+    const confirmed = await appConfirm(
       `筛选器匹配 ${match_count} 个 item，将修改其中 ${planned_count} 个。\n\n` +
       `${step_summary}\n\n` +
       `执行并发数：${concurrency}\n` +
@@ -383,6 +395,10 @@ export default function BulkTransformView({
       `每执行 ${BULK_TRANSFORM_UNLOCK_EVERY} 次会解锁，等待 ` +
       `${BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定。\n\n` +
       '建议先备份存储库并停止其它写入操作。是否继续？',
+      {
+        title: '确认批量转换',
+        confirmLabel: '继续执行',
+      },
     )
     if (!confirmed) {
       return
@@ -441,6 +457,13 @@ export default function BulkTransformView({
     ))
   }
 
+  function preview_select_many(item_ids: ItemID[]) {
+    if (item_ids.length > 1) {
+      set_preview_multi_select(true)
+    }
+    set_preview_selected_ids(item_ids)
+  }
+
   function preview_select_all() {
     set_preview_selected_ids(preview_items.map(item => item.id))
   }
@@ -491,7 +514,7 @@ export default function BulkTransformView({
       return true
     } catch (error) {
       console.error('更新预览项目标签失败', error)
-      window.alert('更新标签失败')
+      await appAlert('更新标签失败')
       return false
     }
   }
@@ -599,6 +622,7 @@ export default function BulkTransformView({
               multi_select={preview_multi_select}
               on_select_only={preview_select_only}
               on_toggle_select={preview_toggle_select}
+              on_select_many={preview_select_many}
               blocked={running}
             />
 

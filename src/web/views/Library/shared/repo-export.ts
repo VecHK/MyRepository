@@ -1,3 +1,4 @@
+import { formatBlobId, isBlobId, publicTextureIds } from '../../../../shared/blob-id'
 import { item_tag_ids } from '../../../../shared/item'
 import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from '../../../../shared/tag'
@@ -74,6 +75,7 @@ export async function collect_export_tree(
   const visit_state = new Map<ItemID, 'visiting' | 'done'>()
 
   function add_file(file_id: string, item: Item) {
+    if (isBlobId(file_id)) file_id = formatBlobId(file_id)
     if (file_index.has(file_id)) {
       return
     }
@@ -172,6 +174,9 @@ export function build_repo_export_structure({
     if (item.role === 'tag') {
       throw new Error(`Tag Item(id=${item.id}) 不能出现在内容导出树中`)
     }
+    if (item.role === 'dir' || item.role === 'doc') {
+      throw new Error('archive v2 不支持文档目录与正文')
+    }
     const key = keys.get(item.id)
     if (key === undefined) {
       throw new Error(`找不到 Item(id=${item.id}) 的归档 key`)
@@ -189,7 +194,10 @@ export function build_repo_export_structure({
       role: item.role,
       kind: item.kind,
       title: item.title,
-      attributes: item.attributes,
+      attributes: item.attributes.book_texture ? {
+        ...item.attributes,
+        book_texture: publicTextureIds(item.attributes.book_texture) as Item['attributes'][string],
+      } : item.attributes,
       tags: item_tag_ids(item).map(tag_id => {
         const tag = tags_by_id.get(tag_id)
         if (tag === undefined) {

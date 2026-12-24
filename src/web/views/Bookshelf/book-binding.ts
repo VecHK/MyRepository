@@ -17,10 +17,11 @@ export type BookCoverSize = {
 
 export const SPINE_BINDING_MIN_PAGES = 64
 export const BOOK_STAPLE_COUNT = 2
-export const BOOK_DIRECTION_TAG_NAMES = [
+export const BOOK_TYPE_TAG_NAMES = [
   'type/manga',
   'type/doujinshi',
 ] as const
+export const BOOK_DIRECTION_TAG_NAMES = BOOK_TYPE_TAG_NAMES
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -65,18 +66,42 @@ export function getBookPageCount(item: Item): number {
   return item.children.length
 }
 
-export function isBookBindingEligible(item: Item): boolean {
-  return item.children.length > 0
+export function hasBookType(
+  item: Item,
+  type_names: BookTagTypeNames,
+): boolean {
+  if (type_names === null) {
+    return false
+  }
+  return item_tag_ids(item).some(tag_id => {
+    const tag_name = type_names.get(tag_id)
+    return BOOK_TYPE_TAG_NAMES.some(name => name === tag_name)
+  })
+}
+
+export function isBookBindingEligible(
+  item: Item,
+  type_names?: BookTagTypeNames,
+): boolean {
+  if (item.children.length === 0) {
+    return false
+  }
+  if (type_names === undefined) {
+    return true
+  }
+  return hasBookType(item, type_names)
 }
 
 export function getBookBinding(item: Item): BookBinding {
-  const config = getBookTexture(item)
-  if (config !== null) {
-    return config.mode === 'no-spine' ? 'no-spine' : 'spine'
+  const page_count = getBookPageCount(item)
+  if (page_count <= 0 || page_count >= SPINE_BINDING_MIN_PAGES) {
+    return 'spine'
   }
-  return getBookPageCount(item) > SPINE_BINDING_MIN_PAGES
-    ? 'spine'
-    : 'no-spine'
+  const config = getBookTexture(item)
+  if (config === null || config.mode === 'no-spine') {
+    return 'no-spine'
+  }
+  return 'spine'
 }
 
 export function getBookThickness(
@@ -102,18 +127,10 @@ export function getBookDirection(
   item: Item,
   type_names: BookTagTypeNames,
 ): PageDirection | null {
-  const explicit = getPageDirection(item)
-  if (explicit !== null) {
-    return explicit
-  }
-  if (type_names === null) {
+  if (!hasBookType(item, type_names)) {
     return null
   }
-  const has_direction_tag = item_tag_ids(item).some(tag_id => {
-    const tag_name = type_names.get(tag_id)
-    return BOOK_DIRECTION_TAG_NAMES.some(name => name === tag_name)
-  })
-  return has_direction_tag ? 'rtl' : null
+  return getPageDirection(item) ?? 'rtl'
 }
 
 export function getBookStapleCount(

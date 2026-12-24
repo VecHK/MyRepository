@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
+import { GC_SQL } from './gc/schema'
+import { flushBlobReferences, rebuildBlobReferences } from './gc/references'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
+import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
 
 export type V3Database = DatabaseSync
 
@@ -19,12 +22,17 @@ export function open_v3_database(db_path: string): V3Database {
 export function initialize_v3_database(db: V3Database): void {
   configure_database(db)
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)?.user_version ?? 0)
-  if (version === V3_SCHEMA_VERSION) {
-    ensure_schema_objects(db)
-    return
-  }
-  if (version === 1) {
-    migrate_v3_schema_v1_to_v2(db)
+  if (version >= 1 && version <= V3_SCHEMA_VERSION) {
+    if (version === 1) migrate_v3_schema_v1_to_v2(db)
+    else ensure_schema_objects(db)
+    if (version === 2) migrate_v2_to_v3(db)
+    with_v3_transaction(db, () => {
+      if (db.prepare('PRAGMA user_version').get()?.user_version === 3) {
+        db.exec(GC_SQL)
+        rebuildBlobReferences(db)
+        db.exec('PRAGMA user_version = 4')
+      }
+    })
     ensure_schema_objects(db)
     return
   }
@@ -53,7 +61,14 @@ export function ensure_schema_objects(db: V3Database): void {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   ).all() as Array<{ name: string }>
   const names = new Set(rows.map(row => row.name))
-  for (const required of ['items', 'blobs', 'item_tags', 'item_thumbnails']) {
+  const tables = ['items', 'blobs', 'item_tags', 'item_thumbnails']
+  const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+  if (version >= 3) tables.push('item_texts', 'item_fts')
+  if (version >= 4) {
+    tables.push('blob_references', 'blob_dirty', 'blob_changed', 'blob_unreferenced',
+      'blob_gc_state', 'blob_gc_files', 'blob_gc_pending', 'blob_gc_history')
+  }
+  for (const required of tables) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
     }
@@ -64,6 +79,7 @@ export function with_v3_transaction<T>(db: V3Database, fn: () => T): T {
   db.exec('BEGIN IMMEDIATE')
   try {
     const result = fn()
+    if (db.prepare('PRAGMA user_version').get()?.user_version === V3_SCHEMA_VERSION) flushBlobReferences(db)
     db.exec('COMMIT')
     return result
   } catch (error) {

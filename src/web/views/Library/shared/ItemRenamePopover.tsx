@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -11,28 +12,56 @@ import type { Item } from '../../../../shared/item'
 
 import type { MenuPoint } from '../types'
 import { useConfirmActionArm } from './confirm-action-arm'
-import { computePopoverPosition } from './menu-position'
+import { computePopoverPosition, type PopoverSide } from '../../../utils/menu-position'
 import './ItemRenamePopover.scss'
 
-export default function ItemRenamePopover({
-  item,
-  point,
+export type TextInputPopoverAnchor =
+  | { kind: 'point'; point: MenuPoint }
+  | { kind: 'element'; ref: RefObject<HTMLElement | null> }
+
+export function TextInputPopover({
+  anchor,
+  preferred_side,
+  gap = 8,
+  initial_value = '',
+  unchanged_value,
+  placeholder,
+  dialog_label,
+  input_label,
+  confirm_label,
+  cancel_label,
+  arm_confirm = false,
+  arm_key = '',
   on_submit,
   on_cancel,
 }: {
-  item: Item
-  point: MenuPoint
-  on_submit: (title: string) => void
+  anchor: TextInputPopoverAnchor
+  preferred_side?: PopoverSide
+  gap?: number
+  initial_value?: string
+  unchanged_value?: string
+  placeholder?: string
+  dialog_label: string
+  input_label: string
+  confirm_label: string
+  cancel_label: string
+  arm_confirm?: boolean
+  arm_key?: string
+  on_submit: (value: string) => void
   on_cancel: () => void
 }) {
   const popover_ref = useRef<HTMLFormElement>(null)
   const input_ref = useRef<HTMLInputElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
-  const [title, setTitle] = useState(item.title)
+  const [value, setValue] = useState(initial_value)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const { is_armed, restart: restart_confirm_arm } = useConfirmActionArm(
-    position !== null,
-    `${item.id}:${point.x}:${point.y}`,
+  const { is_armed: hook_armed, restart: restart_confirm_arm } = useConfirmActionArm(
+    arm_confirm && position !== null,
+    arm_key,
+  )
+  const is_armed = arm_confirm ? hook_armed : true
+  const resolved_side: PopoverSide = preferred_side ?? (
+    anchor.kind === 'point' ? 'top' : 'bottom'
   )
 
   useLayoutEffect(() => {
@@ -58,31 +87,58 @@ export default function ItemRenamePopover({
     return () => window.clearTimeout(timer)
   }, [])
 
+  const point_x = anchor.kind === 'point' ? anchor.point.x : null
+  const point_y = anchor.kind === 'point' ? anchor.point.y : null
+  const anchor_element_ref = anchor.kind === 'element' ? anchor.ref : null
+
   useLayoutEffect(() => {
     const popover = popover_ref.current
     if (popover === null) {
       return
     }
+    const anchor_element = anchor_element_ref?.current ?? null
+    if (anchor_element_ref !== null && anchor_element === null) {
+      return
+    }
+
     function update_position() {
       if (popover === null) {
         return
       }
-      const next = computePopoverPosition({
-        trigger: {
-          top: point.y,
-          left: point.x,
-          right: point.x,
-          bottom: point.y,
+      let trigger: {
+        top: number
+        left: number
+        right: number
+        bottom: number
+        width: number
+        height: number
+      }
+      if (point_x !== null && point_y !== null) {
+        trigger = {
+          top: point_y,
+          left: point_x,
+          right: point_x,
+          bottom: point_y,
           width: 0,
           height: 0,
-        },
+        }
+      } else {
+        const current_el = anchor_element_ref?.current ?? null
+        if (current_el === null) {
+          return
+        }
+        trigger = current_el.getBoundingClientRect()
+      }
+
+      const next = computePopoverPosition({
+        trigger,
         panel: popover.getBoundingClientRect(),
         viewport: {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        preferred_side: 'top',
-        gap: 8,
+        preferred_side: resolved_side,
+        gap,
       })
       setPosition(current => (
         current !== null
@@ -92,18 +148,35 @@ export default function ItemRenamePopover({
           : { left: next.left, top: next.top }
       ))
     }
+
     update_position()
     window.addEventListener('resize', update_position)
     window.addEventListener('scroll', update_position, true)
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update_position)
+      observer.observe(popover)
+      if (anchor_element !== null) {
+        observer.observe(anchor_element)
+      }
+    }
     return () => {
       window.removeEventListener('resize', update_position)
       window.removeEventListener('scroll', update_position, true)
+      observer?.disconnect()
     }
-  }, [point.x, point.y])
+  }, [anchor_element_ref, gap, point_x, point_y, resolved_side])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
-      if (popover_ref.current?.contains(event.target as Node)) {
+      const target = event.target
+      if (!(target instanceof Node)) {
+        return
+      }
+      if (
+        popover_ref.current?.contains(target)
+        || anchor_element_ref?.current?.contains(target)
+      ) {
         return
       }
       on_cancel()
@@ -121,9 +194,9 @@ export default function ItemRenamePopover({
       document.removeEventListener('pointerdown', on_pointer_down, true)
       window.removeEventListener('keydown', on_key_down)
     }
-  }, [on_cancel])
+  }, [anchor_element_ref, on_cancel])
 
-  const trimmed = title.trim()
+  const trimmed = value.trim()
   const style: CSSProperties = position === null
     ? { visibility: 'hidden' }
     : { left: position.left, top: position.top }
@@ -136,7 +209,7 @@ export default function ItemRenamePopover({
     if (trimmed === '') {
       return
     }
-    if (trimmed === item.title) {
+    if (unchanged_value !== undefined && trimmed === unchanged_value) {
       on_cancel()
       return
     }
@@ -149,7 +222,7 @@ export default function ItemRenamePopover({
       className="item-rename-popover"
       role="dialog"
       aria-modal="true"
-      aria-label="重新命名"
+      aria-label={dialog_label}
       style={style}
       onSubmit={event => {
         event.preventDefault()
@@ -162,11 +235,12 @@ export default function ItemRenamePopover({
         ref={input_ref}
         className="item-rename-input"
         type="text"
-        value={title}
-        aria-label="新标题"
+        value={value}
+        placeholder={placeholder}
+        aria-label={input_label}
         autoComplete="off"
         spellCheck={false}
-        onChange={event => setTitle(event.currentTarget.value)}
+        onChange={event => setValue(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && event.nativeEvent.isComposing) {
             event.preventDefault()
@@ -176,7 +250,7 @@ export default function ItemRenamePopover({
       <button
         type="submit"
         className="item-rename-confirm"
-        aria-label="确认重新命名"
+        aria-label={confirm_label}
         aria-disabled={!is_armed}
         title="确认"
         disabled={trimmed === ''}
@@ -184,11 +258,40 @@ export default function ItemRenamePopover({
       <button
         type="button"
         className="item-rename-cancel"
-        aria-label="取消重新命名"
+        aria-label={cancel_label}
         title="取消"
         onClick={on_cancel}
       >✕</button>
     </form>,
     document.body,
+  )
+}
+
+export default function ItemRenamePopover({
+  item,
+  point,
+  on_submit,
+  on_cancel,
+}: {
+  item: Pick<Item, 'id' | 'title'>
+  point: MenuPoint
+  on_submit: (title: string) => void
+  on_cancel: () => void
+}) {
+  return (
+    <TextInputPopover
+      anchor={{ kind: 'point', point }}
+      preferred_side="top"
+      initial_value={item.title}
+      unchanged_value={item.title}
+      dialog_label="重新命名"
+      input_label="新标题"
+      confirm_label="确认重新命名"
+      cancel_label="取消重新命名"
+      arm_confirm
+      arm_key={`${item.id}:${point.x}:${point.y}`}
+      on_submit={on_submit}
+      on_cancel={on_cancel}
+    />
   )
 }

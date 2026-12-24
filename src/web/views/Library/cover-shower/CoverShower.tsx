@@ -6,6 +6,7 @@ import { blobUrl, requestAction } from 'web/api/action'
 import { getPageDirection } from 'web/utils/page-direction'
 
 import Spinner from '../../../components/Spinner'
+import DocumentIcon from '../../Documents/DocumentIcon'
 import BookBindingFrame from '../../Bookshelf/BookBindingFrame'
 import { FlyingBookPreview } from '../../Bookshelf/FlyingBook'
 import { getBookShadowStyle } from '../../Bookshelf/book-shadow'
@@ -33,6 +34,14 @@ function CommonCoverContent({
   item: Item
   layout: CoverShowerLayout
 }) {
+  if (item.role === 'dir' || item.role === 'doc') {
+    return (
+      <div className={`cover-shower-unknown cover-shower-unknown--${layout} document-cover`}>
+        <DocumentIcon role={item.role} />
+        <span>{item.title}</span>
+      </div>
+    )
+  }
   if (item.cover !== null) {
     return (
       <img

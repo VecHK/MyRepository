@@ -3,7 +3,10 @@ import { tagID } from '../../src/shared/item'
 import type { FilterGroup } from '../../src/shared/filter'
 import { compile_filter_groups_sql } from '../../src/server/repo/filter-sql'
 import {
+  CONTENT_POLICY_DESCRIPTIONS,
+  CONTENT_POLICY_LABELS,
   CONTENT_POLICY_STORAGE_KEY,
+  CONTENT_POLICY_VALUES,
   withContentPolicyFilter,
   buildContentPolicyFilter,
   loadContentPolicy,
@@ -11,6 +14,15 @@ import {
   saveContentPolicy,
 } from '../../src/web/content-policy'
 
+
+test('content policy options keep the original emoji labels and provide descriptions', () => {
+  expect(CONTENT_POLICY_VALUES.map(value => CONTENT_POLICY_LABELS[value])).toEqual([
+    '🚨 NSFW', '🚧 SFW', '⏸️ Off',
+  ])
+  for (const value of CONTENT_POLICY_VALUES) {
+    expect(CONTENT_POLICY_DESCRIPTIONS[value].trim()).not.toBe('')
+  }
+})
 
 let next_item_id = 1
 

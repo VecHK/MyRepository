@@ -50,6 +50,7 @@ export default function QuickTagMenu({
                 key={tag.id}
                 type="button"
                 role="menuitemcheckbox"
+                data-menu-choice=""
                 aria-checked={applied}
                 aria-label={tag.title}
                 aria-disabled={pending_tag_id !== null}

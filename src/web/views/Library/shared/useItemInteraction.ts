@@ -8,11 +8,10 @@ import {
 
 import type { ItemID } from '../../../../shared/item'
 
-import type { MenuPoint } from '../types'
+import { menuClickPoint, useContextMenuTrigger, type MenuAnchor } from '../../../components/Menu'
 
 const TOUCH_LONG_PRESS_MS = 600
 const TOUCH_LONG_PRESS_MOVE_TOLERANCE_PX = 10
-const RIGHT_MOUSE_BUTTON = 2
 
 export function useItemInteraction({
   item_id,
@@ -29,11 +28,12 @@ export function useItemInteraction({
   open_item: () => void
   on_select_only: (item_id: ItemID) => void
   on_toggle_select: (item_id: ItemID) => void
-  on_open_context_menu: (point: MenuPoint) => void
+  on_open_context_menu: (anchor: MenuAnchor) => void
   item_drag_enabled?: boolean
   on_drag_start?: (event: ReactDragEvent<HTMLElement>) => void
 }) {
   const pointer_type_ref = useRef<string>('mouse')
+  const contextMenu = useContextMenuTrigger(on_open_context_menu)
   const long_press_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number; y: number } | null>(null)
   const suppress_click_ref = useRef(false)
@@ -62,13 +62,7 @@ export function useItemInteraction({
     pointer_type_ref.current = event.pointerType
     suppress_click_ref.current = false
     pointer_down_target_ref.current = event.target
-    if (event.button === RIGHT_MOUSE_BUTTON) {
-      event.preventDefault()
-      on_open_context_menu({
-        x: event.clientX,
-        y: event.clientY,
-      })
-    }
+    contextMenu.onPointerDown(event)
     const target = event.target
     const on_interactive_child = (
       target instanceof Element
@@ -121,10 +115,6 @@ export function useItemInteraction({
     suppress_click_ref.current = false
   }
 
-  function on_context_menu(event: React.MouseEvent<HTMLElement>) {
-    event.preventDefault()
-  }
-
   function on_drag_start_handler(event: ReactDragEvent<HTMLElement>) {
     const target = pointer_down_target_ref.current
     if (
@@ -149,10 +139,7 @@ export function useItemInteraction({
       if (multi_select) {
         on_toggle_select(item_id)
       } else {
-        on_open_context_menu({
-          x: event.clientX,
-          y: event.clientY,
-        })
+        on_open_context_menu({ element: event.currentTarget, point: menuClickPoint(event) })
       }
       return
     }
@@ -181,6 +168,6 @@ export function useItemInteraction({
     onPointerCancel: on_pointer_cancel,
     onClick: on_click,
     onDoubleClick: on_double_click,
-    onContextMenu: on_context_menu,
+    onContextMenu: contextMenu.onContextMenu,
   }
 }

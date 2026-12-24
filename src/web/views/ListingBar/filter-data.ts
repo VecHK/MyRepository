@@ -1,4 +1,7 @@
 import type { TagOption } from '../sidebar'
+import { isAttributeName, VIEWED_AT } from '../../../shared/attributes'
+import { NUMBER_OPERATORS } from '../../../shared/filter'
+import { parseFiniteNumber, type AttributeScalar } from './attribute-object-draft'
 import type {
   AttributeObjectMatch,
   ChildCountOperator,
@@ -6,6 +9,7 @@ import type {
   FilterRule,
   FilterRuleLogic,
   ItemDateField,
+  NumberOperator,
   TagMatchCountMode,
 } from '../../../shared/filter'
 
@@ -57,16 +61,30 @@ type TagFilterExtras = {
   operator?: TagFilterOperator
 }
 
+export type RangeInput = { start_date: string; end_date: string }
+export type AttributeComparison = {
+  name: string
+  target: AttributeScalar | ({ kind: 'time' } & RangeInput)
+  operator: NumberOperator
+}
+
+type ComparisonInput = AttributeComparison | { name: string; value: string }
+
+export function comparisonDraft(input: ComparisonInput): AttributeComparison {
+  if ('target' in input) return input
+  // Older saved queries stored equality values as literal strings.
+  return { name: input.name, target: { kind: 'string', value: input.value }, operator: '=' }
+}
+
 export type ClientFilterRule =
   DefineClientFilterRule<'has_tag', TagOption[], TagFilterExtras> |
   DefineClientFilterRule<'title', string> |
+  DefineClientFilterRule<'full_text', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
   DefineClientFilterRule<'tagname_contains', string> |
-  DefineClientFilterRule<'attribute_equal', {
-    name: string,
-    value: string,
-  }> |
+  DefineClientFilterRule<'attribute_equal', ComparisonInput> |
+  DefineClientFilterRule<'attribute_compare', ComparisonInput> |
   DefineClientFilterRule<'attribute_exists', string> |
   DefineClientFilterRule<'child_count', {
     operator: ChildCountOperator,
@@ -76,11 +94,7 @@ export type ClientFilterRule =
     attr_name: string,
     match: string,
   }> |
-  DefineClientFilterRule<'date_range', {
-    field: ItemDateField,
-    start_date: string,
-    end_date: string,
-  }>
+  DefineClientFilterRule<'date_range', RangeInput & { field: ItemDateField | typeof VIEWED_AT }>
 
 export type ClientFilterRuleType = ClientFilterRule['type']
 export type ClientFilterValue<K extends ClientFilterRuleType> =
@@ -113,13 +127,7 @@ export function getClientFilterValue<
 
 export type { DefineClientFilterRule, DefineClientFilterValue }
 
-export const CHILD_COUNT_OPERATORS: ReadonlyArray<ChildCountOperator> = [
-  '=',
-  '<',
-  '<=',
-  '>',
-  '>=',
-]
+export const CHILD_COUNT_OPERATORS = NUMBER_OPERATORS
 
 export type TagFilterSettings = {
   quantifier: TagFilterQuantifier
@@ -324,6 +332,24 @@ export function parseAttributeMatcher(value: string): AttributeObjectMatch | nul
   }
 }
 
+function attributeRules(value: ClientFilterValue<'attribute_compare'>): FilterRule[] {
+  const { logic, invert } = value
+  const { name, target, operator } = comparisonDraft(value.input)
+  if (!isAttributeName(name)) return []
+  if (target.kind === 'time') {
+    return [{ name: 'attribute_date_range', logic, invert, input: {
+      name, start_date: target.start_date || null, end_date: target.end_date || null,
+    } }]
+  }
+  if (target.kind === 'number') {
+    const number = parseFiniteNumber(target.value)
+    if (number === null || !NUMBER_OPERATORS.includes(operator)) return []
+    return [{ name: 'attribute_number_compare', logic, invert, input: { name, operator, value: number } }]
+  }
+  const expected = target.kind === 'null' ? null : target.value
+  return [{ name: 'attribute_equal', logic, invert, input: { name, value: expected } }]
+}
+
 export function buildServerFilterGroups(
   value_table: ClientFilterValueTable,
   client_filter_rules: ClientFilterRule[],
@@ -340,11 +366,11 @@ export function buildServerFilterGroups(
         : (rule as { init_value: unknown }).init_value
     ) as any
 
-    if (rule.type === 'title') {
-      if (value.input.length === 0) {
+    if (rule.type === 'title' || rule.type === 'full_text') {
+      if (value.input.length === 0 || (rule.type === 'full_text' && !value.input.trim())) {
         return { type: 'simple', rules: [] }
       }
-      return { type: 'simple', rules: [{ name: 'title', ...value }] }
+      return { type: 'simple', rules: [{ ...value, name: rule.type }] }
     }
     if (rule.type === 'has_tag') {
       if (isTagFilterMeaning(value.meaning)) {
@@ -427,8 +453,8 @@ export function buildServerFilterGroups(
     if (rule.type === 'tagname_contains') {
       return { type: 'simple', rules: [{ ...value, name: '__tagname_contains' }] }
     }
-    if (rule.type === 'attribute_equal') {
-      return { type: 'simple', rules: [{ ...value, name: 'attribute_equal' }] }
+    if (rule.type === 'attribute_equal' || rule.type === 'attribute_compare') {
+      return { type: 'simple', rules: attributeRules(value) }
     }
     if (rule.type === 'attribute_exists') {
       if (value.input.trim() === '') {
@@ -472,6 +498,13 @@ export function buildServerFilterGroups(
       }
     }
     if (rule.type === 'date_range') {
+      if (value.input.field === VIEWED_AT) {
+        const { start_date, end_date } = value.input
+        return { type: 'simple', rules: [{
+          ...value, name: 'attribute_date_range',
+          input: { name: VIEWED_AT, start_date: start_date || null, end_date: end_date || null },
+        }] }
+      }
       if (value.input.start_date === '' && value.input.end_date === '') {
         return { type: 'simple', rules: [] }
       }

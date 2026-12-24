@@ -1,11 +1,13 @@
+import { GC_SQL } from './gc/schema'
+
 export const V3_STORAGE_VERSION = 4 as const
-export const V3_SCHEMA_VERSION = 2 as const
+export const V3_SCHEMA_VERSION = 4 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
  * storage/version.json holds the storage-format version (3 was the blob-in-storage layout; 4 stores blobs via configured blob locations).
  */
-export const V3_SCHEMA_SQL = `
+const BLOBS_SQL = `
 CREATE TABLE blobs (
   id TEXT PRIMARY KEY CHECK (length(id) = 64 AND id NOT GLOB '*[^0-9a-f]*'),
   size INTEGER NOT NULL CHECK (size >= 0),
@@ -18,9 +20,12 @@ CREATE TABLE blobs (
   CHECK (height IS NULL OR height > 0)
 ) STRICT;
 
+`
+
+export const ITEMS_SQL = `
 CREATE TABLE items (
   id INTEGER PRIMARY KEY,
-  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file', 'tag')),
+  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file', 'tag', 'dir', 'doc')),
   kind TEXT,
   title TEXT NOT NULL,
   name_key TEXT,
@@ -42,6 +47,8 @@ CREATE TABLE items (
   CHECK ((parent_id IS NULL) = (order_index IS NULL)),
   CHECK (order_index IS NULL OR order_index >= 0),
   CHECK (parent_id IS NULL OR parent_id <> id),
+  CHECK (role <> 'doc' OR parent_id IS NOT NULL),
+  CHECK (role NOT IN ('dir', 'doc') OR length(trim(title)) > 0),
   CHECK (role <> 'tag' OR (
     parent_id IS NULL AND order_index IS NULL
     AND length(title) > 0
@@ -54,7 +61,10 @@ CREATE INDEX items_parent_order ON items(parent_id, order_index, id);
 CREATE UNIQUE INDEX items_sibling_order ON items(parent_id, order_index) WHERE parent_id IS NOT NULL;
 
 CREATE UNIQUE INDEX items_tag_name_key ON items(name_key) WHERE role = 'tag';
+CREATE UNIQUE INDEX items_document_root ON items(role) WHERE role = 'dir' AND parent_id IS NULL;
+`
 
+const RELATIONS_SQL = `
 CREATE TABLE item_tags (
   item_id INTEGER NOT NULL REFERENCES items(id),
   tag_id INTEGER NOT NULL REFERENCES items(id),
@@ -137,6 +147,9 @@ CREATE TABLE item_thumbnails (
   PRIMARY KEY (image_id, size)
 ) STRICT;
 
+`
+
+export const IMAGE_TRIGGERS_SQL = `
 CREATE TRIGGER items_image_blob_insert
 BEFORE INSERT ON items
 WHEN NEW.role = 'image'
@@ -163,6 +176,9 @@ BEGIN
   ) THEN RAISE(ABORT, 'image item requires an image blob with dimensions') END;
 END;
 
+`
+
+const THUMBNAIL_TRIGGER_SQL = `
 CREATE TRIGGER item_thumbnails_image_only
 BEFORE INSERT ON item_thumbnails
 BEGIN
@@ -171,3 +187,54 @@ BEGIN
   ) THEN RAISE(ABORT, 'thumbnail image_id must reference an image item') END;
 END;
 `
+
+// contentless_delete keeps only the index. Always replace both columns together.
+function index_text(event: 'INSERT' | 'UPDATE OF content' | 'DELETE', row: 'NEW' | 'OLD') {
+  return `
+    CREATE TRIGGER text_index_${event.split(' ')[0]} AFTER ${event} ON item_texts
+    BEGIN
+      INSERT OR REPLACE INTO item_fts(rowid, title, content)
+        SELECT id, title, ${row === 'OLD' ? "''" : 'NEW.content'} FROM items
+        WHERE id = ${row}.item_id AND role <> 'tag';
+    END;`
+}
+
+export const TEXT_SQL = `
+CREATE TABLE item_texts (
+  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  content TEXT NOT NULL DEFAULT '',
+  revision TEXT NOT NULL
+) STRICT;
+
+CREATE VIRTUAL TABLE item_fts USING fts5(
+  title, content, tokenize='trigram', content='', contentless_delete=1
+);
+CREATE TRIGGER items_index_insert AFTER INSERT ON items WHEN NEW.role <> 'tag'
+BEGIN
+  INSERT INTO item_fts(rowid, title, content) VALUES (NEW.id, NEW.title, '');
+END;
+CREATE TRIGGER items_index_title AFTER UPDATE OF title ON items
+WHEN NEW.role <> 'tag' AND OLD.title <> NEW.title
+BEGIN
+  INSERT OR REPLACE INTO item_fts(rowid, title, content)
+    VALUES (NEW.id, NEW.title, COALESCE((SELECT content FROM item_texts WHERE item_id = NEW.id), ''));
+END;
+CREATE TRIGGER items_index_delete AFTER DELETE ON items WHEN OLD.role <> 'tag'
+BEGIN
+  DELETE FROM item_fts WHERE rowid = OLD.id;
+END;
+${index_text('INSERT', 'NEW')}
+${index_text('UPDATE OF content', 'NEW')}
+${index_text('DELETE', 'OLD')}
+
+CREATE TRIGGER document_root_tag_only BEFORE INSERT ON item_tags
+WHEN (SELECT name_key FROM items WHERE id = NEW.tag_id) = 'sys/document/root'
+ AND NOT EXISTS (SELECT 1 FROM items WHERE id = NEW.item_id AND role = 'dir' AND parent_id IS NULL)
+BEGIN
+  SELECT RAISE(ABORT, 'sys/document/root 仅供文档根目录使用');
+END;
+`
+
+export const V3_SCHEMA_SQL = [
+  BLOBS_SQL, ITEMS_SQL, RELATIONS_SQL, IMAGE_TRIGGERS_SQL, THUMBNAIL_TRIGGER_SQL, TEXT_SQL, GC_SQL,
+].join('\n')

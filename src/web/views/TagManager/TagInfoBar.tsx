@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { appConfirm } from 'web/components/AppDialog'
 import {
   getQuickTagOrder,
   getTagColor,
@@ -41,7 +42,7 @@ export default function TagInfoBar({
   useEffect(() => {
     setNameDraft(tag.title)
     setError(null)
-  }, [tag.id])
+  }, [tag.id, tag.title])
 
   const color = getTagColor(tag.attributes)
 
@@ -131,9 +132,15 @@ export default function TagInfoBar({
     if (saving !== null) {
       return
     }
-    if (!window.confirm(
+    const confirmed = await appConfirm(
       `确定删除 tag「${tag.title}」吗？该 tag 会从所有 item 上移除，且无法恢复。`,
-    )) {
+      {
+        title: '删除标签',
+        confirmLabel: '删除',
+        tone: 'danger',
+      },
+    )
+    if (!confirmed) {
       return
     }
     setSaving('delete')

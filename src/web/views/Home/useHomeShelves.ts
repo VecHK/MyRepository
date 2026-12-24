@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
 import type { Item, Item_raw } from '../../../shared/item'
-import type { FilterGroup, ItemIndexedField } from '../../../shared/filter'
+import type { FilterGroup, ItemSortField } from '../../../shared/filter'
 import { requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
 import { buildServerFilterGroups } from '../ListingBar/filter-data'
@@ -32,7 +32,7 @@ const loading_state = (): HomeShelfState => ({
 
 async function loadListing(
   filter_groups: FilterGroup[],
-  sort_by: ItemIndexedField,
+  sort_by: ItemSortField,
   desc: boolean,
   limit: number,
 ): Promise<Item[]> {
@@ -59,7 +59,7 @@ export function useHomeShelves({
 
   useEffect(() => {
     let active = true
-    setFeatured(loading_state)
+    setFeatured(prev => prev.items.length ? prev : loading_state())
     ;(async () => {
       const author_tag = await requestAction(
         'getTagIfNoexistsWillCreateIt',
@@ -105,7 +105,10 @@ export function useHomeShelves({
       loading: true,
       error: null,
     }))
-    setCustom(initial)
+    setCustom(previous => initial.map(shelf => {
+      const existing = previous.find(entry => entry.view.id === shelf.view.id)
+      return existing?.view.listing === shelf.view.listing ? { ...existing, view: shelf.view } : shelf
+    }))
 
     for (const view of views) {
       const filter_groups = [

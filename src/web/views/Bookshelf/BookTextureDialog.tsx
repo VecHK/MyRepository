@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { item_tag_ids } from '../../../shared/item'
-import type { BlobMeta, Item } from '../../../shared/item'
+import type { Item } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import { blobUrl, requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
-import { baseURL } from 'web/utils/request'
 import {
   PAGE_DIRECTION_ATTRIBUTE,
   getPageDirection,
@@ -19,7 +18,9 @@ import {
   type BookCropParams,
   type BookDirection,
   type BookTextureConfigV2,
+  type CoverOnlyAssetsV2,
   type NormalizedCrop,
+  type SpineImageLayer,
   type TextureFileRef,
   type TextureSource,
 } from './book-texture'
@@ -27,11 +28,21 @@ import {
   buildRelatedMangaFilter,
   isRelatedTagName,
 } from './book-texture-related'
+import SpineEditor from './SpineEditor'
+import SpineCropEditor from './SpineCropEditor'
+import { initialCrop } from './spine-crop'
+import { TextureDraftFiles } from './texture-draft-files'
+import { useSpineDraft } from './useSpineDraft'
+import { imageLayer } from './spine-layout'
 import './index.scss'
 
 type DialogStep = 'source' | 'crop'
-type DialogMode = 'complete' | 'spine-no-back' | 'no-spine'
-type PickerSide = 'left' | 'right'
+type DialogMode = 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
+type PickerSide = 'left' | 'right' | 'spine'
+
+function isCoverOnlyMode(mode: DialogMode): mode is 'custom-spine' | 'no-spine' {
+  return mode === 'custom-spine' || mode === 'no-spine'
+}
 
 type SourceOption = {
   file_id: string
@@ -111,6 +122,7 @@ const PERCENT_SCALE = 100
 const MODE_LABELS: Record<DialogMode, string> = {
   complete: '完整封面',
   'spine-no-back': '有书脊但缺失背面',
+  'custom-spine': '自定义书脊',
   'no-spine': '没有书脊',
 }
 
@@ -412,6 +424,7 @@ function SourceCropEditor({
               aspectRatio: source.width > 0 && source.height > 0
                 ? `${source.width} / ${source.height}`
                 : '3 / 4',
+              maxWidth: `calc((100vh - 220px) * ${source.width / source.height || 0.75})`,
             }}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -488,7 +501,7 @@ function SourcePicker({
           <strong>选择图片</strong>
           <div className="book-texture-picker-head-actions">
             <label className="book-texture-picker-upload">
-              {uploading ? '上传中…' : '上传临时文件'}
+              {uploading ? '读取中…' : '选择本地图片'}
               <input
                 type="file"
                 accept="image/*"
@@ -630,6 +643,10 @@ export default function BookTextureDialog({
 }) {
   const [step, setStep] = useState<DialogStep>('source')
   const [mode, setMode] = useState<DialogMode>('complete')
+  const spine = useSpineDraft(item)
+  const designing = step === 'crop' && mode === 'custom-spine'
+  const [spineCrop, setSpineCrop] = useState<{ layer: SpineImageLayer; index: number | null } | null>(null)
+  const [draftFiles] = useState(() => new TextureDraftFiles())
   const [direction, setDirection] = useState<BookDirection>(() => (
     getInitialDirection(item)
   ))
@@ -658,6 +675,7 @@ export default function BookTextureDialog({
   const crop_overlay_ref = useRef<HTMLDivElement>(null)
   const crop_drag_ref = useRef<CropDrag | null>(null)
   const [source_strip_width, setSourceStripWidth] = useState(0)
+  const [sourceHeight, setSourceHeight] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -678,7 +696,7 @@ export default function BookTextureDialog({
           const sources = legacySources(config, next_options)
           if (config.version === BOOK_TEXTURE_CONFIG_VERSION) {
             setMode(config.mode)
-            if (config.mode !== 'no-spine') {
+            if (config.mode === 'complete' || config.mode === 'spine-no-back') {
               setCenterX(config.crop.center_x)
               setSpineWidth(config.crop.spine_width)
               setFaceWidth(config.crop.face_width)
@@ -716,6 +734,7 @@ export default function BookTextureDialog({
     }
     const update = () => {
       setSourceStripWidth(Math.max(0, element.clientWidth))
+      setSourceHeight(element.clientHeight)
     }
     update()
     if (typeof ResizeObserver === 'function') {
@@ -736,82 +755,83 @@ export default function BookTextureDialog({
     : 0
   const plus_width = plus_count * SOURCE_PLUS_WIDTH +
     (plus_count > 0 ? (plus_count * 2) * SOURCE_PLUS_MARGIN : 0)
-  const source_strip_height = source_strip_width > 0 && total_source_aspect > 0
+  const fittedHeight = source_strip_width > 0 && total_source_aspect > 0
     ? Math.max(
       MIN_SOURCE_STRIP_HEIGHT,
       (source_strip_width - plus_width) / total_source_aspect,
     )
     : SOURCE_STRIP_HEIGHT
+  const source_strip_height = designing && total_source_aspect > 0
+    ? Math.max(1, Math.min(fittedHeight, sourceHeight - 66, (source_strip_width - 8) / total_source_aspect))
+    : fittedHeight
 
-  const can_use_no_spine = selected.length <= BOOK_TEXTURE_SPREAD_SOURCE_COUNT
+  const can_use_cover_only = selected.length <= BOOK_TEXTURE_SPREAD_SOURCE_COUNT
 
   useEffect(() => {
-    if (!can_use_no_spine && mode === 'no-spine') {
+    if (!can_use_cover_only && isCoverOnlyMode(mode)) {
       setMode('complete')
     }
-  }, [can_use_no_spine, mode])
+  }, [can_use_cover_only, mode])
 
-  async function uploadTemporaryFiles(files: File[]) {
+  const pickerSession = useRef(0)
+
+  useEffect(() => () => {
+    pickerSession.current++
+    draftFiles.dispose()
+  }, [draftFiles])
+
+  function closePicker() {
+    pickerSession.current++
+    setUploading(false)
+    setPickerSide(null)
+  }
+
+  function insertSources(sources: SelectedSource[], side: PickerSide) {
+    if (side === 'spine') {
+      const count = spine.design.layers.filter(layer => layer.kind === 'image').length
+      const layers = sources.map(({ file_id, width, height, crop }, index) => imageLayer({
+        file_id: file_id as TextureSource['file_id'], width, height, crop,
+      }, count + index))
+      if (layers.length === 1) {
+        const layer = layers[0]
+        const source = { ...layer.source, crop: initialCrop(layer.source, 'circle') }
+        setSpineCrop({ layer: { ...layer, source, clip_shape: 'circle' }, index: null })
+      } else {
+        spine.append(layers)
+      }
+    } else {
+      setSelected(prev => side === 'left' ? [...sources, ...prev] : [...prev, ...sources])
+    }
+  }
+
+  async function selectLocalFiles(files: File[]) {
+    if (!picker_side || uploading) return
+    if (picker_side !== 'spine' && isCoverOnlyMode(mode) && selected.length + files.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
+      setUploadError(`${MODE_LABELS[mode]}时最多只能选择两张封面图片`)
+      return
+    }
+    const session = pickerSession.current
     setUploading(true)
     setUploadError(null)
-    const options: SourceOption[] = []
-    const errors: string[] = []
-
+    const sources: SelectedSource[] = []
     for (const file of files) {
+      const url = draftFiles.add(file)
       try {
-        const form = new FormData()
-        form.append('file', file, file.name)
-        const response = await fetch(baseURL`blobs`, {
-          method: 'POST',
-          body: form,
-        })
-        if (!response.ok) {
-          throw new Error(`上传失败: ${response.status}`)
+        const size = await load_image_size(url)
+        if (session !== pickerSession.current) throw new Error('选图已取消')
+        sources.push({ key: nextSourceKey(), file_id: url, preview_url: url, ...size, crop: FULL_CROP })
+      } catch {
+        draftFiles.release(url)
+        for (const source of sources) draftFiles.release(source.file_id)
+        if (session === pickerSession.current) {
+          setUploadError(`无法读取图片：${file.name}`)
+          setUploading(false)
         }
-        const blob = await response.json() as BlobMeta
-        const file_id = blob.id
-        const url = blobUrl(file_id)
-        let width = blob.width ?? 0
-        let height = blob.height ?? 0
-        if (width <= 0 || height <= 0) {
-          const size = await load_image_size(url)
-          width = size.width
-          height = size.height
-        }
-        options.push({
-          file_id,
-          preview_url: url,
-          full_url: url,
-          title: file.name,
-          width,
-          height,
-        })
-      } catch (error) {
-        console.error('上传临时图片失败', error)
-        errors.push(file.name)
+        return
       }
     }
-
-    if (options.length > 0) {
-      const side = picker_side ?? 'right'
-      const sources: SelectedSource[] = options.map(option => ({
-        key: nextSourceKey(),
-        file_id: option.file_id,
-        preview_url: option.full_url,
-        width: option.width,
-        height: option.height,
-        crop: FULL_CROP,
-      }))
-      setSelected(prev => (
-        side === 'left' ? [...sources, ...prev] : [...prev, ...sources]
-      ))
-      setPickerSide(null)
-    }
-
-    if (errors.length > 0) {
-      setUploadError(`上传失败：${errors.join('、')}`)
-    }
-    setUploading(false)
+    insertSources(sources, picker_side)
+    closePicker()
   }
 
   async function loadRelatedGroups() {
@@ -942,25 +962,27 @@ export default function BookTextureDialog({
   ], [item.title, options, related_groups])
 
   function openSourcePicker(side: PickerSide) {
+    setUploadError(null)
     setPickerSide(side)
     void loadRelatedGroups()
   }
 
   function addSource(option: SourceOption, side: PickerSide) {
-    if (mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
+    if (uploading || (side !== 'spine' && isCoverOnlyMode(mode) && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT)) {
       return
     }
+    const session = pickerSession.current
     ;(async () => {
       let width = option.width
       let height = option.height
       if (!(width > 0) || !(height > 0)) {
         try {
-          const size = await load_image_size(option.preview_url)
+          const size = await load_image_size(option.full_url)
           width = size.width
           height = size.height
         } catch {
-          width = 1
-          height = 1
+          if (session === pickerSession.current) setUploadError(`无法读取原图：${option.title}`)
+          return
         }
       }
       const source: SelectedSource = {
@@ -971,14 +993,14 @@ export default function BookTextureDialog({
         height,
         crop: FULL_CROP,
       }
-      setSelected(prev => (
-        side === 'left' ? [source, ...prev] : [...prev, source]
-      ))
-      setPickerSide(null)
+      if (session !== pickerSession.current) return
+      insertSources([source], side)
+      closePicker()
     })()
   }
 
   function removeSource(index: number) {
+    draftFiles.release(selected[index].file_id)
     setSelected(prev => prev.filter((_, i) => i !== index))
     if (crop_draft?.index === index) {
       setCropDraft(null)
@@ -1009,7 +1031,7 @@ export default function BookTextureDialog({
   }), [center_x, spine_width, face_width])
 
   const crop_geometry = useMemo(() => {
-    if (mode === 'no-spine') {
+    if (isCoverOnlyMode(mode)) {
       return null
     }
     const spine_start = clamp(center_x - spine_width / 2, 0, 1)
@@ -1136,64 +1158,86 @@ export default function BookTextureDialog({
   }
 
   async function save() {
+    if (processing || picker_side || spineCrop || crop_draft) return
     if (selected.length === 0) {
       setError(new Error('请至少选择一张图片'))
       return
     }
-    if (mode === 'no-spine' && selected.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
-      setError(new Error('没有书脊时最多只能选择两张图片'))
+    if (isCoverOnlyMode(mode) && selected.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
+      setError(new Error(`${MODE_LABELS[mode]}时最多只能选择两张图片`))
       return
     }
 
     setProcessing(true)
     setError(null)
     try {
-      const result = await requestAction('generateBookTexture', {
+      const previous = getBookTexture(item)
+      // Editing labels, artwork, or switching between no-spine and custom-spine does not require re-encoding covers.
+      const reuse = isCoverOnlyMode(mode) &&
+        previous?.version === BOOK_TEXTURE_CONFIG_VERSION &&
+        isCoverOnlyMode(previous.mode) &&
+        previous.sources.length === selected.length &&
+        previous.sources.every(({ file_id, crop }, i) => {
+          const current = selected[i]
+          return current.file_id === file_id && crop.x === current.crop.x && crop.y === current.crop.y &&
+            crop.width === current.crop.width && crop.height === current.crop.height
+        })
+      const result = reuse ? previous : await requestAction('generateBookTexture', {
         mode,
         direction,
-        sources: selected.map(source => ({
-          file_id: source.file_id,
+        sources: await Promise.all(selected.map(async source => ({
+          file_id: await draftFiles.resolve(source.file_id),
           crop: source.crop,
-        })),
-        crop: mode === 'no-spine' ? undefined : crop,
+        }))),
+        crop: isCoverOnlyMode(mode) ? undefined : crop,
       })
 
       let config: BookTextureConfigV2
-      if (result.mode === 'no-spine') {
+      if (result.mode === 'no-spine' || result.mode === 'custom-spine') {
         const sources = result.sources
+        let normalized_sources: [TextureSource] | [TextureSource, TextureSource]
+        let assets: CoverOnlyAssetsV2
         if (result.assets.kind === 'single') {
           if (sources.length !== 1) {
-            throw new Error('没有书脊的正面资源异常')
+            throw new Error(`${MODE_LABELS[mode]}的正面资源异常`)
           }
-          config = {
-            version: BOOK_TEXTURE_CONFIG_VERSION,
-            mode: 'no-spine',
-            sources: [sources[0]],
-            assets: {
-              kind: 'single',
-              faces: { front: result.assets.faces.front },
-              thumbs: { front: result.assets.thumbs.front },
-            },
+          normalized_sources = [sources[0]]
+          assets = {
+            kind: 'single',
+            faces: { front: result.assets.faces.front },
+            thumbs: { front: result.assets.thumbs.front },
           }
         } else {
           if (sources.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
-            throw new Error('没有书脊的正反面资源异常')
+            throw new Error(`${MODE_LABELS[mode]}的正反面资源异常`)
           }
+          normalized_sources = [sources[0], sources[1]]
+          assets = {
+            kind: 'spread',
+            faces: {
+              left: result.assets.faces.left,
+              right: result.assets.faces.right,
+            },
+            thumbs: {
+              left: result.assets.thumbs.left,
+              right: result.assets.thumbs.right,
+            },
+          }
+        }
+        if (mode === 'custom-spine') {
+          config = {
+            version: BOOK_TEXTURE_CONFIG_VERSION,
+            mode: 'custom-spine',
+            spine_design: await draftFiles.resolveSpine(spine.design),
+            sources: normalized_sources,
+            assets,
+          }
+        } else {
           config = {
             version: BOOK_TEXTURE_CONFIG_VERSION,
             mode: 'no-spine',
-            sources: [sources[0], sources[1]],
-            assets: {
-              kind: 'spread',
-              faces: {
-                left: result.assets.faces.left,
-                right: result.assets.faces.right,
-              },
-              thumbs: {
-                left: result.assets.thumbs.left,
-                right: result.assets.thumbs.right,
-              },
-            },
+            sources: normalized_sources,
+            assets,
           }
         }
       } else if (result.mode === 'spine-no-back') {
@@ -1241,7 +1285,7 @@ export default function BookTextureDialog({
       await requestAction('updateItem', {
         id: item.id,
         data: { attributes },
-      })
+      }, item)
       onSaved({ ...item, attributes } as Item)
     } catch (reason) {
       setError(reason)
@@ -1252,7 +1296,13 @@ export default function BookTextureDialog({
 
   return (
     <div className="book-texture-backdrop" role="presentation">
-      <div className="book-texture-dialog" role="dialog" aria-modal="true">
+      <div
+        className={`book-texture-dialog${designing ? ' is-designing' : ''}`}
+        role="dialog" aria-modal="true" aria-busy={processing}
+        ref={element => {
+          if (element) element.inert = processing || picker_side !== null || crop_draft !== null || !!spineCrop
+        }}
+      >
         <div className="book-texture-head">
           <h2>设定图书贴图</h2>
           <div className="book-texture-direction">
@@ -1280,7 +1330,7 @@ export default function BookTextureDialog({
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
                         onClick={() => openSourcePicker('left')}
-                        disabled={mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
+                        disabled={isCoverOnlyMode(mode) && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
                         title="在左侧添加图片"
                       >+</button>
                     )}
@@ -1300,11 +1350,11 @@ export default function BookTextureDialog({
                         className="book-texture-plus"
                         style={{ height: `${source_strip_height}px` }}
                         onClick={() => openSourcePicker('right')}
-                        disabled={mode === 'no-spine' && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
+                        disabled={isCoverOnlyMode(mode) && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT}
                         title="在右侧添加图片"
                       >+</button>
                     )}
-                    {step === 'crop' && mode !== 'no-spine' && (
+                    {step === 'crop' && !isCoverOnlyMode(mode) && (
                       <div
                         ref={crop_overlay_ref}
                         className="book-texture-crop-bands"
@@ -1405,7 +1455,7 @@ export default function BookTextureDialog({
                       >
                         {(Object.keys(MODE_LABELS) as DialogMode[])
                           .filter(value => (
-                            value !== 'no-spine' || can_use_no_spine
+                            !isCoverOnlyMode(value) || can_use_cover_only
                           ))
                           .map(value => (
                             <label
@@ -1424,11 +1474,21 @@ export default function BookTextureDialog({
                           ))}
                       </div>
 
-                      {mode === 'no-spine'
+                      {designing && (
+                        <SpineEditor
+                          draft={spine}
+                          onInsert={() => openSourcePicker('spine')}
+                          onCrop={index => {
+                            const layer = spine.design.layers[index]
+                            if (layer.kind === 'image') setSpineCrop({ index, layer })
+                          }}
+                        />
+                      )}
+                      {isCoverOnlyMode(mode)
                         ? (
                           <div className="book-texture-no-spine-note">
                             {selected.length === 1
-                              ? '单张图片作为正面，背面使用 fallback。'
+                              ? '单张图片作为正面，背面使用默认样式。'
                               : direction === 'rtl'
                                 ? 'RTL：左图作为正面，右图作为背面。'
                                 : 'LTR：右图作为正面，左图作为背面。'}
@@ -1523,8 +1583,23 @@ export default function BookTextureDialog({
           uploading={uploading}
           upload_error={upload_error}
           onPick={option => addSource(option, picker_side)}
-          onUploadFiles={files => { void uploadTemporaryFiles(files) }}
-          onClose={() => setPickerSide(null)}
+          onUploadFiles={files => { void selectLocalFiles(files) }}
+          onClose={closePicker}
+        />
+      )}
+      {spineCrop && (
+        <SpineCropEditor
+          layer={spineCrop.layer}
+          background={spine.design.background}
+          onCancel={() => {
+            if (spineCrop.index === null) draftFiles.release(spineCrop.layer.source.file_id)
+            setSpineCrop(null)
+          }}
+          onConfirm={layer => {
+            if (spineCrop.index === null) spine.append([layer])
+            else spine.replace(spineCrop.index, layer)
+            setSpineCrop(null)
+          }}
         />
       )}
       {crop_draft !== null && (

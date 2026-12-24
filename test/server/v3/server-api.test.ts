@@ -100,13 +100,13 @@ describe('v3 server API', () => {
   test('blob upload spools to os.tmpdir and blob serving round-trips bytes', async () => {
     const png = await make_png(96, 128, '#336699')
     png_meta = await upload(png, 'cover.png')
-    expect(png_meta.id).toMatch(/^[0-9a-f]{64}$/)
+    expect(png_meta.id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(png_meta).toMatchObject({ mime: 'image/png', width: 96, height: 128, size: png.length })
 
     const txt = Buffer.from('hello v3 blob', 'utf8')
     txt_meta = await upload(txt, 'notes.txt')
     expect(txt_meta).toMatchObject({
-      id: expect.stringMatching(/^[0-9a-f]{64}$/),
+      id: expect.stringMatching(/^\$blob_[0-9a-f]{64}$/),
       mime: 'text/plain',
       width: null,
       height: null,
@@ -200,7 +200,9 @@ describe('v3 server API', () => {
       width: 96,
       height: 128,
     })
-    expect(image.cover.blob_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(image.cover.blob_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
+    const usages = await action('getBlobReferences', { blob_id: image.cover.blob_id, page: 0 })
+    expect(usages.rows).toContainEqual(expect.objectContaining({ id: image.id, source: 'thumbnail' }))
     expect(new Date(image.release_date).toISOString()).toBe('2024-01-02T00:00:00.000Z')
     expect(new Date(image.create_date).getTime()).not.toBeNaN()
     expect(new Date(image.update_date).getTime()).not.toBeNaN()
@@ -460,14 +462,14 @@ describe('v3 server API', () => {
     expect(result.sources[0]).toMatchObject({ file_id: source.id, width: 200, height: 300 })
 
     const front = result.assets.faces.front
-    expect(front.file_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(front.file_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(front.file_id).not.toBe(source.id)
     expect(front.width).toBeGreaterThan(0)
     expect(front.height).toBeGreaterThan(0)
 
     const front_blob = repo.get_blob_meta(front.file_id)
     expect(front_blob).toMatchObject({
-      id: front.file_id,
+      id: front.file_id.slice('$blob_'.length),
       mime: 'image/avif',
       width: front.width,
       height: front.height,
@@ -479,22 +481,57 @@ describe('v3 server API', () => {
     expect((served.body as Buffer).length).toBe(front_blob?.size)
 
     const thumb = result.assets.thumbs.front
-    expect(thumb.file_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(thumb.file_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(repo.get_blob_meta(thumb.file_id)).not.toBeNull()
 
-    // A generated texture can be persisted through the normal updateItem patch.
+    const custom_result = await action('generateBookTexture', {
+      mode: 'custom-spine',
+      direction: 'rtl',
+      sources: [{
+        file_id: source.id,
+        crop: { x: 0, y: 0, width: 1, height: 1 },
+      }],
+    })
+    expect(custom_result.mode).toBe('custom-spine')
+    expect(custom_result.assets.kind).toBe('single')
+
+    // A generated custom-spine texture can be persisted through the normal updateItem patch.
     const host = await action('addItem', { role: 'entity', kind: 'manga', title: 'Textured' })
+    const artwork = await upload(await make_png(160, 240, '#122334'), 'artwork.png')
+    const page = await action('addItem', { role: 'image', blob_id: artwork.id, title: 'Original page' })
+    const spine_design = {
+      background: '#000000', thickness: 48, mark_color: '#ffffff',
+      layers: [{
+        kind: 'image', clip_shape: 'circle', x: 0.5, y: 0.72, width: 0.75,
+        source: { file_id: artwork.id, width: 160, height: 240, crop: { x: 0.1, y: 0.2, width: 0.6, height: 0.4 } },
+      }],
+    }
     await action('updateItem', {
       id: host.id,
-      data: { attributes: { book_texture: { ...result, version: 2 } } },
+      data: { attributes: { book_texture: { ...custom_result, version: 2, spine_design } } },
     })
+    await action('deleteItem', page.id)
     const host_after = await action('getItem', { item_id: host.id })
     expect(host_after.attributes.book_texture).toMatchObject({
-      mode: 'no-spine',
+      mode: 'custom-spine',
       sources: [{ file_id: source.id }],
+      spine_design,
     })
+    const imageId = host_after.attributes.book_texture.spine_design.layers[0].source.file_id
+    const original = await hono_request(app).get(`/blobs/${imageId}`).buffer(true).parse(binary_parser)
+    expect(original.status).toBe(200)
+    expect((original.body as Buffer).length).toBe(artwork.size)
     await action('deleteItem', host.id)
 
+    await action_error('generateBookTexture', {
+      mode: 'custom-spine',
+      direction: 'rtl',
+      sources: [
+        { file_id: source.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+        { file_id: artwork.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+        { file_id: source.id, crop: { x: 0, y: 0, width: 1, height: 1 } },
+      ],
+    })
     await action_error('generateBookTexture', {
       mode: 'no-spine',
       direction: 'ltr',

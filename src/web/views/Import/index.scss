@@ -49,6 +49,42 @@
   line-height: 1.5;
 }
 
+.import-top-bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-selection-count {
+  color: #4b6071;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-selection-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c2d0dc;
+  border-radius: 16px;
+  background: #fff;
+  color: #30485c;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.import-selection-btn:hover {
+  background: #f0f6fb;
+}
+
+.import-selection-btn:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 2px;
+}
+
 .import-options-open {
   display: inline-flex;
   flex: 0 0 auto;
@@ -227,6 +263,32 @@
   color: #8293a1;
   font-size: 11px;
   line-height: 1.4;
+}
+
+.import-board > .selection-marquee {
+  z-index: 50;
+}
+
+.import-node.is-selected {
+  z-index: 5;
+}
+
+.import-node.is-selected .import-node-card {
+  border-color: #0b57d0;
+  background: #f2f7ff;
+  box-shadow:
+    0 0 0 2px rgba(11, 87, 208, 0.28),
+    0 6px 16px rgba(37, 63, 82, 0.16);
+}
+
+.import-node-folder.is-selected .import-node-card {
+  border-color: #0b57d0;
+  background: #f2f7ff;
+  box-shadow:
+    0 0 0 2px rgba(11, 87, 208, 0.28),
+    -5px 5px 0 -2px #e6f0fc,
+    -5px 5px 0 -1px #6a9be3,
+    0 6px 16px rgba(37, 63, 82, 0.16);
 }
 
 .import-node.is-dragging {

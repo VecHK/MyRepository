@@ -1,11 +1,10 @@
 .coverflow-view {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--coverflow-sidebar-width);
+  grid-template-columns: minmax(0, 1fr) clamp(144px, 34%, var(--coverflow-sidebar-width));
   grid-template-rows: minmax(0, 1fr) auto;
   box-sizing: border-box;
-  height: calc(100vh - var(--top-bar-height) - var(--safe-area-top) - var(--safe-area-bottom));
-  min-height: 600px;
-  --coverflow-gutter: var(--screen-edge-gutter);
+  height: calc(100dvh - var(--pane-header-height, 0px) - var(--top-bar-height) - var(--safe-area-top) - var(--safe-area-bottom));
+  min-height: 320px;
   column-gap: 0;
 }
 
@@ -49,8 +48,7 @@
   grid-column: 1;
   grid-row: 2;
   min-width: 0;
-  width: calc(100% + var(--side-bar-width) + var(--coverflow-gutter));
-  margin-left: calc(-1 * (var(--side-bar-width) + var(--coverflow-gutter)));
+  width: 100%;
   padding-top: 4px;
 }
 
@@ -60,7 +58,7 @@
   gap: 10px;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px var(--coverflow-gutter) 10px calc(var(--side-bar-width) + var(--coverflow-gutter));
+  padding: 8px 0 10px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -109,8 +107,11 @@
   grid-column: 2;
   grid-row: 1 / span 2;
   box-sizing: border-box;
+  min-width: 0;
   min-height: 0;
-  padding: 0;
+  padding: 12px 0 var(--safe-area-bottom);
+  background: #f9fafc;
+  overscroll-behavior: contain;
   border-left: 1px solid rgba(0, 0, 0, 0.09);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -186,59 +187,15 @@
   box-shadow: none;
 }
 
-@media (min-width: 901px) {
-  .coverflow-sidebar {
-    position: fixed;
-    z-index: 100;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: var(--coverflow-sidebar-width);
-    height: 100vh;
-    padding-top: calc(var(--top-bar-height) + var(--safe-area-top));
-    padding-bottom: var(--safe-area-bottom);
-    background: rgba(255, 255, 255, 0.618);
-    -webkit-backdrop-filter: blur(24px) saturate(150%);
-    backdrop-filter: blur(24px) saturate(150%);
-  }
-
-  /* Let the strip continue behind the fixed right rail so its blurred glass
-   * actually has the strip (not the empty page background) behind it. */
-  .coverflow-strip-shell {
-    width: calc(
-      100% + var(--side-bar-width) + var(--coverflow-gutter)
-      + var(--coverflow-sidebar-width)
-    );
-  }
-}
-
-@media (max-width: 900px) {
-  .coverflow-view {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto auto;
-    height: auto;
-    min-height: 0;
-  }
-
-  .coverflow-stage {
-    height: min(62vh, 520px);
-  }
-
-  .coverflow-sidebar {
-    grid-column: 1;
-    grid-row: 3;
-    margin-top: 12px;
-    padding: 14px 0 0;
-    border-top: 1px solid rgba(0, 0, 0, 0.09);
-    border-left: 0;
-    overflow: visible;
-  }
-}
-
-@media (max-width: 700px) {
-  .coverflow-view {
-    --coverflow-gutter: 12px;
-  }
+@container pane (max-width: 830px) {
+  .coverflow-sidebar-title { font-size: 15px; padding-inline: 10px; }
+  .coverflow-sidebar .library-item-menu-dates,
+  .coverflow-sidebar .library-quick-tags { padding-inline: 10px; }
+  .coverflow-sidebar .library-item-menu-actions { padding-inline: 3px; }
+  .coverflow-sidebar .library-item-menu-date { flex-wrap: wrap; gap: 0 6px; }
+  .coverflow-sidebar .library-item-menu-date span { white-space: normal; overflow-wrap: anywhere; }
+  .coverflow-sidebar .library-item-menu button { font-size: 13px; padding: 7px; white-space: normal; }
+  .coverflow-tag-editor-slot { margin: 0; padding: 6px; }
 }
 
 .coverflow-strip-track {

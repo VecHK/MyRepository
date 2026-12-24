@@ -30,7 +30,7 @@ export type BookTextureSourceInput = {
 }
 
 export type GenerateBookTextureInput = {
-  mode: 'complete' | 'spine-no-back' | 'no-spine'
+  mode: 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
   direction: BookDirection
   sources: BookTextureSourceInput[]
   crop?: BookCropParams
@@ -46,6 +46,11 @@ export type GenerateBookTextureResult =
       mode: 'spine-no-back'
       sources: TextureSource[]
       assets: SpineNoBackTextureV2['assets']
+    }
+  | {
+      mode: 'custom-spine'
+      sources: TextureSource[]
+      assets: NoSpineTextureV2['assets']
     }
   | {
       mode: 'no-spine'
@@ -324,9 +329,11 @@ async function generate_complete(
 
 async function generate_no_spine(
   store: FileStore,
+  mode: 'custom-spine' | 'no-spine',
   sources: BookTextureSourceInput[],
   direction: BookDirection,
 ): Promise<GenerateBookTextureResult> {
+  const mode_label = mode === 'custom-spine' ? '自定义书脊时' : '没有书脊时'
   const loaded = await load_source_data(store, sources)
   const loaded_sources = loaded.sources
   const images = loaded.images
@@ -336,7 +343,7 @@ async function generate_no_spine(
     const front = faces[0]
     const thumb = await save_image(store, await thumbnail_from(images[0]))
     return {
-      mode: 'no-spine',
+      mode,
       sources: loaded_sources,
       assets: {
         kind: 'single',
@@ -346,7 +353,7 @@ async function generate_no_spine(
     }
   }
   if (faces.length !== BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
-    throw new Error('没有书脊时只能选择 1 张或 2 张图片')
+    throw new Error(`${mode_label}只能选择 1 张或 2 张图片`)
   }
 
   const left = faces[0]
@@ -357,7 +364,7 @@ async function generate_no_spine(
   ])
   void direction
   return {
-    mode: 'no-spine',
+    mode,
     sources: loaded_sources,
     assets: {
       kind: 'spread',
@@ -375,11 +382,12 @@ export async function generateBookTexture(
     throw new Error('至少需要一张图片')
   }
 
-  if (input.mode === 'no-spine') {
+  if (input.mode === 'no-spine' || input.mode === 'custom-spine') {
+    const mode_label = input.mode === 'custom-spine' ? '自定义书脊时' : '没有书脊时'
     if (input.sources.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
-      throw new Error('没有书脊时只能选择 1 张或 2 张图片')
+      throw new Error(`${mode_label}只能选择 1 张或 2 张图片`)
     }
-    return generate_no_spine(store, input.sources, input.direction)
+    return generate_no_spine(store, input.mode, input.sources, input.direction)
   }
 
   if (input.crop === undefined) {

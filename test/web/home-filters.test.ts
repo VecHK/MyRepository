@@ -14,19 +14,15 @@ const range = {
   end_date: '2026-12-31T23:59:59.999Z',
 }
 
-test('readed shelf filters use update date and exact status/Viewed tag', () => {
-  const groups = buildReadedShelfFilters(range, tagID(34))
+test('read shelf filters use the explicit viewed timestamp', () => {
+  const groups = buildReadedShelfFilters(range)
 
   expect(groups[0].rules[0]).toMatchObject({
-    name: 'date_range',
+    name: 'attribute_date_range',
     input: {
-      field: 'update_date',
+      name: 'viewed_at',
       ...range,
     },
-  })
-  expect(groups[0].rules[1]).toMatchObject({
-    name: 'has_tag',
-    input: 34,
   })
   expect(groups[0].rules).toEqual(expect.arrayContaining([
     expect.objectContaining({
@@ -76,7 +72,7 @@ test('want-read filters can be restricted to a tbr level', () => {
     }],
   })
   expect(groups[2]).toMatchObject({
-    rules: [{ name: '__tagname_equal', input: 'status/Viewed', invert: true }],
+    rules: [{ name: 'attribute_date_range', input: { name: 'viewed_at' }, invert: true }],
   })
 
   const all_levels = buildWantReadFilters()
@@ -86,13 +82,13 @@ test('want-read filters can be restricted to a tbr level', () => {
   )))).toBe(false)
 })
 
-test('want-read filters exclude status/Viewed items', () => {
+test('want-read filters exclude items with valid viewed_at timestamps', () => {
   const groups = buildWantReadFilters()
   expect(groups[1]).toMatchObject({
     logic: 'and',
     rules: [{
-      name: '__tagname_equal',
-      input: 'status/Viewed',
+      name: 'attribute_date_range',
+      input: { name: 'viewed_at', start_date: null, end_date: null },
       invert: true,
     }],
   })

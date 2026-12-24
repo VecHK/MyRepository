@@ -16,6 +16,45 @@ import {
   type TagFilterQuantifier,
 } from '../../src/web/views/ListingBar/filter-data'
 
+test('attribute comparisons preserve scalar types, numeric operators and legacy string equality', () => {
+  const common = { logic: 'and', invert: false } as const
+  const rules: ClientFilterRule[] = [
+    { id: 1, type: 'attribute_equal', init_value: { ...common, input: { name: 'code', value: '002' } } },
+    { id: 2, type: 'attribute_compare', init_value: {
+      ...common, input: { name: 'score', target: { kind: 'number', value: '8.5' }, operator: '>=' },
+    } },
+    { id: 3, type: 'attribute_compare', init_value: {
+      ...common, input: { name: 'flag', target: { kind: 'boolean', value: false }, operator: '=' },
+    } },
+    { id: 4, type: 'attribute_compare', init_value: {
+      ...common, invert: true, input: { name: 'key', target: { kind: 'null' }, operator: '=' },
+    } },
+  ]
+  expect(buildServerFilterGroups({}, rules)[0].rules).toEqual([
+    { ...common, name: 'attribute_equal', input: { name: 'code', value: '002' } },
+    { ...common, name: 'attribute_number_compare', input: { name: 'score', operator: '>=', value: 8.5 } },
+    { ...common, name: 'attribute_equal', input: { name: 'flag', value: false } },
+    { ...common, name: 'attribute_equal', input: { name: 'key', value: null }, invert: true },
+  ])
+})
+
+test('custom timestamp bounds and the viewed shortcut share the same date predicate', () => {
+  const start_date = '2026-12-24T00:00:00.000Z'
+  const common = { logic: 'and', invert: false } as const
+  const rules: ClientFilterRule[] = [
+    { id: 1, type: 'attribute_compare', init_value: {
+      ...common, input: { name: 'favorite_at', target: { kind: 'time', start_date, end_date: '' }, operator: '=' },
+    } },
+    { id: 2, type: 'date_range', init_value: {
+      ...common, input: { field: 'viewed_at', start_date: '', end_date: '' },
+    } },
+  ]
+  expect(buildServerFilterGroups({}, rules)[0].rules).toEqual([
+    { ...common, name: 'attribute_date_range', input: { name: 'favorite_at', start_date, end_date: null } },
+    { ...common, name: 'attribute_date_range', input: { name: 'viewed_at', start_date: null, end_date: null } },
+  ])
+})
+
 test('buildServerFilterGroups maps date_range null bounds', () => {
   const rule: ClientFilterRule = {
     id: 1,

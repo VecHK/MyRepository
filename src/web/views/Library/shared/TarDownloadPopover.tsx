@@ -15,7 +15,7 @@ import useMeasure from 'web/hooks/useMeasure'
 
 import { TAR_DOWNLOAD_CONCURRENCY_TICKS } from './download'
 import type { TarDownloadSession } from './tar-download-store'
-import { computePopoverPosition } from './menu-position'
+import { computePopoverPosition } from '../../../utils/menu-position'
 import './TarDownloadPopover.scss'
 
 const PROGRESS_HEIGHT_PX = 24

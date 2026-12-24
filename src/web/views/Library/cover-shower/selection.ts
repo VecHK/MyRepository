@@ -71,6 +71,7 @@ export function resolveCoverShower(
   layout: CoverShowerLayout,
   supported_layouts: Record<CoverShowerKind, readonly CoverShowerLayout[]> = COVER_SHOWER_LAYOUTS,
 ): CoverShowerKind {
+  if (item.role === 'doc' || item.role === 'dir') return 'common'
   const candidate = layout === 'coverflow'
     ? getCoverFlowKind(item, tag_info)
     : getCoverShowerCandidate(item, tag_info)

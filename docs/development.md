@@ -2,149 +2,164 @@
 
 [返回文档总览](./README.md)
 
-这篇文档面向改代码的人：代码地图、测试怎么分层、改 schema/action/filter/UI 时还要检查什么、文档如何维护。接口与模型细节分别见 [backend.md](./backend.md) 和 [data-model.md](./data-model.md)。
+这篇文档面向修改代码与维护文档的开发者：提供全栈代码地图、有效脚本与测试分层、常见改动的逐项检查清单，以及文档单点归口规则。数据模型见 [data-model.md](./data-model.md)，后端与前端契约分别见 [backend.md](./backend.md) 与 [frontend.md](./frontend.md)。
 
-## 1. 代码地图
+## 1. 全栈代码地图
 
 ```text
-src/shared/                 前后端共享的类型与纯逻辑（没有数据库/HTTP 依赖）
-  item.ts                   ItemID/TagID、ItemView 联合、Add/Patch 类型
+src/shared/                 前后端共享的纯类型与确定性领域逻辑（零 Node/DOM 依赖）
+  item.ts                   ItemID/TagID、ItemView 联合、Add/Patch、DocumentTree/ItemText
   tag.ts                    Tag = TagItemView、TagSnapshot、to_tag_snapshot
   attributes.ts             Attributes / TagAttributes
-  filter.ts                 FilterGroup / FilterRule
+  filter.ts                 FilterGroup / FilterRule 输入类型
   bulk-transform-steps.ts   apply_bulk_tag_steps、bulk_transform_would_change
-  quick-tags.ts             quick tag 排序/颜色 helper
-  repo-export.ts            archive v2 的文档类型与版本
-  book-texture.ts           book_texture 领域解析
+  book-texture.ts           v1/v2 四种图书贴图模式解析、书脊图层类型与文件 ID 收集
+  quick-tags.ts             快捷标签过滤与排序规则
+  repo-export.ts            archive v2 的共享常量与线格式类型
 
-src/server/                  v3 运行时与离线数据处理
-  main.ts                   单端口 Hono + Node adapter、dev Vite / prod 静态路由
-  program-start.ts          YAML 配置 + blob 准备 + storage 打开
-  config.ts                 myrepository.yaml 解析与 Zod 校验
-  blob-store.ts             BlobStore：purpose 写入位置/读取遍历/冲突检查
-  api.ts                    Hono app、/action、Zod 输入、lock gate、action 表
-  api-blob-routes.ts        /blobs 上传、GET/HEAD、Range 206/416
-  blob-range.ts             Range header 解析/范围判定、blob ETag
-  client-static.ts          生产静态文件与 SPA fallback（Hono middleware）
-  db.ts / storage.ts        SQLite 打开、PRAGMA、schema 初始化、事务、version.json
-  storage-migration.ts      storage v3→v4 blob 布局迁移
-  schema.ts                 表、索引、CHECK、trigger
-  migrations/v1-to-v2.ts    schema v1 → v2
-  tag-id-rewrite.ts         listing/steps 的 TagID/快照重写和引用收集
-  repo/repository.ts        V3Repository：读取模型、写入、Tag、锁、blob
-  repo/filter-sql.ts        filter/sort/bulk-transform SQL
-  blobs.ts / thumbnails.ts  SHA-256、MIME、缩略图生成
-  archive/                  archive v2 读写、校验、import、legacy export
-  commands/                 导入导出、blob 布局迁移 CLI
-  utils/                    图片/书封纹理领域工具
-  legacy/                   旧 v2 代码（导出器和 oracle 用，不在 v3 运行时路径；仍用 Koa）
+src/server/                 服务端运行时与离线数据命令
+  main.ts                   单端口 Hono + Node HTTP server、开发 Vite / 生产静态分流
+  program-start.ts          加载 YAML、Blob 目录自检、打开存储并打印诊断摘要
+  diagnosis.ts              输出存储路径与 Item/Tag 计数
+  config.ts                 myrepository.yaml 解析与严格 Zod 校验
+  blob-store.ts             BlobStore：purpose 写入路由、候选目录读取遍历、冲突检测
+  api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/500 映射
+  api-blob-routes.ts        POST /blobs 上传、GET/HEAD /blobs/:id 与 Range 流式响应
+  blob-range.ts             单段 Range 解析与强 ETag 生成
+  client-static.ts          生产模式静态资源服务与 SPA fallback
+  db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
+  schema.ts                 数据表、虚表、约束、索引与触发器定义
+  gc/                       Blob 增量引用索引、存储盘点、策略、清理和恢复
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 4
+  storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
+  tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
+  repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
+  repo/documents.ts         文档树延迟建根、VISIBLE_ITEM_SQL、节点移动与正文乐观锁更新
+  repo/filter-sql.ts        筛选器、FTS5 全文检索与批量转换递归 CTE 编译器
+  blobs.ts / thumbnails.ts  SHA-256、图像尺寸探测与并发去重的缩略图懒生成
+  archive/                  archive v2 tar 安全读取、图校验、staging 原子导入、旧 v2 导出
+  commands/                 import-repo.ts、export-legacy-v2.ts、migrate-blob-layout.ts
+  utils/                    generate-image.ts 与 generate-book-texture.ts
+  legacy/                   仅供旧 v2 导出器、过滤 oracle 测试及旧单测复用的历史代码（不进在线运行时）
 
-src/web/                     React SPA（页面、组件、客户端 action 边界）
-test/server/                 后端与 shared 的 Vitest 测试
-test/web/                    前端/shared 的纯逻辑测试
-docs/                        总览与主题文档
+src/web/                    React SPA 前端
+  app-routes.ts             URL 路由解析与构造纯函数
+  App.tsx / Frame.tsx       应用外壳、多栏路由桥接与全局对话框层挂载
+  content-policy.ts         nsfw / sfw / off 内容策略过滤组构造
+  api/                      action.ts、action-response.ts、item-store.ts、repository-actions.ts
+  workspace/                最多四栏的布局状态、拖拽调宽换位、分栏右键菜单与 sessionStorage 持久化
+  views/                    Home、Viewed、RankQuery、QueryViews、Documents、Library、
+                            Bookshelf、ListingBar、TagManager、BulkTransform、Import 及侧栏
+  components/               AppDialog、Menu（含 MenuSelect）、Detail、MangaViewer、
+                            TagSearchPicker、Spinner、SegmentLCDProgress、TicksSlider 等
+  hooks/ & utils/           通用测量/手势 hooks、框选几何、菜单定位、日期与图片加载队列
+
+test/server/                服务端测试（test/server/v3/ 为当前核心测试集，外层含少量 legacy 对照测试）
+test/web/                   前端与 shared 纯逻辑单元测试
+docs/                       架构、数据模型、前后端、运维、归档迁移与开发文档
 ```
 
-`src/server/legacy/` 不是给新功能扩展的地方：它保留旧 API/ItemPool 和 `filter-sql` 的旧 oracle。`src/server/main.ts` 不引用它。跨 v3 的新行为应该放在 `src/server` 本体的模块里。
-
-## 2. 测试
+## 2. 脚本与测试体系
 
 ```bash
-npm test -- --run   # Vitest 单次运行
-npm test            # package script 本身是 vitest run
-npm run typecheck
-npm run build-front
+npm test                  # 单次运行全部 Vitest 测试（vitest run）
+npm run test-watch        # 监听模式运行 Vitest
+npm run typecheck         # 运行 tsc --noEmit 检查应用源码类型
+npm run build-front       # 验证 Vite 生产前端打包
 ```
 
-- 测试框架是 Vitest；配置在 [vitest.config.ts](../vitest.config.ts)，环境是 `node`，包含 `test/server/**/*.test.ts` 和 `test/web/**/*.test.ts`，使用 forks pool。
-- 测试文件是 TypeScript，由 Vitest 转换；`npm run typecheck` 的 `include` 是应用的 `src`（以及少量 `.js` 测试），**不覆盖这些 `.ts` 测试**。不要让测试里的类型问题靠 typecheck 兜底。
-- 测试大多用临时目录、临时 SQLite 和 fixture，在 afterAll/afterEach 清理；不写仓库的 `storage`。涉及真实 storage 的手工迁移要另做备份/副本验证。
-- v3 API 测试通过 `test/server/v3/hono-test-client.ts` 的 `hono_request(app)` 把 Hono 的 fetch 经 Node adapter 接到 supertest；这样上传测试能拿到 `c.env.incoming`，不依赖 Koa callback。旧 legacy Koa 测试保持原样。
+注意事项：
 
-测试分层：
+- `package.json` 仅保留当前有效的 11 个脚本（`dev`、`dev-server`、`start-server`、`start`、`build-front`、`test`、`test-watch`、`typecheck`、`v3:import`、`v3:migrate-blob-layout`、`v3:export-legacy`）。
+- Vitest 配置在 [vitest.config.ts](../vitest.config.ts)（`environment: 'node'`，`pool: 'forks'`），覆盖 `test/server/**/*.test.ts` 与 `test/web/**/*.test.ts`。
+- [tsconfig.json](../tsconfig.json) 的 `include` 覆盖 `src/**/*`、`vite.config.ts`、`vitest.config.ts` 及少量历史 `.js` 测试，**不覆盖 `test/**/*.test.ts`**。因此在新增或修改 `.test.ts` 时，请留心断言与参数类型准确，不要假设 `npm run typecheck` 会替测试文件报错。
+- 自动化测试全部在系统临时目录中建立隔离的 SQLite 与 Blob 目录并在结束时清理，绝不读写仓库根目录下的 `./storage`。
 
-| 层 | 目录/例子 | 主要保护什么 |
+### 测试分层速查
+
+| 测试层 | 代表测试文件 | 主要守卫的契约 |
 |---|---|---|
-| schema / 模型 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts` | v1→v2 迁移、Tag Item、name_key、reference_count、触发器、角色约束、删除路径。 |
-| blob 配置/位置 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts` | YAML schema/严格校验、purpose/location 写入、其他 purpose→source 读取、启动冲突、storage v3→v4、缩略图/derived 落点。 |
-| blob 下载/Range | `blob-range.test.ts`、`blob-range-http.test.ts`、`client-static.test.ts` | 单段 Range/416、If-Range、HEAD、流式 206、Hono 静态文件与 SPA fallback。 |
-| repository/API | `server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | action 合约、锁、keyset、SQL filter 与旧语义 parity、listing 排除 Tag。 |
-| archive | `archive-import.test.ts`、`archive-tar.test.ts`、`export-legacy-v2.test.ts` | archive 校验/导入、Tag ID 冲突重编号、多归档合并、blob 去重、回滚。 |
-| shared / 纯逻辑 | `test/web/bulk-transform.test.ts`、`repo-export.test.ts`、`action-response.test.ts` | 步骤算法、archive 生成、时间字符串/Date 边界。 |
-| 前端 helper/UI 逻辑 | `test/web/*-test.ts` | 路由解析、列表选择/滚动、日期筛选、Tag 选择、阅读器布局等纯逻辑；不启动浏览器。 |
-| Python 文档外的手工验证 | — | 完整服务启动、真实迁移副本、build、CLI 帮助/一次性 smoke。 |
+| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts` | `v1/v2/v3 → v4` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 回收和恢复。 |
+| 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
+| Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
+| Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
+| API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
+| 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
+| 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |
+| 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`app-dialog.test.ts` | 网格/白板框选几何、自定义书脊与装订判定、卷曲翻页布局、模态对话框队列与菜单交互。 |
+| 自动化测试外的手工验证 | 真实副本演练 / 浏览器实测 | 完整服务启停、备份副本上的 CLI 迁移检查（`--help` / `--json`）、视觉动效与触控手势核验。 |
 
-常用命令补充：`npm run build-front` 验证生产前端；`npm run v3:import -- --help` / `npm run v3:export-legacy -- --help` / `npm run v3:migrate-blob-layout -- --help` 确认 CLI 能加载。真实 blob 布局迁移前先备份 metadata 与所有 blob 根；测试不写仓库的 `storage`。
+## 3. 分场景改动检查清单
 
-## 3. 改动检查清单
+### 3.1 修改 SQLite Schema 或数据模型
 
-### 3.1 改 schema / 数据模型
+1. 更新 [src/server/schema.ts](../src/server/schema.ts) 的表、`CHECK`、索引或触发器，并递增 `V3_SCHEMA_VERSION`。
+2. 在 `src/server/migrations/` 提供从旧 `user_version` 原地升级的事务函数并在 [db.ts](../src/server/db.ts) 的 `initialize_v3_database` 接入（迁移末尾必须执行 `foreign_key_check` 与 `integrity_check`，必要时执行 FTS `integrity-check`）。
+3. 同步 [src/shared/item.ts](../src/shared/item.ts) 等共享类型；在联合类型 `ItemView` 上读取标签一律使用 `item_tag_ids(item)`。
+4. 检查 `V3Repository` 的增删改查、`VISIBLE_ITEM_SQL` 可见性、删除前显式清理 `item_tags` 以及系统保留对象保护。
+5. 补齐 `test/server/v3/` 的新库与旧库升级测试，同步更新 [data-model.md](./data-model.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
 
-1. 改 [schema.ts](../src/server/schema.ts) 的 DDL、索引、CHECK 或 trigger；同时更新 `V3_SCHEMA_VERSION`。
-2. 如果已有 v1/v2 库，要提供旧版的原地迁移（参考 [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts)）；迁移要在一个事务内，校验完整性，处理旧数据里的 TagID/快照引用。不要假设用户可以从零重建。
-3. 更新 [item.ts](../src/shared/item.ts)、[tag.ts](../src/shared/tag.ts) 等 shared 类型和 helper；读模型是联合类型时，更新所有用 `item.tags` 的地方为 `item_tag_ids(item)`，不要直接访问可能不存在的字段。
-4. 更新 `V3Repository` 的读写、删除、更新日期与 lock 行为；触发器负责的字段（例如 `reference_count`、name_key）不能只靠客户端写。
-5. 更新 `test/server/v3` 的 schema/迁移/repository/API 测试，特别覆盖：旧数据升级、重复/非法输入、删除后的副作用、Tag ID 映射。
-6. 更新 [data-model.md](./data-model.md)（字段/约束/Schema version），必要时更新 [design.md](./design.md) 的取舍和 [operations.md](./operations.md) 的迁移说明。
+### 3.2 修改 Blob 配置或物理存储布局
 
-注意：`Items` 树的“父项必须是 entity、无重复/环、children 完整替换”等更多是 repository 的语义，不完全由 CHECK 表达。不要把“数据库没报错”当成不变量成立。
+1. 配置项与校验规则统一收敛在 [src/server/config.ts](../src/server/config.ts)；保持 `source` 内置不可重配、`purpose` 满足 `^[a-z0-9_-]+$`。
+2. 所有物理读写必须经过 `BlobStore`（[src/server/blob-store.ts](../src/server/blob-store.ts)），切勿在业务代码中硬编码拼接 `<storage_path>/blobs`。
+3. 保持读取时“非 `source` 位置优先、最后回退 `source`”的顺序，以及启动时“自定义 `location` 与默认子目录并存即硬失败”的保护。
+4. 若目录分片规则变化，递增 `V3_STORAGE_VERSION` 并提供显式迁移命令，同步更新 [operations.md](./operations.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
 
-### 3.2 改 blob 配置 / 存储位置
+### 3.3 新增或修改 HTTP Action
 
-1. 配置字段和默认值只在 [config.ts](../src/server/config.ts) 定义；`blob_storage_path` 必填、`source` 不可配置、purpose 必须匹配 `^[a-z0-9_-]+$`。改字段要更新 `myrepository.yaml` 的示例和 [operations.md](./operations.md)。
-2. 所有 blob 路径读写走 `BlobStore`（`src/server/blob-store.ts`）；不要在别处拼 `<storage>/blobs`。写入口必须显式传 purpose（默认 `source` 仅在 API 边界/内部生成处决定）。
-3. 改读取候选时保持“其他 purpose → source”的顺序；改配置校验时保留启动冲突硬失败，不添加 override。
-4. 已有 storage 的布局变化要 bump `V3_STORAGE_VERSION` 并提供显式迁移；同步 `storage.ts` 的版本检查、archive import 的版本判断、迁移 CLI 和 v3→v4 测试。
-5. 增加/调整测试：purpose path、default fallback、custom missing→fail、read fallback、startup conflict、HTTP `POST /blobs` 的 purpose、thumbnail/derived、旧 storage 迁移与失败重试。
-6. 更新 [data-model.md](./data-model.md)、[design.md](./design.md)、[backend.md](./backend.md)、[operations.md](./operations.md) 的相关段落。
+1. 在 [src/server/api.ts](../src/server/api.ts) 定义严格 Zod schema（`z.strictObject`），明确该 Action 在 `LOCK_ALLOWED_ACTIONS` 中的持锁放行策略与冲突状态码（`400` vs `409`）。
+2. 在 `V3Repository` 的事务边界内实现领域校验与时间戳维护，不要依赖前端传参保证不变量。
+3. 在 [src/web/api/repository-actions.ts](../src/web/api/repository-actions.ts) 检查该 Action 属于只读集合 `reads` 还是写操作，并配置正确的 `ItemCache` 更新与 `invalidate('items' | 'tags' | 'tree' | 'relations')` 失效域。
+4. 在 `server-api.test.ts`（及必要时的 `item-store.test.ts`）补充正反向单测，更新 [backend.md](./backend.md) 的 Action 速查表。
 
-### 3.3 加 / 改 action
+### 3.4 新增或修改 SQL 筛选规则（`FilterRule`）
 
-1. 在 [api.ts](../src/server/api.ts) 定义 payload 类型和 Zod schema，补 ActionRoute 方法；新增输入一律 strict object 校验，Tag 专属分支与通用 Item 的边界要清楚。
-2. 在 `V3Repository` 落实现有事务/校验模式；需要锁、计数、update_date 变化时明确写；不要让 Layer 2 规则泄漏到客户端。
-3. 更新客户端调用点（`requestAction` 是统一边界）。如果需要新 `ItemView` 字段，先改 shared 类型再改 UI。
-4. 在 `server-api.test.ts` 加成功/失败/锁/边界测试；Tag 类 action 还要测试与普通 Item 的交叉（例如 Tag id 不带 tags）。
-5. 更新 [backend.md](./backend.md) 的 action 目录；新的用户可见行为补进 [frontend.md](./frontend.md)；模型变化补进 [data-model.md](./data-model.md)。
+1. 在 [src/shared/filter.ts](../src/shared/filter.ts) 补充规则输入类型，在 [src/server/repo/filter-sql.ts](../src/server/repo/filter-sql.ts) 编写纯参数化 SQL（严禁拼接用户输入字符串）。
+2. 注意 SQLite 三值逻辑：确保经过 `as_boolean(..., rule.invert)` 后对缺失字段或 `NULL` 值产出确定的 `0`/`1` 结果，保持组内短路折叠语义不变。
+3. 在 `test/server/v3/filter-sql.test.ts` 补充正常、空值、`invert` 与组合逻辑测试，同步更新 [backend.md](./backend.md) 第 4 节规则表。
 
-### 3.4 加 / 改 filter rule
+### 3.5 新增或修改前端页面、工作区与领域 `attributes`
 
-1. 在 [shared/filter.ts](../src/shared/filter.ts) 补规则名和输入类型（如果规则是新概念）。
-2. 在 [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) 写参数化 SQL；确认 operator/input 的非法输入返回 false 或明确报错；不要拼用户字符串。
-3. 比较旧 `ItemFilterCond` oracle 的行为（`test/server/v3/filter-sql.test.ts` 有 parity 组）；保留 invert、group 短路、NULL 与缺失、数组类型等边界。
-4. 补 `listing-sort` / `filter-sql` 测试；如果新字段希望有索引，要配迁移、查询计划和性能说明。
-5. 更新 [backend.md](./backend.md) 的规则表；如果 UI 增加新编辑器，更新 [frontend.md](./frontend.md) 的 ListingBar 用途。
+1. 新路由先在 [src/web/app-routes.ts](../src/web/app-routes.ts) 定义解析与构造纯函数，再接入 [Frame.tsx](../src/web/Frame.tsx) 与多栏工作区（考虑分栏开启、单例限制与目标删除后的回退路由）。
+2. 弹窗提示/确认/输入统一调用 `appAlert` / `appConfirm` / `appPrompt`（[AppDialog](../src/web/components/AppDialog)），下拉与右键菜单复用 [Menu](../src/web/components/Menu)，不使用原生 `window.alert/confirm/prompt`。
+3. 若新增跨栏共享的界面偏好，评估放入 `repository-options` 单例还是带版本号的 `localStorage`/`sessionStorage`，并在 [data-model.md](./data-model.md) 第 6 节与 [frontend.md](./frontend.md) 第 4.2 节同步记录。
+4. 涉及交互反馈、过渡样式或音效时，对照 [ui-ux.md](./ui-ux.md) 的「精确 / 有趣 / 克制」准则：常规状态一律瞬时切换，不引入第三方动画库，破例保留的叙事动效必须兼容 `prefers-reduced-motion: reduce`。
 
-### 3.5 加 / 改前端页面
+### 3.6 修改归档格式或 ID 重写规则
 
-1. 先把路由放 [app-routes.ts](../src/web/app-routes.ts)，在 [Frame.tsx](../src/web/Frame.tsx) 接页面；无效/旧链接要有回退。
-2. 页面只消费 `/action` 的 `ItemView` 和 `requestAction` 错误；不要在 UI 复刻 `reference_count`、Tag 唯一性、树约束。
-3. 新本地偏好要版本化（参考 `listing-data.ts`），版本不匹配回退默认；不要把它们当服务器数据。
-4. 若改 Tag 过滤、排序、批量转换：先确认后端/SQL 语义；前端只组合 filter/steps 并显示结果。
-5. 在 `test/web` 加纯逻辑测试（路由、查询参数、列表/选择/日期等）；最终至少 `npm run build-front`。
-6. 更新 [frontend.md](./frontend.md) 的页面用途；字段或 action 变化则链接/更新对应 detail doc。
+1. 若 `attributes` 新增了对 `BlobID` 或 `TagID` 的内嵌引用，必须同步更新前端导出文件收集、后端导入重写（如 [archive/book-texture.ts](../src/server/archive/book-texture.ts)）以及 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 的收集与重写路径。
+2. 保持归档导入的 staging 隔离、完整性检查与悬空旧 `TagID` 避让不退化，补充 `archive-import.test.ts` 单测并更新 [migration-and-archive.md](./migration-and-archive.md)。
 
-### 3.6 改 archive / 迁移
+## 4. 文档单点归口规则
 
-1. archive 线格式以 [repo-export.md](./repo-export.md) 和 [archive/schema.ts](../src/server/archive/schema.ts) 为准；改字段必须考虑 v1 拒收、v2 兼容、旧导出器的语义。
-2. 导入/导出后要校验 Item `source_id`、Tag `source_id`、Tags 名称/属性、`listing`/`steps` 的 TagID 重写、blob 内容和 `reference_count`，并跑完整性检查。
-3. 迁移/导入的 ID 分配要避开仍然被引用的旧 TagID；不要用全局字符串替换数字，要用 `tag-id-rewrite.ts` 的结构化路径。
-4. 增加冲突、重复归档、空目标、append、失败回滚的测试；更新 archive 文档及 operations/data-model 的迁移段落。
+为防止同一事实在多处复制后漂移，每类知识只在一个权威文档展开，其余文档用简短摘要加相对链接引用：
 
-## 4. 文档维护规则
+| 主题领域 | 唯一权威文档 |
+|---|---|
+| 三分钟全局架构图、核心词汇与导航 | [docs/README.md](./README.md) |
+| 设计背景、分层职责、核心取舍与演进边界 | [docs/design.md](./design.md) |
+| SQLite 表结构、约束/触发器、`ItemView`/写入契约、系统保留标签与标准 `attributes` | [docs/data-model.md](./data-model.md) |
+| Hono 启动链路、`/action` 与 `/blobs` 协议、Action 目录、可见性规则与 SQL/FTS5 编译 | [docs/backend.md](./backend.md) |
+| 路由与多栏工作区、各业务视图职责、客户端 `ItemCache`/`RepositoryGate` 与浏览器存储边界 | [docs/frontend.md](./frontend.md) |
+| 「精确 / 有趣 / 克制」交互准则、瞬时反馈要求、叙事动效与声音边界 | [docs/ui-ux.md](./ui-ux.md) |
+| `myrepository.yaml` 配置、Storage v4 多盘运维约束、日常启停、冷备份与故障排查 | [docs/operations.md](./operations.md) |
+| `.repo.tar` archive v2 线格式、导出与 staging 导入管线、`TagID` 结构化重写与全版本迁移 | [docs/migration-and-archive.md](./migration-and-archive.md) |
+| 全栈代码地图、脚本与测试分层、改动检查清单与文档规范 | [docs/development.md](./development.md) |
 
-- **一个概念一个 canonical 位置**：字段/约束/Tag 行为只在 [data-model.md](./data-model.md) 写完整；API/查询流程在 [backend.md](./backend.md)；页面用途在 [frontend.md](./frontend.md)；设计理由在 [design.md](./design.md)。其他文档用链接，避免复制后漂移。
-- 文档从 [总览](./README.md) 一步可达；每篇详情顶部有返回总览链接。新增文档要加入总览的“文档地图”。
-- 相对链接要指向真实文件；文件名、action、route 用源码里的名字。不要写容易过期的行号；链接到文件即可。
-- 文档用当前实现事实，不写“未来计划”混进规范；未实现内容放到 design 的“当前范围/演进方向”或 operations 的边界里。
-- 每次改 schema、action、filter、route、archive 或迁移时，把对应 detail doc 视作同一个变更的一部分；最后一次验证至少 `git diff --check`，并扫一遍内部链接。
-- `docs/repo-export.md` 是 archive 线格式的权威页，不要把它与内部 `items` 表混为一谈；外部 `file_id` 字段名与 v3 blob id 的差异要在文档里保留说明。
+书写约定：
 
-## 5. 提交前的常用验证
+- 仓库内部 Markdown 链接指向真实存在的相对文件路径，**不附带容易随代码编辑过期的源码行号**。
+- 只把已落地的当前实现写入规范正文；未实现项统一收敛在 [design.md](./design.md) 第 6 节或 [operations.md](./operations.md) 的运维边界中。
+- 架构与数据流示意图保持纯文本 ASCII 框线图，确保在终端、IDE 与网页预览下均清晰可读。
 
-- `npm run typecheck`
-- `npm test -- --run`
-- `npm run build-front`
-- `npm run v3:import -- --help`、`npm run v3:export-legacy -- --help`（涉及 CLI 时）
-- 真实 storage 迁移/导入只对**备份副本**或已确认备份后做，并检查 `PRAGMA user_version`、`foreign_key_check`、`integrity_check`、内容/Tag 计数与归档 source_id 映射。
+## 5. 提交前验证清单
 
-相关架构背景见 [design.md](./design.md)；运维操作见 [operations.md](./operations.md)。
+```bash
+npm run typecheck
+npm test
+npm run build-front
+git diff --check
+```
+
+若改动涉及离线 CLI，额外执行 `--help` 冒烟验证（`npm run v3:import -- --help`、`npm run v3:export-legacy -- --help`、`npm run v3:migrate-blob-layout -- --help`），并核查所有新增或调整的文档相对链接有效可达。

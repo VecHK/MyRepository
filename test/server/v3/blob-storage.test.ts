@@ -222,20 +222,21 @@ describe('HTTP blob purpose handling', () => {
         .field('purpose', 'thumbnail')
         .attach('file', bytes, 'note.txt')
       expect(thumbnail.status, thumbnail.text).toBe(200)
-      expect(thumbnail.body.id).toBe(await sha256('purpose-upload'))
-      await expect(fs.stat(shardPath(custom_root, thumbnail.body.id))).resolves.toBeDefined()
-      await expect(fs.stat(path.join(config.blob_storage_path, 'source', thumbnail.body.id.slice(0, 2)))).rejects.toThrow()
+      const hash = await sha256('purpose-upload')
+      expect(thumbnail.body.id).toBe(`$blob_${hash}`)
+      await expect(fs.stat(shardPath(custom_root, hash))).resolves.toBeDefined()
+      await expect(fs.stat(path.join(config.blob_storage_path, 'source', hash.slice(0, 2)))).rejects.toThrow()
 
       const source = await hono_request(app)
         .post('/blobs')
         .attach('file', bytes, 'note.txt')
       expect(source.status, source.text).toBe(200)
       expect(source.body.id).toBe(thumbnail.body.id)
-      await expect(fs.stat(shardPath(path.join(config.blob_storage_path, 'source'), source.body.id))).resolves.toBeDefined()
+      await expect(fs.stat(shardPath(path.join(config.blob_storage_path, 'source'), hash))).resolves.toBeDefined()
 
       // The thumbnail copy is first; when it disappears, GET still resolves
       // the same content through source.
-      await fs.rm(shardPath(custom_root, thumbnail.body.id))
+      await fs.rm(shardPath(custom_root, hash))
       const fallback = await hono_request(app).get(`/blobs/${thumbnail.body.id}`)
       expect(fallback.status).toBe(200)
       expect(fallback.text).toBe('purpose-upload')
@@ -285,7 +286,8 @@ describe('HTTP blob purpose handling', () => {
       })
       expect(action.status, action.text).toBe(200)
       const front_id = action.body.assets.faces.front.file_id as string
-      await expect(fs.stat(shardPath(derived_root, front_id))).resolves.toBeDefined()
+      expect(front_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
+      await expect(fs.stat(shardPath(derived_root, front_id.slice(6)))).resolves.toBeDefined()
       await expect(fs.stat(path.join(tmpdir, 'blobs', 'derived'))).rejects.toThrow()
     } finally {
       repo.close()

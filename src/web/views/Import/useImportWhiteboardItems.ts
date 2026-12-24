@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useChanges } from '../../api/item-store'
 
 import { parseRawItems } from '../../../shared/item'
 import type { ContentItemView, ItemID, Item_raw } from '../../../shared/item'
@@ -24,15 +25,19 @@ function errorMessage(error: unknown): string {
 }
 
 export function useImportWhiteboardItems() {
+  const relations = useChanges('relations')
+  const sequence = useRef(0)
   const [entries, setEntries] = useState<ImportWhiteboardEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setLoading(true)
+  const reload = useCallback(async (background = false) => {
+    const request = ++sequence.current
+    if (!background) setLoading(true)
     setError(null)
     try {
       const tag = await requestAction('getTagByName', IMPORTED_IN_WHITEBOARD_TAG_NAME)
+      if (request !== sequence.current) return
       if (tag === null) {
         setEntries([])
         return
@@ -80,19 +85,21 @@ export function useImportWhiteboardItems() {
         }
         after_id = page[page.length - 1].id
       }
-      setEntries(loaded)
+      if (request === sequence.current) setEntries(loaded)
     } catch (load_error) {
+      if (request !== sequence.current) return
       console.error('加载白板项目失败', load_error)
-      setEntries([])
+      if (!background) setEntries([])
       setError(`加载白板项目失败：${errorMessage(load_error)}`)
     } finally {
-      setLoading(false)
+      if (request === sequence.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    void reload(sequence.current > 0)
+    return () => { sequence.current++ }
+  }, [reload, relations])
 
   return {
     entries,

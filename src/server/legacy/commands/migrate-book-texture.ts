@@ -90,7 +90,7 @@ function configFromResult(
   result: GenerateBookTextureResult,
   crop: BookCropParams | undefined,
 ): BookTextureConfigV2 {
-  if (result.mode === 'no-spine') {
+  if (result.mode === 'no-spine' || result.mode === 'custom-spine') {
     if (result.assets.kind === 'single') {
       if (result.sources.length !== 1) {
         throw new Error('no-spine single result source count is not 1')

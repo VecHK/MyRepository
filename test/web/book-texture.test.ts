@@ -131,6 +131,42 @@ test('missing back placeholder width follows the front face ratio', () => {
   expect(getMissingBackPlaceholderWidth(1000, 0, 0)).toBe(1)
 })
 
+test('v2 custom-spine single and spread resolve faces and thumbs without spine image', () => {
+  const spread_custom: BookTextureConfigV2 = {
+    version: 2,
+    mode: 'custom-spine',
+    spine_design: {
+      thickness: 42,
+      background: '#ffffff',
+      layers: [],
+    },
+    sources: [complete_v2.sources[0], complete_v2.sources[0]],
+    assets: {
+      kind: 'spread',
+      faces: {
+        left: complete_v2.assets.faces.left,
+        right: complete_v2.assets.faces.right,
+      },
+      thumbs: {
+        left: complete_v2.assets.thumbs.left,
+        right: complete_v2.assets.thumbs.right,
+      },
+    },
+  }
+  expect(getBookFaces(spread_custom, 'rtl')).toEqual({
+    front: complete_v2.assets.faces.left,
+    back: complete_v2.assets.faces.right,
+    spine: null,
+  })
+  expect(getBookFaces(spread_custom, 'ltr')).toEqual({
+    front: complete_v2.assets.faces.right,
+    back: complete_v2.assets.faces.left,
+    spine: null,
+  })
+  expect(getBookFrontThumb(spread_custom, 'rtl').file_id).toBe('left-thumb.avif')
+  expect(getBookFrontThumb(spread_custom, 'ltr').file_id).toBe('right-thumb.avif')
+})
+
 test('collects every v2 source and asset file id', () => {
   expect(new Set(collectBookTextureFileIds(complete_v2))).toEqual(new Set([
     'source.jpg',
