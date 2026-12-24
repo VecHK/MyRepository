@@ -86,7 +86,9 @@
 }
 
 .query-view-row:hover .query-view-close,
-.query-view-row.active .query-view-close {
+.query-view-row.active .query-view-close,
+.query-view-row.is-confirming-delete .query-view-close,
+.query-view-close:focus-visible {
   opacity: 1;
 }
 
