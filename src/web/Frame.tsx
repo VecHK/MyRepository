@@ -1158,7 +1158,9 @@ function FrameContent({
     })
   }, [items, selected_ids])
   const active_selected_items = (
-    related_item_id !== null || gallery_item_id !== null
+    related_item_id !== null
+    || gallery_item_id !== null
+    || active_query.kind === 'import'
       ? subview_selected_items
       : selected_items
   )
@@ -1418,7 +1420,11 @@ function FrameContent({
   const updateSidebarItems = useCallback((
     new_items: Pick<ContentItemView, 'id' | 'tags'>[],
   ) => {
-    if (related_item_id !== null || gallery_item_id !== null) {
+    if (
+      related_item_id !== null
+      || gallery_item_id !== null
+      || active_query.kind === 'import'
+    ) {
       const update = subview_selected_items_update_ref.current
       if (update !== null) {
         return update(new_items)
@@ -1426,7 +1432,7 @@ function FrameContent({
       return Promise.resolve(false)
     }
     return updateItemsTags(new_items)
-  }, [gallery_item_id, related_item_id, updateItemsTags])
+  }, [active_query.kind, gallery_item_id, related_item_id, updateItemsTags])
 
   const render_coverflow_tag_editor = (active_item: Item) => (
     <SelectedItemsTagEditor
@@ -1841,17 +1847,23 @@ function FrameContent({
                     onOpenRelatedItems={openRelatedItems}
                     onOpenGalleryItems={openGalleryItems}
                     onToggleItemTag={toggleItemTag}
+                    on_selected_items_change={setSubviewSelectedItems}
+                    update_selected_items_tags_ref={subview_selected_items_update_ref}
                   />
                 )
               : main_view_node
       }
       {
-        (library_view_controls.view_id === 'grid' || library_view_controls.view_id === 'list')
+        (
+          active_query.kind === 'import'
+          || library_view_controls.view_id === 'grid'
+          || library_view_controls.view_id === 'list'
+        )
         && (
           <SelectedItemsTagEditor
             selected_items={active_selected_items}
             onItemsUpdate={updateSidebarItems}
-            view_id={library_view_controls.view_id}
+            view_id={active_query.kind === 'import' ? 'grid' : library_view_controls.view_id}
           />
         )
       }
