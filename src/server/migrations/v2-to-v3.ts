@@ -1,5 +1,5 @@
 import type { V3Database } from '../db'
-import { ITEMS_SQL, IMAGE_TRIGGERS_SQL, TEXT_SQL, V3_SCHEMA_VERSION } from '../schema'
+import { ITEMS_SQL, IMAGE_TRIGGERS_SQL, TEXT_SQL } from '../schema'
 
 // Only items needs a new CHECK. Keep the relationship tables in place so
 // copying metadata never fires the tag reference_count triggers a second time.
@@ -25,8 +25,8 @@ export function migrate_v2_to_v3(db: V3Database): void {
           db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') {
         throw new Error('文档数据库迁移完整性检查失败')
       }
-      db.exec(`PRAGMA user_version = ${V3_SCHEMA_VERSION}`)
-    } else if (version !== V3_SCHEMA_VERSION) {
+      db.exec('PRAGMA user_version = 3')
+    } else if (version !== 3) {
       throw new Error(`无法迁移 SQLite schema 版本: ${version}`)
     }
     db.exec('COMMIT')

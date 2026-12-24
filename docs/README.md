@@ -28,7 +28,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 <storage_path>/myrepository.db                         Blob 物理存储（无位置表）
   ├─ items / item_tags / blobs / item_thumbnails         ├─ <blob_storage_path>/source/…
   └─ item_texts（文档正文+乐观锁） / item_fts（FTS5）     ├─ <blob_storage_path>/<purpose>/…
-  （version.json = 4，PRAGMA user_version = 3）          └─ blob_storage_locations[purpose]/…
+  （version.json = 4，PRAGMA user_version = 4）          └─ blob_storage_locations[purpose]/…
 
 离线管线：legacy v2 存储 / 前端导出 ──▶ archive v2 (.repo.tar) ──▶ staging 校验 ──▶ 原子切换 v3 storage
 ```
@@ -54,7 +54,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 | **上传选项（`import-option`）** | 带 `sys/repository_import_options` 标签的 `entity`，保存导入白板中的预设标签转换步骤（`steps`）与节点坐标。 |
 | **blob / purpose** | `blob` 是以 64 位小写 SHA-256 命名的不可变文件；`purpose`（默认 `source`，另有 `thumbnail`、`derived` 等）决定写入哪个物理根目录。 |
 | **archive v2** | 后缀为 `.repo.tar` 的外部交换归档格式，包含 `structure.json` 与 `file_pool/`，与内部 SQLite 表结构相互独立。 |
-| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **3**（含文档库与 FTS5），二者独立演进。 |
+| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **4**（含反向引用索引与清理记录），二者独立演进。 |
 
 ## 几条必须知道的约束
 
@@ -82,7 +82,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 ## 文档地图
 
 - [design.md](./design.md) — 问题边界、整体架构、核心设计原则、四条关键数据流、设计取舍与演进边界。
-- [data-model.md](./data-model.md) — 6 张表结构、角色矩阵、树与触发器约束、`ItemView` 与写入模型、系统保留标签与领域 `attributes` 约定。
+- [data-model.md](./data-model.md) — 表结构、Blob 引用、角色矩阵、树与触发器约束、`ItemView` 与写入模型、系统保留标签与领域 `attributes` 约定。
 - [backend.md](./backend.md) — Hono 运行形态、`/action` 与 `/blobs` 协议、Action 速查表、SQL/FTS5 查询引擎、写入副作用与缩略图派生。
 - [frontend.md](./frontend.md) — 路由地图、多栏工作区、客户端缓存与门控队列、各业务视图职责、服务器数据与本机偏好边界。
 - [ui-ux.md](./ui-ux.md) — 「精确、有趣、克制」设计哲学、零延迟直接操作准则、叙事动效准入条件与前端自检清单。
@@ -104,4 +104,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 
 ## 当前边界（摘要）
 
-当前已完整实现 Storage v4 + SQLite Schema v3、泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏桌面工作区与共享实体缓存、多位置 Blob 存储与 `Range` 下载、四种图书贴图模式（含自定义书脊）、archive v2 导入导出及旧库升级路径。当前**不包含**多用户与账号鉴权、DB Worker 异步查询线程池、未引用 Blob 自动垃圾回收（GC）、v3 在线全量备份/恢复 CLI 以及嵌套 Tag 层级。详见 [design.md](./design.md) 第 6 节。
+当前使用 Storage v4 + SQLite Schema v4，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏工作区、多位置 Blob 存储与 `Range` 下载、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 管理提供引用查询和手动清理，默认每天扫描，可选 7、30、365 天自动回收。详见 [operations.md](./operations.md)。

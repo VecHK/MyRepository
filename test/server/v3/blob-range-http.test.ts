@@ -44,6 +44,14 @@ function get_blob() {
 }
 
 describe('blob Range requests', () => {
+  test('bare hashes and escaped public IDs both serve existing data', async () => {
+    expect(blob_id).toMatch(/^\$blob_[a-f0-9]{64}$/)
+    for (const id of [blob_id.slice(6), encodeURIComponent(blob_id)]) {
+      const response = await hono_request(app).get(`/blobs/${id}`).set('Range', 'bytes=0-1')
+      expect(response.status).toBe(206)
+    }
+  })
+
   test('full response advertises byte ranges and a strong ETag', async () => {
     const response = await get_blob().buffer(true).parse(binary_parser)
     expect(response.status).toBe(200)

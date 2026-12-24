@@ -20,7 +20,8 @@ import {
   type GenerateBookTextureResult,
 } from './utils/generate-book-texture'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
-import { is_blob_id } from './blobs'
+import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
+import { gcActions } from './gc/actions'
 import type {
   ListingAdvancedIdsPayload,
   ListingAdvancedPayload,
@@ -75,7 +76,7 @@ const entity_add_input_schema = z.strictObject({
 
 const file_add_input_schema = z.strictObject({
   role: z.enum(['image', 'file']),
-  blob_id: z.string().min(1),
+  blob_id: z.string().min(1).transform(id => parseBlobId(id) ?? id),
   title: z.string(),
   attributes: attributes_schema.optional(),
   tags: tag_ids_schema.optional(),
@@ -278,7 +279,7 @@ async function render_book_texture(
   const parsed = generate_book_texture_payload_schema.parse(input)
 
   for (const source of parsed.sources) {
-    if (!is_blob_id(source.file_id)) {
+    if (!parseBlobId(source.file_id)) {
       throw new Error(`blob id 非法: ${source.file_id}`)
     }
     if (repo.get_blob_meta(source.file_id) === null) {
@@ -308,6 +309,7 @@ async function render_book_texture(
     },
   }
 
+  const releases = parsed.sources.map(source => repo.blob_store.pin(parseBlobId(source.file_id)!))
   const result = await generateBookTextureAssets(store, {
     mode: parsed.mode,
     direction: parsed.direction,
@@ -316,15 +318,33 @@ async function render_book_texture(
       crop: source.crop,
     })),
     ...(parsed.crop === undefined ? {} : { crop: parsed.crop }),
-  })
+  }).finally(() => releases.forEach(release => release()))
 
-  return rewrite_book_texture_file_ids(result, uploaded_file_ids)
+  return publicTextureIds(rewrite_book_texture_file_ids(result, uploaded_file_ids)) as GenerateBookTextureResult
+}
+
+function publicActionResult(result: unknown): unknown {
+  if (Array.isArray(result)) return result.map(publicActionResult)
+  if (!result || typeof result !== 'object') return result
+  if ('tags' in result && 'has_more' in result) return { ...result, tags: publicActionResult(result.tags) }
+  if (!('role' in result && 'attributes' in result && 'blob_id' in result)) return result
+  const item = result as ItemView
+  const { blob_id, blob, cover, attributes } = item
+  return {
+    ...item,
+    blob_id: blob_id && formatBlobId(blob_id),
+    blob: blob && { ...blob, id: formatBlobId(blob.id) },
+    cover: cover && { ...cover, blob_id: formatBlobId(cover.blob_id) },
+    attributes: attributes.book_texture
+      ? { ...attributes, book_texture: publicTextureIds(attributes.book_texture) } : attributes,
+  }
 }
 
 // --------------------------------------------------------------- action table
 
 function ActionRoute(repo: V3Repository) {
   return {
+    ...gcActions(repo),
     // ------------------------------------------------------------------ items
     async addItem(payload: ItemAddInput): Promise<ItemView> {
       const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput
@@ -554,7 +574,7 @@ export function createApi(repo: V3Repository): ApiApp {
 
     try {
       const result = await routes[action_name](request.payload)
-      return json_response(result)
+      return json_response(publicActionResult(result))
     } catch (error) {
       if (error instanceof ZodError) {
         return c.json({ message: format_zod_error(error) }, 400)

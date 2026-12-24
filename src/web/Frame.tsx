@@ -1643,6 +1643,14 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
           ? (
             <HomeView
               query_views={views}
+              onOpenReference={item => {
+                if (item.role === 'tag') return navigate(buildTagManagerPath(item.id))
+                if (item.role === 'entity') return openGalleryItems(item)
+                openItemCover(item, {
+                  from: { top: window.innerHeight / 2, left: window.innerWidth / 2, width: 1, height: 1 },
+                  thumbBlobUrl: item.cover ? blobUrl(item.cover.blob_id) : '',
+                })
+              }}
               onOpenItem={openItemCover}
               refresh_key={home_refresh_key}
               content_filter={content_filter}

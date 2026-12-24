@@ -105,7 +105,12 @@ item_thumbnails (STRICT)
 | `width` / `height` | `INTEGER NOT NULL CHECK (> 0)` | 缩略图实际像素尺寸。 |
 | `create_date` | `INTEGER NOT NULL` | 生成时间（epoch 毫秒）。 |
 
-主键为 `(image_id, size)`。删除图片 Item 时缓存行随外键级联清理，底层 blob 文件保留在磁盘中。
+主键为 `(image_id, size)`。删除图片 Item 时缓存行随外键级联清理，底层文件进入 Blob 引用检查流程。
+
+**Blob 反向索引与清理状态（Schema 4）**
+
+- `blob_uses` 合并 `items.blob_id`、`item_thumbnails.blob_id` 和 `blob_references(blob_id, item_id, source)`。属性与文档引用按来源去重，允许跟踪目标已缺失的引用。`blob_dirty` 与 `blob_changed` 记录待处理的来源和哈希，写事务提交前增量更新。
+- `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 和 `blob_gc_files` 保存扫描批次、目录身份及物理文件快照，读取文件时仍由 `BlobStore` 按配置定位。`blob_gc_history` 与 `blob_gc_pending` 保存任务结果及中断恢复所需的移动日志。
 
 ### 2.5 `item_texts`
 
@@ -236,13 +241,14 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `queries`: 一般查询数组 `Array<{ id: number, name: string, index: number, listing: string, view_mode: string | null }>`，其中 `listing` 是序列化后的筛选与排序配置（内含 TagID 选项）。旧版独立的 `kind='saved-query'` Item 会在加载仓库选项时惰性迁移进 `queries` 数组并清理旧项。
    - `sidebar`: `{ query_views_collapsed: boolean, documents_collapsed: boolean, document_expanded_ids: number[], content_policy: 'nsfw' | 'sfw' | 'off' }`。
    - `document_editor`: `{ font_size: 10 | 12 | 16 | 20 | 24 }`（默认 `16`）。
+   - `blob_gc`: `{ auto_cleanup_days: 7 | 30 | 365 | null, policy_changed_at: number | null }`，默认两个字段均为 `null`。服务端通过 `setBlobGcPolicy` 单独写入；常规查询和侧栏配置保存会保留当前策略。
 2. **上传选项与白板坐标（`kind='import-option'` 及白板节点，代码见 [import-option-data.ts](../src/web/views/Import/import-option-data.ts)）**
    - `steps`: JSON 字符串形式的 `BulkTagStep[]`（支持 `remove` / `append` / `replace`，内嵌 `TagSnapshot`）。
    - `import_whiteboard`: `{ x: number, y: number }`，记录上传选项卡片或已导入节点在白板上的画布坐标。
 3. **图书贴图（`book_texture`，代码见 [src/shared/book-texture.ts](../src/shared/book-texture.ts)）**
    - 当前为 `version: 2`，按 `mode` 区分四种并列模式：`complete`（完整展开封皮：左封、书脊、右封）、`spine-no-back`（含正面与书脊、缺失背面）、`custom-spine`（1–2 张封面源图 + 必填 `spine_design` 自定义书脊厚度、底色与文字/图片图层）、`no-spine`（1–2 张平铺封面源图，无自定义书脊设计）。
    - 历史 `{ version: 2, mode: 'no-spine', spine_design }` 数据以及 `version: 1` 贴图在 `parseBookTexture` 读取时自动兼容归一（带合法 `spine_design` 的旧 `no-spine` 归一为 `custom-spine`）。
-   - 结构内所有 `file_id` 字段沿用历史命名，实际存储值均为 64 位 v3 `blob_id`。
+   - 结构内的 `file_id` 字段沿用历史命名，接口输出 `$blob_<hash>`，读取兼容裸哈希。
 4. **阅读器与标签展示属性**
    - `viewed_at`：最近一次手动标记已读的 Unix 毫秒整数，取值范围与 JavaScript `Date` 一致。取消已读时移除该键，阅读进度由 `last_read_position` 单独记录。
    - 历史 `status/Viewed` 标签可继续用于标签查询。旧书由用户自行补录 `viewed_at`，例如 `{"viewed_at":1735689600000}` 表示 `2025-01-01T00:00:00.000Z`。使用 `updateItem` 补录时需合并原有全部属性。
@@ -253,7 +259,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 - **ID 稳定性**：`ItemID` 会被 `last_read_position` 等属性直接引用，导入与升级时始终原样保留内容 Item 的 ID；旧 `TagID` 若发生冲突则分配新 ID，并由 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 精确重写 `attributes.listing`、`attributes.queries[*].listing` 与 `attributes.steps` 中的标签 ID。
 - **时间表示**：`create_date`、`update_date` 非空，`release_date` 可空；数据库存 epoch 毫秒整数，HTTP JSON 传 ISO 8601 字符串，客户端在响应边界还原为 `Date`。
-- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 3`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
+- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 4`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 8. 规则执行落点
 

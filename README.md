@@ -63,7 +63,8 @@ blob_storage_path: ./storage/blobs
 
 ## 归档与数据迁移
 
-- **打开旧 SQLite 库**：SQLite schema `v1` 或 `v2` 在连接打开时会在事务内自动原地升级到当前 `user_version = 3`。
+- **打开旧 SQLite 库**：SQLite schema `v1`、`v2` 或 `v3` 在打开时自动升级至 `user_version = 4` 并建立 Blob 引用索引。
+- **Blob 管理**：首页可查 `$blob_<hash>` 的引用、扫描存储并勾选无引用文件清理。默认每天扫描，用户可配置 7、30、365 天自动清理。详见[运维说明](docs/operations.md)。
 - **升级旧 Blob 布局**：若已有库的 `storage/version.json` 为 `3`，需先配置好 `myrepository.yaml` 中的 `blob_storage_path`，再执行 `npm run v3:migrate-blob-layout`。
 - **导入导出 `.repo.tar` 与迁移旧 v2 数据**：旧版 v2 存储需先通过 `v3:export-legacy` 导出为 archive v2，再通过 `v3:import` 经 staging 校验后原子导入。完整线格式与迁移细节见 [docs/migration-and-archive.md](docs/migration-and-archive.md)。
 

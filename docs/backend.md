@@ -29,7 +29,7 @@
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 调用 `programStart()`：解析 `myrepository.yaml` → 校验 `blob_storage_locations` 与默认子目录无冲突并创建 `<blob_storage_path>/source` → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 3`）。
+1. `main.ts` 调用 `programStart()`：解析 `myrepository.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 4`）→ 准备默认存储目录、恢复清理日志并调度每日扫描。
 2. `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server 与 SQLite 连接。
 
@@ -101,8 +101,21 @@
 ### 3.3 `/blobs` 上传与断点续传
 
 - **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝）。上传字节先落入 `os.tmpdir()` 临时文件（`finally` 确保清理），计算 SHA-256 与图像元数据后经 `BlobStore` 写入对应 `purpose` 目录，并在 `blobs` 表执行 `INSERT OR IGNORE`，返回 `BlobMeta`。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录。
-- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：要求 64 位小写十六进制 `id`（否则 `400`），按“所有非 `source` 候选目录 → `<blob_storage_path>/source`”顺序查找文件（均不存在则 `404`）。响应头固定携带 `Accept-Ranges: bytes`、强 `ETag: "<blob_id>"`、`Cache-Control: public, max-age=31536000, immutable` 与数据库记录的 `Content-Type`。
+- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。按所有非 `source` 候选目录、`source` 的顺序查找文件。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
+
 - **单段 `Range` 支持**：支持 `bytes=start-end`、`bytes=start-`、`bytes=-suffix`。合法范围通过 `fs.createReadStream` 切片流式返回 `206 Partial Content` 与 `Content-Range: bytes start-end/size`；范围越界返回 `416 Range Not Satisfiable` 与 `Content-Range: bytes */size`；多段或语法非法的 `Range` 以及不匹配的 `If-Range` 退化为完整 `200 OK`。
+
+### 3.4 Blob 管理 Action
+
+| Action | 输入和结果 |
+|---|---|
+| `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常及最近任务。 |
+| `setBlobGcPolicy` | `{ auto_cleanup_days: 7 \| 30 \| 365 \| null }`，由服务器更新仓库选项及策略生效时间。 |
+| `scanBlobGc` / `rebuildBlobReferences` | 启动后台扫描 / 重建并扫描；通过状态接口查看进度。 |
+| `listBlobGcCandidates` | `{ filter, page, as_of }`，按用途、登记状态、时长筛选并按大小或时间排序。`page` 从 0 开始，每页 50 条；`as_of` 为毫秒时间。 |
+| `getBlobReferences` | `{ blob_id, page }`，返回资源元数据、最近盘点位置及引用项目和来源。 |
+| `cleanBlobGcCandidates` | `{ scan, filter, as_of, all, keys }`，`all=false` 时 `keys` 为选中项，`true` 时为全选的例外。服务端校验快照和候选标识，逐文件复查。 |
+| `listBlobGcHistory` | `{ page }`，按时间倒序返回清理记录和总数。 |
 
 ## 4. SQL 查询引擎
 

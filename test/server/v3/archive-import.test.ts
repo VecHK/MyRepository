@@ -352,6 +352,24 @@ function graph_error(
 }
 
 describe('import_repo_archive', () => {
+  it('imports public Blob filenames, resolving shared original and custom attribute references', async () => {
+    const bytes = await make_png(3, 4)
+    const hash = sha256_hex(bytes)
+    const file_id = `$blob_${hash}`
+    const structure = small_tree_structure({ root_id: 10, child_id: 11, file_id })
+    structure.items[0].attributes = { attachments: [file_id] }
+    const archive_path = await write_archive('public.repo.tar', structure_entries(structure, { [file_id]: bytes }))
+    const storage_path = path.join(tmp_dir, 'public')
+    await import_repo_archive({ archive_path, storage_path })
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      expect(db.prepare('SELECT item_id,source FROM blob_uses WHERE blob_id=? ORDER BY item_id').all(hash)).toEqual([
+        { item_id: 10, source: 'attributes' }, { item_id: 11, source: 'original' },
+      ])
+      expect(db.prepare('SELECT * FROM blob_unreferenced').all()).toEqual([])
+    } finally { db.close() }
+  })
+
   it('imports a v2 archive into a new v3 storage with preserved ids, metadata and book_texture rewrite', async () => {
     const fixture = await make_full_fixture()
     const archive_path = await write_full_fixture(fixture)

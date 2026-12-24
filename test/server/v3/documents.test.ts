@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createApi } from '../../../src/server/api'
 import { initialize_v3_database, check_v3_database } from '../../../src/server/db'
 import { TEXT_SQL, V3_SCHEMA_SQL } from '../../../src/server/schema'
+import { GC_SQL } from '../../../src/server/gc/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { test_blob_storage } from './blob-storage-fixture'
 
@@ -31,7 +32,7 @@ function search(input: string, invert = false) {
 }
 
 test('upgrade existing items and relationships; index titles and roll back failed migration', async () => {
-  db.exec(V3_SCHEMA_SQL.replace(TEXT_SQL, '').replace(", 'dir', 'doc'", ''))
+  db.exec(V3_SCHEMA_SQL.replace(GC_SQL, '').replace(TEXT_SQL, '').replace(", 'dir', 'doc'", ''))
   db.exec('PRAGMA user_version = 2')
   const tag = await repo.new_tag({ title: 'notes' })
   const item = await repo.add_item({ role: 'entity', kind: 'test', title: '旧资料库', tags: [tag.id] })

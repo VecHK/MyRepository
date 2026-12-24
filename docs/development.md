@@ -28,8 +28,9 @@ src/server/                 服务端运行时与离线数据命令
   blob-range.ts             单段 Range 解析与强 ETag 生成
   client-static.ts          生产模式静态资源服务与 SPA fallback
   db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
-  schema.ts                 6 张表/虚表 DDL、CHECK、唯一索引与触发器定义
-  migrations/               v1-to-v2.ts 与 v2-to-v3.ts（自动升级至 user_version = 3）
+  schema.ts                 数据表、虚表、约束、索引与触发器定义
+  gc/                       Blob 增量引用索引、存储盘点、策略、清理和恢复
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 4
   storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
   tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
@@ -78,7 +79,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 | 测试层 | 代表测试文件 | 主要守卫的契约 |
 |---|---|---|
-| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts` | `v1/v2 → v3` 原地迁移、Tag 唯一键、`reference_count` 触发器、角色 CHECK 与删除顺序。 |
+| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts` | `v1/v2/v3 → v4` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 回收和恢复。 |
 | 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
 | Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
@@ -138,7 +139,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 |---|---|
 | 三分钟全局架构图、核心词汇与导航 | [docs/README.md](./README.md) |
 | 设计背景、分层职责、核心取舍与演进边界 | [docs/design.md](./design.md) |
-| SQLite 6 张表结构、约束/触发器、`ItemView`/写入契约、系统保留标签与标准 `attributes` | [docs/data-model.md](./data-model.md) |
+| SQLite 表结构、约束/触发器、`ItemView`/写入契约、系统保留标签与标准 `attributes` | [docs/data-model.md](./data-model.md) |
 | Hono 启动链路、`/action` 与 `/blobs` 协议、Action 目录、可见性规则与 SQL/FTS5 编译 | [docs/backend.md](./backend.md) |
 | 路由与多栏工作区、各业务视图职责、客户端 `ItemCache`/`RepositoryGate` 与浏览器存储边界 | [docs/frontend.md](./frontend.md) |
 | 「精确 / 有趣 / 克制」交互准则、瞬时反馈要求、叙事动效与声音边界 | [docs/ui-ux.md](./ui-ux.md) |

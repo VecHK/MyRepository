@@ -158,14 +158,14 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 | `item_texts` 拆表 + FTS5 `trigram` | 列表查询轻量，支持中英文任意三字以上子串高速检索，支持正文乐观锁 | FTS5 索引占用额外磁盘；1–2 字超短词需回退子串扫描 |
 | 读取时派生 `children` / `cover` | 消除父子双写与封面字段漂移 | 首次读取未缓存图片时会在请求链路上触发缩略图生成 |
 | 主线程 `DatabaseSync` | 零 IPC 开销、实现直观、事务边界清晰 | 超大查询或密集同步写入期间会短暂占用事件循环 |
-| 内容寻址 Blob 且暂不做自动 GC | 相同文件天然去重，删除条目零误删共享文件风险 | 已无引用的孤儿 Blob 暂不自动回收磁盘空间 |
+| 内容寻址 Blob 与增量引用索引 | 同哈希共享内容，按文件管理副本，清理时复查全部引用 | 每日磁盘遍历和待清理文件的内容校验会产生 I/O |
 | 多位置 `purpose` 且不建位置表 | 原图与缩略图灵活分盘，HTTP 读取路径恒定 | 已用自定义 `location` 路径不可随意更改，改配置前必须手工迁文件 |
 
 ## 6. 当前范围与演进边界
 
 **已实现能力**：
 
-- Storage v4 多位置 Blob 存储、SQLite Schema v3（含 `v1 → v3`、`v2 → v3` 自动原地迁移与 `v3 → v4` Blob 布局迁移 CLI）。
+- Storage v4 多位置 Blob 存储、SQLite Schema v4、增量 Blob 引用索引及可配置的手动与自动回收。
 - 泛用 `Item` 六种角色（`entity` / `image` / `file` / `dir` / `doc` / `tag`）、独立文档库与 FTS5 全文搜索。
 - SQL-only 筛选器、keyset 游标分页、递归 CTE 批量转换预览、进程内仓库锁。
 - 单端口 Hono 服务、Blob 单段 `Range` 断点续传、384 封面缩略图懒生成、四种图书贴图模式（含 `custom-spine` 自定义书脊）。
@@ -175,7 +175,7 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 
 - 账号认证、权限控制、多用户协作与公网直接暴露支持。
 - 独立 DB Worker 线程与只读连接池。
-- 未引用 Blob 自动垃圾回收（GC）、v3 在线全量备份/恢复 CLI、通用升降级 migration 框架。
+- v3 在线全量备份/恢复 CLI、通用升降级 migration 框架。
 - 嵌套层级 Tag，以及文档节点（`dir` / `doc`）打包进 `.repo.tar` 归档。
 
 ## 7. 改动设计前的自检表

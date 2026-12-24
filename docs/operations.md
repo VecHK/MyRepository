@@ -55,7 +55,7 @@ blob_storage_locations:
 ```text
 <storage_path>/
   version.json               # 存储格式版本，当前固定为 4
-  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 3）
+  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 4）
   myrepository.db-wal        # WAL 预写日志（运行期存在）
   myrepository.db-shm        # WAL 共享内存索引（运行期存在）
 
@@ -84,14 +84,14 @@ blob_storage_locations:
 调用 `programStart()` / `open_v3_storage()` 打开存储目录时按以下顺序检查：
 
 1. **检查 `version.json`（存储目录布局版本）**
-   - 目录不存在或为空目录：自动初始化新库，创建 Schema v3 并写入 `version.json = 4`。
+   - 目录不存在或为空目录：自动初始化新库，创建 Schema v4 并写入 `version.json = 4`。
    - `version.json == 4`：校验通过，继续打开 SQLite。
    - `version.json == 3`：拒绝启动，提示先执行 `npm run v3:migrate-blob-layout` 将旧 `<storage_path>/blobs/` 分片迁移至 `<blob_storage_path>/source/`。
    - 目录非空但缺少 `version.json`，或为其他未知版本号：直接报错中止（不支持直接打开旧版 v2 的 `item-pool` 目录）。
 2. **检查 SQLite `PRAGMA user_version`（数据库表结构版本）**
-   - `user_version == 3`：校验 6 张核心表/虚表（`items`、`blobs`、`item_tags`、`item_thumbnails`、`item_texts`、`item_fts`）齐全后就绪。
-   - `user_version == 2` 或 `user_version == 1`：在 `BEGIN IMMEDIATE` 事务内自动原地升级至当前 `user_version = 3`（含旧独立 `tags` 表合并或 `items` 角色扩展、`item_texts`/`item_fts` 建表与标题索引回填），通过 `foreign_key_check` 与 `integrity_check` 后提交；失败则完整回滚。
-   - `user_version == 0` 且无用户表：建表并设为 `3`；若有未知表或未知版本号则拒绝打开。
+   - `user_version == 4`：校验核心表、全文索引和 Blob GC 表，处理遗留的引用变更。
+   - `user_version == 1 / 2 / 3`：按版本自动迁移至 v4，首次构建属性、正文和文件的引用索引。旧库的无引用时间从首次识别时算起。
+   - `user_version == 0` 且无用户表：建表并设为 `4`；若有未知表或未知版本号则拒绝打开。
 3. **打印诊断信息**：启动成功后输出 `storage path`、`storage format: v3 family (storage version 4; SQLite + blobs)` 以及当前 `Items` / `Tags` 数量，开始监听 HTTP 端口。
 
 各版本升级的内部细节与 `.repo.tar` 导入导出流程统一见 [migration-and-archive.md](./migration-and-archive.md)。
@@ -105,7 +105,7 @@ blob_storage_locations:
 1. **先停止服务进程**（发送 `SIGINT` / `SIGTERM` 让 SQLite 正常关闭并落盘 WAL），避免在写入中途单拷 `.db` 文件而遗漏 `-wal` 数据。
 2. 完整复制 `<storage_path>` 目录（含 `version.json`、`myrepository.db` 及可能残留的 `-wal`/`-shm`）。
 3. 完整复制 `<blob_storage_path>` 以及 `myrepository.yaml` 中 `blob_storage_locations` 指向的**每一个**外部目录。
-4. 在打开涉及 Schema 自动升级（如 `v1/v2 → v3`）或运行 `v3:migrate-blob-layout` 前，务必先保留一份上述完整冷备份——所有迁移均为单向升级，不提供自动降级脚本。
+4. 在打开涉及 Schema 自动升级（如 `v3 → v4`）或运行 `v3:migrate-blob-layout` 前，务必先保留一份上述完整冷备份——所有迁移均为单向升级，不提供自动降级脚本。
 
 ### 5.2 启动失败排查顺序
 
@@ -113,12 +113,21 @@ blob_storage_locations:
 2. 若报 Blob 目录冲突：核实 `<blob_storage_path>/<purpose>` 与自定义 `location` 的文件归属，合并到目标位置并移除多余目录后再启动。
 3. 若报存储版本为 `3`：确认 YAML 的 `blob_storage_path` 已指向期望位置后运行 `npm run v3:migrate-blob-layout`。
 4. 若运行期上传或封面生成报目录不存在/权限错误：检查 `blob_storage_locations` 对应的外接盘是否已挂载且可写。
-5. **切勿**为绕过报错而手工修改 `version.json`、手工删除 SQLite 触发器/表，或手工清理 `blobs` 目录下的分片文件（当前无引用计数 GC，误删分片会导致关联条目丢失原文件）。
+5. 使用首页「Blob 存储」核对引用和清理文件。手工修改版本、触发器和分片目录可能造成索引失效或文件丢失。
 
 ### 5.3 运维与安全边界
 
 - **禁止公网裸奔**：系统按本机单用户设计，无登录鉴权与访问控制，切勿将监听端口直接暴露到不可信公网。
-- **孤儿 Blob 暂不自动回收**：删除 Item 或替换贴图不会物理删除底层 SHA-256 文件；这保证了内容共享零误删，但长期积累的无引用分片暂不提供自动 GC 命令。
+- **Blob 清理**：下述流程适用于本库独占的全部存储目录。每个仓库运行一个服务实例，归档导入和目录迁移在停服时执行。
+
+### Blob 扫描与清理
+
+首页「信息展示 → Blob 存储」显示最近一次成功扫描的文件量、无引用数量及预计可释放空间。服务启动时补齐过期扫描，之后每 24 小时扫描一次。上传、删除或修改引用后可点击「重新扫描」更新清单。
+
+- **不定时清理（默认）**：每日扫描、记录无引用起点，由用户手动清理。所有策略均支持随时勾选无引用文件，确认后永久删除。表头全选覆盖当前筛选结果的所有页。
+- **7 / 30 / 365 天后清理**：扫描完成时，自动删除到期的无引用文件，包含原图、派生文件及校验通过的未登记分片。生效起点取首次无引用时间和最近策略变更时间中的较晚者。重复保存相同策略沿用原起点，重新引用或上传会撤销旧资格。
+- **引用查询**：输入 `$blob_<64 位小写哈希>` 或历史裸哈希，可查看原文件、缩略图、属性、文档中的引用。丢失的资源可按 ID 定位引用者。索引需要校正时使用「重建引用索引」，完成后自动扫描。
+- **异常与恢复**：磁盘离线或扫描失败时保留上次快照，暂停物理清理。接回原盘后重新扫描。清理使用各根目录内的 `.myrepository-gc` 暂存区和数据库日志，启动时还原未提交的移动、完成已提交的删除。清理记录按物理文件统计移除的字节数，文件系统实际可用空间还受硬链接和快照影响。
 - **主线程同步查询**：当前 SQLite 运行在 Node 主线程，极端大体量全表 JSON 过滤期间会短暂阻塞同进程并发请求。
 
 ## 6. 相关文档

@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { parseBlobId } from '../../shared/blob-id'
+import { renewBlob } from '../gc/references'
+import { BlobGc } from '../gc/controller'
 import { isDocumentRole, type DocumentTree, type ItemText } from '../../shared/item'
 import {
   ROOT_TAG, VISIBLE_ITEM_SQL, document_slot, get_document_tree,
@@ -97,6 +100,7 @@ export class V3Repository {
   readonly db: V3Database
   readonly storage_path: string
   readonly blob_store: BlobStore
+  readonly gc = new BlobGc(this)
   private lock_state = false
 
   constructor(db: V3Database, storage_path: string, blob_storage: BlobStorageConfig) {
@@ -541,6 +545,13 @@ export class V3Repository {
     }
     if (patch.attributes !== undefined) {
       let next_attributes: Attributes = patch.attributes
+      // A delayed query/sidebar save must never re-enable a previous GC policy.
+      if (before.kind === 'repository-options') {
+        const existing = parse_attributes(before.attributes)
+        next_attributes = { ...patch.attributes }
+        if (existing.blob_gc !== undefined) next_attributes.blob_gc = existing.blob_gc
+        else delete next_attributes.blob_gc
+      }
       if (is_tag) {
         const current_attributes = parse_attributes(before.attributes)
         next_attributes = {
@@ -780,23 +791,26 @@ export class V3Repository {
     if (input.bytes.byteLength === 0) throw new Error('不能上传空文件')
     const meta = await blob_metadata_for_file(input.bytes, input.filename)
     const blob = await this.blob_store.write_bytes(input.bytes, meta, input.purpose ?? SOURCE_PURPOSE)
-    this.db.prepare(`
-      INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(blob.id, blob.size, blob.mime, blob.width, blob.height, Date.now())
+    with_v3_transaction(this.db, () => {
+      this.db.prepare(`
+        INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(blob.id, blob.size, blob.mime, blob.width, blob.height, Date.now())
+      renewBlob(this.db, blob.id)
+    })
     return blob
   }
 
   async blob_exists(blob_id: string): Promise<boolean> {
-    return this.blob_store.exists(blob_id)
+    return this.blob_store.exists(parseBlobId(blob_id) ?? '')
   }
 
   async resolve_blob_path(blob_id: string): Promise<string | null> {
-    return this.blob_store.resolve_path(blob_id)
+    return this.blob_store.resolve_path(parseBlobId(blob_id) ?? '')
   }
 
   get_blob_meta(blob_id: string): BlobMeta | null {
-    const row = this.db.prepare('SELECT id, size, mime, width, height FROM blobs WHERE id = ?').get(blob_id) as BlobMeta | undefined
+    const row = this.db.prepare('SELECT id, size, mime, width, height FROM blobs WHERE id = ?').get(parseBlobId(blob_id)) as BlobMeta | undefined
     return row ?? null
   }
 

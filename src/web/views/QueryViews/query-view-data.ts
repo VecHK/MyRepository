@@ -1,4 +1,5 @@
 import type { Attributes } from '../../../shared/attributes'
+import { parseBlobGcOptions, type BlobGcOptions } from '../../../shared/blob-gc'
 import { itemID, type Item, type ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import {
@@ -72,6 +73,7 @@ export type StoredQueryViewEntry = {
 }
 
 export type RepositoryOptionsData = {
+  blob_gc?: BlobGcOptions
   views: QueryView[]
   sidebar: SidebarOptions
   document_editor: DocumentEditorOptions
@@ -286,6 +288,7 @@ export function parseRepositoryOptionsAttributes(
     views: sortQueryViews(views),
     sidebar: parseSidebarOptions(attributes.sidebar, seed),
     document_editor: parseDocumentEditorOptions(attributes.document_editor),
+    blob_gc: parseBlobGcOptions(attributes.blob_gc),
   }
 }
 
@@ -302,6 +305,7 @@ export function serializeRepositoryOptionsAttributes(
   }))
   return {
     version: REPOSITORY_OPTIONS_VERSION,
+    blob_gc: parseBlobGcOptions(data.blob_gc),
     queries,
     sidebar: {
       query_views_collapsed: data.sidebar.query_views_collapsed,
@@ -481,6 +485,7 @@ export async function loadOrMigrateRepositoryOptions(
   }
 
   const next_data: RepositoryOptionsData = {
+    blob_gc: parseBlobGcOptions(primary_item?.attributes.blob_gc),
     views: sortQueryViews(merged_views),
     sidebar,
     document_editor,

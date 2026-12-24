@@ -141,6 +141,7 @@ test('serializes and parses consolidated sys/repository_options attributes inclu
 
   const parsed = parseRepositoryOptionsAttributes(serialized)
   expect(parsed).toEqual({
+    blob_gc: { auto_cleanup_days: null, policy_changed_at: null },
     views: [views[1], views[0]],
     sidebar: {
       query_views_collapsed: true,

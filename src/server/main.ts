@@ -22,6 +22,7 @@ serverStart().catch((err) => {
 
 async function serverStart() {
   const { repo, config } = await programStart()
+  await repo.gc.start()
 
   await diagnosis(repo, async () => {
     console.log('server api creating')
@@ -127,6 +128,7 @@ async function createServerApi(config: V3ServerConfig, repo: V3Repository) {
       vite = undefined
     }
     await new Promise<void>((resolve) => http_server.close(() => resolve()))
+    await repo.gc.stop()
     repo.close()
   }
 

@@ -174,6 +174,7 @@ export function useQueryViews() {
   const applyData = useCallback((next_data: RepositoryOptionsData) => {
     const normalized: RepositoryOptionsData = {
       views: sortQueryViews(next_data.views),
+      blob_gc: next_data.blob_gc,
       sidebar: {
         ...next_data.sidebar,
         document_expanded_ids: normalizeExpandedItemIds(next_data.sidebar.document_expanded_ids),

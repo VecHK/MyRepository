@@ -100,13 +100,13 @@ describe('v3 server API', () => {
   test('blob upload spools to os.tmpdir and blob serving round-trips bytes', async () => {
     const png = await make_png(96, 128, '#336699')
     png_meta = await upload(png, 'cover.png')
-    expect(png_meta.id).toMatch(/^[0-9a-f]{64}$/)
+    expect(png_meta.id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(png_meta).toMatchObject({ mime: 'image/png', width: 96, height: 128, size: png.length })
 
     const txt = Buffer.from('hello v3 blob', 'utf8')
     txt_meta = await upload(txt, 'notes.txt')
     expect(txt_meta).toMatchObject({
-      id: expect.stringMatching(/^[0-9a-f]{64}$/),
+      id: expect.stringMatching(/^\$blob_[0-9a-f]{64}$/),
       mime: 'text/plain',
       width: null,
       height: null,
@@ -200,7 +200,9 @@ describe('v3 server API', () => {
       width: 96,
       height: 128,
     })
-    expect(image.cover.blob_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(image.cover.blob_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
+    const usages = await action('getBlobReferences', { blob_id: image.cover.blob_id, page: 0 })
+    expect(usages.rows).toContainEqual(expect.objectContaining({ id: image.id, source: 'thumbnail' }))
     expect(new Date(image.release_date).toISOString()).toBe('2024-01-02T00:00:00.000Z')
     expect(new Date(image.create_date).getTime()).not.toBeNaN()
     expect(new Date(image.update_date).getTime()).not.toBeNaN()
@@ -460,14 +462,14 @@ describe('v3 server API', () => {
     expect(result.sources[0]).toMatchObject({ file_id: source.id, width: 200, height: 300 })
 
     const front = result.assets.faces.front
-    expect(front.file_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(front.file_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(front.file_id).not.toBe(source.id)
     expect(front.width).toBeGreaterThan(0)
     expect(front.height).toBeGreaterThan(0)
 
     const front_blob = repo.get_blob_meta(front.file_id)
     expect(front_blob).toMatchObject({
-      id: front.file_id,
+      id: front.file_id.slice('$blob_'.length),
       mime: 'image/avif',
       width: front.width,
       height: front.height,
@@ -479,7 +481,7 @@ describe('v3 server API', () => {
     expect((served.body as Buffer).length).toBe(front_blob?.size)
 
     const thumb = result.assets.thumbs.front
-    expect(thumb.file_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(thumb.file_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
     expect(repo.get_blob_meta(thumb.file_id)).not.toBeNull()
 
     const custom_result = await action('generateBookTexture', {

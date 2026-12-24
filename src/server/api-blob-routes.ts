@@ -7,7 +7,7 @@ import { Hono, type Context } from 'hono'
 import type { HttpBindings } from '@hono/node-server'
 import formidable from 'formidable'
 
-import { is_blob_id } from './blobs'
+import { formatBlobId, parseBlobId } from '../shared/blob-id'
 import { blob_etag, resolve_byte_range } from './blob-range'
 import type { V3Repository } from './repo/repository'
 
@@ -155,7 +155,7 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
         filename: parsed.file.originalFilename ?? '',
         ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
       })
-      return json_response(meta)
+      return json_response({ ...meta, id: formatBlobId(meta.id) })
     } catch (error) {
       return json_response({ message: error_message(error) }, 400)
     } finally {
@@ -164,10 +164,16 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
   })
 
   const get_blob = async (c: Context<{ Bindings: ApiBindings }>) => {
-    const blob_id = c.req.param('blob_id')
-    if (typeof blob_id !== 'string' || !is_blob_id(blob_id)) {
-      return json_response({ message: `非法 blob id: ${String(blob_id)}` }, 400)
+    const requested = c.req.param('blob_id')
+    const blob_id = parseBlobId(requested)
+    if (!blob_id) {
+      return json_response({ message: `非法 blob id: ${String(requested)}` }, 400)
     }
+    const release = repo.blob_store.pin(blob_id)
+    return serve(c, blob_id, requested!).finally(release)
+  }
+
+  async function serve(c: Context<{ Bindings: ApiBindings }>, blob_id: string, requested: string) {
     const meta = repo.get_blob_meta(blob_id)
     if (meta === null) return json_response({ message: `blob not found: ${blob_id}` }, 404)
     const file_path = await repo.resolve_blob_path(blob_id)
@@ -178,7 +184,7 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
     }
 
     const size = stat.size
-    const etag = blob_etag(blob_id)
+    const etag = blob_etag(requested)
     const if_range = c.req.header('if-range')
     const ranged = if_range === undefined || if_range.trim() === etag
       ? resolve_byte_range(c.req.header('range'), size)
@@ -196,6 +202,11 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
     }
 
     const is_head = c.req.method === 'HEAD'
+    const stream = (bounds?: { start: number; end: number }) => {
+      const reader = fs.createReadStream(file_path, bounds)
+      reader.once('close', repo.blob_store.pin(blob_id))
+      return Readable.toWeb(reader) as ReadableStream
+    }
     if (ranged.kind === 'partial') {
       const length = ranged.end - ranged.start + 1
       const headers = {
@@ -204,14 +215,14 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
       }
       if (is_head) return new Response(null, { status: 206, headers })
       return new Response(
-        Readable.toWeb(fs.createReadStream(file_path, { start: ranged.start, end: ranged.end })) as ReadableStream,
+        stream({ start: ranged.start, end: ranged.end }),
         { status: 206, headers },
       )
     }
 
     if (is_head) return new Response(null, { status: 200, headers: headers_for_blob(meta, size, etag) })
     return new Response(
-      Readable.toWeb(fs.createReadStream(file_path)) as ReadableStream,
+      stream(),
       { status: 200, headers: headers_for_blob(meta, size, etag) },
     )
   }

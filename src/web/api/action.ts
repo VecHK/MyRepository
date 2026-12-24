@@ -1,5 +1,6 @@
 import request, { baseURL } from 'web/utils/request'
 import type { Item } from '../../shared/item'
+import { formatBlobId, isBlobId } from '../../shared/blob-id'
 import { repositoryAction } from './repository-actions'
 import type { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
 import { parseActionResponse, type Serialized } from './action-response'
@@ -32,5 +33,5 @@ function sendAction<N extends ActionName>(action: N, payload?: ActionPayload<N>)
 }
 
 export function blobUrl(blob_id: string): string {
-  return baseURL`blobs/${encodeURIComponent(blob_id)}`
+  return baseURL`blobs/${encodeURIComponent(isBlobId(blob_id) ? formatBlobId(blob_id) : blob_id)}`
 }

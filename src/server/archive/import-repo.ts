@@ -760,6 +760,13 @@ function insert_batch_into_database(
         'INSERT INTO item_tags (item_id, tag_id, position) VALUES (?, ?, ?)',
       )
       for (const plan of plans) {
+        // Imported bytes can also be an old orphan reused by content hash.
+        const reset = db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?')
+        const refresh = db.prepare('INSERT OR IGNORE INTO blob_changed VALUES(?)')
+        for (const id of plan.archive_blobs.keys()) {
+          reset.run(id)
+          refresh.run(id)
+        }
         for (const item_tag of plan.item_tags) {
           insert_item_tag.run(item_tag.item_id, item_tag.tag_id, item_tag.position)
         }
