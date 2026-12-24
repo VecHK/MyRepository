@@ -106,7 +106,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  > :is(.document-editor, .bulk-transform-view, .tag-manager-view, .import-view) { height: 100%; }
+  > :is(.document-editor, .bulk-transform-view, .tag-manager-view, .import-view, .blob-clean-view) { height: 100%; }
   .home-shelf-scroll.home-rack-scroll { width: 100%; }
   .home-rack-row { min-width: 100cqw; }
 }

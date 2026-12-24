@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react'
 
 import { requestAction } from 'web/api/action'
 import BlobManagement from './BlobManagement'
-import type { Item } from '../../../shared/item'
 
 type ServerStatus = {
   tag_count: number
   item_count: number
 }
 
-export default function HomeServerStatus({ open }: { open(item: Item): void }) {
+export default function HomeServerStatus({ onOpenBlobClean }: { onOpenBlobClean(): void }) {
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -57,7 +56,7 @@ export default function HomeServerStatus({ open }: { open(item: Item): void }) {
                 <span>Item数量</span>
                 <strong>{status.item_count.toLocaleString()}</strong>
               </div>
-              <BlobManagement open={open} />
+              <BlobManagement onOpen={onOpenBlobClean} />
             </div>
           )}
     </section>

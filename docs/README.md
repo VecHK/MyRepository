@@ -104,4 +104,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 
 ## 当前边界（摘要）
 
-当前使用 Storage v4 + SQLite Schema v4，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏工作区、多位置 Blob 存储与 `Range` 下载、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 管理提供引用查询和手动清理，默认每天扫描，可选 7、30、365 天自动回收。详见 [operations.md](./operations.md)。
+当前使用 Storage v4 + SQLite Schema v4，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏工作区、多位置 Blob 存储与 `Range` 下载、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片进入 `/blobs-clean` 分栏页面，提供引用查询和手动清理，默认每天扫描，可选 7、30、365 天自动回收。详见 [operations.md](./operations.md)。

@@ -2,6 +2,7 @@ import { itemID } from '../../src/shared/item'
 import { tagID } from '../../src/server/legacy/core/Tag'
 import {
   buildBasePath,
+  buildBlobCleanPath,
   buildGalleryItemsPath,
   buildMangaViewerPath,
   buildQueryViewPath,
@@ -57,6 +58,22 @@ test('parses base routes', () => {
     kind: 'route',
     route: {
       base: { kind: 'import' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/blobs-clean', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'blobs_clean' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/blobs-clean/', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'blobs_clean' },
       manga_item_id: null,
       related_item_id: null,
     },
@@ -144,6 +161,8 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildBasePath({ kind: 'tags', tag_id: tagID(12) })).toBe('/tags/12')
   expect(buildBasePath({ kind: 'bulk_transform' })).toBe('/bulk-transform')
   expect(buildBasePath({ kind: 'import' })).toBe('/import')
+  expect(buildBasePath({ kind: 'blobs_clean' })).toBe('/blobs-clean')
+  expect(buildBlobCleanPath()).toBe('/blobs-clean')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
   )
@@ -262,6 +281,15 @@ test('parses gallery-items routes under each base', () => {
     kind: 'route',
     route: {
       base: { kind: 'tags', tag_id: tagID(12) },
+      manga_item_id: null,
+      related_item_id: null,
+      gallery_item_id: itemID(867),
+    },
+  })
+  expect(parseAppRoute('/blobs-clean/gallery-items/867', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'blobs_clean' },
       manga_item_id: null,
       related_item_id: null,
       gallery_item_id: itemID(867),

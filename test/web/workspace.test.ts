@@ -56,6 +56,16 @@ test.each(['/import', '/bulk-transform'])('tool %s only opens once and reactivat
   expect(restoreLayout(path, serializeLayout(four)).panes.filter(p => p.path === path)).toHaveLength(1)
 })
 
+test('/blobs-clean is a normal pane route: it can be split, duplicated and restored', () => {
+  const two = openPage(single(), 'b', '/blobs-clean', true)
+  expect(two.panes.map(p => p.path)).toEqual(['/query/12', '/blobs-clean'])
+  expect(two.panes[1].route.base).toEqual({ kind: 'blobs_clean' })
+  const three = openPage(two, 'c', '/blobs-clean', true)
+  expect(three.panes.map(p => p.path)).toEqual(['/query/12', '/blobs-clean', '/blobs-clean'])
+  const restored = restoreLayout('/query/12', serializeLayout(three))
+  expect(restored.panes.map(p => p.path)).toEqual(['/query/12', '/blobs-clean', '/blobs-clean'])
+})
+
 test('divider clamps the neighboring widths, equalizes on reset and overflows narrow screens', () => {
   const layout = openPage(openPage(single(), 'b', '/tags', true), 'c', '/rank', true)
   const widths = paneWidths(layout.panes, 1512)

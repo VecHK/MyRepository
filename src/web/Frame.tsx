@@ -57,6 +57,7 @@ import {
 } from './views/Library/view-registry'
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
+import BlobCleanView from './views/BlobClean'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
 import {
@@ -78,6 +79,7 @@ import {
   type ImportDropPayload,
 } from './views/Import/import-drop'
 import {
+  buildBlobCleanPath,
   buildBasePath,
   buildGalleryItemsPath,
   buildMangaViewerPath,
@@ -365,6 +367,9 @@ function usePaneListing(shared: SharedWorkspace) {
     if (route_kind === 'import') {
       return { kind: 'import' }
     }
+    if (route_kind === 'blobs_clean') {
+      return { kind: 'blobs_clean' }
+    }
     return { kind: 'listing' }
   }, [document_id, rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
@@ -519,7 +524,12 @@ function usePaneListing(shared: SharedWorkspace) {
       setLoading(false)
       return
     }
-    if (active_query.kind === 'home' || active_query.kind === 'viewed' || active_query.kind === 'document') {
+    if (
+      active_query.kind === 'home'
+      || active_query.kind === 'viewed'
+      || active_query.kind === 'document'
+      || active_query.kind === 'blobs_clean'
+    ) {
       loading_ref.current = false
       setLoading(false)
       return
@@ -696,6 +706,7 @@ function usePaneListing(shared: SharedWorkspace) {
         active_query.kind === 'viewed' ||
         active_query.kind === 'bulk_transform' ||
         active_query.kind === 'import' ||
+        active_query.kind === 'blobs_clean' ||
         (active_query.kind === 'tags' && active_query.tag_id === null)
       ) {
         return
@@ -1505,7 +1516,7 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
         </>}
         onSubmitTags={() => {}} onDeleteTags={() => {}} onUpdateTag={() => {}}
         content_policy={policy.content_policy} on_content_policy_change={policy.set_content_policy}
-        content_policy_unavailable={['bulk_transform', 'import', 'document'].includes(active_query.kind)}
+        content_policy_unavailable={['bulk_transform', 'import', 'document', 'blobs_clean'].includes(active_query.kind)}
       />
     </PaneContext.Provider>
   )
@@ -1528,6 +1539,14 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
     quick: { quick_tags, quick_tags_loading, setQuickTags },
     intake: { pending_import_drop, import_drag_option_id, consume } } = shared
   const home_refresh_key = useChanges('items')
+  const open_reference = (item: Item) => {
+    if (item.role === 'tag') return navigate(buildTagManagerPath(item.id))
+    if (item.role === 'entity') return openGalleryItems(item)
+    openItemCover(item, {
+      from: { top: window.innerHeight / 2, left: window.innerWidth / 2, width: 1, height: 1 },
+      thumbBlobUrl: item.cover ? blobUrl(item.cover.blob_id) : '',
+    })
+  }
   const rank_query_bar = active_query.kind === 'rank' ? (
     <RankQueryBar
       rank={active_query.rank}
@@ -1552,7 +1571,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
       on_anchor_restored={() => setPendingAnchorRestore(null)}
       onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
-      topbar={active_query.kind === 'tags' ? null : rank_query_bar ?? listing_bar}
+      topbar={active_query.kind === 'tags' || active_query.kind === 'blobs_clean' ? null : rank_query_bar ?? listing_bar}
       loading={is_loading}
       onRenameItem={renameItem}
       onSetupBookTexture={setBookTextureItem}
@@ -1597,6 +1616,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
           : !content_policy_ready
         && active_query.kind !== 'bulk_transform'
         && active_query.kind !== 'import'
+        && active_query.kind !== 'blobs_clean'
           ? <Spinner />
           : related_item_id !== null
             ? (
@@ -1639,19 +1659,14 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
                 update_selected_items_tags_ref={subview_selected_items_update_ref}
               />
             )
-          : active_query.kind === 'home'
+          : active_query.kind === 'blobs_clean'
+            ? <BlobCleanView onOpenReference={open_reference} />
+            : active_query.kind === 'home'
           ? (
             <HomeView
               query_views={views}
-              onOpenReference={item => {
-                if (item.role === 'tag') return navigate(buildTagManagerPath(item.id))
-                if (item.role === 'entity') return openGalleryItems(item)
-                openItemCover(item, {
-                  from: { top: window.innerHeight / 2, left: window.innerWidth / 2, width: 1, height: 1 },
-                  thumbBlobUrl: item.cover ? blobUrl(item.cover.blob_id) : '',
-                })
-              }}
               onOpenItem={openItemCover}
+              onOpenBlobClean={() => navigate(buildBlobCleanPath())}
               refresh_key={home_refresh_key}
               content_filter={content_filter}
             />
@@ -1711,9 +1726,12 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
       </div>
       {
         active && !shared.fullscreen && (
-          active_query.kind === 'import'
-          || library_view_controls.view_id === 'grid'
-          || library_view_controls.view_id === 'list'
+          active_query.kind !== 'blobs_clean'
+          && (
+            active_query.kind === 'import'
+            || library_view_controls.view_id === 'grid'
+            || library_view_controls.view_id === 'list'
+          )
         )
         && (
           <SelectedItemsTagEditor
@@ -1746,7 +1764,7 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
     if (current.active !== pane.id || current.panes.find(p => p.id === pane.id)?.path !== pane.path) return
     const { base, related_item_id, gallery_item_id } = pane.route
     if (current.panes[0].id !== pane.id || related_item_id || gallery_item_id ||
-        base.kind === 'import' || base.kind === 'bulk_transform') {
+        base.kind === 'import' || base.kind === 'bulk_transform' || base.kind === 'blobs_clean') {
       setOverlayReader(id)
       return
     }
@@ -1766,7 +1784,7 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
     if (base.kind === 'document') return documents.tree?.nodes.get(base.item_id)?.title ?? '文档'
     if (base.kind === 'query') return query_views.views.find(view => view.id === base.view_id)?.name ?? '一般查询'
     return { home: '主页', viewed: '待读&已读', rank: '依作者Rank查询', tags: '标签管理',
-      bulk_transform: '批量转换', import: '导入' }[base.kind]
+      bulk_transform: '批量转换', import: '导入', blobs_clean: 'Blob 存储管理' }[base.kind]
   }
 
   return <>

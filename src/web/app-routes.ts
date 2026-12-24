@@ -17,6 +17,7 @@ export type AppBaseRoute =
   | { kind: 'tags', tag_id: TagID | null }
   | { kind: 'bulk_transform' }
   | { kind: 'import' }
+  | { kind: 'blobs_clean' }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -76,6 +77,10 @@ export function buildTagManagerPath(tag_id: TagID | null = null): string {
   return tag_id === null ? '/tags' : `/tags/${tag_id}`
 }
 
+export function buildBlobCleanPath(): string {
+  return '/blobs-clean'
+}
+
 export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'document') return buildDocumentPath(base.item_id)
   if (base.kind === 'home') {
@@ -95,6 +100,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   }
   if (base.kind === 'import') {
     return '/import'
+  }
+  if (base.kind === 'blobs_clean') {
+    return buildBlobCleanPath()
   }
   return buildQueryViewPath(base.view_id)
 }
@@ -144,6 +152,9 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   }
   if (value === '/import') {
     return { kind: 'import' }
+  }
+  if (value === '/blobs-clean') {
+    return { kind: 'blobs_clean' }
   }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {
