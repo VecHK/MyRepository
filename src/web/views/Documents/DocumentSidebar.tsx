@@ -74,9 +74,19 @@ function readExpanded() {
   return new Set<ItemID>()
 }
 
-export default function DocumentSidebar({ documents, activeId, onOpen, onRename, onDelete }: {
+export default function DocumentSidebar({
+  documents,
+  activeId,
+  collapsed = false,
+  onCollapsedChange,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
   documents: ReturnType<typeof useDocuments>
   activeId: ItemID | null
+  collapsed?: boolean
+  onCollapsedChange?(collapsed: boolean): void
   onOpen(id: ItemID): void
   onRename(node: DocumentNode, title: string): void
   onDelete(node: DocumentNode): void
@@ -125,6 +135,7 @@ export default function DocumentSidebar({ documents, activeId, onOpen, onRename,
 
   async function create(parent_id: ItemID, role: DocumentRole, title: string) {
     setPopup(null)
+    if (collapsed) onCollapsedChange?.(false)
     try {
       const item = await requestAction('addItem', { parent_id, role, title })
       notify_item_updated(item)
@@ -199,18 +210,38 @@ export default function DocumentSidebar({ documents, activeId, onOpen, onRename,
         onDragCancel={() => setDragging(null)} onDragEnd={move}>
       <DropDirectory className="query-views-header document-header" id={tree?.root_id ?? 0 as ItemID}
         disabled={!tree || !dragging || !tree.canMove(dragging, tree.root_id)}>
-        <span>文档</span>
-        <button title="新建文档" aria-label="新建文档" disabled={!tree}
-          onClick={() => tree && void create(tree.root_id, 'doc', 'notitle')}>
+        <button
+          type="button"
+          className="query-views-section-toggle document-header-toggle"
+          aria-expanded={!collapsed}
+          onClick={() => {
+            if (!collapsed) setPopup(null)
+            onCollapsedChange?.(!collapsed)
+          }}
+        >
+          <span className="query-views-section-chevron" aria-hidden="true">
+            {collapsed ? '▸' : '▾'}
+          </span>
+          <span>文档</span>
+        </button>
+        <button type="button" className="document-header-action" title="新建文档" aria-label="新建文档" disabled={!tree}
+          onClick={() => {
+            if (!tree) return
+            if (collapsed) onCollapsedChange?.(false)
+            void create(tree.root_id, 'doc', 'notitle')
+          }}>
           <DocumentIcon role="doc" /><b>+</b>
         </button>
-        <button title="新建目录" aria-label="新建目录" disabled={!tree} onClick={event => {
+        <button type="button" className="document-header-action" title="新建目录" aria-label="新建目录" disabled={!tree} onClick={event => {
           const rect = event.currentTarget.getBoundingClientRect()
-          if (tree) setPopup({ kind: 'create', parent_id: tree.root_id, point: { x: rect.left, y: rect.bottom } })
+          if (tree) {
+            if (collapsed) onCollapsedChange?.(false)
+            setPopup({ kind: 'create', parent_id: tree.root_id, point: { x: rect.left, y: rect.bottom } })
+          }
         }}><DocumentIcon role="dir" /><b>+</b></button>
       </DropDirectory>
-      {error && <button className="query-view-add" onClick={() => void reload()}>目录读取失败，重试</button>}
-      {tree && rows(tree.root_id, 0)}
+      {!collapsed && error && <button className="query-view-add" onClick={() => void reload()}>目录读取失败，重试</button>}
+      {!collapsed && tree && rows(tree.root_id, 0)}
       {createPortal(<DragOverlay dropAnimation={null}>
         {dragging && <div className="document-drag-preview">{tree?.nodes.get(dragging)?.title}</div>}
       </DragOverlay>, document.body)}

@@ -19,6 +19,8 @@ type Props = {
   active_query: FrameQuery
   active_view_id: ItemID | null
   loading: boolean
+  collapsed?: boolean
+  on_toggle_collapsed?: () => void
   on_select_view: (view_id: ItemID) => void
   on_select_home: () => void
   on_select_viewed: () => void
@@ -184,6 +186,8 @@ export default function QueryViews({
   active_query,
   active_view_id,
   loading,
+  collapsed = false,
+  on_toggle_collapsed,
   on_select_view,
   on_select_home,
   on_select_viewed,
@@ -203,11 +207,11 @@ export default function QueryViews({
   } | null>(null)
 
   useEffect(() => {
-    if (loading) {
+    if (loading || collapsed) {
       setAdding(false)
       setPendingDelete(null)
     }
-  }, [loading])
+  }, [collapsed, loading])
 
   useEffect(() => {
     if (
@@ -260,64 +264,84 @@ export default function QueryViews({
       </div>
 
       <div className="query-views-section">
-        <div className="query-views-header">一般查询</div>
-        {views.map(view => (
-          <QueryViewRow
-            key={view.id}
-            name={view.name}
-            active={
-              active_query.kind === 'listing' &&
-              active_view_id === view.id
-            }
-            deletable={can_delete}
-            confirming_delete={pending_delete?.view.id === view.id}
-            on_select={() => on_select_view(view.id)}
-            on_delete={point => {
-              setAdding(false)
-              setPendingDelete({ view, point })
-            }}
-          />
-        ))}
         <button
-          ref={add_button_ref}
           type="button"
-          className="query-view-add"
-          aria-haspopup="dialog"
-          aria-expanded={adding}
-          disabled={loading}
+          className="query-views-header query-views-section-toggle"
+          aria-expanded={!collapsed}
           onClick={() => {
-            setPendingDelete(null)
-            setAdding(current => !current)
-          }}
-        >+ 创建查询</button>
-        {adding && (
-          <TextInputPopover
-            anchor={{ kind: 'element', ref: add_button_ref }}
-            preferred_side="bottom"
-            gap={6}
-            placeholder="请输入查询名称"
-            dialog_label="创建查询"
-            input_label="查询名称"
-            confirm_label="确认创建查询"
-            cancel_label="取消创建查询"
-            on_cancel={() => setAdding(false)}
-            on_submit={name => {
+            if (!collapsed) {
               setAdding(false)
-              void on_add_view(name)
-            }}
-          />
-        )}
-        {pending_delete !== null && (
-          <ItemDeleteConfirmPopover
-            point={pending_delete.point}
-            message={`确定删除查询「${pending_delete.view.name}」吗？`}
-            on_cancel={() => setPendingDelete(null)}
-            on_confirm={() => {
-              const target = pending_delete.view
               setPendingDelete(null)
-              void on_delete_view(target)
-            }}
-          />
+            }
+            on_toggle_collapsed?.()
+          }}
+        >
+          <span className="query-views-section-chevron" aria-hidden="true">
+            {collapsed ? '▸' : '▾'}
+          </span>
+          <span>一般查询</span>
+        </button>
+        {!collapsed && (
+          <>
+            {views.map(view => (
+              <QueryViewRow
+                key={view.id}
+                name={view.name}
+                active={
+                  active_query.kind === 'listing' &&
+                  active_view_id === view.id
+                }
+                deletable={can_delete}
+                confirming_delete={pending_delete?.view.id === view.id}
+                on_select={() => on_select_view(view.id)}
+                on_delete={point => {
+                  setAdding(false)
+                  setPendingDelete({ view, point })
+                }}
+              />
+            ))}
+            <button
+              ref={add_button_ref}
+              type="button"
+              className="query-view-add"
+              aria-haspopup="dialog"
+              aria-expanded={adding}
+              disabled={loading}
+              onClick={() => {
+                setPendingDelete(null)
+                setAdding(current => !current)
+              }}
+            >+ 创建查询</button>
+            {adding && (
+              <TextInputPopover
+                anchor={{ kind: 'element', ref: add_button_ref }}
+                preferred_side="bottom"
+                gap={6}
+                placeholder="请输入查询名称"
+                dialog_label="创建查询"
+                input_label="查询名称"
+                confirm_label="确认创建查询"
+                cancel_label="取消创建查询"
+                on_cancel={() => setAdding(false)}
+                on_submit={name => {
+                  setAdding(false)
+                  void on_add_view(name)
+                }}
+              />
+            )}
+            {pending_delete !== null && (
+              <ItemDeleteConfirmPopover
+                point={pending_delete.point}
+                message={`确定删除查询「${pending_delete.view.name}」吗？`}
+                on_cancel={() => setPendingDelete(null)}
+                on_confirm={() => {
+                  const target = pending_delete.view
+                  setPendingDelete(null)
+                  void on_delete_view(target)
+                }}
+              />
+            )}
+          </>
         )}
       </div>
     </aside>

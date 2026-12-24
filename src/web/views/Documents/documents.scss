@@ -21,12 +21,27 @@
   .document-header {
     display: flex;
     align-items: center;
-    padding: 0 10px 3px 12px;
-    span { flex: 1; }
-    button {
+    padding: 0 10px 0 0;
+    .document-header-toggle {
+      flex: 1;
+      min-width: 0;
+      min-height: 26px;
+      padding: 3px 8px 2px 12px;
+      color: #6b6b6b;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+      &:hover {
+        color: #3c4043;
+        background: rgba(0, 0, 0, 0.04);
+      }
+    }
+    .document-header-action {
       display: grid;
       place-items: center;
       position: relative;
+      flex: 0 0 auto;
       width: 30px;
       height: 26px;
       border-radius: 5px;

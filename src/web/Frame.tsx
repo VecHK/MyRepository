@@ -380,11 +380,13 @@ function FrameContent({
 
   const {
     views,
+    sidebar_collapse,
     loading: query_views_loading,
     addView,
     updateViewListing,
     updateViewMode,
     deleteView,
+    updateSidebarCollapse,
   } = query_views
 
   const active_view_id = route.base.kind === 'query'
@@ -1450,7 +1452,10 @@ function FrameContent({
 
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     if (item.role === 'doc') return openDocument(item.id)
-    if (item.role === 'dir') return revealDocument(item.id)
+    if (item.role === 'dir') {
+      void updateSidebarCollapse({ documents_collapsed: false })
+      return revealDocument(item.id)
+    }
     const { from, thumbBlobUrl } = event
     if (item.role === 'entity') {
       const allow_tags = [
@@ -1486,7 +1491,7 @@ function FrameContent({
       height,
       width,
     }))
-  }, [active_base_path, location.search, navigate, openDocument, revealDocument])
+  }, [active_base_path, location.search, navigate, openDocument, revealDocument, updateSidebarCollapse])
 
   const deleteSelectedItems = useCallback(async () => {
     const roots = getSelectedRootItems(items, selected_ids).filter(item =>
@@ -1623,6 +1628,12 @@ function FrameContent({
       active_query={active_query}
       active_view_id={active_view_id}
       loading={query_views_loading}
+      collapsed={sidebar_collapse.query_views_collapsed}
+      on_toggle_collapsed={() => {
+        void updateSidebarCollapse({
+          query_views_collapsed: !sidebar_collapse.query_views_collapsed,
+        })
+      }}
       on_select_view={selectQueryView}
       on_select_home={() => {
         flushViewSave()
@@ -1728,8 +1739,17 @@ function FrameContent({
       <SideBarView
         query_views={<>
           {query_views_node}
-          <DocumentSidebar documents={documents} activeId={document_id}
-            onOpen={openDocument} onRename={renameItem} onDelete={deleteItem} />
+          <DocumentSidebar
+            documents={documents}
+            activeId={document_id}
+            collapsed={sidebar_collapse.documents_collapsed}
+            onCollapsedChange={collapsed => {
+              void updateSidebarCollapse({ documents_collapsed: collapsed })
+            }}
+            onOpen={openDocument}
+            onRename={renameItem}
+            onDelete={deleteItem}
+          />
         </>}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}

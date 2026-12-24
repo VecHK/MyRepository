@@ -94,6 +94,9 @@ export function classify_legacy_v2_item(item: LegacyV2Item): LegacyV2Classificat
   }
 
   const attributes = (item.attributes ?? {}) as Record<string, unknown>
+  if (Array.isArray(attributes.queries)) {
+    return { role: 'entity', kind: 'repository-options' }
+  }
   if (attributes.listing !== undefined) {
     return { role: 'entity', kind: 'saved-query' }
   }

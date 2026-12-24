@@ -9,8 +9,7 @@ import {
   saveListingPreference,
   type ListingData,
 } from './listing-data'
-import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
-import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'
+import { buildQueryViewExclusion } from '../RankQuery/query'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 
 const VIEWPORT_MARGIN_PX = 8
@@ -416,21 +415,7 @@ export function useListing(options: {
 
   const filter_groups = useMemo(() => [
     ...server_filter_groups,
-    {
-      invert: false,
-      logic: 'and' as const,
-      rules: [{
-        input: QUERY_VIEW_TAG_NAME,
-        logic: 'and' as const,
-        invert: true,
-        name: '__tagname_contains' as const,
-      }, {
-        input: IMPORT_OPTIONS_TAG_NAME,
-        logic: 'and' as const,
-        invert: true,
-        name: '__tagname_contains' as const,
-      }],
-    },
+    buildQueryViewExclusion(),
   ], [server_filter_groups])
 
   const listing_sort_node = optionNode(

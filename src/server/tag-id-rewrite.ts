@@ -147,6 +147,14 @@ export function collect_tag_reference_ids_from_attributes(
     const decoded = parse_json_maybe(attributes.listing)
     if (decoded !== null) collect_listing_reference_ids(decoded.parsed, out)
   }
+  if ('queries' in attributes && Array.isArray(attributes.queries)) {
+    for (const entry of attributes.queries) {
+      if (is_record(entry) && 'listing' in entry) {
+        const decoded = parse_json_maybe(entry.listing)
+        if (decoded !== null) collect_listing_reference_ids(decoded.parsed, out)
+      }
+    }
+  }
   if ('steps' in attributes) {
     const decoded = parse_json_maybe(attributes.steps)
     if (decoded !== null) collect_steps_reference_ids(decoded.parsed, out)
@@ -221,6 +229,34 @@ export function rewrite_tag_ids_in_attributes(
           ...next,
           listing: (decoded.is_string ? JSON.stringify(rewritten) : rewritten) as AttributeValueType,
         }
+      }
+    }
+  }
+
+  if ('queries' in attributes && Array.isArray(attributes.queries)) {
+    let queries_changed = false
+    const rewritten_queries = attributes.queries.map(entry => {
+      if (!is_record(entry) || !('listing' in entry)) {
+        return entry
+      }
+      const decoded = parse_json_maybe(entry.listing)
+      if (decoded === null) {
+        return entry
+      }
+      const rewritten = rewrite_listing(decoded.parsed, map)
+      if (rewritten === decoded.parsed) {
+        return entry
+      }
+      queries_changed = true
+      return {
+        ...entry,
+        listing: (decoded.is_string ? JSON.stringify(rewritten) : rewritten) as AttributeValueType,
+      }
+    })
+    if (queries_changed) {
+      next = {
+        ...next,
+        queries: rewritten_queries as AttributeValueType,
       }
     }
   }
