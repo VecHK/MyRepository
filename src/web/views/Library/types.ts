@@ -1,6 +1,9 @@
 import type { Item, ItemID } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import type { ListingAnchor } from './shared/listing-anchor-storage'
+import type { MenuAnchor, MenuPoint } from '../../components/Menu'
+
+export type { MenuPoint }
 
 export type CoverClickEvent = {
   from: {
@@ -12,17 +15,12 @@ export type CoverClickEvent = {
   thumbBlobUrl: string
 }
 
-export type MenuPoint = {
-  x: number
-  y: number
-}
-
 export type LibraryItemActions = {
   onClickCover: (event: CoverClickEvent, item_id: ItemID) => void
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
   onSelectMany: (item_ids: ItemID[]) => void
-  onOpenMenu: (item_id: ItemID, point?: MenuPoint) => void
+  onOpenMenu: (item_id: ItemID, anchor: MenuAnchor) => void
   onCloseMenu: () => void
   onRename: (item: Item, point: MenuPoint) => void
   onSetupBookTexture: (item: Item) => void
@@ -43,8 +41,7 @@ export type LibraryViewProps = {
   multi_select: boolean
   item_drag_enabled: boolean
   preview_mode?: boolean
-  menu_item_id: ItemID | null
-  menu_point: MenuPoint | null
+  menu: { item_id: ItemID; anchor: MenuAnchor } | null
   onReachEnd?: () => void
   onReachStart?: () => void
   restore_anchor?: ListingAnchor | null

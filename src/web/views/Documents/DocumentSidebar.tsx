@@ -10,7 +10,7 @@ import { requestAction } from '../../api/action'
 import { appAlert } from '../../components/AppDialog'
 import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemMenu from '../Library/ItemMenu'
-import type { MenuPoint } from '../Library/types'
+import { MenuButton, useContextMenuTrigger, type MenuAnchor, type MenuPoint } from '../../components/Menu'
 import ItemRenamePopover, { TextInputPopover } from '../Library/shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { failedDrafts } from './drafts'
@@ -20,7 +20,8 @@ import DocumentIcon from './DocumentIcon'
 import './documents.scss'
 
 type Popup =
-  | { kind: 'menu' | 'rename', node: DocumentNode, point: MenuPoint }
+  | { kind: 'menu', node: DocumentNode, anchor: MenuAnchor }
+  | { kind: 'rename', node: DocumentNode, point: MenuPoint }
   | { kind: 'delete', node: DocumentNode, point: MenuPoint, message: string }
   | { kind: 'create', parent_id: ItemID, point: MenuPoint }
 
@@ -41,22 +42,17 @@ function DraggableRow({ node, tree, dragging, depth, selected, highlighted, open
   depth: number
   selected: boolean
   highlighted: boolean
-  openMenu(point: MenuPoint): void
+  openMenu(anchor: MenuAnchor): void
   children: ReactNode
 }) {
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: node.id })
+  const contextMenu = useContextMenuTrigger(openMenu)
   const row = (
     <div id={`document-node-${node.id}`} ref={setNodeRef} {...listeners}
       className={['query-view-row document-row', selected && 'active', highlighted && 'revealed',
         isDragging && 'dragging'].filter(Boolean).join(' ')}
       style={{ paddingLeft: Math.min(12 + depth * 15, 118) }}
-      onPointerDown={event => {
-        if (event.button === 2) {
-          event.preventDefault()
-          openMenu({ x: event.clientX, y: event.clientY })
-        }
-      }}
-      onContextMenu={event => event.preventDefault()}>
+      {...contextMenu}>
       {children}
     </div>
   )
@@ -174,7 +170,7 @@ export default function DocumentSidebar({
       const dir = node.role === 'dir'
       const open = dir && expanded.has(node.id)
       const active = node.id === activeId
-      const openMenu = (point: MenuPoint) => setPopup({ kind: 'menu', node, point })
+      const openMenu = (anchor: MenuAnchor) => setPopup({ kind: 'menu', node, anchor })
       return (
         <div key={node.id}>
           <DraggableRow node={node} tree={tree} depth={depth} selected={active}
@@ -188,10 +184,9 @@ export default function DocumentSidebar({
               <span className="query-view-name">{node.title}</span>
               {failed.has(node.id) && <span className="draft-warning" title="草稿未保存">!</span>}
             </button>
-            <button className="document-more" aria-label={`${node.title} 操作`} onClick={event => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              openMenu({ x: rect.left, y: rect.bottom })
-            }}>•••</button>
+            <MenuButton className="document-more" aria-label={`${node.title} 操作`}
+              open={popup?.kind === 'menu' && popup.node.id === node.id}
+              onOpen={openMenu} onClose={() => setPopup(null)}>•••</MenuButton>
           </DraggableRow>
           {open && rows(node.id, depth + 1)}
         </div>
@@ -242,7 +237,7 @@ export default function DocumentSidebar({
         {dragging && <div className="document-drag-preview">{tree?.nodes.get(dragging)?.title}</div>}
       </DragOverlay>, document.body)}
       </DndContext>
-      {popup?.kind === 'menu' && <ItemMenu point={popup.point} item_id={popup.node.id}
+      {popup?.kind === 'menu' && <ItemMenu anchor={popup.anchor} item_id={popup.node.id}
         item_role={popup.node.role} item_title={popup.node.title} has_children={!!tree?.children.has(popup.node.id)}
         on_open={() => popup.node.role === 'dir' ? reveal(popup.node.id) : onOpen(popup.node.id)}
         on_close={() => setPopup(null)}

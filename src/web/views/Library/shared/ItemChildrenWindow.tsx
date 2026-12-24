@@ -693,8 +693,7 @@ export default function ItemChildrenWindow({
                     quick_tags={window_record.quick_tags}
                     selected={false}
                     multi_select={false}
-                    menu_open={false}
-                    menu_point={null}
+                    menu_anchor={null}
                     actions={PARENT_ITEM_ACTIONS}
                     omit_item_id_data
                   />

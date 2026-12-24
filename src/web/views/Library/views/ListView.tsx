@@ -4,14 +4,11 @@ import { align_window_to_anchor } from '../shared/anchor-scroll'
 
 import { item_tag_ids } from '../../../../shared/item'
 import type { Item } from '../../../../shared/item'
-import ItemMenu from '../ItemMenu'
+import type { MenuAnchor } from '../../../components/Menu'
+import { LibraryItemMenu } from '../ItemMenu'
 import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
 import { resolveCoverShower } from '../cover-shower/selection'
-import {
-  download_single_item,
-  get_download_label,
-} from '../shared/download'
 import ItemMoreButton from '../shared/ItemMoreButton'
 import ParentItemButton from '../shared/ParentItemButton'
 import ItemQuickTags from '../shared/ItemQuickTags'
@@ -28,8 +25,7 @@ function ListBook({
   quick_tags,
   selected,
   multi_select,
-  menu_open,
-  menu_point,
+  menu_anchor,
   actions,
   item_drag_enabled = false,
 }: {
@@ -37,15 +33,11 @@ function ListBook({
   quick_tags: LibraryViewProps['quick_tags']
   selected: boolean
   multi_select: boolean
-  menu_open: boolean
-  menu_point: LibraryViewProps['menu_point']
+  menu_anchor: MenuAnchor | null
   actions: LibraryViewProps['actions']
   item_drag_enabled?: boolean
 }) {
   const cover_ref = useRef<CoverShowerHandle>(null)
-  const more_button_ref = useRef<HTMLDivElement>(null)
-  const download_label = get_download_label(item)
-  const has_children = item.children.length > 0
   const tag_info = useLibraryTagInfo()
   const cover_shower_kind = tag_info === null
     ? null
@@ -72,7 +64,7 @@ function ListBook({
     open_item,
     on_select_only: actions.onSelectOnly,
     on_toggle_select: actions.onToggleSelect,
-    on_open_context_menu: point => actions.onOpenMenu(item.id, point),
+    on_open_context_menu: anchor => actions.onOpenMenu(item.id, anchor),
     item_drag_enabled,
     on_drag_start: event => set_item_drag_data(event.dataTransfer, item),
   })
@@ -107,9 +99,8 @@ function ListBook({
               <ParentItemButton parent_id={item.parent_id} />
             )}
             <ItemMoreButton
-              ref={more_button_ref}
-              open={menu_open}
-              on_open={() => actions.onOpenMenu(item.id)}
+              open={!!menu_anchor}
+              on_open={anchor => actions.onOpenMenu(item.id, anchor)}
               on_close={actions.onCloseMenu}
             />
           </div>
@@ -117,36 +108,15 @@ function ListBook({
       </div>
 
       {
-        menu_open && (
-          <ItemMenu
+        menu_anchor && (
+          <LibraryItemMenu
             gallery={cover_shower_kind === 'gallery'}
-            item_role={item.role}
-            anchor_ref={more_button_ref}
-            point={menu_point}
-            item_id={item.id}
-            item_title={item.title}
-            has_children={has_children}
-            download_label={download_label}
+            anchor={menu_anchor}
+            item={item}
+            actions={actions}
             quick_tags={quick_tags}
-            item_tags={item_tag_ids(item)}
-            on_toggle_tag={tag => actions.onToggleItemTag(item, tag)}
             has_related_tags={has_related_tags}
             on_open={open_item}
-            on_open_related_items={() => actions.onOpenRelatedItems(item)}
-            on_browse_children={() => actions.onBrowseChildren(item)}
-            on_download={point => {
-              if (download_label === '导出') {
-                actions.onDownloadTar(item, point)
-              } else {
-                download_single_item(item)
-              }
-            }}
-            on_rename={point => actions.onRename(item, point)}
-            on_setup_book_texture={() => actions.onSetupBookTexture(item)}
-            on_mark_readed={() => actions.onMarkReaded(item)}
-            on_view_raw_data={() => actions.onViewRawData(item)}
-            on_delete={(point, message) => actions.onDelete(item, point, message)}
-            on_close={actions.onCloseMenu}
           />
         )
       }
@@ -159,8 +129,7 @@ export default function ListView({
   quick_tags,
   selected_id_list,
   multi_select,
-  menu_item_id,
-  menu_point,
+  menu,
   item_drag_enabled,
   restore_anchor = null,
   on_anchor_restored,
@@ -298,8 +267,7 @@ export default function ListView({
               quick_tags={quick_tags}
               selected={selected_id_list.includes(item.id)}
               multi_select={multi_select}
-              menu_open={menu_item_id === item.id}
-              menu_point={menu_point}
+              menu_anchor={menu?.item_id === item.id ? menu.anchor : null}
               actions={actions}
               item_drag_enabled={item_drag_enabled}
             />

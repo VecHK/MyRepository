@@ -2,7 +2,7 @@ import {
   computeMenuPosition,
   computePopoverPosition,
   type RectLike,
-} from '../../src/web/views/Library/shared/menu-position'
+} from '../../src/web/utils/menu-position'
 
 function rect(top: number, left: number, width: number, height: number): RectLike {
   return {

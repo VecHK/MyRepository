@@ -1,4 +1,5 @@
 import { PaneContext } from '../../workspace/useWorkspace'
+import { menuClickPoint, useContextMenuTrigger, type MenuAnchor } from '../../components/Menu'
 import {
   useContext,
   useEffect,
@@ -8,7 +9,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -471,15 +471,7 @@ function ImportDeleteControl({
           if (open) {
             close()
           } else {
-            const rect = event.currentTarget.getBoundingClientRect()
-            setAnchorPoint(
-              event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)
-                ? { x: event.clientX, y: event.clientY }
-                : {
-                    x: rect.left + rect.width / 2,
-                    y: rect.top + rect.height / 2,
-                  },
-            )
+            setAnchorPoint(menuClickPoint(event))
             setPosition(null)
             setOpen(true)
           }
@@ -544,7 +536,7 @@ function WhiteboardItemNodeView({
   is_selected: boolean
   is_dragging: boolean
   is_busy: boolean
-  on_context_menu: (event: ReactMouseEvent<HTMLElement>) => void
+  on_context_menu: (anchor: MenuAnchor) => void
   on_double_click: () => void
   on_delete: () => void
   on_pointer_down: (event: ReactPointerEvent<HTMLElement>) => void
@@ -553,6 +545,7 @@ function WhiteboardItemNodeView({
   on_pointer_cancel: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
   const item = entry.item
+  const contextMenu = useContextMenuTrigger(on_context_menu, true)
   const is_folder = item.role === 'entity'
   const child_ids = item.children
   const cover_url = item.cover === null ? null : blobUrl(item.cover.blob_id)
@@ -561,7 +554,7 @@ function WhiteboardItemNodeView({
       className={`import-node import-node-${is_folder ? 'folder' : 'file'}${is_selected ? ' is-selected' : ''}${is_dragging ? ' is-dragging' : ''}${is_busy ? ' is-busy' : ''}`}
       style={{ left: x, top: y, width: NODE_WIDTH_PX }}
       data-import-item-id={item.id}
-      onContextMenu={on_context_menu}
+      onContextMenu={contextMenu.onContextMenu}
       onDoubleClick={event => {
         if (
           event.target instanceof Element
@@ -572,7 +565,10 @@ function WhiteboardItemNodeView({
         event.preventDefault()
         on_double_click()
       }}
-      onPointerDown={on_pointer_down}
+      onPointerDown={event => {
+        contextMenu.onPointerDown(event)
+        if (!event.defaultPrevented) on_pointer_down(event)
+      }}
       onPointerMove={on_pointer_move}
       onPointerUp={on_pointer_up}
       onPointerCancel={on_pointer_cancel}
@@ -966,7 +962,7 @@ export default function ImportView({
   } = useImportWhiteboardItems()
   const [item_menu_state, setItemMenuState] = useState<{
     item_id: ItemID
-    point: MenuPoint
+    anchor: MenuAnchor
   } | null>(null)
   const [menu_delete_state, setMenuDeleteState] = useState<{
     entry: ImportWhiteboardEntry
@@ -2021,27 +2017,13 @@ export default function ImportView({
   )
   const menu_download_label = menu_item === null ? null : get_download_label(menu_item)
 
-  function open_import_item_menu(
-    entry: ImportWhiteboardEntry,
-    event: ReactMouseEvent<HTMLElement>,
-  ) {
-    event.preventDefault()
-    event.stopPropagation()
+  function open_import_item_menu(entry: ImportWhiteboardEntry, anchor: MenuAnchor) {
     setSelectedItemIds(current => (
       current.length === 1 && current[0] === entry.item.id
         ? current
         : [entry.item.id]
     ))
-    const rect = event.currentTarget.getBoundingClientRect()
-    setItemMenuState({
-      item_id: entry.item.id,
-      point: event.clientX !== 0 || event.clientY !== 0
-        ? { x: event.clientX, y: event.clientY }
-        : {
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2,
-          },
-    })
+    setItemMenuState({ item_id: entry.item.id, anchor })
   }
 
   function open_import_item(item: Item) {
@@ -2177,7 +2159,7 @@ export default function ImportView({
                   is_selected={selected_id_set.has(entry.item.id)}
                   is_dragging={dragging}
                   is_busy={is_busy}
-                  on_context_menu={event => open_import_item_menu(entry, event)}
+                  on_context_menu={anchor => open_import_item_menu(entry, anchor)}
                   on_double_click={() => open_import_item(entry.item)}
                   on_delete={() => { void delete_whiteboard_entry(entry) }}
                   on_pointer_down={event => begin_item_drag(event, entry)}
@@ -2239,7 +2221,7 @@ export default function ImportView({
       )}
       {item_menu_state !== null && item_menu_entry !== null && menu_item !== null && (
         <ItemMenu
-          point={item_menu_state.point}
+          anchor={item_menu_state.anchor}
           item_id={menu_item.id}
           item_title={menu_item.title}
           has_children={menu_item.children.length > 0}
@@ -2248,50 +2230,25 @@ export default function ImportView({
           quick_tags={quick_tags}
           item_tags={item_tag_ids(menu_item)}
           has_related_tags={menu_has_related_tags}
-          on_open={() => {
-            setItemMenuState(null)
-            open_import_item(menu_item)
-          }}
-          on_open_related_items={() => {
-            setItemMenuState(null)
-            onOpenRelatedItems(menu_item)
-          }}
-          on_browse_children={() => {
-            setItemMenuState(null)
-            useItemChildrenWindowStore.getState().open_window(menu_item, quick_tags)
-          }}
+          on_open={() => open_import_item(menu_item)}
+          on_open_related_items={() => onOpenRelatedItems(menu_item)}
+          on_browse_children={() => useItemChildrenWindowStore.getState().open_window(menu_item, quick_tags)}
           on_toggle_tag={async tag => {
             await onToggleItemTag(menu_item, tag)
             await reload_whiteboard()
           }}
           on_download={point => {
-            setItemMenuState(null)
             if (menu_download_label === '导出') {
               useTarDownloadStore.getState().start(menu_item, point)
             } else {
               download_single_item(menu_item)
             }
           }}
-          on_rename={point => {
-            setItemMenuState(null)
-            setMenuRenameState({ entry: item_menu_entry, point })
-          }}
-          on_setup_book_texture={() => {
-            setItemMenuState(null)
-            onSetupBookTexture(menu_item)
-          }}
-          on_mark_readed={() => {
-            setItemMenuState(null)
-            reload_after_item_action(() => onMarkReaded(menu_item))
-          }}
-          on_view_raw_data={() => {
-            setItemMenuState(null)
-            setRawDataItem(menu_item)
-          }}
-          on_delete={(point, message) => {
-            setItemMenuState(null)
-            setMenuDeleteState({ entry: item_menu_entry, point, message })
-          }}
+          on_rename={point => setMenuRenameState({ entry: item_menu_entry, point })}
+          on_setup_book_texture={() => onSetupBookTexture(menu_item)}
+          on_mark_readed={() => reload_after_item_action(() => onMarkReaded(menu_item))}
+          on_view_raw_data={() => setRawDataItem(menu_item)}
+          on_delete={(point, message) => setMenuDeleteState({ entry: item_menu_entry, point, message })}
           on_close={() => setItemMenuState(null)}
         />
       )}

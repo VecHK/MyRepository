@@ -7,11 +7,7 @@ import { getBookTexture } from '../../Bookshelf/book-texture'
 import { resolveCoverShower } from '../cover-shower/selection'
 import CoverShower from '../cover-shower/CoverShower'
 import type { CoverShowerHandle } from '../cover-shower/CoverShower'
-import ItemMenu from '../ItemMenu'
-import {
-  download_single_item,
-  get_download_label,
-} from '../shared/download'
+import { LibraryItemMenu } from '../ItemMenu'
 import { useLibraryTagInfo } from '../shared/LibraryTagContext'
 import { hasRelatedTag } from '../shared/related-items'
 import { set_item_drag_data } from '../shared/item-drag'
@@ -185,8 +181,6 @@ export default function CoverFlowView({
     return <></>
   }
 
-  const has_children = active_item.children.length > 0
-  const download_label = get_download_label(active_item)
   const has_related_tags = hasRelatedTag(
     item_tag_ids(active_item),
     tag_info.related_tag_ids,
@@ -319,35 +313,16 @@ export default function CoverFlowView({
         <aside className="coverflow-sidebar" aria-label={`当前项目：${active_item.title}`}>
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
           <hr className="library-item-menu-divider" />
-          <ItemMenu
+          <LibraryItemMenu
             gallery={active_kind === 'gallery'}
-            item_role={active_item.role}
             key={active_item.id}
             variant="sidebar"
-            item_id={active_item.id}
-            item_title={active_item.title}
-            has_children={has_children}
-            download_label={download_label}
+            item={active_item}
+            actions={actions}
             dates={active_item}
             quick_tags={quick_tags}
-            item_tags={item_tag_ids(active_item)}
             on_open={open_active}
             has_related_tags={has_related_tags}
-            on_open_related_items={() => actions.onOpenRelatedItems(active_item)}
-            on_browse_children={() => actions.onBrowseChildren(active_item)}
-            on_toggle_tag={tag => actions.onToggleItemTag(active_item, tag)}
-            on_download={point => {
-              if (download_label === '导出') {
-                actions.onDownloadTar(active_item, point)
-              } else {
-                download_single_item(active_item)
-              }
-            }}
-            on_rename={point => actions.onRename(active_item, point)}
-            on_setup_book_texture={() => actions.onSetupBookTexture(active_item)}
-            on_mark_readed={() => actions.onMarkReaded(active_item)}
-            on_view_raw_data={() => actions.onViewRawData(active_item)}
-            on_delete={(point, message) => actions.onDelete(active_item, point, message)}
           />
           {coverflow_tag_editor !== null && (
             <div className="coverflow-tag-editor-slot">

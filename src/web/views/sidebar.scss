@@ -1,4 +1,4 @@
-@use './menu-highlight' as menu;
+@use '../components/Menu/highlight' as menu;
 
 .sidebar-view {
   display: flex;
@@ -468,7 +468,7 @@
   svg { color: #576372; }
   &[aria-expanded='true'] { background: #e6ebf1; border-color: #a9b5c3; }
   &:hover {
-    @include menu.menu-highlight;
+    @include menu.highlight;
     border-color: #5277c3;
     svg { color: inherit; }
   }
@@ -477,49 +477,7 @@
 }
 
 .content-policy-menu {
-  position: fixed;
-  z-index: 1000;
-  box-sizing: border-box;
   width: min(320px, calc(100vw - 16px));
-  max-height: calc(100dvh - 16px);
-  padding: 6px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  color: #20252c;
-  background: #fff;
-  border: 1px solid #dfe4ea;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(31, 35, 40, .12), 0 1px 4px rgba(31, 35, 40, .05);
-  font: 14px/1.4 var(--app-default-font);
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.content-policy-option {
-  position: relative;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 9px;
-  padding: 10px 12px 10px 10px;
-  border-radius: 7px;
-  cursor: pointer;
-
-  svg { margin-top: 2px; color: #586474; }
-  strong { display: block; margin-bottom: 4px; font-weight: 600; }
-  span > span { display: block; color: #596574; font-size: 13px; }
-  & + &::before {
-    content: '';
-    position: absolute;
-    inset: 0 10px auto 35px;
-    height: 1px;
-    background: #dfe4ea;
-  }
-  &[data-highlighted='true'] {
-    @include menu.menu-highlight;
-    svg, span > span { color: inherit; }
-    &::before, & + .content-policy-option::before { visibility: hidden; }
-  }
 }
 
 .sidebar-content-policy-unavailable {

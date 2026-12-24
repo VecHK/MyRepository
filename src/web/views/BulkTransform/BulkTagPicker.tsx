@@ -12,7 +12,7 @@ import { requestAction } from 'web/api/action'
 import { appAlert } from 'web/components/AppDialog'
 import TagSearchPicker from 'web/components/TagSearchPicker'
 
-import { computePopoverPosition } from '../Library/shared/menu-position'
+import { computePopoverPosition } from '../../utils/menu-position'
 
 export default function BulkTagPicker({
   tag,

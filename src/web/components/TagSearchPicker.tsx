@@ -125,9 +125,9 @@ export default function TagSearchPicker({
       ))
       return
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && on_escape) {
       event.preventDefault()
-      on_escape?.()
+      on_escape()
       return
     }
     if (event.key !== 'Enter') {

@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
 import { DndContext, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
@@ -11,11 +10,11 @@ import { CSS } from '@dnd-kit/utilities'
 
 import type { ItemID } from '../../../shared/item'
 import { SidebarMenu } from '../../workspace/SplitMenu'
+import { menuClickPoint, useContextMenuTrigger, type MenuAnchor, type MenuPoint } from '../../components/Menu'
 import { buildQueryViewPath } from '../../app-routes'
 import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { TextInputPopover } from '../Library/shared/ItemRenamePopover'
-import type { MenuPoint } from '../Library/types'
 import type { FrameQuery } from '../RankQuery/query'
 import type { QueryView } from './query-view-data'
 import './index.scss'
@@ -58,17 +57,6 @@ function SortableQuery({ id, children }: { id: ItemID; children: ReactNode }) {
   )
 }
 
-function get_button_click_point(event: ReactMouseEvent<HTMLButtonElement>): MenuPoint {
-  if (event.detail !== 0 && (event.clientX !== 0 || event.clientY !== 0)) {
-    return { x: event.clientX, y: event.clientY }
-  }
-  const rect = event.currentTarget.getBoundingClientRect()
-  return {
-    x: rect.left + rect.width / 2,
-    y: rect.top + rect.height / 2,
-  }
-}
-
 function QueryViewRow({
   path,
   name,
@@ -86,8 +74,8 @@ function QueryViewRow({
   on_select: () => void
   on_delete?: (point: MenuPoint) => void
 }) {
-  const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const touch = useRef(false)
+  const [menu, setMenu] = useState<MenuAnchor | null>(null)
+  const contextMenu = useContextMenuTrigger(setMenu, !deletable)
 
   const row_class_name = [
     'query-view-row',
@@ -98,15 +86,10 @@ function QueryViewRow({
   return (
     <div
       className={row_class_name}
-      onContextMenu={event => {
-        event.preventDefault()
-        if (touch.current && deletable) return
-        setMenu({ x: event.clientX, y: event.clientY })
-      }}
+      {...contextMenu}
       role="button"
       tabIndex={0}
       onClick={on_select}
-      onPointerDown={event => { touch.current = event.pointerType === 'touch' }}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -115,7 +98,7 @@ function QueryViewRow({
       }}
     >
       <span className="query-view-name">{name}</span>
-      {menu && <SidebarMenu path={path} point={menu} open={on_select} close={() => setMenu(null)} />}
+      {menu && <SidebarMenu path={path} anchor={menu} open={on_select} close={() => setMenu(null)} />}
 
       {
         deletable && on_delete !== undefined && (
@@ -130,7 +113,7 @@ function QueryViewRow({
             onKeyDown={event => event.stopPropagation()}
             onClick={event => {
               event.stopPropagation()
-              on_delete(get_button_click_point(event))
+              on_delete(menuClickPoint(event))
             }}
           >×</button>
         )

@@ -1,6 +1,7 @@
 import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../shared/filter'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { ListingOptionModal, OptionNode, optionNode } from './index'
+import { MenuAction } from '../../components/Menu'
 import AttributeObjectFilterEditor, {
   describeAttributeObjectFilter,
 } from './AttributeObjectFilterEditor'
@@ -20,8 +21,6 @@ import {
 } from './filter-data'
 
 export type { ClientFilterRule, ClientFilterValueTable } from './filter-data'
-
-const ADD_FILTER_NODE_ID = 500
 
 export default function useFilterOption(init: {
   init_value_table: ClientFilterValueTable,
@@ -194,13 +193,8 @@ export default function useFilterOption(init: {
     })
   }
 
-  function removeClientRule(id: number) {
-    setClientFilterRules(rules => rules.filter(rule => {
-      return rule.id !== id
-    }))
-  }
-
   const filter_option_nodes: OptionNode[] = client_filter_rules.map((rule, idx) => {
+    const removeRule = () => setClientFilterRules(rules => rules.filter(current => current.id !== rule.id))
     if (rule.type === 'title' || rule.type === 'full_text') {
       const { input, invert } = getClientFilterValue(value_table, rule)
       const label = rule.type === 'full_text' ? '全文' : '标题'
@@ -208,13 +202,10 @@ export default function useFilterOption(init: {
         optionNode(rule.id, (
           <ListingOptionModal
             children={`${label}${invert ? '不' : ''}含有：${input}`}
-            renderModal={(setModal) => (
+            renderModal={() => (
               <FilterRuleModal
                 invert={invert}
-                onClickRemove={() => {
-                  removeClientRule(rule.id)
-                  setModal({ open: false })
-                }}
+                onClickRemove={removeRule}
                 onInvertChange={invert => updateValue(rule, { invert })}
                 node={
                   <TitleFilterInput
@@ -236,14 +227,11 @@ export default function useFilterOption(init: {
         <ListingOptionModal
           modalClassName="tag-filter-popup"
           children={describeTagFilter(value)}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <TagFilterEditor
               value={value}
               onChange={new_value => updateValue(rule, new_value)}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
             />
           )}
         />
@@ -253,13 +241,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`${invert ? '不是' : '是'}最上层项目`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <>筛选出“既有子项目，又没有父项目”的项目</>
@@ -273,13 +258,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`发布时间${invert ? '不为空' : '为空'}`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <>筛选未设置发布时间(release_date字段)的项目</>
@@ -293,13 +275,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`标签名${invert ? '不' : ''}含有：${input}`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <TitleFilterInput
@@ -318,13 +297,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`属性${invert ? '不' : ''}存在：${input}`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <div>
@@ -347,13 +323,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`子Item数量${invert ? '不' : ''}满足 ${input.operator} ${input.value || '...'}`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <div>
@@ -407,13 +380,10 @@ export default function useFilterOption(init: {
         <ListingOptionModal
           modalClassName="attribute-object-popup"
           children={describeAttributeObjectFilter(input, invert)}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <AttributeObjectFilterEditor
@@ -442,13 +412,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`${invert ? '不在' : '在'}${field_labels[input.field]}范围内：${start_label} ~ ${end_label}`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <div>
@@ -517,13 +484,10 @@ export default function useFilterOption(init: {
       return optionNode(rule.id, (
         <ListingOptionModal
           children={`属性键值${invert ? '不' : ''}相等`}
-          renderModal={(setModal) => (
+          renderModal={() => (
             <FilterRuleModal
               invert={invert}
-              onClickRemove={() => {
-                removeClientRule(rule.id)
-                setModal({ open: false })
-              }}
+              onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <>
@@ -568,28 +532,17 @@ export default function useFilterOption(init: {
     filter_option_nodes,
     add_filter_node: (
       optionNode(
-        ADD_FILTER_NODE_ID,
+        'add-filter',
         <ListingOptionModal
+          choices
           className="listing-option-add"
-          renderModal={setModal => (
-            <div className="filter-preset-menu" role="menu">
-              {preset_filter_rules.map(({text, init}) => {
-                return (
-                  <button
-                    key={`preset-rule-${text}`}
-                    type="button"
-                    role="menuitem"
-                    className="float-modal-select-item"
-                    onClick={() => {
-                      const new_rule = init()
-                      setClientFilterRules(rules => [...rules, new_rule])
-                      setModal({ open: false })
-                    }}
-                  >{ text }</button>
-                )
-              })}
-            </div>
-          )}
+          modalClassName="filter-preset-menu"
+          renderModal={() => preset_filter_rules.map(({ text, init }) => (
+            <MenuAction key={text} onSelect={() => {
+              const rule = init()
+              setClientFilterRules(rules => [...rules, rule])
+            }}>{text}</MenuAction>
+          ))}
         >+ 添加筛选</ListingOptionModal>
       )
     ),

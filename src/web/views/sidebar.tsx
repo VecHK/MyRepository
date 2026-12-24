@@ -19,7 +19,7 @@ import type { ContentPolicy } from 'web/content-policy'
 import ContentPolicySelect from './ContentPolicySelect'
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
 import type { LibraryViewId } from './Library/display'
-import { computePopoverPosition } from './Library/shared/menu-position'
+import { computePopoverPosition } from '../utils/menu-position'
 import { computeSelectionEditorCenter } from './Library/shared/selection-editor-position'
 import {
   getTagStickerTilt,

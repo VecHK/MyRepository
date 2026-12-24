@@ -64,10 +64,7 @@ export default function Library({
   preview_mode?: boolean
 }) {
   const root_ref = useRef<HTMLDivElement>(null)
-  const [menu_state, setMenuState] = useState<{
-    item_id: ItemID
-    point: MenuPoint | null
-  } | null>(null)
+  const [menu, setMenu] = useState<LibraryViewProps['menu']>(null)
   const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
   const [rename_state, setRenameState] = useState<{
     item: Item
@@ -78,8 +75,6 @@ export default function Library({
     point: MenuPoint
     message: string
   } | null>(null)
-  const menu_item_id = menu_state?.item_id ?? null
-  const menu_point = menu_state?.point ?? null
   const tag_info = useLibraryTagInfo()
   const item_drag_enabled = useItemChildrenWindowStore(state => state.windows.length > 0)
   const all_item_ids = useMemo(() => items.map(item => item.id), [items])
@@ -96,48 +91,27 @@ export default function Library({
   )
   const ActiveView = active_view.Component
 
-  const actions = {
+  const actions: LibraryViewProps['actions'] = {
     onClickCover,
     onSelectOnly,
     onToggleSelect,
     onSelectMany,
-    onOpenMenu: (item_id: ItemID, point?: MenuPoint) => {
+    onOpenMenu: (item_id, anchor) => {
       if (preview_mode) {
         onSelectOnly(item_id)
         return
       }
       onPrepareItemMenu(item_id)
-      setMenuState({ item_id, point: point ?? null })
+      setMenu({ item_id, anchor })
     },
-    onCloseMenu: () => setMenuState(null),
-    onRename: (item: Item, point: MenuPoint) => {
-      setMenuState(null)
-      setRenameState({ item, point })
-    },
-    onSetupBookTexture: (item: Item) => {
-      setMenuState(null)
-      onSetupBookTexture(item)
-    },
-    onMarkReaded: (item: Item) => {
-      setMenuState(null)
-      onMarkReaded(item)
-    },
-    onViewRawData: (item: Item) => {
-      setMenuState(null)
-      setRawDataItem(item)
-    },
-    onDelete: (item: Item, point: MenuPoint, message: string) => {
-      setMenuState(null)
-      setDeleteState({ item, point, message })
-    },
-    onDownloadTar: (item: Item, point: MenuPoint) => {
-      setMenuState(null)
-      useTarDownloadStore.getState().start(item, point)
-    },
-    onBrowseChildren: (item: Item) => {
-      setMenuState(null)
-      useItemChildrenWindowStore.getState().open_window(item, quick_tags)
-    },
+    onCloseMenu: () => setMenu(null),
+    onRename: (item, point) => setRenameState({ item, point }),
+    onSetupBookTexture,
+    onMarkReaded,
+    onViewRawData: setRawDataItem,
+    onDelete: (item, point, message) => setDeleteState({ item, point, message }),
+    onDownloadTar: (item, point) => useTarDownloadStore.getState().start(item, point),
+    onBrowseChildren: item => useItemChildrenWindowStore.getState().open_window(item, quick_tags),
     onOpenRelatedItems,
     onOpenGalleryItems,
     onToggleItemTag,
@@ -167,8 +141,7 @@ export default function Library({
                 multi_select={multi_select}
                 item_drag_enabled={item_drag_enabled}
                 preview_mode={preview_mode}
-                menu_item_id={menu_item_id}
-                menu_point={menu_point}
+                menu={menu}
                 onReachEnd={onReachEnd}
                 onReachStart={onReachStart}
                 restore_anchor={restore_anchor}

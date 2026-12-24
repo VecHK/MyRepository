@@ -8,7 +8,6 @@ import { useFailureLayout } from './components/FailureLayout'
 import './App.css'
 import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
-import { useMenuChoiceFeedback } from './utils/menu-choice-feedback'
 import AppDialogLayer from './components/AppDialog'
 import TarDownloadLayer from './views/Library/shared/TarDownloadLayer'
 import ItemChildrenWindowLayer from './views/Library/shared/ItemChildrenWindowLayer'
@@ -24,7 +23,6 @@ if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
 
 export default function App() {
   const [ showFailure, , failure_layout ] = useFailureLayout(<AppInner />)
-  useMenuChoiceFeedback()
 
   useEffect(() => {
     err_sig.receive(showFailure)

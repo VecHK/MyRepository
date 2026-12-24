@@ -12,7 +12,7 @@ import type { Item } from '../../../../shared/item'
 
 import type { MenuPoint } from '../types'
 import { useConfirmActionArm } from './confirm-action-arm'
-import { computePopoverPosition, type PopoverSide } from './menu-position'
+import { computePopoverPosition, type PopoverSide } from '../../../utils/menu-position'
 import './ItemRenamePopover.scss'
 
 export type TextInputPopoverAnchor =

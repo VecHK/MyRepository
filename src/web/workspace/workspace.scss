@@ -111,8 +111,6 @@
   .home-rack-row { min-width: 100cqw; }
 }
 
-.library-item-menu button:disabled { opacity: .45; cursor: default; }
-
 @container pane (max-width: 900px) {
   .pane-scroll .tag-manager-left-area { flex-basis: 210px; }
 }

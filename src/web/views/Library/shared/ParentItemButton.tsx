@@ -21,7 +21,7 @@ import {
   TagStickerIcon,
 } from '../../sidebar-tag-sticker'
 import { useLibraryTagInfo } from './LibraryTagContext'
-import { computePopoverPosition, type PopoverPosition } from './menu-position'
+import { computePopoverPosition, type PopoverPosition } from '../../../utils/menu-position'
 
 type ParentInfo = {
   item: Item
