@@ -1,0 +1,79 @@
+.v3-migration-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(24, 35, 50, 0.32);
+}
+
+.v3-migration-dialog {
+  box-sizing: border-box;
+  width: min(560px, 100%);
+  max-height: min(720px, 92dvh);
+  overflow: auto;
+  padding: 22px 24px;
+  color: #263342;
+  border: 1px solid #cbd3dc;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 70px rgba(16, 35, 57, 0.28);
+  font: 14px/1.5 var(--app-default-font, sans-serif);
+}
+
+.v3-migration-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  h2 { flex: 1; margin: 0; font-size: 20px; }
+
+  button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #506273;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    &:hover:enabled { background: #eef2f7; }
+    &:disabled { opacity: 0.45; cursor: default; }
+  }
+}
+
+.v3-migration-hint { margin: 12px 0; color: #566575; }
+.v3-migration-url { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; color: #344454; font-size: 13px; }
+.v3-migration-url input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #bbc7d5;
+  border-radius: 7px;
+  color: #263342;
+  font: inherit;
+  &:disabled { background: #f5f7fa; }
+}
+.v3-migration-note { margin: 5px 0 0; color: #788594; font-size: 12px; }
+.v3-migration-summary { margin: 14px 0 0; font-weight: 600; }
+.v3-migration-status { margin: 12px 0 0; color: #506273; }
+.v3-migration-error { margin: 10px 0 0; color: #b6302b; overflow-wrap: anywhere; }
+.v3-migration-report { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #f1f7f2; color: #2e4e36; }
+.v3-migration-report p { margin: 6px 0 0; }
+.v3-migration-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.v3-migration-actions button {
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #eef2f7;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  &:disabled { opacity: 0.45; cursor: default; }
+  &:enabled:hover { background: #dfeaff; color: #244f91; }
+  &.v3-migration-start { background: #275f9c; color: #fff; }
+  &.v3-migration-start:enabled:hover { background: #1d4f86; color: #fff; }
+}

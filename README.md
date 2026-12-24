@@ -23,3 +23,14 @@ npm run start
 npm test
 npm run typecheck
 ```
+
+## 批量迁移到 v3 repository
+
+`v2_legacy` 分支从 `v2_storage` 派生。列表进入多选后，在「批量删除」旁有「批量迁移至v3 repository」：
+
+1. 首次点击会弹出迁移窗口，填写当前 `master` 分支启动的 MyRepository v3 API 地址（例如 `http://localhost:45000`）；握手成功后地址会保存在本浏览器。也可以用 `VITE_V3_REPOSITORY_URL` 预填。
+2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItem.children` 保持原来的子项顺序。
+3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）和原标签名（按名称在 v3 查找或创建）。`release_date`、旧封面、旧 ID 和时间戳不传输。
+4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
+
+迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItem`）与 `/blobs` 完成，不依赖 `.repo.tar`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。

@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react'
+import type { ItemID } from '../../../server/core/Item'
+import {
+  build_migration_plan,
+  execute_v3_migration,
+  type MigrationPlan,
+  type MigrationProgress,
+  type MigrationReport,
+} from './migration'
+import { create_v2_migration_source } from './v2-source'
+import { normalize_v3_repository_url, V3MigrationClient } from './v3-client'
+import './index.scss'
+
+const V3_REPOSITORY_URL_KEY = 'v2-legacy.v3-repository-url'
+
+function initial_v3_url(): string {
+  try {
+    const stored = window.localStorage.getItem(V3_REPOSITORY_URL_KEY)
+    if (stored !== null && stored.trim() !== '') return stored
+  } catch {
+    // localStorage is optional.
+  }
+  const configured = import.meta.env.VITE_V3_REPOSITORY_URL
+  return typeof configured === 'string' ? configured : ''
+}
+
+function remember_v3_url(url: string) {
+  try { window.localStorage.setItem(V3_REPOSITORY_URL_KEY, url) } catch { /* optional */ }
+}
+
+function error_message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function progress_text(progress: MigrationProgress): string {
+  if (progress.phase === 'verify') return '正在验证 v3 repository API…'
+  if (progress.phase === 'tags') return `正在处理标签 ${progress.done} / ${progress.total}…`
+  return `正在迁移 Item ${progress.done} / ${progress.total}：${progress.title}`
+}
+
+export default function V3MigrationDialog({ root_ids, onClose }: {
+  root_ids: ItemID[]
+  onClose(): void
+}) {
+  const [url, setUrl] = useState(initial_v3_url)
+  const [url_error, setUrlError] = useState('')
+  const [plan, setPlan] = useState<MigrationPlan | null>(null)
+  const [plan_error, setPlanError] = useState('')
+  const [running, setRunning] = useState(false)
+  const [progress, setProgress] = useState<MigrationProgress | null>(null)
+  const [report, setReport] = useState<MigrationReport | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    setPlan(null)
+    setPlanError('')
+    build_migration_plan(root_ids, create_v2_migration_source()).then(result => {
+      if (active) setPlan(result)
+    }).catch(plan_error => {
+      if (active) setPlanError(error_message(plan_error))
+    })
+    return () => { active = false }
+  }, [root_ids])
+
+  async function start() {
+    if (plan === null || running) return
+    let base_url: string
+    try {
+      base_url = normalize_v3_repository_url(url)
+    } catch (url_error) {
+      setUrlError(error_message(url_error))
+      return
+    }
+    setUrlError('')
+    setError('')
+    setReport(null)
+    setProgress(null)
+    setRunning(true)
+    try {
+      const target = new V3MigrationClient(base_url)
+      let remembered = false
+      const result = await execute_v3_migration(
+        plan,
+        create_v2_migration_source(),
+        target,
+        next_progress => {
+          if (next_progress.phase === 'verify' && !remembered) {
+            remember_v3_url(base_url)
+            setUrl(base_url)
+            remembered = true
+          }
+          setProgress(next_progress)
+        },
+      )
+      setReport(result)
+    } catch (migration_error) {
+      setError(error_message(migration_error))
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const can_start = plan !== null && !running && report === null
+
+  return (
+    <div className="v3-migration-overlay" role="presentation">
+      <section className="v3-migration-dialog" role="dialog" aria-modal="true" aria-labelledby="v3-migration-title">
+        <header className="v3-migration-header">
+          <h2 id="v3-migration-title">批量迁移至 v3 repository</h2>
+          <button type="button" aria-label="关闭迁移窗口" disabled={running} onClick={onClose}>×</button>
+        </header>
+
+        <p className="v3-migration-hint">
+          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）和 tags 名称；不保留旧 ID、release_date 与旧封面。
+        </p>
+
+        <label className="v3-migration-url">
+          <span>v3 repository API 地址</span>
+          <input
+            type="url"
+            value={url}
+            disabled={running || report !== null}
+            placeholder="例如 http://localhost:45000"
+            onChange={event => setUrl(event.target.value)}
+          />
+        </label>
+        <p className="v3-migration-note">地址会保存在本浏览器。开始前会调用 getBlobGcStatus 验证对方是当前 master 的 v3 API。</p>
+        {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
+
+        {plan_error !== ''
+          ? <p className="v3-migration-error" role="alert">{plan_error}</p>
+          : plan === null
+            ? <p className="v3-migration-status">正在读取选中的 v2 项目及子项…</p>
+            : <p className="v3-migration-summary">
+                将迁移 {plan.root_ids.length} 个选中根，共 {plan.nodes.length} 个 Item（含全部子项），{plan.tag_ids.length} 个标签。
+              </p>}
+
+        {running && <p className="v3-migration-status" aria-live="polite">{progress === null ? '准备中…' : progress_text(progress)}</p>}
+        {error !== '' && <p className="v3-migration-error" role="alert">{error}</p>}
+
+        {report !== null && (
+          <div className="v3-migration-report" role="status">
+            <strong>迁移完成</strong>
+            <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
+            <p>新的 Item ID 与旧 v2 ID 不同；attributes 中原有的旧 ItemID / TagID 引用按原样保留，不会改写。</p>
+          </div>
+        )}
+
+        <footer className="v3-migration-actions">
+          <button type="button" disabled={running} onClick={onClose}>关闭</button>
+          {report === null && (
+            <button type="button" className="v3-migration-start" disabled={!can_start} onClick={() => { void start() }}>
+              {running ? '正在迁移…' : '开始迁移'}
+            </button>
+          )}
+        </footer>
+      </section>
+    </div>
+  )
+}

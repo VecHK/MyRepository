@@ -37,6 +37,7 @@ import { rebuildThumbnail, type ThumbnailItemUpdate } from './views/Library/shar
 import { notify_item_updated, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
+import V3MigrationDialog from './views/RepositoryMigration'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import ViewModeMenu from './views/Library/ViewModeMenu'
@@ -125,6 +126,7 @@ type ItemsViewProps = {
   onRebuildItemThumb(item: Item): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
+  onMigrateSelected(): void
   onOpenRelatedItems(item: Item): void
   onOpenGalleryItems(item: Item): void
   onToggleItemTag(item: Item, tag: Tag): void | Promise<void>
@@ -146,6 +148,7 @@ function MainView({
   onRebuildItemThumb,
   onDeleteItem,
   onDeleteSelected,
+  onMigrateSelected,
   onOpenRelatedItems,
   onOpenGalleryItems,
   onToggleItemTag,
@@ -232,11 +235,18 @@ function MainView({
                     <div className="main-top-bar-selection-hint">请选择项目</div>
                     {
                       selected.length > 0 && (
-                        <button
-                          type="button"
-                          className="main-top-bar-batch-delete"
-                          onClick={onDeleteSelected}
-                        >批量删除</button>
+                        <>
+                          <button
+                            type="button"
+                            className="main-top-bar-batch-delete"
+                            onClick={onDeleteSelected}
+                          >批量删除</button>
+                          <button
+                            type="button"
+                            className="main-top-bar-batch-migrate"
+                            onClick={onMigrateSelected}
+                          >批量迁移至v3 repository</button>
+                        </>
                       )
                     }
                   </div>
@@ -349,6 +359,7 @@ function FrameContent({
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
+  const [v3_migration_roots, setV3MigrationRoots] = useState<ItemID[] | null>(null)
   const subview_selected_items_update_ref = useRef<
     ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
@@ -1454,6 +1465,12 @@ function FrameContent({
     }
   }, [items, selected_ids])
 
+  const openV3Migration = useCallback(() => {
+    const roots = getSelectedRootItems(items, selected_ids)
+    if (roots.length === 0) return
+    setV3MigrationRoots(roots.map(item => item.id))
+  }, [items, selected_ids])
+
   const rebuildItemThumb = useCallback(async (item: Item) => {
     try {
       const updates = await rebuildThumbnail(item)
@@ -1669,6 +1686,7 @@ function FrameContent({
       onRebuildItemThumb={rebuildItemThumb}
       onDeleteItem={deleteItem}
       onDeleteSelected={deleteSelectedItems}
+      onMigrateSelected={openV3Migration}
       library_view_controls={library_view_controls}
       on_refresh={refreshItems}
       onOpenGalleryItems={openGalleryItems}
@@ -1854,6 +1872,14 @@ function FrameContent({
               setHomeRefreshKey(key => key + 1)
               notify_item_updated(updated)
             }}
+          />
+        )
+      }
+      {
+        v3_migration_roots !== null && (
+          <V3MigrationDialog
+            root_ids={v3_migration_roots}
+            onClose={() => setV3MigrationRoots(null)}
           />
         )
       }

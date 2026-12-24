@@ -1,0 +1,261 @@
+import type { Attributes } from '../../../server/core/Attributes'
+import type { FileID } from '../../../server/core/File'
+import type { Item, ItemID } from '../../../server/core/Item'
+import type { Tag, TagID } from '../../../server/core/Tag'
+import type { V3MigrationTarget } from './v3-client'
+
+export type V2MigrationSource = {
+  load_items(ids: ItemID[]): Promise<Item[]>
+  load_file(file_id: FileID): Promise<Blob>
+  load_tag(tag_id: TagID): Promise<Tag>
+}
+
+export type MigrationNode = {
+  item: Item
+  /** Kind for a non-file item; file leaves get their role from the uploaded BlobMeta. */
+  entity_kind: string | null
+}
+
+export type MigrationPlan = {
+  root_ids: ItemID[]
+  nodes: MigrationNode[]
+  tag_ids: number[]
+}
+
+export type MigrationProgress =
+  | { phase: 'verify' }
+  | { phase: 'tags'; done: number; total: number }
+  | { phase: 'items'; done: number; total: number; title: string }
+
+export type MigrationReport = {
+  root_count: number
+  item_count: number
+  uploaded_count: number
+  tag_count: number
+  created_items: { source_id: number; target_id: number; title: string }[]
+}
+
+/** Kinds used by the existing v3 legacy v2 importer for items without a direct file. */
+export function legacy_v2_entity_kind(attributes: Attributes): string | null {
+  if (Array.isArray(attributes.queries)) return 'repository-options'
+  if (attributes.listing !== undefined) return 'saved-query'
+  if (attributes.steps !== undefined || attributes.import_whiteboard !== undefined) return 'import-option'
+  return null
+}
+
+/** Copy attributes for v3 without the legacy book-texture payload. */
+export function attributes_for_v3(attributes: Attributes): Attributes {
+  const next: Attributes = { ...attributes }
+  delete next.book_texture
+  return next
+}
+
+/**
+ * Load the selected roots and every descendant, validate the v2 `original`
+ * tree, and return a children-before-parent creation order.
+ */
+export async function build_migration_plan(
+  requested_root_ids: readonly ItemID[],
+  source: V2MigrationSource,
+): Promise<MigrationPlan> {
+  const root_ids = [...new Set(requested_root_ids.map(id => Number(id)))]
+    .filter(id => Number.isSafeInteger(id) && id > 0) as ItemID[]
+  if (root_ids.length === 0) throw new Error('没有选中的 Item 可迁移')
+
+  const loaded = new Map<number, Item>()
+  let frontier: ItemID[] = root_ids
+  while (frontier.length > 0) {
+    const rows = await source.load_items(frontier)
+    const by_id = new Map(rows.map(row => [Number(row.id), row]))
+    const missing = frontier.filter(id => !by_id.has(Number(id)))
+    if (missing.length > 0) throw new Error(`读取 v2 Item 失败，缺少: ${missing.join(', ')}`)
+    for (const id of frontier) loaded.set(Number(id), by_id.get(Number(id))!)
+
+    const next = new Set<number>()
+    for (const id of frontier) {
+      const original = loaded.get(Number(id))!.original
+      if (original === null || typeof original === 'string') continue
+      if (!Array.isArray(original)) {
+        throw new Error(`Item(id=${String(id)}) 的 original 类型无法识别`)
+      }
+      for (const raw_child_id of original) {
+        if (typeof raw_child_id !== 'number' || !Number.isSafeInteger(raw_child_id) || raw_child_id <= 0) {
+          throw new Error(`Item(id=${String(id)}) 的 original 包含无效 ItemID: ${String(raw_child_id)}`)
+        }
+        if (!loaded.has(raw_child_id)) next.add(raw_child_id)
+      }
+    }
+    frontier = [...next] as ItemID[]
+  }
+
+  const parent_by_child = new Map<number, number>()
+  for (const item of loaded.values()) {
+    if (!Array.isArray(item.original)) continue
+    const seen = new Set<number>()
+    for (const child_id of item.original) {
+      if (seen.has(child_id)) {
+        throw new Error(`Item(id=${item.id}) 的 original 重复包含 Item(id=${child_id})`)
+      }
+      seen.add(child_id)
+      const previous_parent = parent_by_child.get(child_id)
+      if (previous_parent !== undefined && previous_parent !== item.id) {
+        throw new Error(`Item(id=${child_id}) 同时被 Item(${previous_parent}) 和 Item(${item.id}) 引用，无法保持树关系`)
+      }
+      parent_by_child.set(child_id, item.id)
+    }
+  }
+
+  const top_roots = root_ids.filter(id => !parent_by_child.has(Number(id)))
+  const visit_state = new Map<number, 1 | 2>()
+  const order: Item[] = []
+  function visit(id: number): void {
+    const state = visit_state.get(id)
+    if (state === 1) throw new Error(`v2 Item 树存在环（Item id=${id}）`)
+    if (state === 2) return
+    visit_state.set(id, 1)
+    const item = loaded.get(id)!
+    if (Array.isArray(item.original)) {
+      for (const child_id of item.original) visit(child_id)
+    }
+    visit_state.set(id, 2)
+    order.push(item)
+  }
+  for (const id of top_roots) visit(Number(id))
+  if (order.length !== loaded.size) {
+    throw new Error('v2 Item 树存在循环或孤立子项，无法确定迁移顺序')
+  }
+
+  const nodes: MigrationNode[] = order.map(item => {
+    if (typeof item.original === 'string') return { item, entity_kind: null }
+    if (Array.isArray(item.original)) return { item, entity_kind: 'manga' }
+    if (item.original === null) {
+      const kind = legacy_v2_entity_kind(item.attributes ?? {})
+      if (kind === null) {
+        throw new Error(`无法确定 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 的 v3 kind；请先归类或不要迁移此项`)
+      }
+      return { item, entity_kind: kind }
+    }
+    throw new Error(`Item(id=${item.id}) 的 original 类型无法识别`)
+  })
+
+  const tag_ids = [...new Set(nodes.flatMap(node => (node.item.tags ?? []).map(Number)))]
+  return {
+    root_ids: top_roots,
+    nodes,
+    tag_ids,
+  }
+}
+
+/**
+ * Run a prepared migration. The target is verified before any tag or item is
+ * written. Children are created before their parents and attached with the
+ * new target IDs, preserving v2's `original` order.
+ */
+export async function execute_v3_migration(
+  plan: MigrationPlan,
+  source: V2MigrationSource,
+  target: V3MigrationTarget,
+  on_progress?: (progress: MigrationProgress) => void,
+): Promise<MigrationReport> {
+  await target.verify()
+  on_progress?.({ phase: 'verify' })
+
+  const tag_name_by_id = new Map<number, string>()
+  for (let i = 0; i < plan.tag_ids.length; i += 1) {
+    const tag_id = plan.tag_ids[i]!
+    const tag = await source.load_tag(tag_id as TagID)
+    if (tag === null || tag === undefined || typeof tag.name !== 'string' || tag.name.length === 0) {
+      throw new Error(`无法读取 v2 Tag(id=${tag_id}) 的名称`)
+    }
+    tag_name_by_id.set(tag_id, tag.name)
+    on_progress?.({ phase: 'tags', done: i + 1, total: plan.tag_ids.length })
+  }
+
+  const target_tag_by_name = new Map<string, number>()
+  const unique_tag_names = [...new Set(tag_name_by_id.values())]
+  for (let i = 0; i < unique_tag_names.length; i += 1) {
+    const name = unique_tag_names[i]!
+    const tag = await target.get_or_create_tag(name)
+    target_tag_by_name.set(name, tag.id)
+    on_progress?.({ phase: 'tags', done: i + 1, total: unique_tag_names.length })
+  }
+
+  const target_id_by_source = new Map<number, number>()
+  const created_items: MigrationReport['created_items'] = []
+  let uploaded_count = 0
+
+  for (const node of plan.nodes) {
+    const item = node.item
+    const attributes = attributes_for_v3(item.attributes ?? {})
+    const tags = [...new Set((item.tags ?? []).map(old_tag_id => {
+      const name = tag_name_by_id.get(Number(old_tag_id))
+      if (name === undefined) throw new Error(`Item(id=${item.id}) 引用了未知的 v2 TagID: ${String(old_tag_id)}`)
+      const target_id = target_tag_by_name.get(name)
+      if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
+      return target_id
+    }))]
+
+    try {
+      let new_item: { id: number }
+      if (typeof item.original === 'string') {
+        const file = await source.load_file(item.original)
+        const meta = await target.upload_blob(file, item.original)
+        uploaded_count += 1
+        const is_image = meta.mime.startsWith('image/') &&
+          typeof meta.width === 'number' && meta.width > 0 &&
+          typeof meta.height === 'number' && meta.height > 0
+        new_item = await target.add_item({
+          role: is_image ? 'image' : 'file',
+          blob_id: meta.id,
+          title: item.title,
+          attributes,
+          tags,
+        })
+      } else if (Array.isArray(item.original)) {
+        const children = item.original.map(child_id => {
+          const target_id = target_id_by_source.get(Number(child_id))
+          if (target_id === undefined) {
+            throw new Error(`子项 Item(id=${child_id}) 尚未创建，无法挂到父项 Item(id=${item.id})`)
+          }
+          return target_id
+        })
+        new_item = await target.add_item({
+          role: 'entity',
+          kind: node.entity_kind ?? 'manga',
+          title: item.title,
+          attributes,
+          tags,
+          children,
+        })
+      } else if (item.original === null) {
+        if (node.entity_kind === null) {
+          throw new Error('无法确定 entity kind')
+        }
+        new_item = await target.add_item({
+          role: 'entity',
+          kind: node.entity_kind,
+          title: item.title,
+          attributes,
+          tags,
+        })
+      } else {
+        throw new Error('无法识别的 original 类型')
+      }
+
+      target_id_by_source.set(Number(item.id), new_item.id)
+      created_items.push({ source_id: Number(item.id), target_id: new_item.id, title: item.title })
+    } catch (error) {
+      throw new Error(`迁移 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 失败: ${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    on_progress?.({ phase: 'items', done: created_items.length, total: plan.nodes.length, title: item.title })
+  }
+
+  return {
+    root_count: plan.root_ids.length,
+    item_count: created_items.length,
+    uploaded_count,
+    tag_count: unique_tag_names.length,
+    created_items,
+  }
+}
