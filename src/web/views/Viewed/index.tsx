@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 import type { Item } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
+import MenuSelect from '../../components/Menu/MenuSelect'
 import BookshelfRow from '../Bookshelf/BookshelfRow'
 import FlyingBook from '../Bookshelf/FlyingBook'
 import HomeRackShelf from '../Home/HomeRackShelf'
@@ -10,21 +11,13 @@ import HomeShelf from '../Home/HomeShelf'
 import { LibraryTagContext } from '../Library/shared/LibraryTagContext'
 import { useLibraryTagInfo } from '../Library/shared/useLibraryTagInfo'
 import type { CoverClickEvent } from '../Library/types'
-import {
-  HOME_PERIODS,
-  isHomePeriod,
-  type HomePeriod,
-} from '../Home/home-date-range'
-import {
-  HOME_WANT_READ_SORT_LABELS,
-} from '../Home/home-filters'
+import { HOME_PERIODS, type HomePeriod } from '../Home/home-date-range'
+import { HOME_WANT_READ_SORT_LABELS } from '../Home/home-filters'
 import {
   HOME_WANT_READ_LEVELS,
   HOME_WANT_READ_SORTS,
   HOME_WANT_READ_TYPES,
   HOME_WANT_READ_TYPE_LABELS,
-  isHomeWantReadLevel,
-  isHomeWantReadType,
   loadHomePreferences,
   saveHomePreferences,
   type HomeWantReadLevel,
@@ -42,6 +35,14 @@ const PERIOD_LABELS: Record<HomePeriod, string> = {
   year: '一年',
   all: '全部',
 }
+
+const sortOptions = HOME_WANT_READ_SORTS.map(value => ({ value, label: HOME_WANT_READ_SORT_LABELS[value] }))
+const levelOptions = [
+  { value: null, label: '全部' },
+  ...HOME_WANT_READ_LEVELS.map(value => ({ value, label: String(value) })),
+]
+const typeOptions = HOME_WANT_READ_TYPES.map(value => ({ value, label: HOME_WANT_READ_TYPE_LABELS[value] }))
+const periodOptions = HOME_PERIODS.map(value => ({ value, label: PERIOD_LABELS[value] }))
 
 export default function ViewedView({
   onOpenItem,
@@ -110,64 +111,15 @@ export default function ViewedView({
             <>
               <label className="home-want-read-sort">
                 排序：
-                <select
-                  aria-label="排序"
-                  value={want_read_sort}
-                  onChange={event => {
-                    const value = event.target.value as HomeWantReadSort
-                    if (HOME_WANT_READ_SORTS.includes(value)) {
-                      setWantReadSort(value)
-                    }
-                  }}
-                >
-                  {HOME_WANT_READ_SORTS.map(value => (
-                    <option key={value} value={value}>
-                      {HOME_WANT_READ_SORT_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
+                <MenuSelect label="排序" value={want_read_sort} options={sortOptions} onChange={setWantReadSort} />
               </label>
               <label className="home-want-read-level">
                 tbr权重：
-                <select
-                  aria-label="tbr权重"
-                  value={want_read_level === null ? 'all' : String(want_read_level)}
-                  onChange={event => {
-                    const value = event.target.value
-                    if (value === 'all') {
-                      setWantReadLevel(null)
-                      return
-                    }
-                    const level = Number(value)
-                    if (isHomeWantReadLevel(level)) {
-                      setWantReadLevel(level)
-                    }
-                  }}
-                >
-                  <option value="all">全部</option>
-                  {HOME_WANT_READ_LEVELS.map(level => (
-                    <option key={level} value={level}>{level}</option>
-                  ))}
-                </select>
+                <MenuSelect label="tbr权重" value={want_read_level} options={levelOptions} onChange={setWantReadLevel} />
               </label>
               <label className="home-want-read-type">
                 类型：
-                <select
-                  aria-label="类型"
-                  value={want_read_type}
-                  onChange={event => {
-                    const value = event.target.value
-                    if (isHomeWantReadType(value)) {
-                      setWantReadType(value)
-                    }
-                  }}
-                >
-                  {HOME_WANT_READ_TYPES.map(value => (
-                    <option key={value} value={value}>
-                      {HOME_WANT_READ_TYPE_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
+                <MenuSelect label="类型" value={want_read_type} options={typeOptions} onChange={setWantReadType} />
               </label>
             </>
           }
@@ -180,19 +132,7 @@ export default function ViewedView({
             <h2>已读</h2>
             <p>has_children / status/Viewed / 按更新时间范围展示</p>
           </div>
-          <select
-            aria-label="时间范围"
-            value={period}
-            onChange={event => {
-              if (isHomePeriod(event.target.value)) {
-                setPeriod(event.target.value)
-              }
-            }}
-          >
-            {HOME_PERIODS.map(value => (
-              <option key={value} value={value}>{PERIOD_LABELS[value]}</option>
-            ))}
-          </select>
+          <MenuSelect label="时间范围" value={period} options={periodOptions} onChange={setPeriod} align="end" />
         </header>
 
         <HomeRackShelf

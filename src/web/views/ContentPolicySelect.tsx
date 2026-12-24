@@ -24,7 +24,7 @@ export default function ContentPolicySelect({ value, onChange }: {
       align="top"
       value={value}
       options={options}
-      onChange={next => { if (next !== value) onChange(next) }}
+      onChange={onChange}
     >
       <span>内容策略</span>
       <strong>{CONTENT_POLICY_LABELS[value]}</strong>

@@ -1,9 +1,8 @@
-import {
-  RANK_VALUES,
-  isRankValue,
-  type RankValue,
-} from './query'
+import MenuSelect from '../../components/Menu/MenuSelect'
+import { RANK_VALUES, type RankValue } from './query'
 import './index.scss'
+
+const rankOptions = RANK_VALUES.map(value => ({ value, label: value }))
 
 export function RankQueryBar({
   rank,
@@ -17,18 +16,7 @@ export function RankQueryBar({
       <span className="rank-query-context">依作者 Rank 查询</span>
       <label className="rank-query-condition">
         <span>rank=</span>
-        <select
-          value={rank}
-          onChange={event => {
-            if (isRankValue(event.target.value)) {
-              on_change(event.target.value)
-            }
-          }}
-        >
-          {RANK_VALUES.map(value => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
+        <MenuSelect label="作者 Rank" value={rank} options={rankOptions} onChange={on_change} />
       </label>
     </div>
   )

@@ -27,14 +27,8 @@
   overflow-wrap: anywhere;
 }
 
-.viewed-header select,
-.viewed-read-header select {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 6px;
-  background: white;
-  font-size: 13px;
+.viewed-read-header .app-menu-select {
+  flex-shrink: 0;
 }
 
 @media (max-width: 700px) {
