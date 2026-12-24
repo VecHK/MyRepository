@@ -371,23 +371,30 @@ function FrameContent({
     quick_tags_loading,
   } = useQuickTags()
   const {
-    content_policy,
-    set_content_policy,
-    content_filter,
-    content_policy_ready,
-  } = useContentPolicy()
-  const [limit] = useState(DEFAULT_LISTING_LIMIT)
-
-  const {
     views,
-    sidebar_collapse,
+    sidebar_options,
+    document_editor_options,
     loading: query_views_loading,
     addView,
     updateViewListing,
     updateViewMode,
     deleteView,
-    updateSidebarCollapse,
+    updateSidebarOptions,
+    updateDocumentFontSize,
   } = query_views
+  const handleContentPolicyChange = useCallback((policy: typeof sidebar_options.content_policy) => {
+    void updateSidebarOptions({ content_policy: policy })
+  }, [updateSidebarOptions])
+  const {
+    content_policy,
+    set_content_policy,
+    content_filter,
+    content_policy_ready,
+  } = useContentPolicy({
+    policy: sidebar_options.content_policy,
+    on_change: handleContentPolicyChange,
+  })
+  const [limit] = useState(DEFAULT_LISTING_LIMIT)
 
   const active_view_id = route.base.kind === 'query'
     ? route.base.view_id
@@ -662,7 +669,14 @@ function FrameContent({
     if (document_id !== null && deleted_ids.has(document_id)) navigate('/home', { replace: true })
     setItems(current => current.filter(item => !deleted_ids.has(item.id)))
     setSelectedID(current => current.filter(id => !deleted_ids.has(id)))
-  }), [document_id, navigate])
+    void updateSidebarOptions(current => (
+      current.document_expanded_ids.some(id => deleted_ids.has(id))
+        ? {
+            document_expanded_ids: current.document_expanded_ids.filter(id => !deleted_ids.has(id)),
+          }
+        : null
+    ))
+  }), [document_id, navigate, updateSidebarOptions])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)
   const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
@@ -1453,7 +1467,7 @@ function FrameContent({
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
     if (item.role === 'doc') return openDocument(item.id)
     if (item.role === 'dir') {
-      void updateSidebarCollapse({ documents_collapsed: false })
+      void updateSidebarOptions({ documents_collapsed: false })
       return revealDocument(item.id)
     }
     const { from, thumbBlobUrl } = event
@@ -1491,7 +1505,7 @@ function FrameContent({
       height,
       width,
     }))
-  }, [active_base_path, location.search, navigate, openDocument, revealDocument, updateSidebarCollapse])
+  }, [active_base_path, location.search, navigate, openDocument, revealDocument, updateSidebarOptions])
 
   const deleteSelectedItems = useCallback(async () => {
     const roots = getSelectedRootItems(items, selected_ids).filter(item =>
@@ -1628,11 +1642,11 @@ function FrameContent({
       active_query={active_query}
       active_view_id={active_view_id}
       loading={query_views_loading}
-      collapsed={sidebar_collapse.query_views_collapsed}
+      collapsed={sidebar_options.query_views_collapsed}
       on_toggle_collapsed={() => {
-        void updateSidebarCollapse({
-          query_views_collapsed: !sidebar_collapse.query_views_collapsed,
-        })
+        void updateSidebarOptions(current => ({
+          query_views_collapsed: !current.query_views_collapsed,
+        }))
       }}
       on_select_view={selectQueryView}
       on_select_home={() => {
@@ -1742,9 +1756,15 @@ function FrameContent({
           <DocumentSidebar
             documents={documents}
             activeId={document_id}
-            collapsed={sidebar_collapse.documents_collapsed}
+            collapsed={sidebar_options.documents_collapsed}
             onCollapsedChange={collapsed => {
-              void updateSidebarCollapse({ documents_collapsed: collapsed })
+              void updateSidebarOptions({ documents_collapsed: collapsed })
+            }}
+            expandedIds={sidebar_options.document_expanded_ids}
+            onExpandedIdsChange={updater => {
+              void updateSidebarOptions(current => ({
+                document_expanded_ids: updater(current.document_expanded_ids),
+              }))
             }}
             onOpen={openDocument}
             onRename={renameItem}
@@ -1766,7 +1786,18 @@ function FrameContent({
         // 批量转换、导入不应用内容策略；内容策略正在刷新时也不能把整页卸载，
         // 否则页面内的筛选器、批量操作和导入白板状态会丢失。
         active_query.kind === 'document'
-          ? <DocumentEditor key={active_query.item_id} id={active_query.item_id} tree={documents.tree} onRename={renameItem} />
+          ? (
+            <DocumentEditor
+              key={active_query.item_id}
+              id={active_query.item_id}
+              tree={documents.tree}
+              fontSize={document_editor_options.font_size}
+              onFontSizeChange={size => {
+                void updateDocumentFontSize(size)
+              }}
+              onRename={renameItem}
+            />
+          )
           : !content_policy_ready
         && active_query.kind !== 'bulk_transform'
         && active_query.kind !== 'import'

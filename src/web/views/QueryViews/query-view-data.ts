@@ -1,6 +1,11 @@
 import type { Attributes } from '../../../shared/attributes'
 import { itemID, type Item, type ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
+import {
+  CONTENT_POLICY_VALUES,
+  DEFAULT_CONTENT_POLICY,
+  type ContentPolicy,
+} from '../../content-policy'
 import type { LibraryViewId } from '../Library/display'
 import {
   parseListingAttribute,
@@ -15,18 +20,39 @@ export const QUERY_VIEW_TAG_NAME = REPOSITORY_OPTIONS_TAG_NAME
 
 export const REPOSITORY_OPTIONS_ITEM_KIND = 'repository-options'
 export const REPOSITORY_OPTIONS_ITEM_TITLE = 'repository_options'
-export const REPOSITORY_OPTIONS_VERSION = 1 as const
+export const REPOSITORY_OPTIONS_VERSION = 2 as const
 export const QUERY_VIEW_VIEW_MODE_ATTRIBUTE = 'view_mode'
 const DEFAULT_QUERY_VIEW_MODE: LibraryViewId = 'grid'
 
-export type SidebarCollapseOptions = {
+export const DOCUMENT_FONT_SIZE_TICKS = [10, 12, 16, 20, 24] as const
+export type DocumentFontSize = typeof DOCUMENT_FONT_SIZE_TICKS[number]
+export const DEFAULT_DOCUMENT_FONT_SIZE: DocumentFontSize = 16
+
+export type SidebarOptions = {
   query_views_collapsed: boolean
   documents_collapsed: boolean
+  document_expanded_ids: ItemID[]
+  content_policy: ContentPolicy
 }
 
-export const DEFAULT_SIDEBAR_COLLAPSE_OPTIONS: SidebarCollapseOptions = {
+/** Backwards-compatible type alias. */
+export type SidebarCollapseOptions = SidebarOptions
+
+export const DEFAULT_SIDEBAR_OPTIONS: SidebarOptions = {
   query_views_collapsed: false,
   documents_collapsed: false,
+  document_expanded_ids: [],
+  content_policy: DEFAULT_CONTENT_POLICY,
+}
+
+export const DEFAULT_SIDEBAR_COLLAPSE_OPTIONS = DEFAULT_SIDEBAR_OPTIONS
+
+export type DocumentEditorOptions = {
+  font_size: DocumentFontSize
+}
+
+export const DEFAULT_DOCUMENT_EDITOR_OPTIONS: DocumentEditorOptions = {
+  font_size: DEFAULT_DOCUMENT_FONT_SIZE,
 }
 
 export type QueryView = {
@@ -47,7 +73,13 @@ export type StoredQueryViewEntry = {
 
 export type RepositoryOptionsData = {
   views: QueryView[]
-  sidebar: SidebarCollapseOptions
+  sidebar: SidebarOptions
+  document_editor: DocumentEditorOptions
+}
+
+export type LegacySidebarPreferencesSeed = {
+  document_expanded_ids?: readonly ItemID[]
+  content_policy?: ContentPolicy
 }
 
 export type RepositoryOptionsClient = {
@@ -68,6 +100,44 @@ export type LoadedRepositoryOptions = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isValidContentPolicy(value: unknown): value is ContentPolicy {
+  return (
+    typeof value === 'string'
+    && (CONTENT_POLICY_VALUES as readonly string[]).includes(value)
+  )
+}
+
+export function isDocumentFontSize(value: unknown): value is DocumentFontSize {
+  return (
+    typeof value === 'number'
+    && (DOCUMENT_FONT_SIZE_TICKS as readonly number[]).includes(value)
+  )
+}
+
+export function parseDocumentFontSize(value: unknown): DocumentFontSize {
+  return isDocumentFontSize(value) ? value : DEFAULT_DOCUMENT_FONT_SIZE
+}
+
+export function normalizeExpandedItemIds(raw: unknown): ItemID[] {
+  if (!Array.isArray(raw)) {
+    return []
+  }
+  const seen = new Set<number>()
+  const result: ItemID[] = []
+  for (const entry of raw) {
+    if (
+      typeof entry === 'number'
+      && Number.isSafeInteger(entry)
+      && entry > 0
+      && !seen.has(entry)
+    ) {
+      seen.add(entry)
+      result.push(itemID(entry))
+    }
+  }
+  return result
 }
 
 export function parseQueryViewViewMode(
@@ -96,16 +166,61 @@ export function parseQueryView(item: Item): QueryView {
   }
 }
 
-export function parseSidebarCollapseOptions(
+export function parseSidebarOptions(
   raw: unknown,
-): SidebarCollapseOptions {
+  seed?: LegacySidebarPreferencesSeed,
+): SidebarOptions {
   if (!isRecord(raw)) {
-    return { ...DEFAULT_SIDEBAR_COLLAPSE_OPTIONS }
+    return {
+      query_views_collapsed: DEFAULT_SIDEBAR_OPTIONS.query_views_collapsed,
+      documents_collapsed: DEFAULT_SIDEBAR_OPTIONS.documents_collapsed,
+      document_expanded_ids: seed?.document_expanded_ids !== undefined
+        ? normalizeExpandedItemIds(seed.document_expanded_ids)
+        : [],
+      content_policy: seed?.content_policy ?? DEFAULT_CONTENT_POLICY,
+    }
   }
   return {
     query_views_collapsed: raw.query_views_collapsed === true,
     documents_collapsed: raw.documents_collapsed === true,
+    document_expanded_ids: Array.isArray(raw.document_expanded_ids)
+      ? normalizeExpandedItemIds(raw.document_expanded_ids)
+      : (
+        seed?.document_expanded_ids !== undefined
+          ? normalizeExpandedItemIds(seed.document_expanded_ids)
+          : []
+      ),
+    content_policy: isValidContentPolicy(raw.content_policy)
+      ? raw.content_policy
+      : (seed?.content_policy ?? DEFAULT_CONTENT_POLICY),
   }
+}
+
+export const parseSidebarCollapseOptions = parseSidebarOptions
+
+export function parseDocumentEditorOptions(raw: unknown): DocumentEditorOptions {
+  if (!isRecord(raw)) {
+    return { ...DEFAULT_DOCUMENT_EDITOR_OPTIONS }
+  }
+  return {
+    font_size: parseDocumentFontSize(raw.font_size),
+  }
+}
+
+function hasCompleteCurrentSchema(attributes: Item['attributes']): boolean {
+  if (attributes.version !== REPOSITORY_OPTIONS_VERSION) {
+    return false
+  }
+  if (!isRecord(attributes.sidebar) || !isRecord(attributes.document_editor)) {
+    return false
+  }
+  return (
+    typeof attributes.sidebar.query_views_collapsed === 'boolean'
+    && typeof attributes.sidebar.documents_collapsed === 'boolean'
+    && Array.isArray(attributes.sidebar.document_expanded_ids)
+    && isValidContentPolicy(attributes.sidebar.content_policy)
+    && isDocumentFontSize(attributes.document_editor.font_size)
+  )
 }
 
 function parseStoredQueryEntry(raw: unknown, fallback_index: number): QueryView | null {
@@ -152,6 +267,7 @@ export function isRepositoryOptionsItem(item: Item): boolean {
 
 export function parseRepositoryOptionsAttributes(
   attributes: Item['attributes'],
+  seed?: LegacySidebarPreferencesSeed,
 ): RepositoryOptionsData | null {
   if (!Array.isArray(attributes.queries)) {
     return null
@@ -168,7 +284,8 @@ export function parseRepositoryOptionsAttributes(
   }
   return {
     views: sortQueryViews(views),
-    sidebar: parseSidebarCollapseOptions(attributes.sidebar),
+    sidebar: parseSidebarOptions(attributes.sidebar, seed),
+    document_editor: parseDocumentEditorOptions(attributes.document_editor),
   }
 }
 
@@ -189,8 +306,30 @@ export function serializeRepositoryOptionsAttributes(
     sidebar: {
       query_views_collapsed: data.sidebar.query_views_collapsed,
       documents_collapsed: data.sidebar.documents_collapsed,
+      document_expanded_ids: normalizeExpandedItemIds(data.sidebar.document_expanded_ids).map(Number),
+      content_policy: data.sidebar.content_policy,
+    },
+    document_editor: {
+      font_size: parseDocumentFontSize(data.document_editor.font_size),
     },
   }
+}
+
+export function areSidebarOptionsEqual(a: SidebarOptions, b: SidebarOptions): boolean {
+  if (
+    a.query_views_collapsed !== b.query_views_collapsed
+    || a.documents_collapsed !== b.documents_collapsed
+    || a.content_policy !== b.content_policy
+    || a.document_expanded_ids.length !== b.document_expanded_ids.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < a.document_expanded_ids.length; i += 1) {
+    if (a.document_expanded_ids[i] !== b.document_expanded_ids[i]) {
+      return false
+    }
+  }
+  return true
 }
 
 export function createDefaultQueryView(
@@ -257,12 +396,13 @@ export function serializeQueryViewListing(listing: ListingData): string {
 
 /**
  * Loads the singleton `sys/repository_options` Item, lazily migrating any
- * legacy `sys/repository_query` tag and `saved-query` Items into the single
- * consolidated options Item.
+ * legacy `sys/repository_query` tag, `saved-query` Items, or v1 options
+ * attributes into the current consolidated options Item.
  */
 export async function loadOrMigrateRepositoryOptions(
   client: RepositoryOptionsClient,
   default_listing: ListingData,
+  legacy_sidebar_seed?: LegacySidebarPreferencesSeed,
 ): Promise<LoadedRepositoryOptions> {
   const [existing_options_tag, legacy_tag] = await Promise.all([
     client.getTagByName(REPOSITORY_OPTIONS_TAG_NAME),
@@ -283,10 +423,11 @@ export async function loadOrMigrateRepositoryOptions(
   const extra_canonical_items = canonical_candidates.slice(1)
   const stray_legacy_in_options = options_items.filter(item => !isRepositoryOptionsItem(item))
 
-  // Fast path: canonical singleton already exists, non-empty queries, and nothing to migrate/clean.
+  // Fast path: canonical v2 singleton already exists, non-empty queries, and nothing to migrate/clean.
   if (
     primary_item !== null
     && primary_item.kind === REPOSITORY_OPTIONS_ITEM_KIND
+    && hasCompleteCurrentSchema(primary_item.attributes)
     && extra_canonical_items.length === 0
     && stray_legacy_in_options.length === 0
     && legacy_tag === null
@@ -301,14 +442,19 @@ export async function loadOrMigrateRepositoryOptions(
   }
 
   let merged_views: QueryView[] = []
-  let sidebar: SidebarCollapseOptions = { ...DEFAULT_SIDEBAR_COLLAPSE_OPTIONS }
+  let sidebar: SidebarOptions = parseSidebarOptions(null, legacy_sidebar_seed)
+  let document_editor: DocumentEditorOptions = { ...DEFAULT_DOCUMENT_EDITOR_OPTIONS }
 
   for (const candidate of canonical_candidates) {
-    const parsed = parseRepositoryOptionsAttributes(candidate.attributes)
+    const parsed = parseRepositoryOptionsAttributes(
+      candidate.attributes,
+      legacy_sidebar_seed,
+    )
     if (parsed !== null) {
       merged_views = mergeQueryViewsById(merged_views, parsed.views)
       if (candidate.id === primary_item?.id) {
         sidebar = parsed.sidebar
+        document_editor = parsed.document_editor
       }
     }
   }
@@ -326,6 +472,7 @@ export async function loadOrMigrateRepositoryOptions(
   const next_data: RepositoryOptionsData = {
     views: sortQueryViews(merged_views),
     sidebar,
+    document_editor,
   }
   const serialized = serializeRepositoryOptionsAttributes(next_data)
 

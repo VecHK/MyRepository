@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin,
   useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent,
@@ -8,6 +8,7 @@ import { useStore } from 'zustand'
 import type { DocumentNode, DocumentRole, ItemID } from '../../../shared/item'
 import { requestAction } from '../../api/action'
 import { appAlert } from '../../components/AppDialog'
+import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemMenu from '../Library/ItemMenu'
 import type { MenuPoint } from '../Library/types'
 import ItemRenamePopover, { TextInputPopover } from '../Library/shared/ItemRenamePopover'
@@ -23,8 +24,6 @@ type Popup =
   | { kind: 'menu' | 'rename', node: DocumentNode, point: MenuPoint }
   | { kind: 'delete', node: DocumentNode, point: MenuPoint, message: string }
   | { kind: 'create', parent_id: ItemID, point: MenuPoint }
-
-const expandedKey = 'document-expanded-v1'
 
 function DropDirectory({ id, disabled, children, className }: {
   id: ItemID
@@ -66,19 +65,13 @@ function DraggableRow({ node, tree, dragging, depth, selected, highlighted, open
   return <DropDirectory id={node.id} disabled={dragging === null || !tree.canMove(dragging, node.id)}>{row}</DropDirectory>
 }
 
-function readExpanded() {
-  try {
-    const ids = JSON.parse(localStorage.getItem(expandedKey) ?? '[]')
-    if (Array.isArray(ids)) return new Set<ItemID>(ids.filter(Number.isSafeInteger))
-  } catch { /* storage is optional */ }
-  return new Set<ItemID>()
-}
-
 export default function DocumentSidebar({
   documents,
   activeId,
   collapsed = false,
   onCollapsedChange,
+  expandedIds = [],
+  onExpandedIdsChange,
   onOpen,
   onRename,
   onDelete,
@@ -87,12 +80,14 @@ export default function DocumentSidebar({
   activeId: ItemID | null
   collapsed?: boolean
   onCollapsedChange?(collapsed: boolean): void
+  expandedIds?: readonly ItemID[]
+  onExpandedIdsChange?(updater: (current: readonly ItemID[]) => ItemID[]): void
   onOpen(id: ItemID): void
   onRename(node: DocumentNode, title: string): void
   onDelete(node: DocumentNode): void
 }) {
   const { tree, location, error, reload, reveal } = documents
-  const [expanded, setExpanded] = useState(readExpanded)
+  const expanded = useMemo(() => new Set<ItemID>(expandedIds), [expandedIds])
   const [popup, setPopup] = useState<Popup | null>(null)
   const [dragging, setDragging] = useState<ItemID | null>(null)
   const sensors = useSensors(
@@ -103,10 +98,6 @@ export default function DocumentSidebar({
   const failed = useStore(failedDrafts)
 
   useEffect(() => {
-    try { localStorage.setItem(expandedKey, JSON.stringify([...expanded])) } catch { /* session only */ }
-  }, [expanded])
-
-  useEffect(() => {
     setHighlight(null)
     if (activeId !== null) reveal(activeId)
   }, [activeId, reveal])
@@ -115,16 +106,22 @@ export default function DocumentSidebar({
     if (!tree || !location) return
     const path = tree.path(location.id)
     if (!path.length) return
-    setExpanded(current => {
+    onExpandedIdsChange?.(current => {
       const next = new Set(current)
-      for (const node of path) if (node.role === 'dir') next.add(node.id)
-      return next
+      let changed = false
+      for (const node of path) {
+        if (node.role === 'dir' && !next.has(node.id)) {
+          next.add(node.id)
+          changed = true
+        }
+      }
+      return changed ? [...next] : [...current]
     })
     const frame = requestAnimationFrame(() => {
       document.getElementById(`document-node-${location.id}`)?.scrollIntoView({ block: 'nearest' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [location, tree])
+  }, [location, onExpandedIdsChange, tree])
 
   useEffect(() => {
     if (!location) return
@@ -167,11 +164,11 @@ export default function DocumentSidebar({
       onOpen(node.id)
       return
     }
-    setExpanded(current => {
+    onExpandedIdsChange?.(current => {
       const next = new Set(current)
       if (next.has(node.id)) next.delete(node.id)
       else next.add(node.id)
-      return next
+      return [...next]
     })
   }
 
@@ -187,7 +184,9 @@ export default function DocumentSidebar({
             dragging={dragging} highlighted={highlight === node.id} openMenu={openMenu}>
             <button className="document-node" title={node.title} aria-expanded={dir ? open : undefined}
               aria-current={active ? 'page' : undefined} onClick={() => toggle(node)}>
-              <span className="document-chevron" aria-hidden="true">{dir && (open ? '▾' : '▸')}</span>
+              <span className="document-chevron" aria-hidden="true">
+                {dir && <SidebarChevronIcon expanded={open} />}
+              </span>
               <DocumentIcon role={node.role} open={open} />
               <span className="query-view-name">{node.title}</span>
               {failed.has(node.id) && <span className="draft-warning" title="草稿未保存">!</span>}
@@ -220,7 +219,7 @@ export default function DocumentSidebar({
           }}
         >
           <span className="query-views-section-chevron" aria-hidden="true">
-            {collapsed ? '▸' : '▾'}
+            <SidebarChevronIcon expanded={!collapsed} />
           </span>
           <span>文档</span>
         </button>

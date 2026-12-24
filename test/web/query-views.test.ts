@@ -6,7 +6,9 @@ import {
   rewrite_tag_ids_in_attributes,
 } from '../../src/server/tag-id-rewrite'
 import {
-  DEFAULT_SIDEBAR_COLLAPSE_OPTIONS,
+  DEFAULT_DOCUMENT_EDITOR_OPTIONS,
+  DEFAULT_SIDEBAR_OPTIONS,
+  DOCUMENT_FONT_SIZE_TICKS,
   LEGACY_REPOSITORY_QUERY_TAG_NAME,
   QUERY_VIEW_VIEW_MODE_ATTRIBUTE,
   REPOSITORY_OPTIONS_ITEM_KIND,
@@ -15,6 +17,7 @@ import {
   allocateNextQueryViewId,
   getNextQueryViewIndex,
   loadOrMigrateRepositoryOptions,
+  parseDocumentFontSize,
   parseQueryView,
   parseRepositoryOptionsAttributes,
   serializeRepositoryOptionsAttributes,
@@ -82,7 +85,17 @@ test('parses legacy saved-query items with optional view mode', () => {
   }).view_mode).toBeNull()
 })
 
-test('serializes and parses consolidated sys/repository_options attributes including sidebar collapse state', () => {
+test('validates document editor font size ticks (10, 12, 16, 20, 24)', () => {
+  expect(DOCUMENT_FONT_SIZE_TICKS).toEqual([10, 12, 16, 20, 24])
+  for (const tick of DOCUMENT_FONT_SIZE_TICKS) {
+    expect(parseDocumentFontSize(tick)).toBe(tick)
+  }
+  expect(parseDocumentFontSize(14)).toBe(16)
+  expect(parseDocumentFontSize('20')).toBe(16)
+  expect(parseDocumentFontSize(null)).toBe(16)
+})
+
+test('serializes and parses consolidated sys/repository_options attributes including all sidebar preferences and document font size', () => {
   const views: QueryView[] = [
     {
       id: itemID(12),
@@ -104,6 +117,11 @@ test('serializes and parses consolidated sys/repository_options attributes inclu
     sidebar: {
       query_views_collapsed: true,
       documents_collapsed: false,
+      document_expanded_ids: [itemID(8), itemID(3), itemID(8)],
+      content_policy: 'sfw',
+    },
+    document_editor: {
+      font_size: 20,
     },
   })
 
@@ -112,6 +130,11 @@ test('serializes and parses consolidated sys/repository_options attributes inclu
     sidebar: {
       query_views_collapsed: true,
       documents_collapsed: false,
+      document_expanded_ids: [8, 3],
+      content_policy: 'sfw',
+    },
+    document_editor: {
+      font_size: 20,
     },
   })
 
@@ -121,6 +144,11 @@ test('serializes and parses consolidated sys/repository_options attributes inclu
     sidebar: {
       query_views_collapsed: true,
       documents_collapsed: false,
+      document_expanded_ids: [8, 3],
+      content_policy: 'sfw',
+    },
+    document_editor: {
+      font_size: 20,
     },
   })
 })
@@ -163,6 +191,11 @@ test('rewrites and collects TagIDs inside consolidated repository-options querie
     sidebar: {
       query_views_collapsed: false,
       documents_collapsed: true,
+      document_expanded_ids: [itemID(4)],
+      content_policy: 'nsfw',
+    },
+    document_editor: {
+      font_size: 24,
     },
   })
 
@@ -175,6 +208,11 @@ test('rewrites and collects TagIDs inside consolidated repository-options querie
   expect(parsed?.sidebar).toEqual({
     query_views_collapsed: false,
     documents_collapsed: true,
+    document_expanded_ids: [4],
+    content_policy: 'nsfw',
+  })
+  expect(parsed?.document_editor).toEqual({
+    font_size: 24,
   })
 })
 
@@ -204,7 +242,8 @@ describe('loadOrMigrateRepositoryOptions', () => {
     expect(client.getOrCreateTag).toHaveBeenCalledWith(REPOSITORY_OPTIONS_TAG_NAME)
     expect(createOptionsItem).toHaveBeenCalledOnce()
     expect(loaded.options_item_id).toBe(100)
-    expect(loaded.data.sidebar).toEqual(DEFAULT_SIDEBAR_COLLAPSE_OPTIONS)
+    expect(loaded.data.sidebar).toEqual(DEFAULT_SIDEBAR_OPTIONS)
+    expect(loaded.data.document_editor).toEqual(DEFAULT_DOCUMENT_EDITOR_OPTIONS)
     expect(loaded.data.views).toEqual([{
       id: 1,
       name: '默认',
@@ -214,7 +253,7 @@ describe('loadOrMigrateRepositoryOptions', () => {
     }])
   })
 
-  test('lazily upgrades legacy sys/repository_query tag and merges old saved-query items into one singleton', async () => {
+  test('lazily upgrades legacy sys/repository_query tag, merges saved-query items, and seeds legacy sidebar preferences', async () => {
     const legacyTag = makeTag(8, LEGACY_REPOSITORY_QUERY_TAG_NAME)
     const legacyItems = [
       makeItemView({
@@ -266,13 +305,15 @@ describe('loadOrMigrateRepositoryOptions', () => {
       deleteItem,
     }
 
-    const loaded = await loadOrMigrateRepositoryOptions(client, listing)
+    const loaded = await loadOrMigrateRepositoryOptions(client, listing, {
+      content_policy: 'sfw',
+      document_expanded_ids: [itemID(3), itemID(9)],
+    })
 
     expect(updateTagTitle).toHaveBeenCalledWith(8, REPOSITORY_OPTIONS_TAG_NAME)
     expect(createOptionsItem).toHaveBeenCalledOnce()
     expect(deleteItem.mock.calls.map(call => call[0])).toEqual([21, 15])
     expect(loaded.options_item_id).toBe(99)
-    // Preserves legacy query IDs so existing /query/15 and /query/21 URLs stay valid!
     expect(loaded.data.views.map(v => ({ id: v.id, name: v.name, view_mode: v.view_mode }))).toEqual([
       { id: 15, name: '默认', view_mode: 'grid' },
       { id: 21, name: '收藏', view_mode: 'coverflow' },
@@ -280,72 +321,70 @@ describe('loadOrMigrateRepositoryOptions', () => {
     expect(loaded.data.sidebar).toEqual({
       query_views_collapsed: false,
       documents_collapsed: false,
+      document_expanded_ids: [3, 9],
+      content_policy: 'sfw',
+    })
+    expect(loaded.data.document_editor).toEqual({
+      font_size: 16,
     })
   })
 
-  test('merges leftover legacy tag/items into existing singleton while keeping sidebar state and deleting legacy tag', async () => {
+  test('upgrades v1 singleton attributes in place with seeded sidebar preferences and skips writes once at v2', async () => {
     const optionsTag = makeTag(30, REPOSITORY_OPTIONS_TAG_NAME)
-    const legacyTag = makeTag(8, LEGACY_REPOSITORY_QUERY_TAG_NAME)
-    const existingSingleton = makeItemView({
+    const v1Singleton = makeItemView({
       id: itemID(100),
       kind: REPOSITORY_OPTIONS_ITEM_KIND,
       title: 'repository_options',
       tags: [optionsTag.id],
-      attributes: serializeRepositoryOptionsAttributes({
-        views: [{
-          id: itemID(15),
-          name: '默认（新）',
+      attributes: {
+        version: 1,
+        queries: [{
+          id: 15,
+          name: '默认',
           index: 0,
-          listing,
-          view_mode: 'list',
+          listing: serializeListingAttribute(listing),
+          view_mode: 'grid',
         }],
         sidebar: {
-          query_views_collapsed: false,
-          documents_collapsed: true,
+          query_views_collapsed: true,
+          documents_collapsed: false,
         },
-      }),
-    })
-    const leftoverLegacy = makeItemView({
-      id: itemID(22),
-      kind: 'saved-query',
-      title: '旧残留查询',
-      tags: [legacyTag.id],
-      attributes: {
-        listing: serializeListingAttribute(listing),
-        index: 2,
       },
     })
 
-    const updateItemAttributes = vi.fn(async () => undefined)
-    const deleteItem = vi.fn(async () => undefined)
-    const deleteTag = vi.fn(async () => undefined)
+    const updateItemAttributes = vi.fn(async (_id: ItemID, attrs: Item['attributes']) => {
+      v1Singleton.attributes = attrs
+    })
 
     const client: RepositoryOptionsClient = {
-      getTagByName: vi.fn(async name => {
-        if (name === REPOSITORY_OPTIONS_TAG_NAME) return optionsTag
-        if (name === LEGACY_REPOSITORY_QUERY_TAG_NAME) return legacyTag
-        return null
-      }),
+      getTagByName: vi.fn(async name => (
+        name === REPOSITORY_OPTIONS_TAG_NAME ? optionsTag : null
+      )),
       getOrCreateTag: vi.fn(async () => optionsTag),
       updateTagTitle: vi.fn(async () => undefined),
-      deleteTag,
-      listItemsByTag: vi.fn(async tag_id => (
-        tag_id === optionsTag.id ? [existingSingleton] : [leftoverLegacy]
-      )),
-      createOptionsItem: vi.fn(async () => existingSingleton),
+      deleteTag: vi.fn(async () => undefined),
+      listItemsByTag: vi.fn(async () => [v1Singleton]),
+      createOptionsItem: vi.fn(async () => v1Singleton),
       updateItemAttributes,
-      deleteItem,
+      deleteItem: vi.fn(async () => undefined),
     }
 
-    const loaded = await loadOrMigrateRepositoryOptions(client, listing)
-    expect(updateItemAttributes).toHaveBeenCalledOnce()
-    expect(deleteItem).toHaveBeenCalledWith(22)
-    expect(deleteTag).toHaveBeenCalledWith(8)
-    expect(loaded.options_item_id).toBe(100)
-    expect(loaded.data.sidebar).toEqual({
-      query_views_collapsed: false,
-      documents_collapsed: true,
+    const upgraded = await loadOrMigrateRepositoryOptions(client, listing, {
+      content_policy: 'nsfw',
+      document_expanded_ids: [itemID(6)],
     })
-    expect(loaded.data.views.map(v => v.id)).toEqual([15, 22])
+    expect(updateItemAttributes).toHaveBeenCalledOnce()
+    expect(upgraded.data.sidebar).toEqual({
+      query_views_collapsed: true,
+      documents_collapsed: false,
+      document_expanded_ids: [6],
+      content_policy: 'nsfw',
+    })
+    expect(upgraded.data.document_editor).toEqual({ font_size: 16 })
+
+    // Second load hits fast path without writing
+    const reloaded = await loadOrMigrateRepositoryOptions(client, listing)
+    expect(updateItemAttributes).toHaveBeenCalledOnce()
+    expect(reloaded.data).toEqual(upgraded.data)
   })
 })

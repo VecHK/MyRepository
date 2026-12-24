@@ -10,8 +10,13 @@ import {
   type ContentPolicy,
 } from 'web/content-policy'
 
-export function useContentPolicy() {
-  const [content_policy, setContentPolicy] = useState<ContentPolicy>(loadContentPolicy)
+export function useContentPolicy(controlled?: {
+  policy: ContentPolicy
+  on_change: (policy: ContentPolicy) => void
+}) {
+  const [local_policy, setLocalPolicy] = useState<ContentPolicy>(loadContentPolicy)
+  const content_policy = controlled !== undefined ? controlled.policy : local_policy
+  const controlled_on_change = controlled?.on_change
   const [nsfw_tag_id, setNsfwTagId] = useState<TagID | null>(null)
 
   useEffect(() => {
@@ -34,9 +39,13 @@ export function useContentPolicy() {
   }, [content_policy, nsfw_tag_id])
 
   const set_policy = useCallback((policy: ContentPolicy) => {
-    setContentPolicy(policy)
+    if (controlled_on_change !== undefined) {
+      controlled_on_change(policy)
+      return
+    }
+    setLocalPolicy(policy)
     saveContentPolicy(policy)
-  }, [])
+  }, [controlled_on_change])
 
   const ready = content_policy === 'off' || nsfw_tag_id !== null
   const content_filter = useMemo(() => (

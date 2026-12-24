@@ -3,6 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseRawItem, parseRawItems } from '../../../shared/item'
 import type { ItemID, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
+import {
+  CONTENT_POLICY_STORAGE_KEY,
+  parseContentPolicy,
+} from 'web/content-policy'
 import type { LibraryViewId } from '../Library/display'
 import { DEFAULT_LIBRARY_VIEW_ID } from '../Library/view-registry'
 import {
@@ -10,22 +14,31 @@ import {
   type ListingData,
 } from '../ListingBar/listing-data'
 import {
-  DEFAULT_SIDEBAR_COLLAPSE_OPTIONS,
+  DEFAULT_DOCUMENT_EDITOR_OPTIONS,
+  DEFAULT_SIDEBAR_OPTIONS,
   REPOSITORY_OPTIONS_ITEM_KIND,
   REPOSITORY_OPTIONS_ITEM_TITLE,
   REPOSITORY_OPTIONS_TAG_NAME,
   allocateNextQueryViewId,
+  areSidebarOptionsEqual,
   createDefaultQueryView,
   getNextQueryViewIndex,
   loadOrMigrateRepositoryOptions,
+  normalizeExpandedItemIds,
+  parseDocumentFontSize,
   serializeRepositoryOptionsAttributes,
   sortQueryViews,
+  type DocumentEditorOptions,
+  type DocumentFontSize,
+  type LegacySidebarPreferencesSeed,
   type LoadedRepositoryOptions,
   type QueryView,
   type RepositoryOptionsClient,
   type RepositoryOptionsData,
-  type SidebarCollapseOptions,
+  type SidebarOptions,
 } from './query-view-data'
+
+const LEGACY_DOCUMENT_EXPANDED_STORAGE_KEY = 'document-expanded-v1'
 
 const defaultClient: RepositoryOptionsClient = {
   getTagByName: name => requestAction('getTagByName', name),
@@ -77,6 +90,36 @@ const defaultClient: RepositoryOptionsClient = {
   },
 }
 
+function readLegacySidebarSeedFromStorage(): LegacySidebarPreferencesSeed {
+  const seed: LegacySidebarPreferencesSeed = {}
+  try {
+    const raw_policy = window.localStorage.getItem(CONTENT_POLICY_STORAGE_KEY)
+    if (raw_policy !== null) {
+      seed.content_policy = parseContentPolicy(raw_policy)
+    }
+  } catch {
+    // localStorage is optional
+  }
+  try {
+    const raw_expanded = window.localStorage.getItem(LEGACY_DOCUMENT_EXPANDED_STORAGE_KEY)
+    if (raw_expanded !== null) {
+      seed.document_expanded_ids = normalizeExpandedItemIds(JSON.parse(raw_expanded))
+    }
+  } catch {
+    // localStorage is optional
+  }
+  return seed
+}
+
+function clearLegacySidebarStorage(): void {
+  try {
+    window.localStorage.removeItem(CONTENT_POLICY_STORAGE_KEY)
+    window.localStorage.removeItem(LEGACY_DOCUMENT_EXPANDED_STORAGE_KEY)
+  } catch {
+    // localStorage is optional
+  }
+}
+
 let inflight_initial_load: Promise<LoadedRepositoryOptions> | null = null
 
 function loadSharedRepositoryOptions(): Promise<LoadedRepositoryOptions> {
@@ -86,7 +129,11 @@ function loadSharedRepositoryOptions(): Promise<LoadedRepositoryOptions> {
   const task = loadOrMigrateRepositoryOptions(
     defaultClient,
     getListingPreference(),
-  ).finally(() => {
+    readLegacySidebarSeedFromStorage(),
+  ).then(loaded => {
+    clearLegacySidebarStorage()
+    return loaded
+  }).finally(() => {
     if (inflight_initial_load === task) {
       inflight_initial_load = null
     }
@@ -95,28 +142,49 @@ function loadSharedRepositoryOptions(): Promise<LoadedRepositoryOptions> {
   return task
 }
 
+export type SidebarOptionsUpdater =
+  | Partial<SidebarOptions>
+  | ((current: SidebarOptions) => Partial<SidebarOptions> | null)
+
 export function useQueryViews() {
   const [views, setViews] = useState<QueryView[]>([])
-  const [sidebar_collapse, setSidebarCollapseState] = useState<SidebarCollapseOptions>(
-    DEFAULT_SIDEBAR_COLLAPSE_OPTIONS,
+  const [sidebar_options, setSidebarOptionsState] = useState<SidebarOptions>(
+    () => ({
+      ...DEFAULT_SIDEBAR_OPTIONS,
+      document_expanded_ids: [...DEFAULT_SIDEBAR_OPTIONS.document_expanded_ids],
+    }),
+  )
+  const [document_editor_options, setDocumentEditorOptionsState] = useState<DocumentEditorOptions>(
+    () => ({ ...DEFAULT_DOCUMENT_EDITOR_OPTIONS }),
   )
   const [loading, setLoading] = useState(true)
 
   const options_item_id_ref = useRef<ItemID | null>(null)
   const data_ref = useRef<RepositoryOptionsData>({
     views: [],
-    sidebar: { ...DEFAULT_SIDEBAR_COLLAPSE_OPTIONS },
+    sidebar: {
+      ...DEFAULT_SIDEBAR_OPTIONS,
+      document_expanded_ids: [],
+    },
+    document_editor: { ...DEFAULT_DOCUMENT_EDITOR_OPTIONS },
   })
   const write_queue_ref = useRef<Promise<void>>(Promise.resolve())
 
   const applyData = useCallback((next_data: RepositoryOptionsData) => {
     const normalized: RepositoryOptionsData = {
       views: sortQueryViews(next_data.views),
-      sidebar: { ...next_data.sidebar },
+      sidebar: {
+        ...next_data.sidebar,
+        document_expanded_ids: normalizeExpandedItemIds(next_data.sidebar.document_expanded_ids),
+      },
+      document_editor: {
+        font_size: parseDocumentFontSize(next_data.document_editor.font_size),
+      },
     }
     data_ref.current = normalized
     setViews(normalized.views)
-    setSidebarCollapseState(normalized.sidebar)
+    setSidebarOptionsState(normalized.sidebar)
+    setDocumentEditorOptionsState(normalized.document_editor)
   }, [])
 
   useEffect(() => {
@@ -135,7 +203,11 @@ export function useQueryViews() {
         if (active) {
           applyData({
             views: [],
-            sidebar: { ...DEFAULT_SIDEBAR_COLLAPSE_OPTIONS },
+            sidebar: {
+              ...DEFAULT_SIDEBAR_OPTIONS,
+              document_expanded_ids: [],
+            },
+            document_editor: { ...DEFAULT_DOCUMENT_EDITOR_OPTIONS },
           })
         }
       })
@@ -252,18 +324,24 @@ export function useQueryViews() {
     return remaining
   }, [enqueuePersist])
 
-  const updateSidebarCollapse = useCallback((
-    patch: Partial<SidebarCollapseOptions>,
+  const updateSidebarOptions = useCallback((
+    updater: SidebarOptionsUpdater,
   ): Promise<void> => {
     return enqueuePersist(current => {
-      const next_sidebar: SidebarCollapseOptions = {
+      const patch = typeof updater === 'function'
+        ? updater(current.sidebar)
+        : updater
+      if (patch === null) {
+        return null
+      }
+      const next_sidebar: SidebarOptions = {
         ...current.sidebar,
         ...patch,
+        document_expanded_ids: patch.document_expanded_ids !== undefined
+          ? normalizeExpandedItemIds(patch.document_expanded_ids)
+          : current.sidebar.document_expanded_ids,
       }
-      if (
-        next_sidebar.query_views_collapsed === current.sidebar.query_views_collapsed
-        && next_sidebar.documents_collapsed === current.sidebar.documents_collapsed
-      ) {
+      if (areSidebarOptionsEqual(next_sidebar, current.sidebar)) {
         return null
       }
       return {
@@ -273,14 +351,36 @@ export function useQueryViews() {
     })
   }, [enqueuePersist])
 
+  const updateDocumentFontSize = useCallback((
+    font_size: DocumentFontSize,
+  ): Promise<void> => {
+    const normalized = parseDocumentFontSize(font_size)
+    return enqueuePersist(current => {
+      if (current.document_editor.font_size === normalized) {
+        return null
+      }
+      return {
+        ...current,
+        document_editor: {
+          ...current.document_editor,
+          font_size: normalized,
+        },
+      }
+    })
+  }, [enqueuePersist])
+
   return {
     views,
-    sidebar_collapse,
+    sidebar_options,
+    sidebar_collapse: sidebar_options,
+    document_editor_options,
     loading,
     addView,
     updateViewListing,
     updateViewMode,
     deleteView,
-    updateSidebarCollapse,
+    updateSidebarOptions,
+    updateSidebarCollapse: updateSidebarOptions,
+    updateDocumentFontSize,
   }
 }

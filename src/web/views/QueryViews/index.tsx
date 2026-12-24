@@ -7,6 +7,7 @@ import {
 } from 'react'
 
 import type { ItemID } from '../../../shared/item'
+import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { TextInputPopover } from '../Library/shared/ItemRenamePopover'
 import type { MenuPoint } from '../Library/types'
@@ -277,7 +278,7 @@ export default function QueryViews({
           }}
         >
           <span className="query-views-section-chevron" aria-hidden="true">
-            {collapsed ? '▸' : '▾'}
+            <SidebarChevronIcon expanded={!collapsed} />
           </span>
           <span>一般查询</span>
         </button>

@@ -77,7 +77,15 @@
     padding: 6px 0;
     svg { flex-shrink: 0; }
   }
-  .document-chevron { flex: 0 0 10px; opacity: .75; }
+  .document-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 10px;
+    width: 10px;
+    height: 10px;
+    opacity: .75;
+  }
   .document-more {
     opacity: 0;
     font-size: 10px;
@@ -122,6 +130,20 @@
     color: #65738a;
     span, button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button { color: #242d3a; font: inherit; font-weight: 600; }
+  }
+  .document-font-size {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    margin-right: 4px;
+  }
+  .document-font-size-label {
+    color: #637287;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
   }
   .document-status { font-size: 12px; color: #637287; }
   .document-text {
