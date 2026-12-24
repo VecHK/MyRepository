@@ -1,15 +1,18 @@
 import type { ContentItemView } from '../shared/item'
-import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { parseRawItems } from '../shared/item'
-import { item_tag_ids, with_item_tags } from '../shared/item'
-import type { Item, ItemID, Item_raw } from '../shared/item'
-import type { Tag, TagID } from '../shared/tag'
+import { ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Signal } from 'vait'
+import { PaneLayout } from './workspace/PaneLayout'
+import { PaneContext, useWorkspace, type Navigation, type Workspace } from './workspace/useWorkspace'
+import type { Pane } from './workspace/layout'
+import { changes, useChanges, useItemWindow } from './api/item-store'
+import { DEFAULT_LISTING_DATA } from './views/ListingBar/listing-data'
+import { item_tag_ids } from '../shared/item'
+import type { Item, ItemID } from '../shared/item'
+import type { Tag } from '../shared/tag'
 import type { FilterGroup } from '../shared/filter'
 import { blobUrl, requestAction } from './api/action'
 import SideBarView, { SelectedItemsTagEditor } from './views/sidebar'
 import { useListing } from './views/ListingBar'
-import { AppContext } from './App'
 import { appAlert, appConfirm } from './components/AppDialog'
 import Spinner from './components/Spinner'
 import type { CoverClickEvent } from './views/Library/types'
@@ -20,7 +23,6 @@ import QueryViews from './views/QueryViews'
 import { useQueryViews } from './views/QueryViews/useQueryViews'
 import { RankQueryBar } from './views/RankQuery'
 import {
-  DEFAULT_RANK,
   buildRankAuthorFilters,
   buildRankedMangaFilters,
   type FrameQuery,
@@ -36,12 +38,11 @@ import {
   getSelectedRootItems,
   hasChildItems,
 } from './views/Library/selection'
-import { notify_item_updated, notify_items_deleted, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
+import { subscribe_item_deletions } from './views/Library/shared/item-updates'
 import { isDocumentRole, type DocumentNode } from '../shared/item'
 import { useDocuments } from './views/Documents/useDocuments'
 import DocumentSidebar from './views/Documents/DocumentSidebar'
 import DocumentEditor from './views/Documents/DocumentEditor'
-import { discardDeleted, protectPendingDrafts } from './views/Documents/drafts'
 import { buildDocumentPath } from './app-routes'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
@@ -85,15 +86,11 @@ import {
   buildRelatedItemsPath,
   buildRankSearch,
   buildTagManagerPath,
-  getRankFromSearch,
-  parseAppRoute,
-  type AppRoute,
 } from './app-routes'
 
 const RANK_AUTHOR_LIMIT = 50
 const RANK_ITEM_LIMIT = 200
 const DEFAULT_LISTING_LIMIT = 256
-const VIEW_SAVE_DEBOUNCE_MS = 300
 const APPEND_LOADING_DELAY_MS = 300
 const LISTING_BACKWARD_LIMIT = 256
 
@@ -312,88 +309,31 @@ function MainView({
   )
 }
 
-function useMyFetching<Data>(
-  refreshkeys: unknown[],
-  appendkeys: unknown[],
-  init_data: Data,
-  task: (type: 'refresh' | 'append') => Promise<Data>,
-) {
-  const [data, setData] = useState<Data>(init_data)
-  const [error, setError] = useState<unknown>()
-  const [loading, setLoading] = useState(false)
-
-  useEffect(() => {
-    setLoading(true)
-    task('refresh')
-      .then(data => {
-        setData(data)
-      })
-      .catch(setError)
-      .finally(() => setLoading(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...refreshkeys])
-
-  useEffect(() => {
-    setLoading(true)
-    task('append')
-      .then(data => {
-        setData(data)
-      })
-      .catch(setError)
-      .finally(() => setLoading(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...appendkeys])
-
-  return [data, error, loading, setData] as const
-}
-
 type QueryViewsState = ReturnType<typeof useQueryViews>
 
-function FrameContent({
-  route,
-  query_views,
-}: {
-  route: AppRoute
-  query_views: QueryViewsState
-}) {
-  const { scroll_to_bottom_signal } = useContext(AppContext)
-  const location = useLocation()
-  const navigate = useNavigate()
+function usePaneListing(shared: SharedWorkspace) {
+  const { pane } = useContext(PaneContext)!
+  const { route } = pane
+  const { query_views, policy, workspace } = shared
+  const pagePath = route.manga_item_id ? buildBasePath(route.base) + (pane.path.match(/\?.*$/)?.[0] ?? '') : pane.path
+  const { controls } = workspace
+  const [scroll_to_bottom_signal] = useState(() => Signal())
+  const scrollRoot = useRef<HTMLDivElement>(null)
+  const location = useMemo(() => ({
+    pathname: pagePath.split('?')[0], search: pagePath.match(/\?.*$/)?.[0] ?? '',
+  }), [pagePath])
+  const navigate = useCallback<Navigation>((target, options) => {
+    const path = typeof target === 'string' ? target : target.pathname + target.search
+    controls.open(pane.id, path, options?.replace, options?.state ? pane.path : undefined)
+  }, [pane.id, pane.path, controls])
 
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
   const subview_selected_items_update_ref = useRef<
     ((new_items: Pick<ContentItemView, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
-  const {
-    quick_tags,
-    setQuickTags,
-    quick_tags_loading,
-  } = useQuickTags()
-  const {
-    views,
-    sidebar_options,
-    document_editor_options,
-    loading: query_views_loading,
-    addView,
-    updateViewListing,
-    updateViewMode,
-    deleteView,
-    updateSidebarOptions,
-    updateDocumentFontSize,
-  } = query_views
-  const handleContentPolicyChange = useCallback((policy: typeof sidebar_options.content_policy) => {
-    void updateSidebarOptions({ content_policy: policy })
-  }, [updateSidebarOptions])
-  const {
-    content_policy,
-    set_content_policy,
-    content_filter,
-    content_policy_ready,
-  } = useContentPolicy({
-    policy: sidebar_options.content_policy,
-    on_change: handleContentPolicyChange,
-  })
+  const { views, updateViewListing, updateViewMode } = query_views
+  const { content_filter, content_policy_ready } = policy
   const [limit] = useState(DEFAULT_LISTING_LIMIT)
 
   const active_view_id = route.base.kind === 'query'
@@ -403,13 +343,7 @@ function FrameContent({
     views.find(view => view.id === active_view_id)
   ), [views, active_view_id])
   const route_kind = route.base.kind
-  const documents = useDocuments()
-  const { reveal: revealDocument } = documents
   const document_id = route.base.kind === 'document' ? route.base.item_id : null
-  useEffect(() => {
-    window.addEventListener('beforeunload', protectPendingDrafts)
-    return () => window.removeEventListener('beforeunload', protectPendingDrafts)
-  }, [])
   const rank_value = route.base.kind === 'rank' ? route.base.rank : null
   const tag_manager_tag_id = route.base.kind === 'tags' ? route.base.tag_id : null
   const active_query = useMemo<FrameQuery>(() => {
@@ -439,7 +373,6 @@ function FrameContent({
     active_view !== undefined
     && route.related_item_id === null
     && (route.gallery_item_id ?? null) === null
-    && route.manga_item_id === null
   )
   const transient_view_controls = useLibraryViewControls(location.pathname)
   const query_tab_view_id = is_query_tab_page
@@ -463,11 +396,6 @@ function FrameContent({
     view_id: query_tab_view_id ?? transient_view_controls.view_id,
     setViewId: set_library_view_id,
   }
-  const manga_detail = useMemo(() => (
-    route.manga_item_id === null
-      ? null
-      : { item_id: route.manga_item_id }
-  ), [route.manga_item_id])
   const related_item_id = route.related_item_id
   const gallery_item_id = route.gallery_item_id ?? null
   useEffect(() => {
@@ -478,33 +406,14 @@ function FrameContent({
       state: { from_related_items: true },
     })
   }, [active_base_path, location.search, navigate])
-  const closeRelatedItems = useCallback(() => {
-    const state = location.state as { from_related_items?: unknown } | null
-    if (state?.from_related_items === true) {
-      navigate(-1)
-      return
-    }
-    navigate({
-      pathname: active_base_path,
-      search: location.search,
-    })
-  }, [active_base_path, location.search, location.state, navigate])
+  const closeSubview = useCallback(() => {
+    navigate(pane.back ?? active_base_path + location.search, { replace: true })
+  }, [active_base_path, location.search, pane.back, navigate])
   const openGalleryItems = useCallback((item: Item) => {
     navigate(buildGalleryItemsPath(active_base_path, item.id, location.search), {
       state: { from_gallery_items: true },
     })
   }, [active_base_path, location.search, navigate])
-  const closeGalleryItems = useCallback(() => {
-    const state = location.state as { from_gallery_items?: unknown } | null
-    if (state?.from_gallery_items === true) {
-      navigate(-1)
-      return
-    }
-    navigate({
-      pathname: active_base_path,
-      search: location.search,
-    })
-  }, [active_base_path, location.search, location.state, navigate])
 
   const [
     {
@@ -512,10 +421,16 @@ function FrameContent({
       desc,
       filter_groups: listing_filter_groups,
       listing_data,
-      apply_listing_data,
     },
     listing_bar,
-  ] = useListing({ persist_default: false })
+  ] = useListing({
+    persist_default: false,
+    value: active_view?.listing,
+    onChange: active_view && (data => void updateViewListing(active_view, data)),
+  })
+  useLayoutEffect(() => {
+    workspace.listings.set(pane.id, listing_data)
+  }, [listing_data, pane.id, workspace.listings])
   const filter_groups = useMemo(() => {
     if (route_kind === 'tags') {
       return tag_manager_tag_id === null
@@ -542,6 +457,7 @@ function FrameContent({
     && gallery_item_id === null
   )
   const listing_anchor_signature = useMemo(() => JSON.stringify({
+    pane: pane.id,
     pathname: location.pathname,
     search: location.search,
     view: library_view_controls.view_id,
@@ -555,128 +471,34 @@ function FrameContent({
     filter_groups,
     gallery_item_id,
     library_view_controls.view_id,
+    pane.id,
     location.pathname,
     location.search,
     related_item_id,
     sort_by,
   ])
 
-  const active_view_ref = useRef(active_view)
-  const listing_data_ref = useRef(listing_data)
-  const view_save_timer_ref = useRef<number | null>(null)
-  const [applied_view_id, setAppliedViewId] = useState<ItemID | null>(null)
-
-  useEffect(() => {
-    if (active_view_id === null) {
-      setAppliedViewId(null)
-      return
-    }
-    if (active_view === undefined) {
-      return
-    }
-    if (applied_view_id === active_view_id) {
-      return
-    }
-    apply_listing_data(active_view.listing)
-    setAppliedViewId(active_view_id)
-  }, [active_view, active_view_id, applied_view_id, apply_listing_data])
-
-  const listing_ready = (
-    active_view_id === null || applied_view_id === active_view_id
-  )
-
-  const flushViewSave = useCallback(() => {
-    if (view_save_timer_ref.current !== null) {
-      window.clearTimeout(view_save_timer_ref.current)
-      view_save_timer_ref.current = null
-    }
-
-    const view = active_view_ref.current
-    if (view === undefined) {
-      return
-    }
-
-    const data = listing_data_ref.current
-    if (JSON.stringify(view.listing) === JSON.stringify(data)) {
-      return
-    }
-
-    updateViewListing(view, data).catch(error => {
-      console.warn('保存查询视图筛选配置失败', error)
-    })
-  }, [updateViewListing])
-
-  useEffect(() => {
-    return () => {
-      if (active_view_id !== null) {
-        flushViewSave()
-      }
-    }
-  }, [active_view_id, flushViewSave])
-
-  useEffect(() => {
-    active_view_ref.current = active_view
-    listing_data_ref.current = listing_data
-
-    if (active_view === undefined) {
-      return
-    }
-    if (JSON.stringify(active_view.listing) === JSON.stringify(listing_data)) {
-      return
-    }
-
-    if (view_save_timer_ref.current !== null) {
-      window.clearTimeout(view_save_timer_ref.current)
-    }
-    view_save_timer_ref.current = window.setTimeout(() => {
-      view_save_timer_ref.current = null
-      updateViewListing(active_view, listing_data).catch(error => {
-        console.warn('保存查询视图筛选配置失败', error)
-      })
-    }, VIEW_SAVE_DEBOUNCE_MS)
-
-    return () => {
-      if (view_save_timer_ref.current !== null) {
-        window.clearTimeout(view_save_timer_ref.current)
-        view_save_timer_ref.current = null
-      }
-    }
-  }, [active_view, listing_data, updateViewListing])
-
-  useEffect(() => {
-    return () => {
-      flushViewSave()
-    }
-  }, [flushViewSave])
+  const listing_ready = active_view_id === null || active_view !== undefined
+  useLayoutEffect(() => {
+    if (scrollRoot.current) scrollRoot.current.scrollTop = 0
+  }, [listing_anchor_signature])
 
   useEffect(() => {
     setSelectedID([])
   }, [active_query, active_view_id, desc, gallery_item_id, filter_groups, limit, related_item_id, sort_by])
 
-  const [listing_mode, setListingMode] = useState<'refresh' | 'append'>('refresh')
-
   const [is_loading, setLoading] = useState(true)
-  const [items, setItems] = useState<Item[]>([])
-
-  useEffect(() => subscribe_item_updates(updated_item => {
-    setItems(current => current.map(item => (
-      item.id === updated_item.id ? updated_item : item
-    )))
-  }), [])
+  const [items, setItems] = useItemWindow()
+  const replaceWindow = useCallback((rows: Item[]) => {
+    const visible = new Set(rows.map(row => row.id))
+    setItems(rows)
+    setSelectedID(ids => ids.every(id => visible.has(id)) ? ids : ids.filter(id => visible.has(id)))
+  }, [setItems])
   useEffect(() => subscribe_item_deletions(deleted_item_ids => {
     const deleted_ids = new Set(deleted_item_ids)
-    discardDeleted(deleted_item_ids)
-    if (document_id !== null && deleted_ids.has(document_id)) navigate('/home', { replace: true })
     setItems(current => current.filter(item => !deleted_ids.has(item.id)))
     setSelectedID(current => current.filter(id => !deleted_ids.has(id)))
-    void updateSidebarOptions(current => (
-      current.document_expanded_ids.some(id => deleted_ids.has(id))
-        ? {
-            document_expanded_ids: current.document_expanded_ids.filter(id => !deleted_ids.has(id)),
-          }
-        : null
-    ))
-  }), [document_id, navigate, updateSidebarOptions])
+  }), [setItems])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)
   const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
@@ -726,7 +548,8 @@ function FrameContent({
 
     const request_id = ++listing_request_id_ref.current
     loading_ref.current = true
-    setLoading(true)
+    const restoringPage = items_listing_signature_ref.current !== listing_anchor_signature
+    if (restoringPage) setLoading(true)
     setPendingAnchorRestore(null)
 
     try {
@@ -735,7 +558,8 @@ function FrameContent({
         if (request_id !== listing_request_id_ref.current) {
           return
         }
-        setItems(new_raw_items)
+        items_listing_signature_ref.current = listing_anchor_signature
+        replaceWindow(new_raw_items)
         setHasMoreBefore(false)
         setHasMoreAfter(false)
         return
@@ -773,7 +597,7 @@ function FrameContent({
               save_listing_anchor(listing_anchor_signature, null)
             } else {
               items_listing_signature_ref.current = listing_anchor_signature
-              setItems([
+              replaceWindow([
                 ...before_raw_items.reverse(),
                 anchor_item,
                 ...after_raw_items,
@@ -782,7 +606,8 @@ function FrameContent({
               setHasMoreAfter(after_raw_items.length === limit)
               setPendingAnchorRestore(anchor)
               if (library_view_controls.view_id === 'coverflow') {
-                setSelectedID([anchor.item_id])
+                if (restoringPage) setSelectedID([anchor.item_id])
+                setPendingAnchorRestore(null)
               }
               return
             }
@@ -807,7 +632,7 @@ function FrameContent({
         return
       }
       items_listing_signature_ref.current = listing_anchor_signature
-      setItems(parseRawItems(new_raw_items as any as Item_raw[]))
+      replaceWindow(new_raw_items)
       setHasMoreBefore(false)
       setHasMoreAfter(new_raw_items.length === limit)
     } catch (error) {
@@ -831,40 +656,26 @@ function FrameContent({
     listing_anchor_signature,
     listing_ready,
     related_item_id,
+    replaceWindow,
     sort_by,
   ])
 
-  useEffect(() => {
-    if (active_query.kind !== 'listing' && active_query.kind !== 'tags') return
-    function refreshDocuments() {
-      loading_ref.current = false
-      void refreshItems()
-    }
-    const unsubscribe = subscribe_item_updates(item => {
-      if (isDocumentRole(item.role)) refreshDocuments()
-    })
-    window.addEventListener('document-saved-after-navigation', refreshDocuments)
-    return () => {
-      unsubscribe()
-      window.removeEventListener('document-saved-after-navigation', refreshDocuments)
-    }
-  }, [active_query.kind, refreshItems])
-
-  const [is_appending, setAppending] = useState(false)
+  useEffect(() => changes.subscribe((next, previous) => {
+    if (next.items === previous.items || (!listing_anchor_enabled && active_query.kind !== 'rank')) return
+    loading_ref.current = false
+    void refreshItems()
+  }), [active_query.kind, listing_anchor_enabled, refreshItems])
 
   useEffect(() => {
     listing_request_id_ref.current += 1
     loading_ref.current = false
     loading_older_ref.current = false
     items_listing_signature_ref.current = null
-    setAppending(false)
     setPendingAnchorRestore(null)
   }, [active_query, active_view_id, desc, filter_groups, limit, sort_by])
 
   useEffect(() => {
-    const id = Date.now()
     const handler = () => {
-      // console.log('bottom append', id, loading_ref.current)
       if (
         !listing_ready
         || !content_policy_ready
@@ -895,7 +706,6 @@ function FrameContent({
       }
 
       loading_ref.current = true
-      setAppending(true)
 
       const request_id = listing_request_id_ref.current
       const last_item = items[items.length - 1]
@@ -910,19 +720,18 @@ function FrameContent({
         if (request_id !== listing_request_id_ref.current) {
           return
         }
-        setItems((prev_items) => {
-          setTimeout(() => {
+        setItems(prev_items => [...prev_items, ...new_raw_items])
+        setHasMoreAfter(new_raw_items.length === limit)
+      }).catch(error => console.warn('追加列表失败', error)).finally(() => {
+        setTimeout(() => {
+          if (request_id === listing_request_id_ref.current) {
             loading_ref.current = false
-            setAppending(false)
-          }, APPEND_LOADING_DELAY_MS)
-          const items = parseRawItems(new_raw_items as any as Item_raw[])
-          return [...prev_items, ...items]
-        })
+          }
+        }, APPEND_LOADING_DELAY_MS)
       })
     }
     scroll_to_bottom_signal.receive(handler)
     return () => {
-      console.log('cancelReceive', id)
       scroll_to_bottom_signal.cancelReceive(handler)
     }
   }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
@@ -940,9 +749,9 @@ function FrameContent({
     loading_older_ref.current = true
     const request_id = listing_request_id_ref.current
     const first_item = items[0]
-    const first_element = document.querySelector<HTMLElement>(
+    const first_element = scrollRoot.current?.querySelector<HTMLElement>(
       `[data-library-item-id="${first_item.id}"]`,
-    )
+    ) ?? null
     const first_offset = first_element?.getBoundingClientRect().top ?? null
     try {
       const previous_raw_items = await requestAction('listingItemAdvanced', {
@@ -1029,24 +838,26 @@ function FrameContent({
       }
       void load_previous_page()
     }
-    window.addEventListener('scroll', on_scroll, {
+    const root = scrollRoot.current
+    root?.addEventListener('scroll', on_scroll, {
       capture: true,
       passive: true,
     })
     return () => {
-      window.removeEventListener('scroll', on_scroll, { capture: true })
+      root?.removeEventListener('scroll', on_scroll, { capture: true })
     }
   }, [has_more_before, load_previous_page, pending_anchor_restore])
 
   const capture_listing_anchor = useCallback(() => {
-    if (!listing_anchor_enabled) {
+    const root = scrollRoot.current
+    if (!listing_anchor_enabled || !root) {
       return
     }
     if (items_listing_signature_ref.current !== listing_anchor_signature) {
       return
     }
     if (library_view_controls.view_id === 'coverflow') {
-      const active = document.querySelector<HTMLElement>(
+      const active = root.querySelector<HTMLElement>(
         '.coverflow-strip-item.is-active',
       )
       const active_id = Number(active?.dataset.coverflowItem)
@@ -1060,7 +871,7 @@ function FrameContent({
     }
 
     const candidates = Array.from(
-      document.querySelectorAll<HTMLElement>(
+      root.querySelectorAll<HTMLElement>(
         '.library-view [data-library-item-id]',
       ),
     ).map(element => {
@@ -1131,14 +942,18 @@ function FrameContent({
         capture_listing_anchor()
       })
     }
-    window.addEventListener('scroll', schedule_capture, {
+    const root = scrollRoot.current
+    const observer = new ResizeObserver(schedule_capture)
+    if (root) observer.observe(root)
+    root?.addEventListener('scroll', schedule_capture, {
       capture: true,
       passive: true,
     })
     window.addEventListener('resize', schedule_capture)
     window.addEventListener('pagehide', capture_listing_anchor)
     return () => {
-      window.removeEventListener('scroll', schedule_capture, { capture: true })
+      observer.disconnect()
+      root?.removeEventListener('scroll', schedule_capture, { capture: true })
       window.removeEventListener('resize', schedule_capture)
       window.removeEventListener('pagehide', capture_listing_anchor)
       if (animation_frame !== null) {
@@ -1181,14 +996,25 @@ function FrameContent({
       : selected_items
   )
 
-  const [image_detail, setImageDetail] = useState<Detail | null>(null)
-  const [book_texture_item, setBookTextureItem] = useState<Item | null>(null)
-  const [home_refresh_key, setHomeRefreshKey] = useState(0)
-  const [pending_import_drop, setPendingImportDrop] = useState<ImportDropPayload | null>(null)
+  return {
+    pane, scrollRoot, scroll_to_bottom_signal, navigate, active_query,
+    selected_ids, active_selected_items, setSelectedID, subview_selected_items_update_ref, setSubviewSelectedItems,
+    items, listing_bar, library_view_controls, pending_anchor_restore, setPendingAnchorRestore,
+    gallery_item_id, related_item_id, openGalleryItems, openRelatedItems, closeSubview,
+    load_previous_page, is_loading, refreshItems,
+  }
+}
+
+function useImportIntake(workspace: Workspace, blocked: boolean) {
+  const { controls, layout } = workspace
+  const importId = layout.panes.find(p => p.path === '/import')?.id
+  const [drops, setDrops] = useState<ImportDropPayload[]>([])
+  const consume = useCallback(() => setDrops(queue => queue.slice(1)), [])
   const [import_drag_option_id, setImportDragOptionId] = useState<ItemID | null>(null)
   const paste_sequence_ref = useRef(0)
 
   useEffect(() => {
+    if (blocked) return
     const internal_drag_transfers = new WeakSet<DataTransfer>()
     const PASTE_POSITION_STEP_PX = 24
     let drag_hover_clear_timer: number | null = null
@@ -1257,7 +1083,7 @@ function FrameContent({
         event.dataTransfer.dropEffect = 'copy'
       }
       clear_drag_hover_timer()
-      if (active_query.kind === 'import') {
+      if (importId) {
         const option_id = option_id_from_drag_event(event)
         setImportDragOptionId(current => current === option_id ? current : option_id)
         if (option_id !== null) {
@@ -1296,12 +1122,8 @@ function FrameContent({
         : Promise.resolve(
             collect_import_image_drag(event.dataTransfer, point, option_id),
           )
-      if (active_query.kind !== 'import') {
-        flushViewSave()
-        navigate('/import')
-      }
       dropped.then(payload => {
-        setPendingImportDrop(payload)
+        if (controls.importFiles()) setDrops(queue => [...queue, payload])
       }).catch(error => {
         console.error('读取拖入文件失败', error)
         void appAlert('读取拖入文件失败')
@@ -1324,12 +1146,8 @@ function FrameContent({
         y: window.innerHeight / 2 + offset,
       }
       const pasted = collect_import_drop(event.clipboardData, point)
-      if (active_query.kind !== 'import') {
-        flushViewSave()
-        navigate('/import')
-      }
       pasted.then(payload => {
-        setPendingImportDrop(payload)
+        if (controls.importFiles()) setDrops(queue => [...queue, payload])
       }).catch(error => {
         console.error('读取粘贴文件失败', error)
         void appAlert('读取粘贴文件失败')
@@ -1351,7 +1169,31 @@ function FrameContent({
       window.removeEventListener('drop', handle_drop, true)
       window.removeEventListener('paste', handle_paste, true)
     }
-  }, [active_query.kind, flushViewSave, navigate])
+  }, [blocked, controls, importId])
+
+  return { pending_import_drop: drops[0] ?? null, import_drag_option_id, consume }
+}
+
+type SharedWorkspace = {
+  workspace: Workspace
+  query_views: QueryViewsState
+  documents: ReturnType<typeof useDocuments>
+  policy: ReturnType<typeof useContentPolicy>
+  quick: ReturnType<typeof useQuickTags>
+  intake: ReturnType<typeof useImportIntake>
+  setImageDetail(detail: Detail): void
+  showReader(pane: Pane, id: ItemID): void
+  setBookTextureItem(item: Item): void
+  fullscreen: boolean
+}
+
+function usePaneActions(shared: SharedWorkspace, listing: ReturnType<typeof usePaneListing>) {
+  const { documents, query_views: { flushViewSave, updateSidebarOptions }, setImageDetail, showReader } = shared
+  const { reveal: revealDocument } = documents
+  const {
+    active_query, pane, gallery_item_id, related_item_id, subview_selected_items_update_ref,
+    navigate, items, selected_ids, active_selected_items,
+  } = listing
 
   const markItemReaded = useCallback(async (item: Item) => {
     if (getBookTexture(item) === null) {
@@ -1371,10 +1213,7 @@ function FrameContent({
       await requestAction('updateItem', {
         id: item.id,
         data: { tags },
-      })
-      setItems(prev => prev.map(current => (
-        current.id === item.id ? with_item_tags(current, tags) : current
-      )))
+      }, item)
     } catch (error) {
       console.error('标记为已读失败', error)
       await appAlert('标记为已读失败')
@@ -1383,54 +1222,30 @@ function FrameContent({
 
   const updateItemsTags = useCallback(async (
     new_items: Pick<ContentItemView, 'id' | 'tags'>[],
+    sources: Item[] = items,
   ): Promise<boolean> => {
-    const will_update_ids = new_items.map(item => item.id)
-    const will_update_id_set = new Set(will_update_ids)
+    const byId = new Map(sources.map(row => [row.id, row]))
     try {
       for (const item of new_items) {
         const new_tags = [...new Set(item_tag_ids(item))]
         await requestAction('updateItem', {
           id: item.id,
           data: { tags: new_tags },
-        })
+        }, byId.get(item.id))
       }
-
-      const filtered_items = parseRawItems(
-        await requestAction('filterList', {
-          ids: will_update_ids,
-          filter_groups,
-        }) as any as Item_raw[],
-      )
-      const filtered_item_ids = filtered_items.map(item => item.id)
-      const filtered_item_id_set = new Set(filtered_item_ids)
-
-      setItems(items => {
-        return items
-          .map(item => {
-            const idx = filtered_item_ids.indexOf(item.id)
-            return idx !== -1 ? filtered_items[idx] : item
-          })
-          .filter(item => (
-            !will_update_id_set.has(item.id) ||
-            filtered_item_id_set.has(item.id)
-          ))
-      })
-      setSelectedID(prev => prev.filter(id => (
-        !will_update_id_set.has(id) || filtered_item_id_set.has(id)
-      )))
       return true
     } catch (error) {
       console.error('更新标签失败', error)
       await appAlert('更新标签失败')
       return false
     }
-  }, [filter_groups])
+  }, [items])
 
   const toggleItemTag = useCallback(async (item: Item, tag: Tag) => {
     const tags = item_tag_ids(item).includes(tag.id)
       ? item_tag_ids(item).filter(id => id !== tag.id)
       : [...new Set([...item_tag_ids(item), tag.id])]
-    await updateItemsTags([{ id: item.id, tags }])
+    await updateItemsTags([{ id: item.id, tags }], [item])
   }, [updateItemsTags])
 
   const updateSidebarItems = useCallback((
@@ -1480,11 +1295,7 @@ function FrameContent({
       Promise.all(allow_tags).then(tags => {
         for (const tag of tags) {
           if (item_tag_ids(item).includes(tag.id)) {
-            navigate(buildMangaViewerPath(
-              active_base_path,
-              item.id,
-              location.search,
-            ))
+            showReader(pane, item.id)
             return
           }
         }
@@ -1505,7 +1316,7 @@ function FrameContent({
       height,
       width,
     }))
-  }, [active_base_path, location.search, navigate, openDocument, revealDocument, updateSidebarOptions])
+  }, [pane, showReader, setImageDetail, openDocument, revealDocument, updateSidebarOptions])
 
   const deleteSelectedItems = useCallback(async () => {
     const roots = getSelectedRootItems(items, selected_ids).filter(item =>
@@ -1528,58 +1339,56 @@ function FrameContent({
       return
     }
 
-    const deleted_ids = new Set<ItemID>()
     try {
       for (const item of roots) {
-        const result = await requestAction('deleteItemRecursive', item.id)
-        for (const id of result.deleted_ids) {
-          deleted_ids.add(id)
-        }
+        await requestAction('deleteItemRecursive', item.id)
       }
     } catch (error) {
       console.error('批量删除失败', error)
       await appAlert('批量删除失败')
     }
 
-    notify_items_deleted([...deleted_ids])
   }, [documents.tree, items, selected_ids])
 
-  const deleteItem = useCallback(async (item: Pick<Item, 'id'>) => {
-    try {
-      const { deleted_ids } = await requestAction(
-        'deleteItemRecursive',
-        item.id,
-      )
-      notify_items_deleted(deleted_ids)
-    } catch (error) {
-      console.error('删除失败', error)
-      await appAlert('删除失败')
-    }
-  }, [])
+  return { markItemReaded, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor, openItemCover, deleteSelectedItems }
+}
 
-  const renameItem = useCallback(async (item: Item | DocumentNode, raw_title: string) => {
-    const title = raw_title.trim()
-    if (title === '' || title === item.title) {
-      return
-    }
+async function deleteItem(item: Pick<Item, 'id'>) {
+  try {
+    await requestAction('deleteItemRecursive', item.id)
+  } catch {
+    await appAlert('删除失败')
+  }
+}
 
-    try {
-      await requestAction('updateItem', {
-        id: item.id,
-        data: { title },
-      })
-      if (isDocumentRole(item.role)) {
-        notify_item_updated(await requestAction('getItem', { item_id: item.id }))
-        return
-      }
-      setItems(prev => prev.map(current => (
-        current.id === item.id ? { ...current, title } : current
-      )))
-    } catch (error) {
-      console.error('重新命名失败', error)
-      await appAlert('重新命名失败')
-    }
-  }, [])
+async function renameItem(item: Item | DocumentNode, raw_title: string) {
+  const title = raw_title.trim()
+  if (!title || title === item.title) return
+  try {
+    await requestAction('updateItem', { id: item.id, data: { title } })
+  } catch {
+    await appAlert('重新命名失败')
+  }
+}
+
+function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
+  const { query_views, policy, workspace, documents } = shared
+  const { views, sidebar_options, addView, deleteView, updateSidebarOptions, flushViewSave } = query_views
+  const { layout, controls } = workspace
+  const pane = layout.panes.find(p => p.id === layout.active)!
+  const { route } = pane
+  const { base, related_item_id, gallery_item_id = null } = route
+  const active_view_id = base.kind === 'query' ? base.view_id : null
+  const document_id = base.kind === 'document' ? base.item_id : null
+  const active_query: FrameQuery = base.kind === 'query' ? { kind: 'listing' } : base
+  const navigate = (path: string) => controls.open(pane.id, path)
+  const currentListing = () => workspace.listings.get(pane.id) ?? DEFAULT_LISTING_DATA
+  useEffect(() => subscribe_item_deletions(ids => {
+    const removed = new Set(ids)
+    void updateSidebarOptions(current => ({
+      document_expanded_ids: current.document_expanded_ids.filter(id => !removed.has(id)),
+    }))
+  }), [updateSidebarOptions])
 
   function selectQueryView(view_id: ItemID) {
     if (
@@ -1609,7 +1418,7 @@ function FrameContent({
     flushViewSave()
 
     try {
-      const view = await addView(name, listing_data)
+      const view = await addView(name, currentListing())
       navigate(buildQueryViewPath(view.id))
     } catch (error) {
       console.error('创建查询失败', error)
@@ -1619,17 +1428,7 @@ function FrameContent({
 
   async function deleteQueryView(view: QueryView) {
     try {
-      const remaining = await deleteView(view.id, listing_data)
-      if (active_view_id !== view.id) {
-        return
-      }
-
-      const next = remaining[0]
-      if (next === undefined) {
-        navigate('/home')
-      } else {
-        navigate(buildQueryViewPath(next.id))
-      }
+      await deleteView(view.id, currentListing())
     } catch (error) {
       console.error('删除查询失败', error)
       await appAlert('删除查询失败')
@@ -1641,7 +1440,7 @@ function FrameContent({
       views={views}
       active_query={active_query}
       active_view_id={active_view_id}
-      loading={query_views_loading}
+      loading={query_views.loading}
       collapsed={sidebar_options.query_views_collapsed}
       on_toggle_collapsed={() => {
         void updateSidebarOptions(current => ({
@@ -1704,6 +1503,45 @@ function FrameContent({
     />
   )
 
+  const changeExpanded = useCallback((updater: (ids: ItemID[]) => ItemID[]) => {
+    void updateSidebarOptions(current => ({ document_expanded_ids: updater(current.document_expanded_ids) }))
+  }, [updateSidebarOptions])
+  return (
+    <PaneContext.Provider value={{ pane, active: true, split: controls.split, canSplit: controls.canSplit, busy: () => {} }}>
+      <SideBarView
+        query_views={<>
+          {query_views_node}
+          <DocumentSidebar documents={documents} activeId={document_id}
+            collapsed={sidebar_options.documents_collapsed}
+            onCollapsedChange={collapsed => void updateSidebarOptions({ documents_collapsed: collapsed })}
+            expandedIds={sidebar_options.document_expanded_ids} onExpandedIdsChange={changeExpanded}
+            onOpen={id => navigate(buildDocumentPath(id))} onRename={renameItem} onDelete={deleteItem} />
+        </>}
+        onSubmitTags={() => {}} onDeleteTags={() => {}} onUpdateTag={() => {}}
+        content_policy={policy.content_policy} on_content_policy_change={policy.set_content_policy}
+        content_policy_unavailable={['bulk_transform', 'import', 'document'].includes(active_query.kind)}
+      />
+    </PaneContext.Provider>
+  )
+}
+
+function PaneContent({ shared }: { shared: SharedWorkspace }) {
+  const { active } = useContext(PaneContext)!
+  const listing = usePaneListing(shared)
+  const {
+    scrollRoot, scroll_to_bottom_signal, navigate, active_query, selected_ids, active_selected_items,
+    setSelectedID, subview_selected_items_update_ref, setSubviewSelectedItems,
+    items, listing_bar, library_view_controls, pending_anchor_restore, setPendingAnchorRestore,
+    gallery_item_id, related_item_id, openGalleryItems, openRelatedItems, closeSubview,
+    load_previous_page, is_loading, refreshItems,
+  } = listing
+  const { markItemReaded, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor,
+    openItemCover, deleteSelectedItems } = usePaneActions(shared, listing)
+  const { documents, setBookTextureItem, policy: { content_filter, content_policy_ready },
+    query_views: { views, document_editor_options, updateDocumentFontSize },
+    quick: { quick_tags, quick_tags_loading, setQuickTags },
+    intake: { pending_import_drop, import_drag_option_id, consume } } = shared
+  const home_refresh_key = useChanges('items')
   const rank_query_bar = active_query.kind === 'rank' ? (
     <RankQueryBar
       rank={active_query.rank}
@@ -1749,45 +1587,17 @@ function FrameContent({
 
   return (
     <CoverFlowTagEditorContext.Provider value={render_coverflow_tag_editor}>
-      <div className="frame" style={{ display: 'flex' }}>
-      <SideBarView
-        query_views={<>
-          {query_views_node}
-          <DocumentSidebar
-            documents={documents}
-            activeId={document_id}
-            collapsed={sidebar_options.documents_collapsed}
-            onCollapsedChange={collapsed => {
-              void updateSidebarOptions({ documents_collapsed: collapsed })
-            }}
-            expandedIds={sidebar_options.document_expanded_ids}
-            onExpandedIdsChange={updater => {
-              void updateSidebarOptions(current => ({
-                document_expanded_ids: updater(current.document_expanded_ids),
-              }))
-            }}
-            onOpen={openDocument}
-            onRename={renameItem}
-            onDelete={deleteItem}
-          />
-        </>}
-        onSubmitTags={() => console.log('onSubmitTags')}
-        onDeleteTags={() => console.log('onDeleteTags')}
-        onUpdateTag={() => console.log('onUpdateTag')}
-        content_policy={content_policy}
-        on_content_policy_change={set_content_policy}
-        content_policy_unavailable={
-          active_query.kind === 'bulk_transform'
-          || active_query.kind === 'import'
-          || active_query.kind === 'document'
-        }
-      />
+      <div className="pane-scroll" ref={scrollRoot} onScroll={event => {
+        const root = event.currentTarget
+        if (root.scrollTop + root.clientHeight * 2 >= root.scrollHeight) scroll_to_bottom_signal.trigger()
+      }}>
       {
         // 批量转换、导入不应用内容策略；内容策略正在刷新时也不能把整页卸载，
         // 否则页面内的筛选器、批量操作和导入白板状态会丢失。
         active_query.kind === 'document'
           ? (
             <DocumentEditor
+              active={active && !shared.fullscreen}
               key={active_query.item_id}
               id={active_query.item_id}
               tree={documents.tree}
@@ -1810,7 +1620,7 @@ function FrameContent({
                 content_filter={content_filter}
                 view_id={library_view_controls.view_id}
                 on_view_change={library_view_controls.setViewId}
-                on_back={closeRelatedItems}
+                on_back={closeSubview}
                 on_open_item={openItemCover}
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
@@ -1830,7 +1640,7 @@ function FrameContent({
                 quick_tags={quick_tags}
                 view_id={library_view_controls.view_id}
                 on_view_change={library_view_controls.setViewId}
-                on_back={closeGalleryItems}
+                on_back={closeSubview}
                 on_open_item={openItemCover}
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
@@ -1889,7 +1699,7 @@ function FrameContent({
                   <ImportView
                     pending_drop={pending_import_drop}
                     dragging_option_id={import_drag_option_id}
-                    on_pending_drop_consumed={() => setPendingImportDrop(null)}
+                    on_pending_drop_consumed={consume}
                     quick_tags={quick_tags}
                     onOpenItem={openItemCover}
                     onRenameItem={renameItem}
@@ -1904,8 +1714,9 @@ function FrameContent({
                 )
               : main_view_node
       }
+      </div>
       {
-        (
+        active && !shared.fullscreen && (
           active_query.kind === 'import'
           || library_view_controls.view_id === 'grid'
           || library_view_controls.view_id === 'list'
@@ -1918,118 +1729,65 @@ function FrameContent({
           />
         )
       }
-      <PhotoDetail
-        detail={image_detail}
-        onCancel={() => {
-          setImageDetail(null)
-        }}
-      />
-
-      <MangaViewer
-        detail={manga_detail}
-        onCancel={() => {
-          navigate({
-            pathname: active_base_path,
-            search: location.search,
-          }, { replace: true })
-        }}
-        onItemUpdated={updated => {
-          setItems(prev => prev.map(current => (
-            current.id === updated.id ? updated : current
-          )))
-          setBookTextureItem(prev => (
-            prev !== null && prev.id === updated.id ? updated : prev
-          ))
-        }}
-      />
-      {
-        book_texture_item !== null && (
-          <BookTextureDialog
-            item={book_texture_item}
-            onClose={() => setBookTextureItem(null)}
-            content_filter={content_filter}
-            onSaved={updated => {
-              setItems(prev => prev.map(current => (
-                current.id === updated.id ? updated : current
-              )))
-              setBookTextureItem(null)
-              setHomeRefreshKey(key => key + 1)
-              notify_item_updated(updated)
-            }}
-          />
-        )
-      }
-
-      </div>
     </CoverFlowTagEditorContext.Provider>
   )
 }
 
 function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
-  const location = useLocation()
-  const parsed = useMemo(() => (
-    parseAppRoute(location.pathname, location.search)
-  ), [location.pathname, location.search])
-  const first_view = query_views.views[0]
-  const first_view_path = first_view === undefined
-    ? '/home'
-    : buildQueryViewPath(first_view.id)
-  const route_view_id = (
-    parsed.kind === 'route' && parsed.route.base.kind === 'query'
-  ) ? parsed.route.base.view_id : null
-
-  if (parsed.kind === 'root') {
-    return <Navigate to="/home" replace />
-  }
-  if (
-    parsed.kind === 'query-index' ||
-    (
-      route_view_id !== null &&
-      !query_views.views.some(view => view.id === route_view_id)
-    )
-  ) {
-    return <Navigate to={first_view_path} replace />
-  }
-  if (parsed.kind === 'invalid') {
-    return <Navigate to="/home" replace />
-  }
-  if (
-    parsed.kind === 'invalid-manga' ||
-    parsed.kind === 'invalid-related-items' ||
-    parsed.kind === 'invalid-gallery-items'
-  ) {
-    return (
-      <Navigate
-        to={{
-          pathname: buildBasePath(parsed.base),
-          search: parsed.base.kind === 'rank' ? location.search : '',
-        }}
-        replace
-      />
-    )
-  }
-
-  const route = parsed.route
-  if (route.base.kind === 'rank') {
-    const raw_rank = new URLSearchParams(location.search).get('rank')
-    if (
-      raw_rank !== null &&
-      raw_rank !== route.base.rank &&
-      getRankFromSearch(location.search) === DEFAULT_RANK
-    ) {
-      return (
-        <Navigate
-          to={{
-            pathname: buildBasePath(route.base),
-            search: `?${buildRankSearch(DEFAULT_RANK)}`,
-          }}
-          replace
-        />
-      )
+  const workspace = useWorkspace(query_views.views)
+  const { layout, controls } = workspace
+  const documents = useDocuments()
+  const quick = useQuickTags()
+  const policy = useContentPolicy({
+    policy: query_views.sidebar_options.content_policy,
+    on_change: content_policy => void query_views.updateSidebarOptions({ content_policy }),
+  })
+  const [image, setImageDetail] = useState<Detail | null>(null)
+  const [book, setBookTextureItem] = useState<Item | null>(null)
+  const [overlayReader, setOverlayReader] = useState<ItemID | null>(null)
+  const currentLayout = useRef(layout)
+  currentLayout.current = layout
+  const showReader = useCallback((pane: Pane, id: ItemID) => {
+    const current = currentLayout.current
+    if (current.active !== pane.id || current.panes.find(p => p.id === pane.id)?.path !== pane.path) return
+    const { base, related_item_id, gallery_item_id } = pane.route
+    if (current.panes[0].id !== pane.id || related_item_id || gallery_item_id ||
+        base.kind === 'import' || base.kind === 'bulk_transform') {
+      setOverlayReader(id)
+      return
     }
+    controls.open(pane.id, buildMangaViewerPath(buildBasePath(base), id, pane.path.match(/\?.*$/)?.[0]), false, pane.path)
+  }, [controls])
+  const reader = layout.panes.find(pane => pane.route.manga_item_id !== null)
+  const mangaId = reader?.route.manga_item_id ?? overlayReader
+  const detail = useMemo(() => mangaId ? { item_id: mangaId } : null, [mangaId])
+  const fullscreen = !!(image || book || mangaId)
+  const intake = useImportIntake(workspace, fullscreen)
+  const shared = { workspace, query_views, documents, policy, quick, intake, setImageDetail, setBookTextureItem, showReader, fullscreen }
+
+  function title({ route }: Pane) {
+    if (route.related_item_id) return '关联项目'
+    if (route.gallery_item_id) return '图库'
+    const base = route.base
+    if (base.kind === 'document') return documents.tree?.nodes.get(base.item_id)?.title ?? '文档'
+    if (base.kind === 'query') return query_views.views.find(view => view.id === base.view_id)?.name ?? '一般查询'
+    return { home: '主页', viewed: '待读&已读', rank: '依作者Rank查询', tags: '标签管理',
+      bulk_transform: '批量转换', import: '导入' }[base.kind]
   }
 
-  return <FrameContent route={route} query_views={query_views} />
+  return <>
+    <div className="frame workspace" {...(fullscreen ? { inert: '' } : {})}>
+      <WorkspaceSidebar shared={shared} />
+      <PaneLayout workspace={workspace} title={title}>{() => <PaneContent shared={shared} />}</PaneLayout>
+    </div>
+    <PhotoDetail detail={image} onCancel={() => setImageDetail(null)} />
+    <MangaViewer detail={detail} onCancel={() => {
+      setOverlayReader(null)
+      if (reader) controls.open(reader.id, reader.back ?? buildBasePath(reader.route.base) + (reader.path.match(/\?.*$/)?.[0] ?? ''), true)
+    }} />
+    {book && <BookTextureDialog item={book} content_filter={policy.content_filter}
+      onClose={() => setBookTextureItem(null)} onSaved={() => setBookTextureItem(null)} />}
+  </>
 }
 
 export default function Frame() {

@@ -119,6 +119,7 @@ function ListBook({
       {
         menu_open && (
           <ItemMenu
+            gallery={cover_shower_kind === 'gallery'}
             item_role={item.role}
             anchor_ref={more_button_ref}
             point={menu_point}
@@ -196,8 +197,13 @@ export default function ListView({
       setScrollParent(current => current === next_scroll_parent ? current : next_scroll_parent)
     }
     measure()
+    const observer = new ResizeObserver(measure)
+    if (list_ref.current) observer.observe(list_ref.current)
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [])
 
   const virtualizer_options = {

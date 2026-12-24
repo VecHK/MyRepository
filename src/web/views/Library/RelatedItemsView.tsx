@@ -2,7 +2,7 @@ import type { ContentItemView } from '../../../shared/item'
 import { useEffect, useState } from 'react'
 
 import { parseRawItem, parseRawItems } from '../../../shared/item'
-import { item_tag_ids, with_item_tags } from '../../../shared/item'
+import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import type { Tag, TagID } from '../../../shared/tag'
@@ -16,6 +16,7 @@ import ViewModeMenu from './ViewModeMenu'
 import { LIBRARY_VIEWS } from './view-registry'
 import type { CoverClickEvent } from './types'
 import { useLibraryTagInfo } from './shared/useLibraryTagInfo'
+import { itemCache, useChanges, useItemWindow } from '../../api/item-store'
 import { subscribe_item_deletions, subscribe_item_updates } from './shared/item-updates'
 import {
   buildRelatedItemsFilterGroups,
@@ -65,16 +66,14 @@ export default function RelatedItemsView({
   const tag_info = useLibraryTagInfo()
   const [source_item, setSourceItem] = useState<Item | null>(null)
   const [related_tag_ids, setRelatedTagIds] = useState<TagID[]>([])
-  const [items, setItems] = useState<Item[]>([])
+  const [items, setItems] = useItemWindow()
+  const relations = useChanges('relations')
   const [selected_id_list, setSelectedIdList] = useState<ItemID[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload_key, setReloadKey] = useState(0)
 
   useEffect(() => subscribe_item_updates(updated_item => {
-    setItems(current => current.map(item => (
-      item.id === updated_item.id ? updated_item : item
-    )))
     setSourceItem(current => (
       current !== null && current.id === updated_item.id ? updated_item : current
     ))
@@ -90,14 +89,18 @@ export default function RelatedItemsView({
       return
     }
     const available_related_tag_ids = tag_info.related_tag_ids
+    // Keep earlier batches alive while the rest of the group is still loading.
+    const releasePages: (() => void)[] = []
 
     let active = true
-    setLoading(true)
     setError(null)
-    setItems([])
-    setSourceItem(null)
-    setRelatedTagIds([])
-    setSelectedIdList([])
+    if (source_item?.id !== source_item_id) {
+      setLoading(true)
+      setItems([])
+      setSourceItem(null)
+      setRelatedTagIds([])
+      setSelectedIdList([])
+    }
 
     async function load() {
       try {
@@ -114,6 +117,8 @@ export default function RelatedItemsView({
         )
         setRelatedTagIds(tag_ids)
         if (tag_ids.length === 0) {
+          setItems([])
+          setSelectedIdList(ids => ids.filter(id => id === source.id))
           setLoading(false)
           return
         }
@@ -137,6 +142,7 @@ export default function RelatedItemsView({
             return
           }
           const page = parseRawItems(raw_items as unknown as Item_raw[])
+          releasePages.push(itemCache.pin(page.map(row => row.id)))
           related_items.push(
             ...page.filter(item => item.id !== source_item_id),
           )
@@ -148,6 +154,8 @@ export default function RelatedItemsView({
 
         if (active) {
           setItems(related_items)
+          const visible = new Set([source.id, ...related_items.map(row => row.id)])
+          setSelectedIdList(ids => ids.filter(id => visible.has(id)))
           setLoading(false)
         }
       } catch (load_error) {
@@ -162,10 +170,12 @@ export default function RelatedItemsView({
     void load()
     return () => {
       active = false
+      for (const release of releasePages) release()
     }
   }, [
     content_filter,
     reload_key,
+    relations,
     source_item_id,
     tag_info,
   ])
@@ -198,31 +208,7 @@ export default function RelatedItemsView({
   }
 
   async function toggle_item_tag(item: Item, tag: Tag) {
-    const next_tags = item_tag_ids(item).includes(tag.id)
-      ? item_tag_ids(item).filter(tag_id => tag_id !== tag.id)
-      : [...new Set([...item_tag_ids(item), tag.id])]
     await on_toggle_item_tag(item, tag)
-    if (item.id === source_item_id) {
-      if (tag_info?.related_tag_ids.has(tag.id)) {
-        reload()
-        return
-      }
-      setSourceItem(current => (
-        current !== null && current.id === item.id
-          ? with_item_tags(current, next_tags)
-          : current
-      ))
-      return
-    }
-    setItems(current_items => current_items.flatMap(current => {
-      if (current.id !== item.id) {
-        return [current]
-      }
-      if (!next_tags.some(tag_id => related_tag_ids.includes(tag_id))) {
-        return []
-      }
-      return [with_item_tags(current, next_tags)]
-    }))
   }
 
   async function update_selected_items_tags(
@@ -233,7 +219,7 @@ export default function RelatedItemsView({
         await requestAction('updateItem', {
           id: item.id,
           data: { tags: [...new Set(item_tag_ids(item))] },
-        })
+        }, item.id === source_item?.id ? source_item : items.find(row => row.id === item.id))
       }
     } catch (error) {
       console.error('更新标签失败', error)
@@ -241,39 +227,6 @@ export default function RelatedItemsView({
       return false
     }
 
-    const next_tags_by_id = new Map(new_items.map(item => [
-      item.id,
-      [...new Set(item_tag_ids(item))],
-    ]))
-    if (source_item !== null) {
-      const next_tags = next_tags_by_id.get(source_item.id)
-      if (next_tags !== undefined) {
-        const next_related_tag_ids = getItemRelatedTagIds(
-          next_tags,
-          tag_info?.related_tag_ids ?? new Set<TagID>(),
-        )
-        const same_related_tags = (
-          next_related_tag_ids.length === related_tag_ids.length &&
-          next_related_tag_ids.every(tag_id => related_tag_ids.includes(tag_id))
-        )
-        setSourceItem(with_item_tags(source_item, next_tags))
-        if (!same_related_tags) {
-          reload()
-          return true
-        }
-      }
-    }
-
-    setItems(current_items => current_items.flatMap(item => {
-      const next_tags = next_tags_by_id.get(item.id)
-      if (next_tags === undefined) {
-        return [item]
-      }
-      if (!next_tags.some(tag_id => related_tag_ids.includes(tag_id))) {
-        return []
-      }
-      return [with_item_tags(item, next_tags)]
-    }))
     return true
   }
 

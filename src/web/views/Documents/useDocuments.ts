@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
-import { isDocumentRole, type ItemID } from '../../../shared/item'
+import type { ItemID } from '../../../shared/item'
 import { requestAction } from '../../api/action'
-import { subscribe_item_deletions, subscribe_item_updates } from '../Library/shared/item-updates'
+import { useChanges } from '../../api/item-store'
 import { indexTree } from './tree'
 
 export function useDocuments() {
@@ -11,12 +11,10 @@ export function useDocuments() {
   const [location, setLocation] = useState<{ id: ItemID } | null>(null)
   const reveal = useCallback((id: ItemID) => setLocation({ id }), [])
 
-  useEffect(() => subscribe_item_updates(item => {
-    if (isDocumentRole(item.role)) void mutate()
-  }), [mutate])
-  useEffect(() => subscribe_item_deletions(ids => {
-    if (ids.some(id => tree?.nodes.has(id))) void mutate()
-  }), [mutate, tree])
+  const revision = useChanges('tree')
+  useEffect(() => {
+    if (revision) void mutate()
+  }, [mutate, revision])
 
   return { tree, error, reload: mutate, reveal, location }
 }

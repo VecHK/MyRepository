@@ -59,7 +59,7 @@ export function useHomeShelves({
 
   useEffect(() => {
     let active = true
-    setFeatured(loading_state)
+    setFeatured(prev => prev.items.length ? prev : loading_state())
     ;(async () => {
       const author_tag = await requestAction(
         'getTagIfNoexistsWillCreateIt',
@@ -105,7 +105,10 @@ export function useHomeShelves({
       loading: true,
       error: null,
     }))
-    setCustom(initial)
+    setCustom(previous => initial.map(shelf => {
+      const existing = previous.find(entry => entry.view.id === shelf.view.id)
+      return existing?.view.listing === shelf.view.listing ? { ...existing, view: shelf.view } : shelf
+    }))
 
     for (const view of views) {
       const filter_groups = [

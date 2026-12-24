@@ -33,7 +33,8 @@ import {
   move_child_to_anchor,
   same_item_order,
 } from './item-children-order'
-import { notify_items_deleted, notify_item_updated } from './item-updates'
+import { notify_item_updated, subscribe_item_deletions, subscribe_item_updates } from './item-updates'
+import { useChanges } from '../../../api/item-store'
 import type { ItemChildrenWindowRecord } from './item-children-window-store'
 import './ItemChildrenWindow.scss'
 
@@ -236,16 +237,23 @@ export default function ItemChildrenWindow({
     return () => window.removeEventListener('dragend', clear_drop_hover)
   }, [])
 
+  const relations = useChanges('relations')
+  useEffect(() => subscribe_item_deletions(ids => {
+    if (ids.includes(window_record.item_id)) on_close()
+  }), [on_close, window_record.item_id])
+  useEffect(() => subscribe_item_updates(item => {
+    if (item.id === window_record.item_id) setParentItem(item)
+    if (item.parent_id === window_record.item_id) {
+      setChildren(rows => rows?.map(row => row.id === item.id ? item : row) ?? null)
+    }
+  }), [window_record.item_id])
   useEffect(() => {
     let active = true
     const load_sequence = load_sequence_ref.current + 1
     load_sequence_ref.current = load_sequence
     const is_current = () => active && load_sequence_ref.current === load_sequence
 
-    setParentItem(null)
-    setChildren(null)
     setLoadError(null)
-    setNotice(null)
 
     async function load() {
       try {
@@ -267,7 +275,7 @@ export default function ItemChildrenWindow({
     return () => {
       active = false
     }
-  }, [reload_key, window_record.item_id])
+  }, [reload_key, relations, window_record.item_id])
 
   async function add_child(child_id: ItemID, anchor_id: ItemID | null) {
     if (saving_ref.current) {
@@ -316,7 +324,6 @@ export default function ItemChildrenWindow({
       })
       const loaded = await load_parent_tree(parent.id)
       apply_loaded_tree(loaded)
-      notify_item_updated(loaded.parent_item)
       setNotice({ kind: 'success', text: `已添加「${dragged_item.title}」` })
     } catch (error) {
       console.error('添加子Item失败', error)
@@ -353,7 +360,6 @@ export default function ItemChildrenWindow({
       })
       const loaded = await load_parent_tree(parent.id)
       apply_loaded_tree(loaded)
-      notify_item_updated(loaded.parent_item)
       setNotice({ kind: 'success', text: '已调整顺序' })
     } catch (error) {
       console.error('调整子Item顺序失败', error)
@@ -386,7 +392,6 @@ export default function ItemChildrenWindow({
       })
       const loaded = await load_parent_tree(parent.id)
       apply_loaded_tree(loaded)
-      notify_item_updated(loaded.parent_item)
       try {
         const detached_child: Item = await requestAction('getItem', {
           item_id: child.id,
@@ -426,11 +431,9 @@ export default function ItemChildrenWindow({
         data: { children: original.filter(id => id !== child.id) },
       })
       try {
-        const result = await requestAction('deleteItemRecursive', child.id)
+        await requestAction('deleteItemRecursive', child.id)
         const loaded = await load_parent_tree(parent.id)
         apply_loaded_tree(loaded)
-        notify_item_updated(loaded.parent_item)
-        notify_items_deleted(result.deleted_ids)
       } catch (error) {
         console.error('删除子Item失败', error)
         try {

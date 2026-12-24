@@ -26,16 +26,27 @@ const ADD_FILTER_NODE_ID = 500
 export default function useFilterOption(init: {
   init_value_table: ClientFilterValueTable,
   init_client_filter_rules: ClientFilterRule[]
+  onChange?(patch: { value_table?: ClientFilterValueTable; client_filter_rules?: ClientFilterRule[] }): void
 }) {
-  const [ value_table, setValueTable ] = useState(init.init_value_table)
-  const [ client_filter_rules, setClientFilterRules ] = useState(init.init_client_filter_rules)
+  const [localValues, setLocalValues] = useState(init.init_value_table)
+  const [localRules, setLocalRules] = useState(init.init_client_filter_rules)
+  const value_table = init.onChange ? init.init_value_table : localValues
+  const client_filter_rules = init.onChange ? init.init_client_filter_rules : localRules
+  function setValueTable(values: ClientFilterValueTable) {
+    if (init.onChange) init.onChange({ value_table: values })
+    else setLocalValues(values)
+  }
+  function setClientFilterRules(update: React.SetStateAction<ClientFilterRule[]>) {
+    if (!init.onChange) return setLocalRules(update)
+    init.onChange({ client_filter_rules: typeof update === 'function' ? update(client_filter_rules) : update })
+  }
 
   const applyFilterData = useCallback((
     next_value_table: ClientFilterValueTable,
     next_client_filter_rules: ClientFilterRule[],
   ) => {
-    setValueTable(next_value_table)
-    setClientFilterRules(next_client_filter_rules)
+    setLocalValues(next_value_table)
+    setLocalRules(next_client_filter_rules)
   }, [])
 
   const preset_filter_rules: Array<{
@@ -183,11 +194,11 @@ export default function useFilterOption(init: {
     })
   }
 
-  const removeClientRule = useCallback((id: number) => {
+  function removeClientRule(id: number) {
     setClientFilterRules(rules => rules.filter(rule => {
       return rule.id !== id
     }))
-  }, [])
+  }
 
   const filter_option_nodes: OptionNode[] = client_filter_rules.map((rule, idx) => {
     if (rule.type === 'title' || rule.type === 'full_text') {

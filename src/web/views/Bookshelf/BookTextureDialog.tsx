@@ -1285,7 +1285,7 @@ export default function BookTextureDialog({
       await requestAction('updateItem', {
         id: item.id,
         data: { attributes },
-      })
+      }, item)
       onSaved({ ...item, attributes } as Item)
     } catch (reason) {
       setError(reason)

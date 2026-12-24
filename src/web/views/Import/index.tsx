@@ -1,4 +1,6 @@
+import { PaneContext } from '../../workspace/useWorkspace'
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,7 +14,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import { item_tag_ids, with_item_tags } from '../../../shared/item'
+import { item_tag_ids } from '../../../shared/item'
 import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
@@ -922,6 +924,22 @@ export default function ImportView({
   const [drop_notice, setDropNotice] = useState<string | null>(null)
   const [options_open, setOptionsOpen] = useState(false)
   const [applying_item_ids, setApplyingItemIds] = useState<ItemID[]>([])
+  const pane = useContext(PaneContext)
+  const busy = pane?.busy
+  const running = !!pending_drop || applying_item_ids.length > 0 || local_nodes.some(node => node.status === 'uploading')
+  useLayoutEffect(() => {
+    if (!running) return
+    busy?.('正在上传或整理文件，请等待任务完成。')
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', protect)
+    return () => {
+      busy?.(null)
+      window.removeEventListener('beforeunload', protect)
+    }
+  }, [busy, running])
   const scroll_ref = useRef<HTMLDivElement>(null)
   const board_ref = useRef<HTMLDivElement>(null)
   const drag_ref = useRef<BoardDragState | null>(null)
@@ -1253,7 +1271,8 @@ export default function ImportView({
   useEffect(() => {
     function on_key_down(event: KeyboardEvent) {
       if (
-        options_open
+        board_ref.current?.closest('[data-active="false"], [inert]')
+        || options_open
         || item_menu_state !== null
         || menu_rename_state !== null
         || menu_delete_state !== null
@@ -1441,7 +1460,7 @@ export default function ImportView({
       await requestAction('updateItem', {
         id: entry.item.id,
         data: { attributes },
-      })
+      }, entry.item)
       return next
     } catch (save_error) {
       console.error('保存白板坐标失败', save_error)
@@ -1482,7 +1501,7 @@ export default function ImportView({
             await requestAction('updateItem', {
               id: child.id,
               data: { tags: next_tags(item_tag_ids(child)) },
-            })
+            }, child)
           }
         }
         await requestAction('updateItem', {
@@ -1491,7 +1510,7 @@ export default function ImportView({
             tags: next_tags(item_tag_ids(entry.item)),
             attributes: withoutImportWhiteboardPosition(entry.item.attributes),
           },
-        })
+        }, entry.item)
         applied_ids.add(entry.item.id)
         applied_count += 1
       }
@@ -1603,7 +1622,7 @@ export default function ImportView({
                 tags: next_tags,
                 attributes: withoutImportWhiteboardPosition(current_entry.item.attributes),
               },
-        })
+        }, current_entry?.item)
       }
       setEntries(current => current.flatMap(entry => {
         const next_tags = next_tags_by_id.get(entry.item.id)
@@ -1613,10 +1632,7 @@ export default function ImportView({
         if (!next_tags.includes(whiteboard_tag_id)) {
           return []
         }
-        return [{
-          ...entry,
-          item: with_item_tags(entry.item, next_tags),
-        }]
+        return [entry]
       }))
       return true
     } catch (error) {
@@ -1933,6 +1949,12 @@ export default function ImportView({
     const max_y = Math.max(NODE_EDGE_PADDING_PX, board.clientHeight - 150)
     let anchor_x = clamp(pending_drop.point.x - rect.left, NODE_EDGE_PADDING_PX, max_x)
     let anchor_y = clamp(pending_drop.point.y - rect.top, NODE_EDGE_PADDING_PX, max_y)
+    const viewport = scroll_ref.current?.getBoundingClientRect()
+    if (viewport && (pending_drop.point.x < viewport.left || pending_drop.point.x > viewport.right ||
+        pending_drop.point.y < viewport.top || pending_drop.point.y > viewport.bottom)) {
+      anchor_x = clamp(viewport.left - rect.left + (viewport.width - NODE_WIDTH_PX) / 2, NODE_EDGE_PADDING_PX, max_x)
+      anchor_y = clamp(viewport.top - rect.top + viewport.height / 3, NODE_EDGE_PADDING_PX, max_y)
+    }
     if (target_option !== null && option_id !== null) {
       const option_element = board.querySelector<HTMLElement>(
         `[data-import-option-id="${option_id}"]`,

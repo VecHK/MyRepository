@@ -13,7 +13,6 @@ import ItemMenu from '../Library/ItemMenu'
 import type { MenuPoint } from '../Library/types'
 import ItemRenamePopover, { TextInputPopover } from '../Library/shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
-import { notify_item_updated } from '../Library/shared/item-updates'
 import { failedDrafts } from './drafts'
 import type { useDocuments } from './useDocuments'
 import type { TreeIndex } from './tree'
@@ -135,7 +134,6 @@ export default function DocumentSidebar({
     if (collapsed) onCollapsedChange?.(false)
     try {
       const item = await requestAction('addItem', { parent_id, role, title })
-      notify_item_updated(item)
       if (role === 'doc') onOpen(item.id)
       else reveal(item.id)
     } catch {
@@ -151,7 +149,6 @@ export default function DocumentSidebar({
     if (!tree?.canMove(item_id, parent_id)) return
     try {
       const item = await requestAction('moveDocumentNode', { item_id, parent_id })
-      notify_item_updated(item)
       reveal(item.id)
     } catch {
       await appAlert('移动失败，请检查目标目录')

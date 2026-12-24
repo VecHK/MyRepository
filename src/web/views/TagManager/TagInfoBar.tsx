@@ -42,7 +42,7 @@ export default function TagInfoBar({
   useEffect(() => {
     setNameDraft(tag.title)
     setError(null)
-  }, [tag.id])
+  }, [tag.id, tag.title])
 
   const color = getTagColor(tag.attributes)
 

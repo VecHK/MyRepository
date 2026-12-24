@@ -240,25 +240,28 @@ export function SelectedItemsTagEditor({
       return
     }
     const editor_element = editor
+    const pane = editor.closest<HTMLElement>('.workspace-pane')
     const selected_ids = new Set(display_selected_items.map(item => Number(item.id)))
     const selected_elements = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-library-item-id], [data-import-item-id]'),
+      (pane ?? document).querySelectorAll<HTMLElement>('[data-library-item-id], [data-import-item-id]'),
     ).filter(element => (
       selected_ids.has(Number(element.dataset.libraryItemId ?? element.dataset.importItemId))
     ))
     const sidebar = document.querySelector<HTMLElement>('.sidebar-float')
 
     function update_center() {
+      const bounds = pane?.getBoundingClientRect()
       const rects = selected_elements
         .map(element => element.getBoundingClientRect())
         .filter(rect => rect.width > 0 && rect.height > 0)
         .map(rect => ({ left: rect.left, right: rect.right }))
       const next_center = computeSelectionEditorCenter(rects, {
-        sidebar_right: sidebar?.getBoundingClientRect().right ?? 0,
-        viewport_width: document.documentElement.clientWidth,
+        sidebar_right: bounds?.left ?? sidebar?.getBoundingClientRect().right ?? 0,
+        viewport_width: bounds?.right ?? document.documentElement.clientWidth,
         editor_width: editor_element.offsetWidth,
       })
-      setSelectionCenterX(current => current === next_center ? current : next_center)
+      const center = next_center == null ? null : next_center - (bounds?.left ?? 0)
+      setSelectionCenterX(current => current === center ? current : center)
     }
 
     update_center()
@@ -268,6 +271,7 @@ export function SelectedItemsTagEditor({
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(update_center)
       observer.observe(editor_element)
+      if (pane) observer.observe(pane)
       for (const element of selected_elements) {
         observer.observe(element)
       }
@@ -455,6 +459,7 @@ export function SelectedItemsTagEditor({
       const view_rect = (
         region.closest('.items-view')
         ?? region.closest('.bulk-transform-tag-sidebar')
+        ?? region.closest('.workspace-pane')
       )?.getBoundingClientRect()
       const top_bar_rect = region
         .closest('.main-view, .bulk-transform-view')

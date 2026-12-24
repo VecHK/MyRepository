@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { Tag, TagID } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { useChanges } from '../api/item-store'
 import { QUICK_TAG_SEARCH_PAGE_SIZE } from '../../shared/quick-tags'
 
 const TAG_SEARCH_DEBOUNCE_MS = 250
 
 export function useTagSearchPages() {
+  const tagsRevision = useChanges('tags')
   const [query, setQuery] = useState('')
   const [debounced_query, setDebouncedQuery] = useState('')
   const [tags, setTags] = useState<Tag[]>([])
@@ -55,7 +57,7 @@ export function useTagSearchPages() {
         setLoading(false)
       }
     })
-  }, [debounced_query, reload_key])
+  }, [debounced_query, reload_key, tagsRevision])
 
   const load_more = useCallback(async () => {
     if (loading || !has_more || loading_more_ref.current) {

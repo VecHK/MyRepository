@@ -27,6 +27,7 @@ export function useLibraryViewControls(page_key: string) {
   const [multi_select, setMultiSelect] = useState(false)
 
   useEffect(() => {
+    setMultiSelect(false)
     setState(current => (
       current.page_key === page_key
         ? current

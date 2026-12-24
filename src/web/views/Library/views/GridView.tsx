@@ -140,6 +140,7 @@ export function GridBook({
       {
         menu_open && (
           <ItemMenu
+            gallery={cover_shower_kind === 'gallery'}
             item_role={item.role}
             anchor_ref={more_button_ref}
             point={menu_point}
@@ -289,9 +290,10 @@ export default function GridView({
         setScrollIdleTick(tick => tick + 1)
       }, 100)
     }
-    window.addEventListener('scroll', on_scroll, { capture: true, passive: true })
+    const scope = grid_ref.current?.closest('.workspace-pane') ?? window
+    scope.addEventListener('scroll', on_scroll, { capture: true, passive: true })
     return () => {
-      window.removeEventListener('scroll', on_scroll, { capture: true })
+      scope.removeEventListener('scroll', on_scroll, { capture: true })
       if (timer !== null) {
         window.clearTimeout(timer)
       }
@@ -309,7 +311,7 @@ export default function GridView({
         return
       }
       const width = grid.clientWidth
-      const narrow = window.matchMedia('(max-width: 700px)').matches
+      const narrow = (grid.closest('.workspace-pane')?.clientWidth ?? window.innerWidth) <= 700
       const min_width = narrow ? 135 : 160
       const gap_x = narrow ? 14 : 22
       const gap_y = narrow ? 24 : 30
@@ -677,7 +679,8 @@ export default function GridView({
     }
     // offset_info is the item's absolute scroll coordinate; a saved negative
     // viewport offset means the row starts above the viewport top.
-    const target = Math.max(0, offset_info[0] - restore_anchor.offset)
+    const viewportTop = scroll_parent?.getBoundingClientRect().top ?? 0
+    const target = Math.max(0, offset_info[0] - (restore_anchor.offset - viewportTop))
     if (scroll_parent === null) {
       window.scrollTo({ top: target })
     } else {

@@ -22,21 +22,23 @@ export class DocumentDraft {
   readonly store = createStore<State>(() => ({ status: 'loading', content: '' }))
   private saved?: ItemText
   private timer?: ReturnType<typeof setTimeout>
-  private attached = false
+  private readonly editors = new Set<symbol>()
+  private loading = false
   private writing = false
-  private composing = false
+  private composing: symbol | null = null
+  private readonly defaultEditor = Symbol()
 
   constructor(readonly id: ItemID) {}
 
-  attach() {
-    this.attached = true
+  attach(editor = Symbol()) {
+    this.editors.add(editor)
     sessions.set(this.id, this)
-    if (!this.saved) void this.load()
+    if (!this.saved && !this.loading) void this.load()
     return () => {
-      this.attached = false
-      this.composing = false
+      this.editors.delete(editor)
+      if (this.composing === editor || !this.editors.size) this.composing = null
       if (this.store.getState().status === 'dirty') void this.flush()
-      if (!this.pending) this.dispose()
+      if (!this.editors.size && !this.pending) this.dispose()
     }
   }
 
@@ -52,6 +54,8 @@ export class DocumentDraft {
   }
 
   async load() {
+    if (this.loading) return
+    this.loading = true
     const previous = this.store.getState().status
     this.store.setState({ status: 'loading' })
     try {
@@ -60,14 +64,17 @@ export class DocumentDraft {
       this.saved = saved
       this.store.setState({ content: saved.content, status: 'saved' })
       markFailed(this.id, false)
-      if (!this.attached) this.dispose()
+      if (!this.editors.size) this.dispose()
     } catch {
       this.store.setState({ status: this.saved ? previous : 'load-error' })
+    } finally {
+      this.loading = false
     }
   }
 
-  setComposing(value: boolean) {
-    this.composing = value
+  setComposing(value: boolean, editor = this.defaultEditor) {
+    if (!value && this.composing !== editor) return
+    this.composing = value ? editor : null
     if (!value) this.edit(this.store.getState().content)
   }
 
@@ -115,15 +122,31 @@ export class DocumentDraft {
       return
     }
     this.store.setState({ status: 'saved' })
-    if (!this.attached) {
-      this.dispose()
-      window.dispatchEvent(new Event('document-saved-after-navigation'))
-    }
+    if (!this.editors.size) this.dispose()
   }
 }
 
 export function getDraft(id: ItemID) {
-  return sessions.get(id) ?? new DocumentDraft(id)
+  const existing = sessions.get(id)
+  if (existing) return existing
+  const draft = new DocumentDraft(id)
+  sessions.set(id, draft)
+  return draft
+}
+
+// Textarea selections use UTF-16 offsets. Keep both endpoints on the same
+// surviving text when a sibling editor changes the shared value.
+export function mapSelection(before: string, after: string, start: number, end: number) {
+  let left = 0
+  while (left < before.length && before[left] === after[left]) left++
+  let right = before.length
+  const delta = after.length - before.length
+  while (right > left && right + delta > left && before[right - 1] === after[right + delta - 1]) right--
+  function map(offset: number) {
+    if (offset <= left) return offset
+    return Math.max(offset, right) + delta
+  }
+  return [map(start), map(end)] as const
 }
 
 export function discardDeleted(ids: readonly ItemID[]) {

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 
 import type { Tag } from '../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { useChanges } from '../api/item-store'
 
 export function useQuickTags() {
+  const revision = useChanges('tags')
   const [quick_tags, setQuickTags] = useState<Tag[]>([])
   const [quick_tags_loading, setQuickTagsLoading] = useState(true)
 
@@ -26,7 +28,7 @@ export function useQuickTags() {
     return () => {
       active = false
     }
-  }, [])
+  }, [revision])
 
   return {
     quick_tags,

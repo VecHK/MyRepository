@@ -18,6 +18,7 @@ import { arrayMove } from '@dnd-kit/sortable'
 
 import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
+import { useChanges } from '../../api/item-store'
 import { useTagSearchPages } from 'web/hooks/useTagSearchPages'
 import {
   getQuickTagOrder,
@@ -152,6 +153,8 @@ export default function TagManagerView({
   children: ReactNode
 }) {
   const search = useTagSearchPages()
+  const tagsRevision = useChanges('tags')
+  const relationsRevision = useChanges('relations')
   const [selected_tag, setSelectedTag] = useState<Tag | null>(null)
   const [selected_tag_loading, setSelectedTagLoading] = useState(false)
   const [selected_tag_error, setSelectedTagError] = useState<string | null>(null)
@@ -174,8 +177,10 @@ export default function TagManagerView({
       return
     }
     let active = true
-    setSelectedTag(null)
-    setSelectedTagLoading(true)
+    if (selected_tag?.id !== selected_tag_id) {
+      setSelectedTag(null)
+      setSelectedTagLoading(true)
+    }
     setSelectedTagError(null)
     requestAction('getTag', { tag_id: selected_tag_id })
       .then(tag => {
@@ -197,7 +202,7 @@ export default function TagManagerView({
     return () => {
       active = false
     }
-  }, [selected_tag_id])
+  }, [selected_tag_id, tagsRevision, relationsRevision])
 
   const visible_selected_tag = (
     selected_tag !== null && selected_tag.id === selected_tag_id

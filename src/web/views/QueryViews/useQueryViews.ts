@@ -182,7 +182,8 @@ export function useQueryViews() {
       },
     }
     data_ref.current = normalized
-    setViews(normalized.views)
+    setViews(previous => previous.length === normalized.views.length &&
+      previous.every((view, index) => view === normalized.views[index]) ? previous : normalized.views)
     setSidebarOptionsState(normalized.sidebar)
     setDocumentEditorOptionsState(normalized.document_editor)
   }, [])
@@ -269,22 +270,34 @@ export function useQueryViews() {
     return view
   }, [enqueuePersist])
 
-  const updateViewListing = useCallback(async (
+  const listingTimer = useRef<number | null>(null)
+  const flushViewSave = useCallback(() => {
+    if (listingTimer.current === null) return
+    window.clearTimeout(listingTimer.current)
+    listingTimer.current = null
+    void enqueuePersist(current => current).catch(() => undefined)
+  }, [enqueuePersist])
+  useEffect(() => {
+    window.addEventListener('pagehide', flushViewSave)
+    return () => {
+      window.removeEventListener('pagehide', flushViewSave)
+      flushViewSave()
+    }
+  }, [flushViewSave])
+
+  const updateViewListing = useCallback((
     view: QueryView,
     listing: ListingData,
   ) => {
-    await enqueuePersist(current => {
-      if (!current.views.some(item => item.id === view.id)) {
-        return null
-      }
-      return {
-        ...current,
-        views: current.views.map(item => (
-          item.id === view.id ? { ...item, listing } : item
-        )),
-      }
+    const current = data_ref.current
+    if (!current.views.some(item => item.id === view.id)) return
+    applyData({
+      ...current,
+      views: current.views.map(item => item.id === view.id ? { ...item, listing } : item),
     })
-  }, [enqueuePersist])
+    if (listingTimer.current !== null) window.clearTimeout(listingTimer.current)
+    listingTimer.current = window.setTimeout(flushViewSave, 300)
+  }, [applyData, flushViewSave])
 
   const updateViewMode = useCallback(async (
     view_id: ItemID,
@@ -376,6 +389,7 @@ export function useQueryViews() {
     document_editor_options,
     loading,
     addView,
+    flushViewSave,
     updateViewListing,
     updateViewMode,
     deleteView,

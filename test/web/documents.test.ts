@@ -3,7 +3,7 @@ import { itemID } from '../../src/shared/item'
 import { buildBasePath, parseAppRoute } from '../../src/web/app-routes'
 import { buildServerFilterGroups } from '../../src/web/views/ListingBar/filter-data'
 import { indexTree } from '../../src/web/views/Documents/tree'
-import { discardDeleted, getDraft } from '../../src/web/views/Documents/drafts'
+import { discardDeleted, getDraft, mapSelection } from '../../src/web/views/Documents/drafts'
 
 const action = vi.hoisted(() => vi.fn())
 vi.mock('../../src/web/api/action', () => ({ requestAction: action }))
@@ -89,4 +89,37 @@ test('retry keeps the draft and uses its original revision', async () => {
   expect(action).toHaveBeenLastCalledWith('updateItemText', { item_id: id, content: 'after', revision: 'base' })
   expect(draft.pending).toBe(false)
   close()
+})
+
+test('two simultaneous mounts share loading, pending composition, edits and one save', async () => {
+  vi.useFakeTimers()
+  action.mockResolvedValueOnce({ content: '原文', revision: 'one' }).mockResolvedValueOnce({ revision: 'two' })
+  const first = getDraft(id)
+  const second = getDraft(id)
+  const editor = Symbol()
+  const closeFirst = first.attach()
+  const closeSecond = second.attach(editor)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(first).toBe(second)
+  expect(action).toHaveBeenCalledTimes(1)
+  second.setComposing(true, editor)
+  second.edit('中文')
+  expect(first.store.getState().content).toBe('中文')
+  closeFirst()
+  await vi.advanceTimersByTimeAsync(600)
+  expect(action).toHaveBeenCalledTimes(1)
+  second.setComposing(false, editor)
+  await vi.advanceTimersByTimeAsync(500)
+  expect(first.store.getState().status).toBe('saved')
+  expect(getDraft(id)).toBe(second)
+  closeSecond()
+  expect(action).toHaveBeenCalledTimes(2)
+  expect(getDraft(id)).not.toBe(second)
+})
+
+test('map each editor selection through insertion, replacement and deletion', () => {
+  expect(mapSelection('abcd', '📚abcd', 1, 3)).toEqual([3, 5])
+  expect(mapSelection('abcd', 'aXd', 2, 4)).toEqual([2, 3])
+  expect(mapSelection('abcd', 'ad', 1, 3)).toEqual([1, 1])
+  expect(mapSelection('abc', 'abc!', 0, 2)).toEqual([0, 2])
 })

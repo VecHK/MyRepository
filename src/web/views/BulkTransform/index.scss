@@ -636,11 +636,7 @@
   pointer-events: none;
 }
 
-body:has(.bulk-transform-view[data-bulk-running='true']) .sidebar-view {
-  pointer-events: none;
-}
-
-@media (max-width: 1300px) {
+@container pane (max-width: 1300px) {
   .bulk-transform-content {
     display: block;
     flex: 0 0 auto;

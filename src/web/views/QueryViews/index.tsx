@@ -7,6 +7,8 @@ import {
 } from 'react'
 
 import type { ItemID } from '../../../shared/item'
+import { SidebarMenu } from '../../workspace/SplitMenu'
+import { buildQueryViewPath } from '../../app-routes'
 import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { TextInputPopover } from '../Library/shared/ItemRenamePopover'
@@ -49,6 +51,7 @@ function get_button_click_point(event: ReactMouseEvent<HTMLButtonElement>): Menu
 }
 
 function QueryViewRow({
+  path,
   name,
   active,
   deletable,
@@ -56,6 +59,7 @@ function QueryViewRow({
   on_select,
   on_delete,
 }: {
+  path: string
   name: string
   active: boolean
   deletable: boolean
@@ -63,6 +67,7 @@ function QueryViewRow({
   on_select: () => void
   on_delete?: (point: MenuPoint) => void
 }) {
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
   const long_press_timer_ref = useRef<number | null>(null)
   const touch_start_ref = useRef<{ x: number, y: number } | null>(null)
   const touch_last_ref = useRef<{ x: number, y: number } | null>(null)
@@ -144,6 +149,10 @@ function QueryViewRow({
   return (
     <div
       className={row_class_name}
+      onContextMenu={event => {
+        event.preventDefault()
+        setMenu({ x: event.clientX, y: event.clientY })
+      }}
       role="button"
       tabIndex={0}
       onClick={onClick}
@@ -159,6 +168,7 @@ function QueryViewRow({
       }}
     >
       <span className="query-view-name">{name}</span>
+      {menu && <SidebarMenu path={path} point={menu} open={on_select} close={() => setMenu(null)} />}
 
       {
         deletable && on_delete !== undefined && (
@@ -228,36 +238,42 @@ export default function QueryViews({
       <div className="query-views-section">
         <QueryViewRow
           name="主页"
+          path="/home"
           active={active_query.kind === 'home'}
           deletable={false}
           on_select={on_select_home}
         />
         <QueryViewRow
           name="待读&已读"
+          path="/viewed"
           active={active_query.kind === 'viewed'}
           deletable={false}
           on_select={on_select_viewed}
         />
         <QueryViewRow
           name="依作者Rank查询"
+          path="/rank"
           active={active_query.kind === 'rank'}
           deletable={false}
           on_select={on_select_rank}
         />
         <QueryViewRow
           name="标签管理"
+          path="/tags"
           active={active_query.kind === 'tags'}
           deletable={false}
           on_select={on_select_tags}
         />
         <QueryViewRow
           name="批量转换"
+          path="/bulk-transform"
           active={active_query.kind === 'bulk_transform'}
           deletable={false}
           on_select={on_select_bulk_transform}
         />
         <QueryViewRow
           name="导入"
+          path="/import"
           active={active_query.kind === 'import'}
           deletable={false}
           on_select={on_select_import}
@@ -288,6 +304,7 @@ export default function QueryViews({
               <QueryViewRow
                 key={view.id}
                 name={view.name}
+                path={buildQueryViewPath(view.id)}
                 active={
                   active_query.kind === 'listing' &&
                   active_view_id === view.id

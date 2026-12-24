@@ -1,9 +1,10 @@
 import request, { baseURL } from 'web/utils/request'
-import type { FilterRule } from '../../shared/filter'
+import type { Item } from '../../shared/item'
+import { repositoryAction } from './repository-actions'
 import type { ActionName, ActionPayload, ActionRouteTable } from 'server/api'
 import { parseActionResponse, type Serialized } from './action-response'
 
-Object.assign(window, { requestAction })
+if (typeof window !== 'undefined') Object.assign(window, { requestAction })
 
 /**
  * Calls an action and returns its decoded result. Although the server action
@@ -13,7 +14,12 @@ Object.assign(window, { requestAction })
 export function requestAction<N extends ActionName>(
   action: N,
   payload?: ActionPayload<N>,
+  original?: Item,
 ) {
+  return repositoryAction(sendAction, action, payload, original)
+}
+
+function sendAction<N extends ActionName>(action: N, payload?: ActionPayload<N>) {
   type D = Awaited<ReturnType<ActionRouteTable[N]>>
   return request<Serialized<D>>({
     method: 'POST',

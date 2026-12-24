@@ -147,9 +147,9 @@ function hasOpenOverlay(): boolean {
   return false
 }
 
-function collectLibraryItems(): LibraryArrowCandidate[] {
+function collectLibraryItems(root: HTMLElement): LibraryArrowCandidate[] {
   const result: LibraryArrowCandidate[] = []
-  const elements = document.querySelectorAll<HTMLElement>('[data-library-item-id]')
+  const elements = root.querySelectorAll<HTMLElement>('[data-library-item-id]')
   for (const element of Array.from(elements)) {
     const raw_id = element.dataset.libraryItemId
     const numeric_id = Number(raw_id)
@@ -270,7 +270,12 @@ export function useLibraryArrowNavigation({
         return
       }
 
-      const candidates = collectLibraryItems()
+      const root = root_ref.current
+      if (!root || root.closest('[data-active="false"], [inert]')) return
+      const owner = root.closest('.workspace-pane')
+      if (owner && owner.querySelectorAll('.library-view').length > 1 &&
+          !root.contains(document.activeElement) && !selected_id_list.length) return
+      const candidates = collectLibraryItems(root)
       if (candidates.length === 0) {
         return
       }

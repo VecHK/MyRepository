@@ -1,4 +1,4 @@
-import React, { Component, createContext, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Signal } from 'vait'
 
@@ -22,14 +22,6 @@ if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
   window.history.scrollRestoration = 'manual'
 }
 
-const scroll_to_bottom_signal = Signal()
-
-const contextValue = () => ({
-  scroll_to_bottom_signal,
-})
-
-export const AppContext = createContext(contextValue())
-
 export default function App() {
   const [ showFailure, , failure_layout ] = useFailureLayout(<AppInner />)
   useMenuChoiceFeedback()
@@ -39,26 +31,7 @@ export default function App() {
     return () => err_sig.cancelReceive(showFailure)
   }, [showFailure])
 
-  useEffect(() => {
-    const handler = () => {
-      const is_bottom = (
-        ((window.innerHeight + window.scrollY) + window.innerHeight) >=
-        (document.body.offsetHeight)
-      )
-      // console.log('trigger', is_bottom, document.body.offsetHeight, window.innerHeight,  window.scrollY)
-      if (is_bottom) {
-        scroll_to_bottom_signal.trigger()
-      }
-    }
-    window.addEventListener('scroll', handler)
-    return () => window.removeEventListener('scroll', handler)
-  }, [])
-
-  return (
-    <AppContext.Provider value={contextValue()}>
-      {failure_layout}
-    </AppContext.Provider>
-  )
+  return failure_layout
 }
 
 function AppInner() {

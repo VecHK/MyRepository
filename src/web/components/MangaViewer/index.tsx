@@ -208,7 +208,7 @@ function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Prop
       await requestAction('updateItem', {
         id: item.id,
         data: { attributes },
-      })
+      }, item)
       const updated = { ...item, attributes }
       manga_item_ref.current = updated
       if (position === current_page_ref.current) saved_page_ref.current = position
@@ -319,7 +319,7 @@ function MangaViewerFrame({ onCancel: closeViewer, detail, onItemUpdated }: Prop
           last_read_position: page_id,
         },
       },
-    }).catch(error => {
+    }, manga_item).catch(error => {
       console.warn('保存阅读位置失败', error)
       if (saved_page_ref.current === page_id) {
         saved_page_ref.current = null

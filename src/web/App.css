@@ -49,16 +49,6 @@
   display: none;
 }
 
-@media (min-width: 901px) {
-  /* Keep the top bar full width so its content continues under the fixed
-   * frosted sidebar. Add a trailing blank *inside its own scroll area* so the
-   * last filter can still be scrolled left of the sidebar. */
-  .main-top-bar--coverflow .main-top-bar-left {
-    padding-right: var(--coverflow-sidebar-width);
-    scroll-padding-right: var(--coverflow-sidebar-width);
-  }
-}
-
 .main-top-bar-left {
   flex: 1 1 0;
   min-width: 0;

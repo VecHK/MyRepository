@@ -118,13 +118,12 @@ export function ListingOptionModal({
     if (modal === null) {
       return
     }
-    const overflow = modal.getBoundingClientRect().right - (window.innerWidth - VIEWPORT_MARGIN_PX)
-    if (overflow > 0) {
-      setModalInfo(prev => ({
-        ...prev,
-        x: Math.max(VIEWPORT_MARGIN_PX, prev.x - overflow),
-      }))
-    }
+    const pane = el_ref.current?.closest('.workspace-pane')?.getBoundingClientRect()
+    const start = Math.max(0, pane?.left ?? 0) + VIEWPORT_MARGIN_PX
+    const end = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - VIEWPORT_MARGIN_PX
+    modal.style.maxWidth = `${Math.max(0, end - start)}px`
+    const x = Math.max(start, Math.min(modal_info.x, end - modal.getBoundingClientRect().width))
+    if (x !== modal_info.x) setModalInfo(prev => ({ ...prev, x }))
   }, [modal_info.open, modal_info.x])
 
   useEffect(() => {
@@ -305,8 +304,7 @@ const __preset_sort_list: Array<{ text: string; sort: ItemIndexedField }> = [
   { text: '创建时间', sort: 'create_date' },
 ]
 
-function useSotyBy(init_sory_by: ItemIndexedField) {
-  const [sort_by, setSortBy] = useState<ItemIndexedField>(init_sory_by)
+function useSortBy(sort_by: ItemIndexedField, setSortBy: (sort: ItemIndexedField) => void) {
   const current_selected = useMemo(() => {
     return __preset_sort_list.find(({ sort }) => {
       return sort_by === sort
@@ -343,8 +341,7 @@ function useSotyBy(init_sory_by: ItemIndexedField) {
   ] as const
 }
 
-function useDesc(init_desc: boolean) {
-  const [desc, setDesc] = useState(init_desc)
+function useDesc(desc: boolean, setDesc: (desc: boolean) => void) {
 
   return [
     desc,
@@ -367,31 +364,26 @@ function useListingPreference() {
 
 export function useListing(options: {
   persist_default?: boolean
+  value?: ListingData
+  onChange?(data: ListingData): void
 } = {}) {
   const init_listing_data = useListingPreference()
   const persist_default = options.persist_default ?? true
-
-  const [desc, setDesc, desc_option_node] = useDesc(init_listing_data.desc)
-  const [sort_by, setSortBy, sort_option_node] = useSotyBy(init_listing_data.sort_by)
+  const [local, setLocal] = useState(init_listing_data)
+  const listing_data = options.value ?? local
+  const apply_listing_data = options.onChange ?? setLocal
+  const [desc, , desc_option_node] = useDesc(listing_data.desc, desc => apply_listing_data({ ...listing_data, desc }))
+  const [sort_by, , sort_option_node] = useSortBy(listing_data.sort_by, sort_by => apply_listing_data({ ...listing_data, sort_by }))
 
   const {
     add_filter_node,
     server_filter_groups,
     filter_option_nodes,
-    value_table,
-    client_filter_rules,
-    apply_filter_data,
   } = useFilterOption({
-    init_value_table: init_listing_data.value_table,
-    init_client_filter_rules: init_listing_data.client_filter_rules,
+    init_value_table: listing_data.value_table,
+    init_client_filter_rules: listing_data.client_filter_rules,
+    onChange: patch => apply_listing_data({ ...listing_data, ...patch }),
   })
-
-  const listing_data = useMemo<ListingData>(() => ({
-    desc,
-    sort_by,
-    value_table,
-    client_filter_rules,
-  }), [client_filter_rules, desc, sort_by, value_table])
 
   useEffect(() => {
     if (!persist_default) {
@@ -402,12 +394,6 @@ export function useListing(options: {
     }, 100)
     return () => clearTimeout(cancel_handler)
   }, [listing_data, persist_default])
-
-  const apply_listing_data = useCallback((data: ListingData) => {
-    setDesc(data.desc)
-    setSortBy(data.sort_by)
-    apply_filter_data(data.value_table, data.client_filter_rules)
-  }, [apply_filter_data])
 
   const save_default_listing = useCallback(() => {
     saveListingPreference(listing_data)

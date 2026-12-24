@@ -1,5 +1,7 @@
 import type { ContentItemView } from '../../../shared/item'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PaneContext } from '../../workspace/useWorkspace'
+import { changes } from '../../api/item-store'
 
 import { parseRawItems } from '../../../shared/item'
 import { item_tag_ids } from '../../../shared/item'
@@ -192,6 +194,15 @@ export default function BulkTransformView({
   const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
   const next_step_id_ref = useRef(INITIAL_STEP_ID)
   const [running, set_running] = useState(false)
+  const busy = useContext(PaneContext)?.busy
+  useLayoutEffect(() => {
+    if (!running) return
+    busy?.('批量转换正在执行，请先停止任务并等待解锁。')
+    return () => busy?.(null)
+  }, [running, busy])
+  useEffect(() => changes.subscribe((next, previous) => {
+    if (!running && next.items !== previous.items) setReload_key(key => key + 1)
+  }), [running])
   const [stop_requested, set_stop_requested] = useState(false)
   const stop_ref = useRef(false)
   const [progress, set_progress] = useState<BulkTransformProgress | null>(null)

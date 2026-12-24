@@ -17,6 +17,7 @@ import type { MenuPoint } from './types'
 import { isMenuDragGesture, MENU_PRESS_DRAG_MOVE_PX } from '../../utils/menu-press'
 import { computeMenuPosition } from './shared/menu-position'
 import QuickTagMenu from './QuickTagMenu'
+import { ItemSplits } from '../../workspace/SplitMenu'
 
 const RIGHT_MOUSE_BUTTON = 2
 
@@ -30,6 +31,7 @@ export default function ItemMenu({
   anchor_ref,
   point = null,
   item_role,
+  gallery,
   item_id,
   item_title,
   has_children,
@@ -56,6 +58,7 @@ export default function ItemMenu({
   anchor_ref?: RefObject<HTMLElement>
   point?: MenuPoint | null
   item_role?: ItemRole
+  gallery?: boolean
   item_id: ItemID
   item_title: string
   has_children: boolean
@@ -135,20 +138,28 @@ export default function ItemMenu({
         return
       }
       const container_rect = container.getBoundingClientRect()
+      const pane = container.closest('.workspace-pane')?.getBoundingClientRect()
+      const left = Math.max(0, pane?.left ?? 0)
+      const right = Math.min(window.innerWidth, pane?.right ?? window.innerWidth)
+      const top = Math.max(0, pane?.top ?? 0)
       const position = computeMenuPosition({
-        trigger,
+        trigger: {
+          width: trigger.width, height: trigger.height,
+          left: trigger.left - left, right: trigger.right - left,
+          top: trigger.top - top, bottom: trigger.bottom - top,
+        },
         menu: menu.getBoundingClientRect(),
         viewport: {
-          width: window.innerWidth,
-          height: window.innerHeight,
+          width: right - left,
+          height: window.innerHeight - top,
         },
         align: point === null ? 'end' : 'start',
         gap: point === null ? 4 : 0,
       })
       setMenuStyle({
         position: 'absolute',
-        top: position.top - container_rect.top + container.scrollTop,
-        left: position.left - container_rect.left + container.scrollLeft,
+        top: top + position.top - container_rect.top + container.scrollTop,
+        left: left + position.left - container_rect.left + container.scrollLeft,
         visibility: 'visible',
       })
     }
@@ -380,6 +391,7 @@ export default function ItemMenu({
           on_open()
         }}
       >打开</button>
+      <ItemSplits id={item_id} role={item_role} gallery={gallery} related={has_related_tags} close={on_close} />
       {on_new_document && (
         <button type="button" role="menuitem" onClick={() => {
           on_close?.()

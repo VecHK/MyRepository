@@ -4,6 +4,14 @@ export function hasChildItems(item: Item): boolean {
   return item.children.length > 0
 }
 
+export function getCoverFlowActiveItem(items: readonly Item[], selected: readonly ItemID[]): Item | null {
+  for (let index = selected.length - 1; index >= 0; index--) {
+    const item = items.find(candidate => candidate.id === selected[index])
+    if (item) return item
+  }
+  return items[0] ?? null
+}
+
 export function getCoverFlowTagEditorItems(
   active_selected_items: Item[],
   active_item: Item,

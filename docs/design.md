@@ -114,6 +114,8 @@ v3 没有内存 ItemPool 索引，也没有 JS filter fallback。`FilterGroup` �
 ### 3.7 边界比“方便”重要
 
 - 前端使用一个 `requestAction()`，所有结构化数据经 `/action`，没有直接数据库调用，也没有隐藏的 REST CRUD 层。
+- 工作区在同一个 React 树中渲染各栏。每栏用稳定 ID 维护页面、选择与滚动位置；所有栏共享文档树、仓库选项和全屏查看器。只有第一栏与 BrowserRouter 同步。
+- [前端数据层](../src/web/api/repository-actions.ts) 合并相同的在途查询，按 ItemID 串行提交修改，将服务端返回的对象写入 [共享缓存](../src/web/api/item-store.ts)。查询、图库和关联项目按有序 ID 订阅。列表命中与排序由 SQL 重新计算，短时间内的失效通知合并处理。文档正文由按 ID 共享的草稿单独管理。批量转换的持锁阶段会延迟普通请求，解锁后再更新各栏。
 - 日期在 HTTP JSON 里是 ISO 字符串；客户端在 action 响应边界还原为 `Date`，避免在业务代码里到处解析。
 - archive v2 是**线格式**，不是内部 schema 的 dump。它有 `source_id`、按名称的 `tags`、单独的 `file_pool`；导入时才映射到内部 ID 和 `item_tags`。
 - schema version 和 storage format 版本独立：`version.json` 为 4，SQLite `user_version` 为 3。打开旧库时原地迁移 schema。
