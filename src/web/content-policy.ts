@@ -10,6 +10,12 @@ export const CONTENT_POLICY_LABELS: Record<ContentPolicy, string> = {
   off: '⏸️ Off',
 }
 
+export const CONTENT_POLICY_DESCRIPTIONS: Record<ContentPolicy, string> = {
+  nsfw: '仅显示带有 nsfw 标签的项目。',
+  sfw: '隐藏带有 nsfw 标签的项目。',
+  off: '显示所有符合当前查询的项目。',
+}
+
 export const CONTENT_POLICY_TAG_NAME = 'nsfw'
 export const CONTENT_POLICY_STORAGE_KEY = 'content-policy'
 export const DEFAULT_CONTENT_POLICY: ContentPolicy = 'off'

@@ -15,11 +15,8 @@ import {
 import { requestAction } from 'web/api/action'
 import TagSearchPicker from '../components/TagSearchPicker'
 import { getTagColor, QUICK_TAG_COLOR_HEX } from '../../shared/quick-tags'
-import {
-  CONTENT_POLICY_LABELS,
-  CONTENT_POLICY_VALUES,
-  type ContentPolicy,
-} from 'web/content-policy'
+import type { ContentPolicy } from 'web/content-policy'
+import ContentPolicySelect from './ContentPolicySelect'
 import { buildTagSelectionUpdate } from './sidebar-tag-selection'
 import type { LibraryViewId } from './Library/display'
 import { computePopoverPosition } from './Library/shared/menu-position'
@@ -78,24 +75,7 @@ export default function SideBarView(props: {
                 </span>
               )
               : (
-                <label>
-                  <span>内容策略：</span>
-                  <select
-                    value={props.content_policy}
-                    onChange={event => {
-                      const value = event.target.value
-                      if ((CONTENT_POLICY_VALUES as ReadonlyArray<string>).includes(value)) {
-                        props.on_content_policy_change(value as ContentPolicy)
-                      }
-                    }}
-                  >
-                    {CONTENT_POLICY_VALUES.map(value => (
-                      <option key={value} value={value}>
-                        {CONTENT_POLICY_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <ContentPolicySelect value={props.content_policy} onChange={props.on_content_policy_change} />
               )}
           </div>
         </div>
