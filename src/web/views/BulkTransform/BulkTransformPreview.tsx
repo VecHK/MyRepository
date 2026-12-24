@@ -94,7 +94,7 @@ export default function BulkTransformPreview({
           onSelectMany={on_select_many}
           onRenameItem={ignore}
           onSetupBookTexture={ignore}
-          onMarkReaded={ignore}
+          onSetViewed={ignore}
           onDeleteItem={ignore}
           onOpenRelatedItems={ignore}
           onOpenGalleryItems={ignore}

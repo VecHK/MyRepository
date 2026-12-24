@@ -66,6 +66,7 @@
 | `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。 |
 | `addItem` | `ItemAddInput` → `ItemView` | 按 `role` 分支严格校验并在事务内创建（详见 [data-model.md](./data-model.md)）。 |
 | `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。 |
+| `setItemViewed` | `{ item_id, viewed: boolean }` → `ItemView` | `true` 为有子项的 `entity` 写入服务器当前毫秒时间，重复标记会刷新时间；`false` 移除 `attributes.viewed_at`。事务内同时刷新 `update_date`。 |
 | `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem` 但**不刷新 `update_date`**。 |
 | `deleteItem` | `ItemID` → `{ message: 'done' }` | 仅可删除无父且无子的内容 Item，或删除非保留 Tag。 |
 | `deleteItemRecursive` | `ItemID` → `{ message: 'done', deleted_ids }` | 自底向上递归删除顶层内容树或任意非根文档子树；对 Tag 返回 `[id]`。 |
@@ -122,6 +123,8 @@
 | `empty_release_date` | `null` | `items.release_date IS NULL`。 |
 | `attribute_equal` | `{ name, value }` | 基于 JSON1 `json_type` + `json_extract` 做严格类型等值比较（支持标量与一维标量数组）。 |
 | `attribute_exists` | `string` | `json_type(items.attributes, ?) IS NOT NULL`（值为 JSON `null` 也算存在）。 |
+| `attribute_number_compare` | `{ name, operator, value }` | 仅比较 JSON 数字，支持 `=`、`<`、`<=`、`>`、`>=`；字符串和布尔值按各自类型处理。 |
+| `attribute_date_range` | `{ name, start_date, end_date }` | 顶层属性存 Unix 毫秒整数。两端使用 ISO 日期时间字符串或 `null`，闭区间；两端都为 `null` 时匹配该属性为有效时间戳的项目。 |
 | `attribute_object_match` | `{ attr_name, match }` | 递归部分匹配嵌套 JSON 对象（空 `match` 对象固定返回不匹配）。 |
 | `child_count` | `{ operator, value }` | 直接子项数量满足 `<`、`<=`、`>`、`>=` 或 `=`。 |
 | `date_range` | `{ field, start_date, end_date }` | `release_date` / `create_date` / `update_date` 闭区间过滤；两端均为 `null` 时恒真。 |
@@ -129,7 +132,8 @@
 
 ### 4.2 排序与 Keyset 分页
 
-- `sort_by` 支持 `'id'`（默认）、`'release_date'`、`'create_date'`、`'update_date'`；`desc` 默认 `false`。
+- `sort_by` 支持 `'id'`（默认）、`'release_date'`、`'create_date'`、`'update_date'` 或 `{ kind: 'attribute', name: 'score' }`；`desc` 默认 `false`。
+- 属性名按顶层键原文匹配，点号属于键名。排序只保留布尔值、数字和文本，正序按此顺序分组，组内按值、再按 `id` 排列；倒序反转完整顺序。`viewed_at` 仅接受有效毫秒整数。锚点失去排序值时返回 `missing after_id`，客户端清除失效位置并加载第一页。
 - 日期列排序将 `NULL` 归为最小组 `(CASE WHEN col IS NULL THEN 0 ELSE 1 END, COALESCE(col, 0), items.id)`：升序时 `NULL` 在最前，降序时 `NULL` 在最后，相同时间戳按 `id` 定序。
 - 传入 `after_id` 时先查询该锚点行的排序元组（锚点不存在则抛 `missing after_id`），在 `WHERE` 中追加严格大于（升序）或小于（降序）条件，完全不依赖 `OFFSET`。
 

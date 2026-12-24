@@ -4,8 +4,9 @@ import {
   ROOT_TAG, VISIBLE_ITEM_SQL, document_slot, get_document_tree,
   move_document_node, get_item_text, update_item_text,
 } from './documents'
-import type { Attributes, TagAttributes } from '../../shared/attributes'
-import type { FilterGroup, ItemIndexedField } from '../../shared/filter'
+import { VIEWED_AT, type Attributes, type TagAttributes } from '../../shared/attributes'
+import type { FilterGroup, ItemSortField } from '../../shared/filter'
+import { listing_ids } from './listing-sql'
 import type {
   BlobMeta,
   Item as ItemView,
@@ -53,7 +54,7 @@ type ItemRow = {
 
 
 export type ListingAdvancedPayload = {
-  sort_by?: ItemIndexedField
+  sort_by?: ItemSortField
   after_id?: ItemID
   desc?: boolean
   limit: number
@@ -295,57 +296,7 @@ export class V3Repository {
       params.push(...extra.params)
     }
 
-    const sort_by: ItemIndexedField = payload.sort_by ?? 'id'
-    if (sort_by !== 'id' && sort_by !== 'release_date' && sort_by !== 'create_date' && sort_by !== 'update_date') {
-      throw new Error(`unknown sort_by: ${String(sort_by)}`)
-    }
-    const desc = Boolean(payload.desc)
-    const limit = Number.isInteger(payload.limit) && payload.limit >= 0 ? payload.limit : 0
-
-    if (payload.after_id !== undefined) {
-      const after_id = payload.after_id as number
-      const exists = this.db.prepare('SELECT id FROM items WHERE id = ?').get(after_id)
-      if (exists === undefined) {
-        throw new Error(`missing after_id: ${after_id}`)
-      }
-      if (sort_by === 'id') {
-        where += desc ? ' AND items.id < ?' : ' AND items.id > ?'
-        params.push(after_id)
-      } else {
-        const after = this.db.prepare(`
-          SELECT ${sort_by} AS value, id FROM items WHERE id = ?
-        `).get(after_id) as { value: number | null, id: number }
-        const op = desc ? '<' : '>'
-        where += ` AND (CASE WHEN items.${sort_by} IS NULL THEN 0 ELSE 1 END, COALESCE(items.${sort_by}, 0), items.id) ${op} (?, ?, ?)`
-        params.push(after.value === null ? 0 : 1, after.value ?? 0, after.id)
-      }
-    }
-
-    let order_by = 'items.id ASC'
-    if (sort_by !== 'id') {
-      // NULL is the lowest group, matching the cursor tuple below and the old
-      // v2 ordering: ASC places NULL first, DESC places NULL last. The cursor
-      // tuple uses CASE (NULL=0, non-NULL=1); using IS NULL here would assign
-      // the opposite group numbers and break after_id exactly when a date sort
-      // crosses from NULL dates to dated items (e.g. anchor 228 in a query
-      // sorted by release_date desc).
-      order_by = `(CASE WHEN items.${sort_by} IS NULL THEN 0 ELSE 1 END) ASC, COALESCE(items.${sort_by}, 0) ASC, items.id ASC`
-      if (desc) {
-        order_by = `(CASE WHEN items.${sort_by} IS NULL THEN 0 ELSE 1 END) DESC, COALESCE(items.${sort_by}, 0) DESC, items.id DESC`
-      }
-    } else if (desc) {
-      order_by = 'items.id DESC'
-    }
-
-    const sql = `
-      SELECT items.id AS id FROM items
-      WHERE ${where}
-      ORDER BY ${order_by}
-      LIMIT ?
-    `
-    params.push(limit === 0 ? -1 : limit)
-    const rows = this.db.prepare(sql).all(...params as any[]) as Array<{ id: number }>
-    return rows.map(row => row.id)
+    return listing_ids(this.db, { sql: where, params }, payload)
   }
 
   async filter_list(payload: { ids: ItemID[], filter_groups: FilterGroup[] }): Promise<ItemView[]> {
@@ -621,6 +572,24 @@ export class V3Repository {
 
   async update_item(id: ItemID, patch: ItemPatch): Promise<void> {
     with_v3_transaction(this.db, () => this.update_item_internal(id, patch, true))
+  }
+
+  async set_item_viewed(id: ItemID, viewed: boolean): Promise<ItemView> {
+    with_v3_transaction(this.db, () => {
+      const now = Date.now()
+      const path = `$.${VIEWED_AT}`
+      const result = viewed
+        ? this.db.prepare(`
+            UPDATE items SET attributes = json_set(attributes, ?, CAST(? AS INTEGER)), update_date = ?
+            WHERE id = ? AND role = 'entity' AND EXISTS (SELECT 1 FROM items WHERE parent_id = ?)
+          `).run(path, now, now, id, id)
+        : this.db.prepare(`
+            UPDATE items SET attributes = json_remove(attributes, ?), update_date = ?
+            WHERE id = ? AND role = 'entity'
+          `).run(path, now, id)
+      if (!result.changes) throw new Error('请为有子项目的书籍设置已读状态')
+    })
+    return this.get_item(id)
   }
 
   private delete_tag_internal(id: TagID): void {

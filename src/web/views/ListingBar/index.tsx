@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { ItemIndexedField } from '../../../shared/filter'
 import { MenuPopup, useMenuTrigger } from '../../components/Menu'
-import MenuSelect from '../../components/Menu/MenuSelect'
+import ListingSort from './ListingSort'
 import { buildQueryViewExclusion } from '../RankQuery/query'
 import { getListingPreference, saveListingPreference, type ListingData } from './listing-data'
 import useFilterOption from './useFilterOption'
@@ -48,13 +47,6 @@ export function ListingBar({ option_nodes }: { option_nodes: OptionNode[] }) {
   )
 }
 
-const sortOptions: { value: ItemIndexedField; label: string }[] = [
-  { label: 'id', value: 'id' },
-  { label: '发布时间', value: 'release_date' },
-  { label: '更新时间', value: 'update_date' },
-  { label: '创建时间', value: 'create_date' },
-]
-
 export function useListing(options: {
   persist_default?: boolean
   value?: ListingData
@@ -65,7 +57,6 @@ export function useListing(options: {
   const listing_data = options.value ?? local
   const apply_listing_data = options.onChange ?? setLocal
   const { desc, sort_by } = listing_data
-  const sortLabel = sortOptions.find(option => option.value === sort_by)?.label ?? 'id'
 
   const { add_filter_node, server_filter_groups, filter_option_nodes } = useFilterOption({
     init_value_table: listing_data.value_table,
@@ -88,23 +79,7 @@ export function useListing(options: {
     buildQueryViewExclusion(),
   ], [server_filter_groups])
 
-  const listing_sort_node = optionNode(
-    'sort',
-    <div className="listing-option-group">
-      <button type="button" className="listing-option listing-option-tool"
-        onClick={() => apply_listing_data({ ...listing_data, desc: !desc })}>
-        {desc ? '倒序' : '正序'}
-      </button>
-      <span className="listing-option-divider" aria-hidden="true">|</span>
-      <MenuSelect
-        label={`按${sortLabel}排序`}
-        triggerClass="listing-option listing-option-tool"
-        value={sort_by}
-        options={sortOptions}
-        onChange={sort_by => apply_listing_data({ ...listing_data, sort_by })}
-      >按{sortLabel}排序</MenuSelect>
-    </div>,
-  )
+  const listing_sort_node = optionNode('sort', <ListingSort data={listing_data} onChange={apply_listing_data} />)
   const listing_bar = <ListingBar option_nodes={[listing_sort_node, ...filter_option_nodes, add_filter_node]} />
 
   return [{

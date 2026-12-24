@@ -46,3 +46,19 @@ test('parses and serializes listing attributes', () => {
   expect(parseListingAttribute('{bad json')).toEqual(DEFAULT_LISTING_DATA)
   expect(parseListingAttribute(null)).toEqual(DEFAULT_LISTING_DATA)
 })
+
+test('attribute order and comparison survive both saved queries and local preferences', () => {
+  const data: ListingData = {
+    ...sample_listing,
+    sort_by: { kind: 'attribute', name: '自定义.评分' },
+    client_filter_rules: [{
+      id: 1, type: 'attribute_compare', init_value: {
+        logic: 'and', invert: false,
+        input: { name: 'score', target: { kind: 'number', value: '7' }, operator: '>' },
+      },
+    }],
+  }
+  expect(parseListingAttribute(serializeListingAttribute(data))).toEqual(data)
+  expect(parseListingPreference(JSON.stringify({ version: LISTING_DATA_VERSION, data }))).toEqual(data)
+  expect(parseListingAttribute({ ...data, sort_by: { kind: 'attribute', name: ' ' } })).toEqual(DEFAULT_LISTING_DATA)
+})

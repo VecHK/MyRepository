@@ -5,7 +5,6 @@ import type { Attributes } from './attributes'
 type BookTextureItem = { attributes: Attributes }
 
 export const BOOK_TEXTURE_ATTRIBUTE = 'book_texture'
-export const BOOKSHELF_TAG_NAME = 'status/Viewed'
 export const BOOK_TEXTURE_CONFIG_VERSION = 2 as const
 export const BOOK_TEXTURE_SPREAD_SOURCE_COUNT = 2
 

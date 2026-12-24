@@ -1,4 +1,5 @@
 import { item_tag_ids, type Item, type ItemID, type ItemRole } from '../../../shared/item'
+import { viewedAt } from '../../../shared/attributes'
 import type { Tag, TagID } from '../../../shared/tag'
 import { MenuAction, MenuPopup, type MenuAnchor, type MenuPoint } from '../../components/Menu'
 import { ItemSplits } from '../../workspace/SplitMenu'
@@ -35,19 +36,21 @@ type Props = Presentation & {
   on_download?: (point: MenuPoint) => void
   on_rename: (point: MenuPoint) => void
   on_setup_book_texture?: () => void
-  on_mark_readed?: () => void
+  viewed_at?: number | null
+  on_set_viewed?: (viewed: boolean) => void
   on_view_raw_data?: () => void
   on_delete: (point: MenuPoint, message: string) => void
   on_close?: () => void
 }
 
-function ItemDatesSection({ dates, sidebar }: { dates: ItemDates; sidebar: boolean }) {
+function ItemDatesSection({ dates, sidebar, viewed_at }: { dates?: ItemDates; sidebar: boolean; viewed_at: number | null }) {
   const format = sidebar ? formatItemDateTime : formatItemDate
-  const fields = [
+  const fields: [string, Date | null][] = dates ? [
     ['发布时间', dates.release_date],
     ['创建时间', dates.create_date],
     ['更新时间', dates.update_date],
-  ] as const
+  ] : []
+  const viewedDate = viewed_at === null ? null : new Date(viewed_at)
   return (
     <div className="library-item-menu-dates">
       {fields.map(([label, date]) => (
@@ -56,6 +59,12 @@ function ItemDatesSection({ dates, sidebar }: { dates: ItemDates; sidebar: boole
           <span>{format(date)}</span>
         </div>
       ))}
+      {viewedDate && (
+        <div className="library-item-menu-date" title={viewedDate.toISOString()}>
+          <span>已读时间</span>
+          <span>{viewedDate.toLocaleString('zh-CN', { hour12: false })}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -63,7 +72,7 @@ function ItemDatesSection({ dates, sidebar }: { dates: ItemDates; sidebar: boole
 function ItemActions({
   item_role, item_id, item_title, gallery, has_children, has_related_tags, download_label,
   on_open, on_new_document, on_new_directory, on_browse_children, on_open_related_items,
-  on_download, on_rename, on_setup_book_texture, on_mark_readed, on_view_raw_data, on_delete,
+  on_download, on_rename, on_setup_book_texture, viewed_at = null, on_set_viewed, on_view_raw_data, on_delete,
 }: Props) {
   const isDocument = item_role === 'doc' || item_role === 'dir'
   function confirmDelete(point: MenuPoint) {
@@ -90,7 +99,12 @@ function ItemActions({
         复制itemID=({item_id})
       </MenuAction>
       {!isDocument && on_setup_book_texture && <MenuAction onSelect={on_setup_book_texture}>设定图书贴图</MenuAction>}
-      {!isDocument && on_mark_readed && <MenuAction onSelect={on_mark_readed}>标记为已读</MenuAction>}
+      {item_role === 'entity' && on_set_viewed && <>
+        {has_children && <MenuAction onSelect={() => on_set_viewed(true)}>
+          {viewed_at === null ? '标记为已读' : '更新已读时间'}
+        </MenuAction>}
+        {viewed_at !== null && <MenuAction onSelect={() => on_set_viewed(false)}>取消已读</MenuAction>}
+      </>}
       {on_view_raw_data && <MenuAction onSelect={on_view_raw_data}>查看原始数据</MenuAction>}
       <MenuAction danger onSelect={confirmDelete}>删除</MenuAction>
     </div>
@@ -103,7 +117,10 @@ export default function ItemMenu(props: Props) {
   const tags = on_toggle_tag && quick_tags.length > 0 && (
     <QuickTagMenu quick_tags={quick_tags} item_tags={item_tags} on_toggle_tag={on_toggle_tag} />
   )
-  const metadata = dates && <ItemDatesSection dates={dates} sidebar={sidebar} />
+  const viewed_at = props.viewed_at ?? null
+  const metadata = (dates || viewed_at !== null) && (
+    <ItemDatesSection dates={dates} sidebar={sidebar} viewed_at={viewed_at} />
+  )
   const before = sidebar ? metadata : tags
   const after = sidebar ? tags : metadata
   const content = <>
@@ -161,7 +178,8 @@ export function LibraryItemMenu({ item, actions, ...props }: LibraryMenuProps) {
       }}
       on_rename={point => actions.onRename(item, point)}
       on_setup_book_texture={() => actions.onSetupBookTexture(item)}
-      on_mark_readed={() => actions.onMarkReaded(item)}
+      viewed_at={viewedAt(item.attributes)}
+      on_set_viewed={viewed => actions.onSetViewed(item, viewed)}
       on_view_raw_data={() => actions.onViewRawData(item)}
       on_delete={(point, message) => actions.onDelete(item, point, message)}
       on_close={actions.onCloseMenu}

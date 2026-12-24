@@ -1,14 +1,22 @@
-import type { ChildCountOperator, FilterGroup, FilterRule, FilterRuleLogic, ItemDateField } from '../../../shared/filter'
+import type { FilterGroup } from '../../../shared/filter'
 import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { ListingOptionModal, OptionNode, optionNode } from './index'
 import { MenuAction } from '../../components/Menu'
+import MenuSelect from '../../components/Menu/MenuSelect'
+import {
+  AttributeComparisonEditor,
+  DateRangeEditor,
+  describeComparison,
+  dateRangeLabel,
+  dateFields,
+  numberOperators,
+} from './AttributeComparisonEditor'
 import AttributeObjectFilterEditor, {
   describeAttributeObjectFilter,
 } from './AttributeObjectFilterEditor'
-import { dateTimeLocalToIso, isoToDateTimeLocal } from './date-time-local'
 import TagFilterEditor, { describeTagFilter } from './TagFilterEditor'
 import {
-  CHILD_COUNT_OPERATORS,
+  comparisonDraft,
   DEFAULT_TAG_FILTER_MEANING,
   buildServerFilterGroups,
   parseChildCountValue,
@@ -97,13 +105,14 @@ export default function useFilterOption(init: {
       })
     },
     {
-      text: '属性键值相等', init: () => ({
+      text: '属性比较', init: () => ({
         id: Date.now(),
-        type: 'attribute_equal',
+        type: 'attribute_compare',
         init_value: {
           input: {
             name: '',
-            value: '',
+            target: { kind: 'string', value: '' },
+            operator: '=',
           },
           logic: 'and',
           invert: false
@@ -332,21 +341,8 @@ export default function useFilterOption(init: {
                 <div>
                   <div>
                     算符
-                    <select
-                      value={input.operator}
-                      onChange={event => {
-                        updateValue(rule, {
-                          input: {
-                            ...input,
-                            operator: event.target.value as ChildCountOperator,
-                          },
-                        })
-                      }}
-                    >
-                      {CHILD_COUNT_OPERATORS.map(operator => (
-                        <option key={operator} value={operator}>{operator}</option>
-                      ))}
-                    </select>
+                    <MenuSelect label="子Item数量算符" value={input.operator} options={numberOperators}
+                      onChange={operator => updateValue(rule, { input: { ...input, operator } })} />
                   </div>
                   <div>
                     数量
@@ -400,18 +396,10 @@ export default function useFilterOption(init: {
       ))
     } else if (rule.type === 'date_range') {
       const { input, invert } = getClientFilterValue(value_table, rule)
-      const field_labels: Record<ItemDateField, string> = {
-        release_date: '发布时间',
-        create_date: '创建时间',
-        update_date: '更新时间',
-      }
-      const invalid_start = input.start_date !== '' && Number.isNaN(Date.parse(input.start_date))
-      const invalid_end = input.end_date !== '' && Number.isNaN(Date.parse(input.end_date))
-      const start_label = isoToDateTimeLocal(input.start_date) || '...'
-      const end_label = isoToDateTimeLocal(input.end_date) || '...'
+      const fieldLabel = dateFields.find(option => option.value === input.field)?.label
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`${invert ? '不在' : '在'}${field_labels[input.field]}范围内：${start_label} ~ ${end_label}`}
+          children={`${invert ? '不在' : '在'}${fieldLabel}范围内：${dateRangeLabel(input)}`}
           renderModal={() => (
             <FilterRuleModal
               invert={invert}
@@ -421,102 +409,29 @@ export default function useFilterOption(init: {
                 <div>
                   <label className="filter-rule-field">
                     <span>字段</span>
-                    <select
-                      value={input.field}
-                      onChange={event => {
-                        updateValue(rule, {
-                          input: {
-                            ...input,
-                            field: event.target.value as ItemDateField,
-                          },
-                        })
-                      }}
-                    >
-                      {Object.entries(field_labels).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
+                    <MenuSelect label="时间字段" value={input.field} options={dateFields}
+                      onChange={field => updateValue(rule, { input: { ...input, field } })} />
                   </label>
-                  <label className="filter-rule-field">
-                    <span>开始时间</span>
-                    <input
-                      type="datetime-local"
-                      value={isoToDateTimeLocal(input.start_date)}
-                      onChange={event => {
-                        updateValue(rule, {
-                          input: {
-                            ...input,
-                            start_date: dateTimeLocalToIso(event.currentTarget.value),
-                          },
-                        })
-                      }}
-                    />
-                    {invalid_start && (
-                      <span className="filter-rule-error">时间格式无效</span>
-                    )}
-                  </label>
-                  <label className="filter-rule-field">
-                    <span>结束时间</span>
-                    <input
-                      type="datetime-local"
-                      value={isoToDateTimeLocal(input.end_date)}
-                      onChange={event => {
-                        updateValue(rule, {
-                          input: {
-                            ...input,
-                            end_date: dateTimeLocalToIso(event.currentTarget.value),
-                          },
-                        })
-                      }}
-                    />
-                    {invalid_end && (
-                      <span className="filter-rule-error">时间格式无效</span>
-                    )}
-                  </label>
+                  <DateRangeEditor range={input}
+                    onChange={range => updateValue(rule, { input: { ...input, ...range } })} />
                 </div>
               }
             />
           )}
         />
       ))
-    } else if (rule.type === 'attribute_equal') {
+    } else if (rule.type === 'attribute_equal' || rule.type === 'attribute_compare') {
       const { input, invert } = getClientFilterValue(value_table, rule)
+      const draft = comparisonDraft(input)
       return optionNode(rule.id, (
         <ListingOptionModal
-          children={`属性键值${invert ? '不' : ''}相等`}
+          children={describeComparison(draft, invert)}
           renderModal={() => (
             <FilterRuleModal
               invert={invert}
               onClickRemove={removeRule}
               onInvertChange={invert => updateValue(rule, { invert })}
-              node={
-                <>
-                  <div>
-                    键名
-                    <TitleFilterInput
-                      input={input.name}
-                      onInputChange={(name) => {
-                        updateValue(rule, { input: {
-                          ...input,
-                          name
-                        } })
-                      }}
-                    />
-                  </div>
-                  <div>
-                    键值
-                    <TitleFilterInput
-                      input={String(input.value)}
-                      onInputChange={(value) => {
-                        updateValue(rule, { input: {
-                          ...input,
-                          value
-                        } })
-                      }}
-                    />
-                  </div>
-                </>
-              }
+              node={<AttributeComparisonEditor input={draft} onChange={input => updateValue(rule, { input })} />}
             />
           )}
         />

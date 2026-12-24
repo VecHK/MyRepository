@@ -2,11 +2,11 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { ZodError, z } from 'zod'
 
-import type { Attributes } from '../shared/attributes'
+import { isAttributeName, type Attributes } from '../shared/attributes'
 import type { FileID } from '../shared/file-id'
 import type { BookCropParams, BookDirection } from '../shared/book-texture'
 import type { BulkTagStep } from '../shared/bulk-transform-steps'
-import type { FilterGroup } from '../shared/filter'
+import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
 import type {
   ItemAddInput,
   ItemID,
@@ -141,7 +141,10 @@ const filter_list_payload_schema = z.strictObject({
 })
 
 const listing_advanced_payload_schema = z.strictObject({
-  sort_by: z.enum(['id', 'release_date', 'create_date', 'update_date']).optional(),
+  sort_by: z.union([
+    z.enum(ITEM_SORT_FIELDS),
+    z.strictObject({ kind: z.literal('attribute'), name: z.string().refine(isAttributeName) }),
+  ]).optional(),
   after_id: item_id_schema.optional(),
   desc: z.boolean().optional(),
   limit: z.number(),
@@ -351,6 +354,13 @@ function ActionRoute(repo: V3Repository) {
     async getItem(payload: GetItemActionPayload): Promise<ItemView> {
       const { item_id } = get_item_payload_schema.parse(payload)
       return repo.get_item(item_id as ItemID)
+    },
+
+    async setItemViewed(payload: { item_id: ItemID; viewed: boolean }): Promise<ItemView> {
+      const { item_id, viewed } = z.strictObject({
+        item_id: item_id_schema, viewed: z.boolean(),
+      }).parse(payload)
+      return repo.set_item_viewed(item_id as ItemID, viewed)
     },
 
     async getItems(ids: ItemID[]): Promise<ItemView[]> {

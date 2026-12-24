@@ -15,6 +15,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { item_tag_ids } from '../../../shared/item'
+import { viewedAt } from '../../../shared/attributes'
 import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
@@ -890,7 +891,7 @@ export default function ImportView({
   onOpenItem,
   onRenameItem,
   onSetupBookTexture,
-  onMarkReaded,
+  onSetViewed,
   onOpenRelatedItems,
   onOpenGalleryItems,
   onToggleItemTag,
@@ -904,7 +905,7 @@ export default function ImportView({
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onMarkReaded: (item: Item) => void | Promise<void>
+  onSetViewed: (item: Item, viewed: boolean) => void | Promise<void>
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
@@ -2222,6 +2223,8 @@ export default function ImportView({
       {item_menu_state !== null && item_menu_entry !== null && menu_item !== null && (
         <ItemMenu
           anchor={item_menu_state.anchor}
+          item_role={menu_item.role}
+          viewed_at={viewedAt(menu_item.attributes)}
           item_id={menu_item.id}
           item_title={menu_item.title}
           has_children={menu_item.children.length > 0}
@@ -2246,7 +2249,7 @@ export default function ImportView({
           }}
           on_rename={point => setMenuRenameState({ entry: item_menu_entry, point })}
           on_setup_book_texture={() => onSetupBookTexture(menu_item)}
-          on_mark_readed={() => reload_after_item_action(() => onMarkReaded(menu_item))}
+          on_set_viewed={viewed => reload_after_item_action(() => onSetViewed(menu_item, viewed))}
           on_view_raw_data={() => setRawDataItem(menu_item)}
           on_delete={(point, message) => setMenuDeleteState({ entry: item_menu_entry, point, message })}
           on_close={() => setItemMenuState(null)}

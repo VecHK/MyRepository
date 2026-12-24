@@ -1,7 +1,11 @@
-import type { AttributeValueType } from '../../shared/attributes'
+import { isAttributeName, MAX_DATE_MS, type AttributeValueType } from '../../shared/attributes'
+import { NUMBER_OPERATORS } from '../../shared/filter'
 import type {
+  AttributeDateInput,
+  AttributeNumberInput,
   AttributeObjectMatchInput,
   ChildCountFilterInput,
+  DateRange,
   FilterGroup,
   FilterRule,
   ItemDateField,
@@ -84,8 +88,20 @@ function json_path_index(parent: string, index: number): string {
   return `${parent}[${index}]`
 }
 
-function attribute_path(name: string): string {
+export function attribute_path(name: string): string {
   return json_path_label('$', name)
+}
+
+// Unbounded attribute dates still require a valid integer timestamp.
+export function valid_attribute_date(path: string): SqlFilter {
+  // JSON writers may encode a whole millisecond as 1000.0. Match Number.isInteger
+  // in the UI while keeping booleans, strings and fractional values out.
+  return {
+    sql: `json_type(items.attributes, ?) IN ('integer', 'real')
+      AND json_extract(items.attributes, ?) BETWEEN ? AND ?
+      AND json_extract(items.attributes, ?) = CAST(json_extract(items.attributes, ?) AS INTEGER)`,
+    params: [path, path, -MAX_DATE_MS, MAX_DATE_MS, path, path],
+  }
 }
 
 function is_plain_object(value: unknown): value is Record<string, unknown> {
@@ -276,13 +292,7 @@ function compile_child_count(input: ChildCountFilterInput): Fragment {
     return literal(false)
   }
   const operator = input.operator
-  if (
-    operator !== '<'
-    && operator !== '<='
-    && operator !== '>'
-    && operator !== '>='
-    && operator !== '='
-  ) {
+  if (!NUMBER_OPERATORS.includes(operator)) {
     return literal(false)
   }
   return {
@@ -291,11 +301,23 @@ function compile_child_count(input: ChildCountFilterInput): Fragment {
   }
 }
 
-function compile_date_range(input: {
-  field: ItemDateField
-  start_date: string | null
-  end_date: string | null
-}): Fragment {
+function compile_attribute_number(input: AttributeNumberInput): Fragment {
+  if (!is_plain_object(input) || !isAttributeName(input.name)
+    || !NUMBER_OPERATORS.includes(input.operator) || !Number.isFinite(input.value)) return literal(false)
+  const path = attribute_path(input.name)
+  return {
+    sql: `json_type(items.attributes, ?) IN ('integer', 'real') AND json_extract(items.attributes, ?) ${input.operator} ?`,
+    params: [path, path, input.value],
+  }
+}
+
+function compile_attribute_date(input: AttributeDateInput): Fragment {
+  if (!is_plain_object(input) || !isAttributeName(input.name)) return literal(false)
+  const path = attribute_path(input.name)
+  return date_bounds(input, valid_attribute_date(path), { sql: 'json_extract(items.attributes, ?)', params: [path] })
+}
+
+function compile_date_range(input: DateRange & { field: ItemDateField }): Fragment {
   if (!is_plain_object(input)) {
     return literal(false)
   }
@@ -310,31 +332,17 @@ function compile_date_range(input: {
     throw new Error(`unknown date_range field: ${String(field)}`)
   }
 
-  let start: number | null = null
-  let end: number | null = null
+  const column = `items.${field}`
+  return date_bounds(input, { sql: `${column} IS NOT NULL`, params: [] }, { sql: column, params: [] })
+}
 
-  if (start_date !== null) {
-    start = Date.parse(start_date)
-    if (!Number.isFinite(start)) {
-      return literal(false)
-    }
-  }
-  if (end_date !== null) {
-    end = Date.parse(end_date)
-    if (!Number.isFinite(end)) {
-      return literal(false)
-    }
-  }
-
-  const parts: Fragment[] = [{
-    sql: `items.${field} IS NOT NULL`,
-    params: [],
-  }]
-  if (start !== null) {
-    parts.push({ sql: `items.${field} >= ?`, params: [start] })
-  }
-  if (end !== null) {
-    parts.push({ sql: `items.${field} <= ?`, params: [end] })
+function date_bounds(range: DateRange, valid: Fragment, value: Fragment): Fragment {
+  const parts = [valid]
+  for (const [operator, date] of [['>=', range.start_date], ['<=', range.end_date]] as const) {
+    if (date === null) continue
+    const time = typeof date === 'string' ? Date.parse(date) : NaN
+    if (!Number.isFinite(time)) return literal(false)
+    parts.push({ sql: `${value.sql} ${operator} ?`, params: [...value.params, time] })
   }
   return join_fragments('AND', parts)
 }
@@ -445,6 +453,12 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
     case 'attribute_equal': {
       return compile_attribute_equal(rule.input)
     }
+
+    case 'attribute_number_compare':
+      return compile_attribute_number(rule.input)
+
+    case 'attribute_date_range':
+      return compile_attribute_date(rule.input)
 
     case 'attribute_exists': {
       return {

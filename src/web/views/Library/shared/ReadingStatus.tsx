@@ -1,4 +1,5 @@
 import type { Item } from '../../../../shared/item'
+import { viewedAt } from '../../../../shared/attributes'
 import {
   getReadingState,
   getUnreadTagLabel,
@@ -10,6 +11,9 @@ export default function ReadingStatus({ item }: { item: Item }) {
   const tag_info = useLibraryTagInfo()
   const state = getReadingState(item)
 
+  if (viewedAt(item.attributes) !== null) {
+    return <span className="library-status library-status-finished">已读</span>
+  }
   if (state.kind === 'new') {
     if (tag_info === null) {
       return <span className="library-status library-status-unread">新增</span>
@@ -24,7 +28,7 @@ export default function ReadingStatus({ item }: { item: Item }) {
       : <span className="library-status">{label}</span>
   }
   if (state.kind === 'finished') {
-    return <span className="library-status library-status-finished">已读完</span>
+    return <span className="library-status">100%</span>
   }
   return <span className="library-status">{state.percent}%</span>
 }

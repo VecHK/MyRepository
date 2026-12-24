@@ -28,7 +28,7 @@ export default function Library({
   onSelectMany,
   onRenameItem,
   onSetupBookTexture,
-  onMarkReaded,
+  onSetViewed,
   onDeleteItem,
   onOpenRelatedItems,
   onOpenGalleryItems,
@@ -51,7 +51,7 @@ export default function Library({
   onSelectMany: (item_ids: ItemID[]) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onMarkReaded: (item: Item) => void
+  onSetViewed: (item: Item, viewed: boolean) => void
   onDeleteItem: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
@@ -107,7 +107,7 @@ export default function Library({
     onCloseMenu: () => setMenu(null),
     onRename: (item, point) => setRenameState({ item, point }),
     onSetupBookTexture,
-    onMarkReaded,
+    onSetViewed,
     onViewRawData: setRawDataItem,
     onDelete: (item, point, message) => setDeleteState({ item, point, message }),
     onDownloadTar: (item, point) => useTarDownloadStore.getState().start(item, point),

@@ -100,13 +100,13 @@ export default function ViewedView({
         <header className="viewed-header">
           <div>
             <h1>待读&已读</h1>
-            <p>待读：tbr/*；已读：status/Viewed</p>
+            <p>待读：tbr/*；已读：按最近标记时间排列</p>
           </div>
         </header>
 
         <HomeShelf
           title="待读"
-          subtitle="tbr/* 且非 status/Viewed 的项目"
+          subtitle="带有 tbr/* 标签且尚未标记已读的项目"
           controls={
             <>
               <label className="home-want-read-sort">
@@ -130,7 +130,7 @@ export default function ViewedView({
         <header className="viewed-read-header">
           <div>
             <h2>已读</h2>
-            <p>has_children / status/Viewed / 按更新时间范围展示</p>
+            <p>按已读时间筛选，最近标记的书排在前面</p>
           </div>
           <MenuSelect label="时间范围" value={period} options={periodOptions} onChange={setPeriod} align="end" />
         </header>

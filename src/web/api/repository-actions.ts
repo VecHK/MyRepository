@@ -118,6 +118,9 @@ export function repositoryAction<N extends ActionName>(send: Send, action: N, pa
         if (id) removed([id])
         if (action === 'deleteTag' || before?.role === 'tag') invalidate('tags')
         break
+      case 'setItemViewed':
+        changed(result as Item)
+        break
       case 'moveDocumentNode':
       case 'addItem':
       case 'newTag':

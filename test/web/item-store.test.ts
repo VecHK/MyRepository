@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { itemID, type ContentItemView } from '../../src/shared/item'
-import { ItemCache, rebasePatch, changes, invalidate } from '../../src/web/api/item-store'
-import { RepositoryGate } from '../../src/web/api/repository-actions'
+import { itemCache, ItemCache, rebasePatch, changes, invalidate } from '../../src/web/api/item-store'
+import { repositoryAction, RepositoryGate } from '../../src/web/api/repository-actions'
 
 const id = itemID(5)
 function item(title: string): ContentItemView {
@@ -11,6 +11,31 @@ function item(title: string): ContentItemView {
     parent_id: itemID(1), order_index: 0, release_date: null,
   }
 }
+
+test('marking viewed updates both pane subscribers and survives a stale progress write', async () => {
+  vi.useFakeTimers()
+  const before = { ...item('book'), role: 'entity' as const, children: [itemID(6)] }
+  const updated = { ...before, attributes: { viewed_at: 1234 } }
+  const send = vi.fn().mockResolvedValue(updated)
+  itemCache.publish([before])
+  const first = vi.fn()
+  const second = vi.fn()
+  const unsubscribe = [itemCache.store.subscribe(first), itemCache.store.subscribe(second)]
+  const revision = changes.getState().items
+  try {
+    await repositoryAction(send, 'setItemViewed', { item_id: id, viewed: true })
+    for (const pane of [first, second]) expect(pane.mock.calls[0][0].get(id)).toEqual(updated)
+    expect(rebasePatch(before, itemCache.get(id)!, { attributes: { last_read_position: 6 } }))
+      .toEqual({ attributes: { viewed_at: 1234, last_read_position: 6 } })
+    await vi.advanceTimersByTimeAsync(80)
+    expect(changes.getState().items).toBe(revision + 1)
+  } finally {
+    unsubscribe.forEach(off => off())
+    itemCache.publish([], [id])
+    changes.setState({ items: revision })
+    vi.useRealTimers()
+  }
+})
 
 test('overlapping reads coalesce; later writes and deletion win over slow results', async () => {
   const cache = new ItemCache()

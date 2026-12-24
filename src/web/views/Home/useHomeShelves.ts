@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { parseRawItems } from '../../../shared/item'
 import type { Item, Item_raw } from '../../../shared/item'
-import type { FilterGroup, ItemIndexedField } from '../../../shared/filter'
+import type { FilterGroup, ItemSortField } from '../../../shared/filter'
 import { requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
 import { buildServerFilterGroups } from '../ListingBar/filter-data'
@@ -32,7 +32,7 @@ const loading_state = (): HomeShelfState => ({
 
 async function loadListing(
   filter_groups: FilterGroup[],
-  sort_by: ItemIndexedField,
+  sort_by: ItemSortField,
   desc: boolean,
   limit: number,
 ): Promise<Item[]> {

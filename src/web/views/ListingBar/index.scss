@@ -16,6 +16,13 @@
   width: min(300px, calc(100vw - 16px));
 }
 
+.listing-sort-menu { width: min(285px, calc(100vw - 16px)); }
+.listing-sort-label {
+  max-width: 20em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .filter-rule-modal {
   display: flex;
   flex-direction: column;
@@ -98,7 +105,6 @@
 }
 
 .filter-rule-modal-fields input:not([type="checkbox"]),
-.filter-rule-modal-fields select,
 .filter-rule-modal-fields textarea {
   box-sizing: border-box;
   width: 100%;
@@ -122,7 +128,6 @@
 }
 
 .filter-rule-modal-fields input:not([type="checkbox"]):focus,
-.filter-rule-modal-fields select:focus,
 .filter-rule-modal-fields textarea:focus {
   border-color: #3b82f6;
   box-shadow: 0 0 0 1px #3b82f6;
@@ -165,7 +170,7 @@
 }
 
 .attribute-object-field-row > input,
-.attribute-object-field-row > select {
+.attribute-object-field-row > .app-menu-select {
   min-width: 0;
   padding-right: 8px;
   padding-left: 8px;

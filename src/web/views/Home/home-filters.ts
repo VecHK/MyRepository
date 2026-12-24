@@ -1,4 +1,5 @@
 import type { FilterGroup } from '../../../shared/filter'
+import { VIEWED_AT } from '../../../shared/attributes'
 import type { TagID } from '../../../shared/tag'
 import {
   RANK_VALUES,
@@ -44,24 +45,14 @@ export const HOME_WANT_READ_SORT_LABELS: Record<HomeWantReadSort, string> = {
 
 export function buildReadedShelfFilters(
   range: HomeDateRange,
-  readed_tag_id: TagID,
 ): FilterGroup[] {
   return [
     {
       invert: false,
       logic: 'and',
       rules: [{
-        name: 'date_range',
-        input: {
-          field: 'update_date',
-          start_date: range.start_date,
-          end_date: range.end_date,
-        },
-        logic: 'and',
-        invert: false,
-      }, {
-        name: 'has_tag',
-        input: readed_tag_id,
+        name: 'attribute_date_range',
+        input: { name: VIEWED_AT, ...range },
         logic: 'and',
         invert: false,
       }, {
@@ -125,8 +116,8 @@ export function buildWantReadFilters(
       invert: false,
       logic: 'and',
       rules: [{
-        name: '__tagname_equal' as const,
-        input: 'status/Viewed',
+        name: 'attribute_date_range' as const,
+        input: { name: VIEWED_AT, start_date: null, end_date: null },
         logic: 'and' as const,
         invert: true,
       }],

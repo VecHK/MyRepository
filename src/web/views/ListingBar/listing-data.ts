@@ -1,9 +1,9 @@
-import type { ItemIndexedField } from '../../../shared/filter'
+import { isItemSortField, type ItemSortField } from '../../../shared/filter'
 import type { ClientFilterRule, ClientFilterValueTable } from './useFilterOption'
 
 export type ListingData = {
   desc: boolean
-  sort_by: ItemIndexedField
+  sort_by: ItemSortField
   value_table: ClientFilterValueTable
   client_filter_rules: ClientFilterRule[]
 }
@@ -23,13 +23,6 @@ type ListingDataInStorage = {
   data: ListingData
 }
 
-const SORT_FIELDS: ReadonlyArray<ItemIndexedField> = [
-  'id',
-  'release_date',
-  'update_date',
-  'create_date',
-]
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -38,8 +31,7 @@ function parseListingData(value: unknown): ListingData | null {
   if (
     !isRecord(value) ||
     typeof value.desc !== 'boolean' ||
-    typeof value.sort_by !== 'string' ||
-    !SORT_FIELDS.includes(value.sort_by as ItemIndexedField) ||
+    !isItemSortField(value.sort_by) ||
     !isRecord(value.value_table) ||
     !Array.isArray(value.client_filter_rules)
   ) {
@@ -48,7 +40,7 @@ function parseListingData(value: unknown): ListingData | null {
 
   return {
     desc: value.desc,
-    sort_by: value.sort_by as ItemIndexedField,
+    sort_by: value.sort_by,
     value_table: value.value_table as ClientFilterValueTable,
     client_filter_rules: value.client_filter_rules as ClientFilterRule[],
   }

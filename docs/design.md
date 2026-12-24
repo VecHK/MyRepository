@@ -93,7 +93,7 @@ SQLite 在执行外键 `ON DELETE CASCADE` 时不会触发子表上的 `DELETE` 
 
 - `FilterGroup` / `FilterRule` 按原 UI 短路折叠状态机精确编译为参数化 SQL，JSON 属性走 SQLite JSON1 严格类型比较。
 - 全文检索（`full_text`）对三字符及以上词条走 `item_fts`（FTS5 `trigram`），短词回退 `instr(lower(...))`，多词跨标题与正文取交集。
-- 列表排序统一以 `items.id` 收尾定序，翻页采用 `(NULL 分组, 排序字段值, id)` 元组构成的 keyset 游标（`after_id`），在任意数据插入或删除下都不会像 `OFFSET` 那样漏项或重项。
+- 列表排序统一以 `items.id` 收尾定序。日期列用空值分组，JSON 属性按类型分组；`ORDER BY` 与 `after_id` 翻页条件复用相同的排序表达式，反向加载时反转完整排序键。
 
 ### 3.7 严守前后端与多栏数据边界
 

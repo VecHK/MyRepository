@@ -26,7 +26,7 @@ export default function GalleryItemsView({
   on_open_item,
   on_rename_item,
   on_setup_book_texture,
-  on_mark_readed,
+  on_set_viewed,
   on_delete_item,
   on_toggle_item_tag,
   on_open_related_items,
@@ -42,7 +42,7 @@ export default function GalleryItemsView({
   on_open_item: (item: Item, event: CoverClickEvent) => void
   on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
-  on_mark_readed: (item: Item) => void | Promise<void>
+  on_set_viewed: (item: Item, viewed: boolean) => void | Promise<void>
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
@@ -243,7 +243,7 @@ export default function GalleryItemsView({
                         onSelectMany={setSelectedIdList}
                         onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
                         onSetupBookTexture={on_setup_book_texture}
-                        onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}
+                        onSetViewed={(item, viewed) => mutate_then_reload(() => on_set_viewed(item, viewed))}
                         onDeleteItem={item => mutate_then_reload(() => on_delete_item(item))}
                         onOpenRelatedItems={on_open_related_items}
                         onOpenGalleryItems={on_open_gallery_items}

@@ -46,7 +46,6 @@ import DocumentEditor from './views/Documents/DocumentEditor'
 import { buildDocumentPath } from './app-routes'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
-import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
 import LibraryViewActions from './views/Library/LibraryViewActions'
 import ViewModeMenu from './views/Library/ViewModeMenu'
 import { RefreshIcon } from './views/Library/shared/ViewIcons'
@@ -126,7 +125,7 @@ type ItemsViewProps = {
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
   onRenameItem(item: Item, title: string): void
   onSetupBookTexture(item: Item): void
-  onMarkReaded(item: Item): void
+  onSetViewed(item: Item, viewed: boolean): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
   onOpenRelatedItems(item: Item): void
@@ -146,7 +145,7 @@ function MainView({
   onClickCover,
   onRenameItem,
   onSetupBookTexture,
-  onMarkReaded,
+  onSetViewed,
   onDeleteItem,
   onDeleteSelected,
   onOpenRelatedItems,
@@ -291,7 +290,7 @@ function MainView({
               onSelectMany={select_many}
               onRenameItem={onRenameItem}
               onSetupBookTexture={onSetupBookTexture}
-              onMarkReaded={onMarkReaded}
+              onSetViewed={onSetViewed}
               onDeleteItem={onDeleteItem}
               onOpenRelatedItems={onOpenRelatedItems}
               onOpenGalleryItems={onOpenGalleryItems}
@@ -1195,28 +1194,12 @@ function usePaneActions(shared: SharedWorkspace, listing: ReturnType<typeof useP
     navigate, items, selected_ids, active_selected_items,
   } = listing
 
-  const markItemReaded = useCallback(async (item: Item) => {
-    if (getBookTexture(item) === null) {
-      await appAlert('请先设定图书贴图')
-      return
-    }
-
+  const setItemViewed = useCallback(async (item: Item, viewed: boolean) => {
     try {
-      const tag = await requestAction(
-        'getTagIfNoexistsWillCreateIt',
-        BOOKSHELF_TAG_NAME,
-      )
-      if (item_tag_ids(item).includes(tag.id)) {
-        return
-      }
-      const tags = [...new Set([...item_tag_ids(item), tag.id])]
-      await requestAction('updateItem', {
-        id: item.id,
-        data: { tags },
-      }, item)
+      await requestAction('setItemViewed', { item_id: item.id, viewed })
     } catch (error) {
-      console.error('标记为已读失败', error)
-      await appAlert('标记为已读失败')
+      console.error('更新已读状态失败', error)
+      await appAlert(viewed ? '更新已读时间失败' : '取消已读失败')
     }
   }, [])
 
@@ -1350,7 +1333,7 @@ function usePaneActions(shared: SharedWorkspace, listing: ReturnType<typeof useP
 
   }, [documents.tree, items, selected_ids])
 
-  return { markItemReaded, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor, openItemCover, deleteSelectedItems }
+  return { setItemViewed, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor, openItemCover, deleteSelectedItems }
 }
 
 async function deleteItem(item: Pick<Item, 'id'>) {
@@ -1538,7 +1521,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
     gallery_item_id, related_item_id, openGalleryItems, openRelatedItems, closeSubview,
     load_previous_page, is_loading, refreshItems,
   } = listing
-  const { markItemReaded, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor,
+  const { setItemViewed, toggleItemTag, updateSidebarItems, render_coverflow_tag_editor,
     openItemCover, deleteSelectedItems } = usePaneActions(shared, listing)
   const { documents, setBookTextureItem, policy: { content_filter, content_policy_ready },
     query_views: { views, document_editor_options, updateDocumentFontSize },
@@ -1573,7 +1556,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
       loading={is_loading}
       onRenameItem={renameItem}
       onSetupBookTexture={setBookTextureItem}
-      onMarkReaded={markItemReaded}
+      onSetViewed={setItemViewed}
       onDeleteItem={deleteItem}
       onDeleteSelected={deleteSelectedItems}
       library_view_controls={library_view_controls}
@@ -1627,7 +1610,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
                 on_open_item={openItemCover}
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
-                on_mark_readed={markItemReaded}
+                on_set_viewed={setItemViewed}
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
@@ -1647,7 +1630,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
                 on_open_item={openItemCover}
                 on_rename_item={renameItem}
                 on_setup_book_texture={setBookTextureItem}
-                on_mark_readed={markItemReaded}
+                on_set_viewed={setItemViewed}
                 on_delete_item={deleteItem}
                 on_toggle_item_tag={toggleItemTag}
                 on_open_related_items={openRelatedItems}
@@ -1707,7 +1690,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
                     onOpenItem={openItemCover}
                     onRenameItem={renameItem}
                     onSetupBookTexture={setBookTextureItem}
-                    onMarkReaded={markItemReaded}
+                    onSetViewed={setItemViewed}
                     onOpenRelatedItems={openRelatedItems}
                     onOpenGalleryItems={openGalleryItems}
                     onToggleItemTag={toggleItemTag}

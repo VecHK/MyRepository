@@ -1,30 +1,19 @@
 import type { FilterGroup, FilterRule } from '../../../shared/filter'
-import { BOOKSHELF_TAG_NAME } from '../Bookshelf/book-texture'
+import { VIEWED_AT } from '../../../shared/attributes'
 import type { HomeDateRange } from '../Home/home-date-range'
-
-export const VIEWED_TAG_NAME = BOOKSHELF_TAG_NAME
 
 function buildViewedBaseGroup(range: HomeDateRange): FilterGroup {
   return {
     invert: false,
     logic: 'and',
     rules: [{
-      name: 'date_range',
-      input: {
-        field: 'update_date',
-        start_date: range.start_date,
-        end_date: range.end_date,
-      },
+      name: 'attribute_date_range',
+      input: { name: VIEWED_AT, ...range },
       logic: 'and',
       invert: false,
     }, {
       name: 'has_children',
       input: null,
-      logic: 'and',
-      invert: false,
-    }, {
-      name: '__tagname_equal',
-      input: VIEWED_TAG_NAME,
       logic: 'and',
       invert: false,
     }],
@@ -38,6 +27,11 @@ export function buildViewedMagazineFilters(range: HomeDateRange): FilterGroup[] 
       attr_name: 'book_texture',
       match: { mode: 'no-spine' },
     },
+    logic: 'or',
+    invert: false,
+  }, {
+    name: 'attribute_equal',
+    input: { name: 'book_texture', value: null },
     logic: 'or',
     invert: false,
   }, {
