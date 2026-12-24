@@ -446,6 +446,13 @@ export default function BulkTransformView({
     ))
   }
 
+  function preview_select_many(item_ids: ItemID[]) {
+    if (item_ids.length > 1) {
+      set_preview_multi_select(true)
+    }
+    set_preview_selected_ids(item_ids)
+  }
+
   function preview_select_all() {
     set_preview_selected_ids(preview_items.map(item => item.id))
   }
@@ -604,6 +611,7 @@ export default function BulkTransformView({
               multi_select={preview_multi_select}
               on_select_only={preview_select_only}
               on_toggle_select={preview_toggle_select}
+              on_select_many={preview_select_many}
               blocked={running}
             />
 

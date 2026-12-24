@@ -253,6 +253,7 @@ export default function GalleryItemsView({
                         }}
                         onSelectOnly={item_id => setSelectedIdList([item_id])}
                         onToggleSelect={toggle_item_selection}
+                        onSelectMany={setSelectedIdList}
                         onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
                         onSetupBookTexture={on_setup_book_texture}
                         onMarkReaded={item => mutate_then_reload(() => on_mark_readed(item))}

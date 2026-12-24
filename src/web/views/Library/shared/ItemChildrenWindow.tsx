@@ -58,6 +58,7 @@ const PARENT_ITEM_ACTIONS: LibraryItemActions = {
   onClickCover: () => {},
   onSelectOnly: () => {},
   onToggleSelect: () => {},
+  onSelectMany: () => {},
   onOpenMenu: () => {},
   onCloseMenu: () => {},
   onRename: () => {},

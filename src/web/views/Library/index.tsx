@@ -25,6 +25,7 @@ export default function Library({
   onClickCover,
   onSelectOnly,
   onToggleSelect,
+  onSelectMany,
   onRenameItem,
   onSetupBookTexture,
   onMarkReaded,
@@ -47,6 +48,7 @@ export default function Library({
   onClickCover: (event: CoverClickEvent, item_id: Item['id']) => void
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
+  onSelectMany: (item_ids: ItemID[]) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
   onMarkReaded: (item: Item) => void
@@ -98,6 +100,7 @@ export default function Library({
     onClickCover,
     onSelectOnly,
     onToggleSelect,
+    onSelectMany,
     onOpenMenu: (item_id: ItemID, point?: MenuPoint) => {
       if (preview_mode) {
         onSelectOnly(item_id)

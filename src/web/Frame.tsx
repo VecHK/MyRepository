@@ -463,7 +463,7 @@ function FrameContent({
   const gallery_item_id = route.gallery_item_id ?? null
   useEffect(() => {
     setSubviewSelectedItems([])
-  }, [gallery_item_id, related_item_id])
+  }, [active_query.kind, gallery_item_id, related_item_id])
   const openRelatedItems = useCallback((item: Item) => {
     navigate(buildRelatedItemsPath(active_base_path, item.id, location.search), {
       state: { from_related_items: true },

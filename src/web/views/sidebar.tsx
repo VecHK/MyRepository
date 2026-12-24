@@ -242,8 +242,10 @@ export function SelectedItemsTagEditor({
     const editor_element = editor
     const selected_ids = new Set(display_selected_items.map(item => Number(item.id)))
     const selected_elements = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-library-item-id]'),
-    ).filter(element => selected_ids.has(Number(element.dataset.libraryItemId)))
+      document.querySelectorAll<HTMLElement>('[data-library-item-id], [data-import-item-id]'),
+    ).filter(element => (
+      selected_ids.has(Number(element.dataset.libraryItemId ?? element.dataset.importItemId))
+    ))
     const sidebar = document.querySelector<HTMLElement>('.sidebar-float')
 
     function update_center() {
