@@ -15,6 +15,7 @@ const MENU_CHOICE_SELECTOR = [
   '.library-view-menu [role="menuitemradio"]',
   '.float-modal-select-item',
   '.tag-filter-menu-option',
+  '.content-policy-option',
   '.library-item-menu--popup [role="menuitem"]',
 ].join(', ')
 

@@ -13,3 +13,15 @@ export function isMenuDragGesture(
 ): boolean {
   return moved || now - started_at >= MENU_PRESS_DRAG_DELAY_MS
 }
+
+// A press and release on the same option already produces a browser click.
+// Only a drag across elements needs a synthetic click at the release target.
+export function menuReleaseAction<T>(
+  pressed: T | null,
+  released: T | null,
+  wasOpen: boolean,
+  dragged: boolean,
+): 'click' | 'dismiss' | 'keep' {
+  if (released !== null) return pressed === released ? 'keep' : 'click'
+  return wasOpen || dragged ? 'dismiss' : 'keep'
+}
