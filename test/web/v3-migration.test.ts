@@ -147,23 +147,31 @@ describe('v3 migration execution', () => {
     ['4.jpg', new Blob(['image'])],
   ])
 
-  test('verifies first, reuses tag names, uploads leaves, and builds children in original order', async () => {
+  function make_target(fail?: 'lock' | 'update') {
     const calls: string[] = []
     const payloads: V3AddItemInput[] = []
+    const stored = new Map<number, { tags: number[]; update_date: string }>()
+    const target_tag_by_name = new Map<string, number>()
     let next_item = 900
     let next_tag = 700
+    let locked = false
     const target: V3MigrationTarget = {
       async verify() { calls.push('verify') },
       async get_or_create_tag(name) {
         calls.push(`tag:${name}`)
-        return { id: next_tag++, title: name }
+        let id = target_tag_by_name.get(name)
+        if (id === undefined) {
+          id = next_tag++
+          target_tag_by_name.set(name, id)
+        }
+        return { id, title: name }
       },
       async upload_blob(_file, filename) {
         calls.push(`upload:${filename}`)
         const is_image = filename === '4.jpg'
         return {
           id: `$blob_${filename}`,
-          size: is_image ? 5 : 5,
+          size: 5,
           mime: is_image ? 'image/jpeg' : 'text/plain',
           width: is_image ? 10 : null,
           height: is_image ? 20 : null,
@@ -172,21 +180,65 @@ describe('v3 migration execution', () => {
       async add_item(payload) {
         calls.push(`add:${payload.title}`)
         payloads.push(payload)
-        return { id: next_item++ }
+        const id = next_item++
+        stored.set(id, { tags: [...payload.tags], update_date: 'created-time' })
+        return { id }
+      },
+      async lock() {
+        calls.push('lock')
+        if (fail === 'lock' || locked) throw new Error('repository is already locked')
+        locked = true
+      },
+      async get_items(ids) {
+        if (!locked) throw new Error('repository is not locked')
+        calls.push(`get:${ids.join(',')}`)
+        return ids.map(id => {
+          const state = stored.get(id)
+          if (state === undefined) throw new Error(`missing ${id}`)
+          return { id, tags: [...state.tags], update_date: state.update_date }
+        })
+      },
+      async update_in_lock(id, next_tags) {
+        if (!locked) throw new Error('repository is not locked')
+        calls.push(`mark:${id}:${next_tags.join(',')}`)
+        if (fail === 'update') throw new Error('update-in-lock failed')
+        const state = stored.get(id)
+        if (state === undefined) throw new Error(`missing ${id}`)
+        state.tags = [...next_tags]
+        // Deliberately keep update_date unchanged, like v3 updateInLock.
+      },
+      async unlock() {
+        calls.push('unlock')
+        if (!locked) throw new Error('repository is not locked')
+        locked = false
       },
     }
+    return { target, calls, payloads, stored, is_locked: () => locked }
+  }
 
+  test('verifies first, reuses tag names, uploads leaves, and builds children in original order', async () => {
+    const fake = make_target()
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
-    const report = await execute_v3_migration(plan, source_from(rows, files, tags), target)
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
 
-    expect(calls[0]).toBe('verify')
-    expect(calls.slice(1, 3)).toEqual(['tag:type/manga', 'tag:color/red'])
-    expect(calls).toHaveLength(9)
-    expect(calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
-    expect(calls.filter(call => call.startsWith('add:'))).toEqual(['add:page', 'add:chapter', 'add:notes', 'add:root'])
-    expect(calls.filter(call => call === 'tag:type/manga')).toHaveLength(1)
+    expect(fake.calls[0]).toBe('verify')
+    expect(fake.calls.slice(1, 4)).toEqual(['tag:type/manga', 'tag:color/red', 'tag:v3_migrated'])
+    expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:page', 'add:chapter', 'add:notes', 'add:root'])
+    expect(fake.calls.filter(call => call === 'tag:type/manga')).toHaveLength(1)
+    expect(fake.calls.slice(10)).toEqual([
+      'lock',
+      'get:900,901,902,903',
+      'mark:900:702',
+      'mark:901:700,702',
+      'mark:902:701,702',
+      'mark:903:700,702',
+      'get:900,901,902,903',
+      'unlock',
+    ])
+    expect(fake.calls.includes('updateItem')).toBe(false)
 
-    expect(payloads).toEqual([
+    expect(fake.payloads).toEqual([
       { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [] },
       { role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700], children: [900] },
       { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701] },
@@ -194,13 +246,21 @@ describe('v3 migration execution', () => {
         role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700], children: [901, 902],
       },
     ])
-    expect(payloads.every(payload => !('book_texture' in payload.attributes))).toBe(true)
-    expect(payloads.every(payload => !('release_date' in payload))).toBe(true)
+    expect(fake.payloads.every(payload => !('book_texture' in payload.attributes))).toBe(true)
+    expect(fake.payloads.every(payload => !('release_date' in payload))).toBe(true)
+    expect(fake.payloads.every(payload => !payload.tags.includes(702))).toBe(true)
+    expect([...fake.stored.values()].map(state => state.tags)).toEqual([
+      [702], [700, 702], [701, 702], [700, 702],
+    ])
+    expect([...fake.stored.values()].every(state => state.update_date === 'created-time')).toBe(true)
+    expect(fake.is_locked()).toBe(false)
     expect(report).toMatchObject({
       root_count: 1,
       item_count: 4,
       uploaded_count: 2,
       tag_count: 2,
+      tagged_count: 4,
+      migrated_tag_id: 702,
       created_items: [
         { source_id: 4, target_id: 900, title: 'page' },
         { source_id: 2, target_id: 901, title: 'chapter' },
@@ -211,6 +271,45 @@ describe('v3 migration execution', () => {
     expect(rows[0].attributes.book_texture).toEqual({ mode: 'x' })
   })
 
+  test('a failed lock is reported and never falls back to updateItem', async () => {
+    const fake = make_target('lock')
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+    await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
+      .rejects.toThrow(/无法锁定 v3 repository/)
+    expect(fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(0)
+    expect(fake.calls.includes('unlock')).toBe(false)
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('unlocks even when updateInLock fails, and does not report success', async () => {
+    const fake = make_target('update')
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+    await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
+      .rejects.toThrow(/添加 v3_migrated 标签失败/)
+    expect(fake.calls.filter(call => call === 'mark:900:702')).toHaveLength(1)
+    expect(fake.calls.at(-1)).toBe('unlock')
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('a source tag already named v3_migrated is reused without adding it twice', async () => {
+    const source_tags = new Map<number, Tag>([
+      ...tags,
+      [12, { id: tagID(12), name: 'v3_migrated', attributes: {} }],
+    ])
+    const source_rows = [
+      item(1, [2] as unknown as Item['original'], { title: 'root', tags: [12] }),
+      item(2, fileid('4.jpg'), { title: 'page', tags: [10] }),
+    ]
+    const fake = make_target()
+    const plan = await build_migration_plan([itemID(1)], source_from(source_rows, files, source_tags))
+    const report = await execute_v3_migration(plan, source_from(source_rows, files, source_tags), fake.target)
+    expect(report.migrated_tag_id).toBe(701)
+    expect(fake.calls.filter(call => call.startsWith('tag:v3_migrated'))).toHaveLength(1)
+    expect(report.tagged_count).toBe(2)
+    expect(fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(1)
+    expect([...fake.stored.values()].map(state => state.tags)).toEqual([[700, 701], [701]])
+  })
+
   test('a failed handshake makes no tag, blob or item write calls', async () => {
     const calls: string[] = []
     const target: V3MigrationTarget = {
@@ -218,6 +317,10 @@ describe('v3 migration execution', () => {
       async get_or_create_tag(name) { calls.push(`tag:${name}`); return { id: 1, title: name } },
       async upload_blob() { calls.push('upload'); throw new Error('unexpected') },
       async add_item() { calls.push('add'); return { id: 1 } },
+      async lock() { calls.push('lock') },
+      async get_items() { calls.push('get'); return [] },
+      async update_in_lock() { calls.push('update'); },
+      async unlock() { calls.push('unlock') },
     }
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     await expect(execute_v3_migration(plan, source_from(rows, files, tags), target)).rejects.toThrow(/not v3/)
@@ -245,6 +348,8 @@ describe('v3 API client', () => {
         if (body.action === 'getBlobGcStatus') return new Response(JSON.stringify({ ready: true, registered: 2 }))
         if (body.action === 'getTagIfNoexistsWillCreateIt') return new Response(JSON.stringify({ id: 7, title: 'tag' }))
         if (body.action === 'addItem') return new Response(JSON.stringify({ id: 33 }))
+        if (body.action === 'getItems') return new Response(JSON.stringify([{ id: 33, tags: [7] }]))
+        if (['lock', 'updateInLock', 'unlock'].includes(body.action)) return new Response(JSON.stringify({ message: 'done' }))
       }
       if (url.endsWith('/blobs')) {
         return new Response(JSON.stringify({ id: '$blob_abc', size: 3, mime: 'image/png', width: 2, height: 3 }))
@@ -258,11 +363,19 @@ describe('v3 API client', () => {
     expect(await client.add_item({
       role: 'image', blob_id: '$blob_abc', title: 'a', attributes: {}, tags: [7],
     })).toEqual({ id: 33 })
+    await client.lock()
+    expect(await client.get_items([33])).toEqual([{ id: 33, tags: [7] }])
+    await client.update_in_lock(33, [7, 9])
+    await client.unlock()
 
     expect(requests.map(request => request.url)).toEqual([
       'http://localhost:45000/action',
       'http://localhost:45000/action',
       'http://localhost:45000/blobs',
+      'http://localhost:45000/action',
+      'http://localhost:45000/action',
+      'http://localhost:45000/action',
+      'http://localhost:45000/action',
       'http://localhost:45000/action',
     ])
     expect(JSON.parse(String(requests[0].init?.body))).toEqual({ action: 'getBlobGcStatus' })
@@ -273,6 +386,12 @@ describe('v3 API client', () => {
     expect(JSON.parse(String(requests[3].init?.body))).toMatchObject({
       action: 'addItem', payload: { role: 'image', blob_id: '$blob_abc', title: 'a', tags: [7] },
     })
+    expect(JSON.parse(String(requests[4].init?.body))).toEqual({ action: 'lock' })
+    expect(JSON.parse(String(requests[5].init?.body))).toEqual({ action: 'getItems', payload: [33] })
+    expect(JSON.parse(String(requests[6].init?.body))).toEqual({
+      action: 'updateInLock', payload: { id: 33, data: { tags: [7, 9] } },
+    })
+    expect(JSON.parse(String(requests[7].init?.body))).toEqual({ action: 'unlock' })
   })
 
   test('a non-v3 target fails the handshake without being treated as an addItem error', async () => {

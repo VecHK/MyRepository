@@ -34,3 +34,5 @@ npm run typecheck
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
 
 迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItem`）与 `/blobs` 完成，不依赖 `.repo.tar`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
+
+迁移全部 Item 创建成功之后，会用 v3 的 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 Item 追加 `v3_migrated` 标签。`updateInLock` 不刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有的 tag 顺序。若 `lock` 被占用、`updateInLock` 失败或锁定期间出错，迁移不会显示为成功，并会尽量在 `finally` 中解锁；v3 中已创建的 Item 仍会保留。

@@ -13,6 +13,11 @@ export type V3Tag = {
   title: string
 }
 
+export type V3ItemTags = {
+  id: number
+  tags: number[]
+}
+
 export type V3AddItemInput =
   | {
     role: 'entity'
@@ -35,6 +40,10 @@ export type V3MigrationTarget = {
   get_or_create_tag(name: string): Promise<V3Tag>
   upload_blob(file: Blob, filename: string): Promise<V3BlobMeta>
   add_item(payload: V3AddItemInput): Promise<{ id: number }>
+  lock(): Promise<void>
+  get_items(ids: number[]): Promise<V3ItemTags[]>
+  update_in_lock(id: number, tags: number[]): Promise<void>
+  unlock(): Promise<void>
 }
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -174,5 +183,33 @@ export class V3MigrationClient implements V3MigrationTarget {
       throw new Error('v3 API addItem 响应缺少 id')
     }
     return result as { id: number }
+  }
+
+  async lock(): Promise<void> {
+    await this.request_json('lock', undefined)
+  }
+
+  async unlock(): Promise<void> {
+    await this.request_json('unlock', undefined)
+  }
+
+  async get_items(ids: number[]): Promise<V3ItemTags[]> {
+    const result = await this.request_json('getItems', ids)
+    if (
+      !Array.isArray(result)
+      || result.some(item => (
+        item === null
+        || typeof item !== 'object'
+        || typeof (item as { id?: unknown }).id !== 'number'
+        || !Array.isArray((item as { tags?: unknown }).tags)
+      ))
+    ) {
+      throw new Error('v3 API getItems 响应无效')
+    }
+    return result as V3ItemTags[]
+  }
+
+  async update_in_lock(id: number, tags: number[]): Promise<void> {
+    await this.request_json('updateInLock', { id, data: { tags } })
   }
 }

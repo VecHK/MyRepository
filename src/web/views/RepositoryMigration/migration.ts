@@ -4,6 +4,8 @@ import type { Item, ItemID } from '../../../server/core/Item'
 import type { Tag, TagID } from '../../../server/core/Tag'
 import type { V3MigrationTarget } from './v3-client'
 
+export const MIGRATED_TAG_NAME = 'v3_migrated'
+
 export type V2MigrationSource = {
   load_items(ids: ItemID[]): Promise<Item[]>
   load_file(file_id: FileID): Promise<Blob>
@@ -26,12 +28,15 @@ export type MigrationProgress =
   | { phase: 'verify' }
   | { phase: 'tags'; done: number; total: number }
   | { phase: 'items'; done: number; total: number; title: string }
+  | { phase: 'marking'; done: number; total: number }
 
 export type MigrationReport = {
   root_count: number
   item_count: number
   uploaded_count: number
   tag_count: number
+  tagged_count: number
+  migrated_tag_id: number
   created_items: { source_id: number; target_id: number; title: string }[]
 }
 
@@ -179,6 +184,14 @@ export async function execute_v3_migration(
     target_tag_by_name.set(name, tag.id)
     on_progress?.({ phase: 'tags', done: i + 1, total: unique_tag_names.length })
   }
+  // The migration marker is a v3-side tag. It is created before any Item so
+  // this cannot fail after the source data has already been uploaded, but it
+  // is not attached until every Item has been created successfully.
+  let migrated_tag_id = [...target_tag_by_name.entries()]
+    .find(([name]) => name.toLowerCase() === MIGRATED_TAG_NAME.toLowerCase())?.[1]
+  if (migrated_tag_id === undefined) {
+    migrated_tag_id = (await target.get_or_create_tag(MIGRATED_TAG_NAME)).id
+  }
 
   const target_id_by_source = new Map<number, number>()
   const created_items: MigrationReport['created_items'] = []
@@ -251,11 +264,52 @@ export async function execute_v3_migration(
     on_progress?.({ phase: 'items', done: created_items.length, total: plan.nodes.length, title: item.title })
   }
 
+  const created_ids = created_items.map(item => item.target_id)
+  try {
+    await target.lock()
+  } catch (error) {
+    throw new Error(
+      `已创建 ${created_items.length} 个 Item，但无法锁定 v3 repository 以添加 ${MIGRATED_TAG_NAME} 标签: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    const current_items = await target.get_items(created_ids)
+    if (current_items.length !== created_ids.length) {
+      throw new Error(`getItems 返回数量不符（期望 ${created_ids.length}，实际 ${current_items.length}）`)
+    }
+    const by_id = new Map(current_items.map(item => [item.id, item]))
+    for (let i = 0; i < created_items.length; i += 1) {
+      const created = created_items[i]!
+      const current = by_id.get(created.target_id)
+      if (current === undefined) throw new Error(`getItems 未返回 Item(id=${created.target_id})`)
+      if (!current.tags.includes(migrated_tag_id)) {
+        const tags = [...new Set([...current.tags, migrated_tag_id])]
+        await target.update_in_lock(created.target_id, tags)
+      }
+      on_progress?.({ phase: 'marking', done: i + 1, total: created_items.length })
+    }
+    const verified = await target.get_items(created_ids)
+    if (
+      verified.length !== created_ids.length
+      || verified.some(item => !item.tags.includes(migrated_tag_id))
+    ) {
+      throw new Error(`添加 ${MIGRATED_TAG_NAME} 标签后校验失败`)
+    }
+  } catch (error) {
+    throw new Error(
+      `已创建 ${created_items.length} 个 Item，但添加 ${MIGRATED_TAG_NAME} 标签失败: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  } finally {
+    await target.unlock()
+  }
+
   return {
     root_count: plan.root_ids.length,
     item_count: created_items.length,
     uploaded_count,
     tag_count: unique_tag_names.length,
+    tagged_count: created_items.length,
+    migrated_tag_id,
     created_items,
   }
 }
