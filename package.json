@@ -3,10 +3,6 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "clean": "node --loader ts-node/esm ./src/server/commands/clean.ts",
-    "backup-items-tags": "node --loader ts-node/esm ./src/server/commands/backup-items-tags.ts",
-    "restore-items-tags": "node --loader ts-node/esm ./src/server/commands/restore-items-tags.ts",
-    "update-storage": "node --loader ts-node/esm ./src/server/commands/update-storage.ts",
     "dev": "cross-env NODE_ENV=development node --watch-path=./src/server --loader ts-node/esm ./src/server/main.ts",
     "dev-server": "npm run dev",
     "start-server": "cross-env NODE_ENV=production node --loader ts-node/esm ./src/server/main.ts",
@@ -15,7 +11,6 @@
     "test": "vitest run",
     "test-watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "migrate-book-texture": "node --loader ts-node/esm ./src/server/commands/migrate-book-texture.ts",
     "v3:import": "node --loader ts-node/esm ./src/server/commands/import-repo.ts",
     "v3:migrate-blob-layout": "node --loader ts-node/esm ./src/server/commands/migrate-blob-layout.ts",
     "v3:export-legacy": "node --loader ts-node/esm ./src/server/commands/export-legacy-v2.ts"

@@ -1,96 +1,107 @@
 # MyRepository v3 文档总览
 
-MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Item 树组织收藏，用 Tag 做横切分类，用内容寻址 blob 保存原始文件；v3 的元数据在 SQLite，过滤、排序和分页都下推到 SQL。
+MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `Item` 树组织收藏与文档，用平坦的 `Tag` 做横切分类，用内容寻址 `blob` 保存原始文件与派生图像；元数据与全文索引保存在 SQLite 中，筛选、排序、分页和批量转换预览全部下推到 SQL。
 
-本页是**文档总览和导航**，不试图在一个文件里讲完所有实现。想了解为什么这样设计，先看 [设计理念与架构](./design.md)；想知道字段和约束，看 [数据模型](./data-model.md)；要改服务端或前端，分别看 [后端](./backend.md) 和 [前端](./frontend.md)。
+本页是**文档总览和导航**。想了解为什么这样设计，先看 [设计理念与架构](./design.md)；想查表结构、角色约束与领域 `attributes` 约定，看 [数据模型](./data-model.md)；要改服务端或前端，分别看 [后端](./backend.md) 和 [前端](./frontend.md)；涉及 `.repo.tar` 归档格式或旧版本升级，看 [归档与数据迁移](./migration-and-archive.md)。
 
 ## 三分钟总览
 
 ```text
-┌──────────────────────────── 浏览器 ────────────────────────────┐
-│ React SPA                                                      │
-│ 页面状态在 URL；列表/过滤/选择等界面偏好少量存 localStorage     │
-│          │ requestAction()                 │ <img>/fetch       │
-└──────────┼─────────────────────────────────┼───────────────────┘
-           ▼ PUBLIC HTTP                      ▼
-   POST /action                          POST /blobs
-   GET  /blobs/:id                      GET  /blobs/:id
-           │                                 │
-           ▼                                 ▼
-┌────────────────────── 单端口 Hono（src/server/main.ts）────────┐
-│ /action → createApi → Zod input → V3Repository → SQLite       │
-│ /blobs  → blob 上传/读取      blob 字节 → blob_storage_path/…   │
-│ 生产：build/ 静态文件；开发：Vite middleware                   │
-└───────────────────────────────────────────────────────────────┘
-           │
-           ├─ <storage_path>/myrepository.db  元数据（items/item_tags/blobs/item_thumbnails）
-           ├─ <blob_storage_path>/<purpose>/… 默认 purpose 位置（source、未配置的 purpose）
-           └─ 自定义 location/…               blob_storage_locations 映射（如 SSD 上的 thumbnail）
+┌────────────────────────────────── 浏览器 ──────────────────────────────────┐
+│ React SPA + 多栏工作区（最多四栏，最左栏同步 URL，分栏布局存 sessionStorage）│
+│ 共享层：item-store（实体缓存/补丁变基）+ RepositoryGate（持锁门控/串行写） │
+│               │ requestAction()                      │ <img> / fetch       │
+└───────────────┼──────────────────────────────────────┼─────────────────────┘
+                ▼ PUBLIC HTTP                          ▼
+        POST /action                           POST /blobs
+        (200 / 400 / 409 / 423 / 500)          GET|HEAD /blobs/:id (200/206/416)
+                │                                      │
+                ▼                                      ▼
+┌────────────────────── 单端口 Hono（src/server/main.ts）────────────────────┐
+│ /action → createApi → Zod 输入校验 → V3Repository → SQLite (DatabaseSync) │
+│ /blobs  → 上传探测/Range 切片读取 → BlobStore → 按 purpose 定位物理目录    │
+│ 生产：build/ 静态文件与 SPA fallback；开发：同端口挂载 Vite middleware     │
+└───────────────────────────────────────┬────────────────────────────────────┘
+                                        │
+        ┌───────────────────────────────┴───────────────────────────────┐
+        ▼                                                               ▼
+<storage_path>/myrepository.db                         Blob 物理存储（无位置表）
+  ├─ items / item_tags / blobs / item_thumbnails         ├─ <blob_storage_path>/source/…
+  └─ item_texts（文档正文+乐观锁） / item_fts（FTS5）     ├─ <blob_storage_path>/<purpose>/…
+  （version.json = 4，PRAGMA user_version = 3）          └─ blob_storage_locations[purpose]/…
 
-离线命令：legacy v2 storage → archive v2 (.repo.tar) → staging → 原子导入 v3 storage
+离线管线：legacy v2 存储 / 前端导出 ──▶ archive v2 (.repo.tar) ──▶ staging 校验 ──▶ 原子切换 v3 storage
 ```
 
-- **一个 Item 模型覆盖所有东西**。`items.role` 支持 `entity`、`image`、`file`、`dir`、`doc` 和 `tag`。文档树用 `sys/document/root` 定位，正文按需从 `item_texts` 读取，全文搜索使用 SQLite FTS5。
-- **数据库是唯一事实源**。`ItemView` 里的 `children`、`blob`、`cover` 是读取时派生的，不另存一份；前端写操作都要经过服务器。
-- **SQL 是查询执行器**。没有内存 ItemPool 过滤；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 都会编译成带绑定参数的 SQL。排序和翻页使用 keyset cursor。
-- **写边界有层次**。HTTP 输入由 Zod 校验，仓库层做领域规则，SQLite 的 CHECK、外键和触发器守住最终不变量。
-- **Tag 是平坦的词汇表**。Tag Item 没有 `tags`、`children`、`kind`、`blob`；`attributes.reference_count` 只统计真实的 `item_tags` 关系，由数据库触发器维护。
-- **blob 位置由 purpose 决定，接口不暴露位置**。`GET /blobs/:id` 在“其他 purpose 位置 → source”之间查找，URL 不变；支持 `Range` 的单段断点续传（206/416）。
+- **一个 Item 模型覆盖所有对象**。`items.role` 支持 `entity`、`image`、`file`、`dir`、`doc` 和 `tag` 六种角色。文档树通过保留标签 `sys/document/root` 定位唯一顶层隐藏目录，正文存放在 `item_texts`，跨标题与正文的全文检索使用 SQLite FTS5 `trigram`。
+- **数据库是唯一事实源，读写模型分离**。`ItemView` 里的 `children`、`blob`、`cover` 均在读取时派生，不另存冗余列；前端所有结构化读写都经 `/action` 完成，不在客户端复刻领域不变量。
+- **SQL 是唯一的查询执行器**。没有内存池过滤回退；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 全部编译为参数化 SQL，分页采用基于排序值元组的 keyset 游标（`after_id`）。
+- **三层写边界各司其职**。HTTP 与归档入口用 Zod 做严格结构校验，`V3Repository` 在 `BEGIN IMMEDIATE` 事务内执行树无环、角色与删除顺序等领域规则，SQLite `STRICT` 表、`CHECK`、部分唯一索引和触发器守住最终不变量。
+- **Tag 是平坦词汇表**。`role='tag'` 的 Item 没有 `tags`、`children`、`kind`、`blob_id`；`attributes.reference_count` 只统计真实的 `item_tags` 关联行数，由数据库触发器自动维护。
+- **Blob 身份与物理位置解耦**。`blobs` 表只记录 SHA-256 内容元数据；写入目录由 `purpose` 与 `myrepository.yaml` 决定，`GET /blobs/:id` 按“非 `source` 位置 → `source`”顺序查找，URL 恒定不变并支持单段 `Range` 断点续传。
 
 ## 核心词汇
 
 | 词 | 在这里的意思 |
 |---|---|
-| **Item** | 一行 `items`。内容 Item 有 `entity` / `image` / `file` / `dir` / `doc` 五种 role。 |
-| **role / kind** | `role` 决定行的存储形状；`kind` 只对 `entity` 非空，是开放的语义类型，例如 `manga`、`saved-query`。 |
-| **ItemView** | 服务端返回、前端消费的读取模型。`ItemView = ContentItemView \| TagItemView`，带派生的 `children`、`blob`、`cover`。 |
-| **Tag Item** | `role='tag'` 的 Item。名称放在 `title`，另外维护 `name_key` 和 `attributes.reference_count`。 |
-| **item_tags** | 内容 Item 与 Tag Item 的有序多对多关系；每一行是一个真实引用，也是 `reference_count` 的来源。 |
-| **saved-query** | `kind='saved-query'` 的 entity，`attributes.listing` 里保存筛选、排序等列表设置；其中出现的 TagID 是查询配置，不是 `item_tags` 引用。 |
-| **上传选项** | `kind='import-option'` 的 entity，描述拖入文件时使用的标题、Tag、导入步骤和粘贴位置。 |
-| **blob** | 内容寻址的不可变文件对象。`id` 是文件内容的 64 位小写 SHA-256 hex；文件可按 purpose 放在不同根目录。 |
-| **purpose** | 上传 blob 时的用途名（小写字母/数字/`_`/`-`）；默认是内置的 `source`，用来决定写入哪个位置。 |
-| **blob_storage_path** | 必填的 blob 基础目录；没有自定义 location 时写入 `<blob_storage_path>/<purpose>/`。 |
-| **blob_storage_locations** | YAML 中的 purpose → blob 根目录映射；`source` 不可配置。 |
-| **archive v2** | 用于导出/导入和旧数据迁移的 `.repo.tar`。它有自己的线格式，和内部 SQLite schema 不是同一套模型。 |
-| **schema version** | SQLite 的 `PRAGMA user_version` 当前为 **3**。storage format 的 `version.json` 当前为 **4**，两者独立。 |
+| **Item** | `items` 表中的一行。内容 Item 包含 `entity`、`image`、`file`、`dir`、`doc` 五种 `role`；标签为 `role='tag'`。 |
+| **role / kind** | `role` 决定行的存储形状与约束；`kind` 仅对 `entity` 非空，是开放的小写语义标识（如 `manga`、`repository-options`、`import-option`）。 |
+| **ItemView** | 服务端返回、前端消费的联合读取模型（`ContentItemView \| TagItemView`），附带派生的 `children`、`blob`、`cover`。 |
+| **Tag Item** | `role='tag'` 的 Item。显示名在 `title`，大小写折叠键在 `name_key`，引用计数在 `attributes.reference_count`。 |
+| **item_tags** | 内容 Item 与 Tag Item 的有序多对多关系表，是 `reference_count` 的唯一事实来源。 |
+| **文档库（`dir` / `doc`）** | 挂在唯一顶层隐藏根 `dir`（带 `sys/document/root` 标签）下的目录与纯文本文档；`doc` 正文与乐观锁版本号存放在 `item_texts`。 |
+| **仓库选项（`repository-options`）** | 带 `sys/repository_options` 标签的单例 `entity`，集中持久化一般查询列表（`queries`）、侧栏折叠/展开与内容策略（`sidebar`）及文档字号（`document_editor`）；旧 `saved-query` 条目在加载时惰性合并至此。 |
+| **上传选项（`import-option`）** | 带 `sys/repository_import_options` 标签的 `entity`，保存导入白板中的预设标签转换步骤（`steps`）与节点坐标。 |
+| **blob / purpose** | `blob` 是以 64 位小写 SHA-256 命名的不可变文件；`purpose`（默认 `source`，另有 `thumbnail`、`derived` 等）决定写入哪个物理根目录。 |
+| **archive v2** | 后缀为 `.repo.tar` 的外部交换归档格式，包含 `structure.json` 与 `file_pool/`，与内部 SQLite 表结构相互独立。 |
+| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **3**（含文档库与 FTS5），二者独立演进。 |
 
 ## 几条必须知道的约束
 
-1. **一棵 Item 树**。`children` 是完整有序子项列表；没有父项时 `parent_id` 和 `order_index` 都是 NULL。树的无环、无重复、不共享子项由仓库层和导入校验保证。
-2. **Tag 不进入 Item 树，也不能有子项或标签**。它不是另一种 Item 字段，而是一种 role。
-3. **`TagID` 现在就是 `ItemID`**。从 schema v1 打开时会在原数据库内自动迁移到当前版本，旧 TagID 会重新分配并重写相关引用。schema v2 升级会保留所有 ID 并回填标题索引。
-4. **`reference_count` 是服务器维护字段，不是输入要求**。新增 Tag 从 0 开始；客户端传入的值会被忽略/覆盖；`updateTag` 替换用户 attributes 时保留当前计数。
-5. **普通列表不返回 Tag Item**。`listingItemAdvanced` / `listingItemAdvancedIds` 只查内容 Item；`getItem` / `getItems` 可以取 Tag Item；`getServerStatus.item_count` 不计 Tag。
-6. **删除不总是依赖 SQLite 级联**。`item_tags` 故意没有 `ON DELETE CASCADE`，因为 FK 级联不会触发子表的 DELETE trigger；仓库删除前必须显式删关系，才能让 `reference_count` 正确下降。
-7. **API 的日期是 ISO 字符串**。客户端在 action 响应边界还原成 `Date`；本地 attributes 里的同名日期字符串不会被误认成 Item 日期。
+1. **两类树职责分明**。普通收藏树仅允许 `entity` 拥有 `children`（子项可为 `entity` / `image` / `file`），通过完整替换 `children` 数组维护顺序；文档树由 `dir` 包含 `dir` / `doc`，通过 `moveDocumentNode` 原子移动。Tag 不进入任何树。
+2. **隐藏文档根受保护且默认不可见**。唯一顶层 `dir`（`parent_id IS NULL`）及系统标签 `sys/document/root` 禁止通过常规接口重命名或删除；`listingItemAdvanced`、`listingItemAdvancedIds` 与 `filterList` 均通过 `VISIBLE_ITEM_SQL` 将其排除。
+3. **`TagID` 与 `ItemID` 共用同一主键空间**。新建行取 `MAX(id) + 1`；归档导入与旧库升级时，`Item` 的原数字 ID 保持不变，冲突的旧 `TagID` 会重编号并结构化重写 `attributes` 中的查询与步骤引用。
+4. **`reference_count` 由服务端与触发器独占维护**。新增 Tag 固定从 `0` 开始，`updateTag` 替换用户 `attributes` 时自动保留当前计数；保存查询或导入步骤里的 TagID 快照不计入引用计数。
+5. **普通列表不返回 Tag Item**。`listingItemAdvanced` / `listingItemAdvancedIds` 排除 `role='tag'`；`getItem` / `getItems` 可按 ID 读取任意角色。
+6. **删除必须显式清理 `item_tags`**。由于 SQLite 外键 `ON DELETE CASCADE` 不会触发子表 `DELETE` 触发器，仓库在删除 Item 或 Tag 前必须先显式 `DELETE FROM item_tags`，以保证 `reference_count` 准确递减。
+7. **日期在线协议为 ISO 字符串，落库为毫秒整数**。SQLite 存储 epoch 毫秒，`POST /action` JSON 传输 ISO 字符串，客户端在 `requestAction()` 响应边界统一还原为 `Date` 实例（不触碰用户 `attributes` 内的普通字符串）。
 
 ## 按角色阅读
 
 | 我想…… | 从这里开始 |
 |---|---|
-| 先理解系统，不急着看字段 | [设计理念与架构](./design.md) |
-| 看 `items` 一行到底长什么样、Tag 和引用计数怎么定义 | [数据模型](./data-model.md) |
-| 加 action、改 SQL 过滤、看写入/删除流程 | [后端](./backend.md) |
-| 认路页面、知道每个屏幕为什么存在 | [前端](./frontend.md) |
-| 启动服务、配置 blob 位置、迁数据、导入 archive | [运行与数据操作](./operations.md) |
-| 跑测试、加字段/加 action、修改文档 | [开发与测试](./development.md) |
-| 写/读 archive 的字段级格式 | [archive v2 线格式](./repo-export.md) |
+| 理解整体架构、分层边界与为什么这样取舍 | [设计理念与架构](./design.md) |
+| 查表字段、CHECK/触发器、系统保留标签与标准 `attributes` 结构 | [数据模型](./data-model.md) |
+| 加 HTTP action、改 SQL/FTS5 过滤规则、看事务与锁行为 | [后端](./backend.md) |
+| 了解页面路由、多栏工作区、客户端缓存队列与各视图交互 | [前端](./frontend.md) |
+| 把握界面交互调性、判断何时瞬时切换或破例使用动效与音效 | [UI / UX 设计原则](./ui-ux.md) |
+| 配置 `myrepository.yaml`、规划多盘 Blob 目录、执行日常备份与排障 | [运行与数据操作](./operations.md) |
+| 查 `.repo.tar` 字段规范、导入导出归档或升级旧版存储 | [归档与数据迁移](./migration-and-archive.md) |
+| 浏览代码地图、跑测试、按检查清单改代码或维护文档 | [开发与测试](./development.md) |
 
 ## 文档地图
 
-- [design.md](./design.md) — 问题边界、设计原则、整体架构、四条主要数据流、关键取舍和当前限制。
-- [data-model.md](./data-model.md) — 实体、表结构、role 矩阵、关系、`ItemView`、写入模型、不变量、Tag 和 `reference_count`、ID 与 v1→v2 迁移。
-- [backend.md](./backend.md) — 服务启动、模块地图、HTTP 协议、action 目录、过滤/排序/批量转换 SQL、写入流程、blob/缩略图、archive 导入、错误处理。
-- [frontend.md](./frontend.md) — 路由与页面地图、页面用途、操作流、URL/localStorage、客户端数据边界；只讲用途，不讲 hooks/props/CSS。
-- [operations.md](./operations.md) — YAML 配置、启动与构建、storage/blob 布局、schema 初始化与 blob 布局迁移、旧数据导出/导入、常见维护边界。
-- [development.md](./development.md) — 代码地图、测试分层、改 schema/action/filter/UI 的检查清单、文档维护规则。
-- [repo-export.md](./repo-export.md) — archive v2 的布局、`structure.json` 字段、blob 文件名和版本规则。
+- [design.md](./design.md) — 问题边界、整体架构、核心设计原则、四条关键数据流、设计取舍与演进边界。
+- [data-model.md](./data-model.md) — 6 张表结构、角色矩阵、树与触发器约束、`ItemView` 与写入模型、系统保留标签与领域 `attributes` 约定。
+- [backend.md](./backend.md) — Hono 运行形态、`/action` 与 `/blobs` 协议、Action 速查表、SQL/FTS5 查询引擎、写入副作用与缩略图派生。
+- [frontend.md](./frontend.md) — 路由地图、多栏工作区、客户端缓存与门控队列、各业务视图职责、服务器数据与本机偏好边界。
+- [ui-ux.md](./ui-ux.md) — 「精确、有趣、克制」设计哲学、零延迟直接操作准则、叙事动效准入条件与前端自检清单。
+- [operations.md](./operations.md) — YAML 运行配置、Storage v4 与多位置 Blob 布局、打开数据库的启动自检、备份策略与常见排障。
+- [migration-and-archive.md](./migration-and-archive.md) — archive v2（`.repo.tar`）线格式、前后端导出导入管线、结构化 TagID 重写与全量版本迁移矩阵。
+- [development.md](./development.md) — 全栈代码地图、有效脚本与测试分层、分场景改动检查表、文档单点归口规范。
 
 ## 事实源
 
-文档解释代码，**代码是最终事实源**。字段和约束的权威来源是 [schema.ts](../src/server/schema.ts)；读取/写入类型在 [item.ts](../src/shared/item.ts) 和 [tag.ts](../src/shared/tag.ts)；HTTP 输入校验在 [api.ts](../src/server/api.ts)；前端路由在 [app-routes.ts](../src/web/app-routes.ts)；archive 线类型在 [schema.ts](../src/server/archive/schema.ts)。若文档与代码不一致，以代码为准并更新对应文档。
+文档用于解释设计与契约，**源码是最终事实源**：
+
+- 数据库 DDL、约束与触发器：[src/server/schema.ts](../src/server/schema.ts)
+- Schema 自动迁移：[src/server/migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts)、[src/server/migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts)
+- 共享读写模型与领域类型：[src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts)、[src/shared/book-texture.ts](../src/shared/book-texture.ts)
+- HTTP 输入校验与 Action 路由表：[src/server/api.ts](../src/server/api.ts)、[src/server/api-blob-routes.ts](../src/server/api-blob-routes.ts)
+- 文档树与正文乐观锁：[src/server/repo/documents.ts](../src/server/repo/documents.ts)
+- 前端路由与数据编排层：[src/web/app-routes.ts](../src/web/app-routes.ts)、[src/web/api/repository-actions.ts](../src/web/api/repository-actions.ts)、[src/web/api/item-store.ts](../src/web/api/item-store.ts)
+- 归档线格式校验：[src/shared/repo-export.ts](../src/shared/repo-export.ts)、[src/server/archive/schema.ts](../src/server/archive/schema.ts)
 
 ## 当前边界（摘要）
 
-当前实现包含 v3 SQLite 存储、泛用 Item/Tag 模型、SQL-only 查询、单端口 web 服务、purpose 多位置 blob 存储、缩略图/书封派生、archive v2 导入导出和 v1→v2 schema 迁移。当前**不包含**账号/权限、多用户、DB Worker 异步查询层、blob GC、完整 v3 备份恢复工具、通用 migration 框架、Tag 层级。完整说明和取舍见 [design.md](./design.md) 与 [operations.md](./operations.md)。
+当前已完整实现 Storage v4 + SQLite Schema v3、泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏桌面工作区与共享实体缓存、多位置 Blob 存储与 `Range` 下载、四种图书贴图模式（含自定义书脊）、archive v2 导入导出及旧库升级路径。当前**不包含**多用户与账号鉴权、DB Worker 异步查询线程池、未引用 Blob 自动垃圾回收（GC）、v3 在线全量备份/恢复 CLI 以及嵌套 Tag 层级。详见 [design.md](./design.md) 第 6 节。

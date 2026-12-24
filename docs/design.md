@@ -2,229 +2,186 @@
 
 [返回文档总览](./README.md)
 
-这篇文档讲“为什么系统长成现在这样”，不是字段参考。字段、SQL 约束和类型定义分别见 [data-model.md](./data-model.md) 和 [backend.md](./backend.md)。
+这篇文档解释系统“为什么长成现在这样”以及各层的职责边界。具体的表字段与领域 JSON 结构见 [data-model.md](./data-model.md)，HTTP 协议与查询编译见 [backend.md](./backend.md)，前端多栏与缓存细节见 [frontend.md](./frontend.md)，归档与版本迁移见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 1. 问题与边界
 
-MyRepository 要管的是**一个人自己的资料库**：标题、笔记、图片、附件、章节子项，以及把这些东西横向串起来的 Tag。数据可能有数万行，主要负载是浏览、筛选、批量改 Tag 和导入旧数据，而不是并发公网服务。
+MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插画集、附件、层级笔记文档以及横向串联它们的标签。核心负载是高频浏览、多条件组合筛选、全文检索、阅读看图、批量整理标签以及归档导入导出，而非多租户并发公网服务。
 
-由此确定了几条背景约束：
+这一前提决定了系统的基本约束：
 
-- 本地运行、单用户、**没有账号、权限、多租户**。服务默认只监听本机开发端口，安全边界来自“用户自己的机器”，不是登录系统。
-- 持久化要简单、可检查：SQLite 单文件保存元数据，磁盘目录保存 blob；不需要另起数据库服务。
-- 运行时只用 Node 26 自带的 `node:sqlite`，服务端数据库调用目前是同步的 `DatabaseSync`。
-- 页面只有一个 SPA，统计、编辑、阅读都通过同一个 HTTP API；没有第二套后台。
-- 数据交换仍是旧版就有的 `.repo.tar` archive v2，内部表结构不直接暴露给用户。
-
-“当前实现范围”在本篇最后列出；未来方向不是必须遵守的设计约束。
+- **本地单用户、零账号体系**：服务默认监听本机端口，信任边界是用户自己的设备与局域网环境，不引入登录、权限或多租户隔离。
+- **单文件元数据 + 目录化不可变文件**：结构化关系与全文索引全部收敛在单个 SQLite 文件中，原始字节按内容哈希存放在普通磁盘目录，无需额外部署数据库中间件。
+- **原生运行时依赖最小化**：直接使用 Node `>= 26.13.1` 内置的 `node:sqlite`（`DatabaseSync`），单端口 Hono 同时承载 API、Blob 流与前端资源。
+- **交换格式与内部存储解耦**：对外导出与旧数据迁入使用自包含的 `.repo.tar`（archive v2），内部表结构演进不破坏已有归档包。
 
 ## 2. 整体架构
 
 ```text
-                  ┌─────────────────────────────────────┐
-                  │ src/web：React SPA                  │
-                  │ 路由、选择、过滤、阅读、编辑界面       │
-                  └──────────────┬──────────────────────┘
-                                 │ requestAction / blob URL
-                                 ▼
-                  ┌─────────────────────────────────────┐
-                  │ src/server：单端口 Hono 应用          │
-                  │  /action   /blobs   / 静态或 Vite     │
-                  └───────┬──────────────────┬────────────┘
-                          │                  │
-                          ▼                  ▼
-              V3Repository / V3 SQL     blob 文件系统
-                  │                         │
-                  ▼                         ▼
-    <storage_path>/myrepository.db      <blob_storage_path>/<purpose>/<hash 分片>
-    （items、item_tags、blobs、          + blob_storage_locations 自定义根
-      item_thumbnails）                    （原始文件、附件、缩略图可按 purpose 分盘）
+                  ┌──────────────────────────────────────────────┐
+                  │ src/web：React SPA + 多栏工作区              │
+                  │ 各栏独立浏览状态 + 全局共享 ItemCache / 草稿 │
+                  └──────────────────────┬───────────────────────┘
+                                         │ requestAction / /blobs URL
+                                         ▼
+                  ┌──────────────────────────────────────────────┐
+                  │ src/server：单端口 Hono 应用                 │
+                  │  POST /action   POST|GET|HEAD /blobs   静态  │
+                  └───────────┬──────────────────────┬───────────┘
+                              │                      │
+                              ▼                      ▼
+                  V3Repository / filter-sql      BlobStore
+                              │                      │
+                              ▼                      ▼
+        <storage_path>/myrepository.db     <blob_storage_path>/<purpose>/…
+        （items / item_tags / blobs /      + blob_storage_locations 自定义根
+          item_thumbnails / item_texts /   （按 purpose 将原图与缩略图分盘）
+          item_fts）
 
-离线：legacy v2 storage ──export-legacy-v2──▶ archive v2 ──import-repo──▶ staging ──▶ v3 storage
+离线命令：legacy v2 存储 ──v3:export-legacy──▶ .repo.tar ──v3:import──▶ staging ──▶ v3 storage
 ```
 
-架构上只有两个运行面：
+系统只有两个运行面：
 
-1. **Web 应用**。前端通过 `/action` 读写结构化数据，通过 `/blobs` 上传和读取字节。生产模式下静态文件也由同一个端口提供；开发模式下 Vite middleware 接在同一个 HTTP server 上做 HMR。
-2. **离线数据命令**。旧 v2 存储的导出器和 v3 的归档导入器是独立 CLI，不参与在线服务；导入会先在目标同级目录的 staging 里建好 metadata（必要时重定位 storage 内的 blob 根），校验通过后原子替换。
-
-代码上，`src/server` 是 v3 运行时本体；`src/server/legacy` 是保留的旧 v2 代码，只用于旧导出和少数 filter oracle 测试，`main.ts` 不引用它。
+1. **在线单端口 Web 服务**：前端经 `/action` 读写结构化数据与文档正文，经 `/blobs` 上传文件并按 `Range` 流式读取图像或附件；开发模式在同端口挂载 Vite HMR 中间件，生产模式由 Hono 直接托管 `build/` 静态产物。
+2. **离线数据 CLI**：归档导入（`v3:import`）、旧存储导出（`v3:export-legacy`）与 Blob 目录迁移（`v3:migrate-blob-layout`）作为独立命令运行，采用 staging 目录校验加原子替换保证数据安全。`src/server/legacy/` 仅保留给旧导出器与过滤语义对照测试（oracle），不进入在线服务路径。
 
 ### 分层职责
 
 | 层 | 负责 | 不负责 |
 |---|---|---|
-| 前端页面 | 让用户看见/操作状态、组织查询条件和编辑表单，保存少量 UI 偏好 | 不直接读数据库，不复制业务不变量 |
-| HTTP action (Hono) | 在 Hono app / Node adapter 上把 JSON 输入通过 Zod，调用仓库，把返回值或错误变成 HTTP 响应 | 不做持久化细节；不解释 UI 状态 |
-| `V3Repository` / `filter-sql` | 事务边界、查询、领域规则、派生 ItemView、Tag 语义 | 不信任客户端“服务器字段”；不渲染页面 |
-| SQLite schema | 行列类型、角色 CHECK、外键、唯一索引、引用计数 trigger | 不能表达所有“好数据”的语义（如树的路径约束），这些仍靠仓库 |
-| blob 仓库 | 内容寻址、MIME/尺寸、缩略图、文件路径 | 不做引用计数、不决定 Item 生命周期 |
+| 前端视图与工作区 | 组织多栏布局、筛选表单、阅读器与编辑器交互；在共享缓存中合并在途读请求并串行化同 ID 写入 | 不直接操作 SQLite；不在浏览器端复刻标签唯一性、引用计数或树无环规则 |
+| HTTP 接口层（Hono） | 用严格 Zod schema 校验请求体，执行仓库锁门控（`423`），将领域错误或冲突映射为 `400`/`409`/`500` | 不拼装 SQL，不管理事务细节，不感知前端分栏状态 |
+| 仓库与查询层（`V3Repository`） | 管理 `BEGIN IMMEDIATE` 事务、编译参数化过滤/排序/FTS5 SQL、执行树与角色规则、懒生成封面缩略图 | 不信任客户端传入的服务端维护字段（如 `reference_count`） |
+| SQLite Schema 层 | 用 `STRICT` 表、`CHECK`、部分唯一索引与触发器保证单表/跨表底层不变量和全文索引同步 | 无法单独表达任意深度树无环或“先删关系再删主行”的过程顺序 |
+| Blob 存储层（`BlobStore`） | 计算 SHA-256、探测图片宽高与 MIME、按 `purpose` 路由写入目录并跨候选目录解析读取流 | 不维护数据库引用计数，不感知 Item 生命周期 |
 
 ## 3. 核心设计原则
 
-### 3.1 SQLite 是唯一事实源；blob 是不可变字节
+### 3.1 SQLite 是唯一事实源，Blob 内容身份与物理位置分离
 
-结构性数据都在 `<storage_path>/myrepository.db`；blob 字节在 YAML 配置的 `blob_storage_path` 和 `blob_storage_locations` 里，**不要求**和 metadata 放在同一个目录。`items` 里的 `attributes` 是用户开放字段；`children`、`blob`、`cover` 这类读取字段由库中关系在读取时拼出来，不另存冗余列或快照。这样不会出现“父项 children 和 child.parent_id 不一致”的双写状态。
+所有结构化数据都以 `<storage_path>/myrepository.db` 为准；`children`、`blob`、`cover` 等展示字段均在读取时实时派生，避免双写失步。
 
-blob 的 id 由文件内容 SHA-256 决定，所以同一内容重复上传会自然复用。blob 本身不可变，没有修改文件接口；Item 引用 blob，但删除 Item 不立即删除 blob。当前没有 GC，这避免了共享引用下的误删风险，也意味着磁盘回收是后续工作。
+Blob 以文件内容的 SHA-256 作为永久身份，上传重复内容自然去重，且没有覆盖修改接口。`blobs` 表只存内容元数据而不存磁盘路径：写入时按 `purpose`（`source`、`thumbnail`、`derived` 等）路由到对应根目录，读取时按“非 `source` 位置 → `source`”顺序查找。这让用户无需改动任何 URL（始终为 `/blobs/:id`）即可把高频读取的缩略图放到 SSD、把大体量原图留在 HDD；代价是已投入使用的 `location` 路径属于运维契约，迁移目录时必须同步搬运文件，且启动时硬性拒绝“同一 `purpose` 同时存在自定义目录与默认子目录”的歧义状态。
 
-**blob 的“内容身份”和“物理位置”分开**：`blobs` 表仍是一行一个内容 id，不记录位置；位置由写入时的 `purpose` 和 YAML 配置推导。`source` 是内置用途，永远写 `<blob_storage_path>/source/`；其他 purpose 有自定义 location 就写该 location，否则写 `<blob_storage_path>/<purpose>/`。读取把全部 purpose 位置看成一个整体：先其他 purpose，最后 source；所以 URL 始终是 `/blobs/:id`，不带 location。blob 是不可变内容，下载支持 HTTP 单段 Range：客户端可带 `Range: bytes=...` 拿 206 切片，越界返回 416；`HEAD` 可在下载前探测大小。
+### 3.2 泛用 Item 表承载多角色与领域配置
 
-不记录每个 blob 的位置意味着能扫描的位置集合就是“配置的自定义 location + `<blob_storage_path>` 下实际存在的默认 purpose 目录 + source”。因此已使用的 location 路径视为不可变（运维约束）：改路径必须迁移文件，否则旧文件会从候选集合中消失。启动时还会硬性检查“配置了自定义 location 的 purpose 不能同时在默认目录存在”，避免同一个 purpose 出现两个写入目的地。
+所有核心对象共享同一张 `items` 表，用 `role` 约束物理形状，用 `entity` 的开放 `kind` + `attributes` JSON 承载上层业务（如漫画 `manga`、全局配置单例 `repository-options`、导入模板 `import-option`）：
 
-### 3.2 泛用 Item，而不是为每种东西建表
+- **Tag 也是 Item（`role='tag'`）**：与内容共用同一套主键空间、读取模型、审计时间戳和客户端缓存，彻底消除了早期“Item ID 与 Tag ID 双空间分治”带来的缓存与事务割裂。
+- **配置收敛为单例 Item**：一般查询列表、侧栏折叠与文档树展开状态、全局内容策略与编辑器字号统一存放在带 `sys/repository_options` 标签的单例 `entity` 中，使多栏与跨刷新状态天然获得服务端持久化。
 
-所有对象共享 `items(id, role, kind, title, attributes, ...)`。`role` 决定行的形状，`kind` 是 entity 的语义标签（`manga`、`saved-query`、`import-option` 等）。优点是新业务类型通常只需要新 `kind` 和一个 `attributes` 约定，不需要改表、改主键关系或维护多套 Tag 表；代价是数据库只能约束通用字段，具体的 attribute 结构靠应用和约定。
+### 3.3 读写模型分离，高频长文本独立分表
 
-一个直接结果：**Tag 也被提升为 Item**（`role='tag'`）。它和内容共用同一套 ID、读取模型、事务、审计日期和 API 习惯，不再有 `tags` 和 `items` 两个互相竞争的身份空间。
+写入接口面向规范化关系（`children` 完整有序数组、`moveDocumentNode` 目录移动、`tags` 完整列表）；读取接口统一返回派生的 `ItemView`。
 
-### 3.3 写入模型与读取模型分开
+对于 `role='doc'` 的纯文本文档，列表与侧栏目录树只需要轻量元数据，而编辑器会以 500ms 防抖高频保存正文。将正文与 `revision` 乐观锁独立到 `item_texts` 表后，浏览列表无需扫描大段文本，正文并发编辑也能通过轻量级 UUID 比对精准拦截跨窗口覆盖（返回 HTTP `409`）。
 
-写入语句面向规范化的关系：`items.parent_id/order_index`、`item_tags`、`item_thumbnails`。读取返回 `ItemView`：
+### 3.4 三层校验互补而非简单重复
 
-- `children` 是把 `parent_id` 的子项按 `order_index, id` 排好后的派生数组。
-- `blob` 是 `blob_id` 与 `blobs` 的连接结果。
-- `cover` 是“第一张图片后代”的 384 缩略图视图，没有独立的 `cover_*` 列。
+1. **入口结构层（Zod）**：拦截非法 JSON、未知多余字段、越界参数与非法路径字符。
+2. **领域事务层（`V3Repository`）**：在写事务内校验父子角色兼容性、树无环、系统保留根与保留标签保护、乐观锁版本以及显式删除顺序。
+3. **存储引擎层（SQLite）**：用 `CHECK`、部分唯一索引和触发器兜底字段组合合法性、Tag `name_key` 唯一性、`reference_count` 增减与 `item_fts` 全文索引同步。
 
-读取模型是**协议的一部分**，不是数据库 schema。前端不能写入派生字段；写入通过 `children` 的完整有序列表间接重排父子关系。这样写入口只有一个，派生值不会漂移。
+### 3.5 显式关系清理优于隐式级联
 
-### 3.4 校验分三层，各做各的事
+SQLite 在执行外键 `ON DELETE CASCADE` 时不会触发子表上的 `DELETE` 触发器。如果让 `item_tags` 级联删除，关联 Tag 的 `reference_count` 就会永久失真。因此 `item_tags` 故意不加级联删除，所有删除路径在事务内必须先显式删除 `item_tags` 行以触发计数递减，随后再删除 `items` 主行；而纯缓存性质的 `item_thumbnails` 与附属正文 `item_texts` 则安全使用 `ON DELETE CASCADE`。
 
-1. **外部输入边界**：HTTP `/action` 的 payload、archive 的 `structure.json`、blob 上传文件名等用 Zod 做严格对象校验；Zod 只在这些入口跑。
-2. **领域规则**：`V3Repository` 在事务里检查角色、名称唯一性、子项是否存在/成环、Tag 关系是否合法、子项顺序、删除条件等；blob 的 purpose、location 冲突和目录可用性也在这里/启动校验中处理。
-3. **数据库不变量**：CHECK、外键、唯一索引、触发器。它们是最后防线，不是“用户错误提示”的替代品；例如 Tag 引用计数由 trigger 维护，即使将来有另一条写路径也不能忘掉它。
+### 3.6 查询全量下推 SQL，结合 FTS5 与 Keyset 游标
 
-这种分层是有意的：只靠 DB 约束表达不了“移到另一个父项需要完整替换 children”这类语义；只靠 JS 又挡不住并发和漏改路径。因此两边都保留不全等的规则，而不是重复同一套校验。
+系统不维护内存全量索引：
 
-### 3.5 显式顺序与“后果”
+- `FilterGroup` / `FilterRule` 按原 UI 短路折叠状态机精确编译为参数化 SQL，JSON 属性走 SQLite JSON1 严格类型比较。
+- 全文检索（`full_text`）对三字符及以上词条走 `item_fts`（FTS5 `trigram`），短词回退 `instr(lower(...))`，多词跨标题与正文取交集。
+- 列表排序统一以 `items.id` 收尾定序，翻页采用 `(NULL 分组, 排序字段值, id)` 元组构成的 keyset 游标（`after_id`），在任意数据插入或删除下都不会像 `OFFSET` 那样漏项或重项。
 
-SQLite 的 `item_tags` 外键没有 `ON DELETE CASCADE`。原因是 SQLite 的 FK 级联删除子行时**不会触发子表上的 DELETE trigger**，那样 `reference_count` 就不会减少。因此：
+### 3.7 严守前后端与多栏数据边界
 
-- 删除内容 Item 或 Tag 之前，仓库必须先 `DELETE FROM item_tags`；
-- 删除后会触发计数更新，再删除主行；
-- `item_thumbnails` 只作为图片派生的缓存，保留级联删除是安全的；
-- `reference_count` 冗余存一份是为了 Tag 列表显示和 attributes 过滤，但**真正事实仍是 `item_tags` 的行数**，触发器只负责让缓存跟上。
+前端只有唯一的 `requestAction()` 结构化通信入口。多栏工作区在同一个 React 树内并排渲染最多四栏：最左栏同步浏览器地址栏与历史栈，其余分栏独立维护路由与滚动锚点，但所有分栏共享底层的实体缓存、按 ItemID 串行化的写入队列、批量转换持锁门控以及文档内存草稿（机制详见 [frontend.md](./frontend.md)）。
 
-### 3.6 查询交给 SQL，排序用 keyset
+### 3.8 稳定 ID 与结构化引用重写
 
-v3 没有内存 ItemPool 索引，也没有 JS filter fallback。`FilterGroup` 和 `FilterRule` 被编译成参数化 SQL；属性查询走 JSON1，Tag 名称走 `name_key`，排序使用 `ORDER BY ... , id`，翻页用 `after_id` 游标，不用 OFFSET。
-
-这点带来的代价是复杂的 attributes 查询是 SQLite JSON 扫描；收益是过滤语义只有一份、可分页、和数据库索引/查询计划一致。Tag 名称另建 `name_key` + 部分唯一索引，是为了在把 Tag 变成 Item 后仍保留旧的 JS 大小写折叠和 O(log T) 的等值查询。
-
-### 3.7 边界比“方便”重要
-
-- 前端使用一个 `requestAction()`，所有结构化数据经 `/action`，没有直接数据库调用，也没有隐藏的 REST CRUD 层。
-- 工作区在同一个 React 树中渲染各栏。每栏用稳定 ID 维护页面、选择与滚动位置；所有栏共享文档树、仓库选项和全屏查看器。只有第一栏与 BrowserRouter 同步。
-- [前端数据层](../src/web/api/repository-actions.ts) 合并相同的在途查询，按 ItemID 串行提交修改，将服务端返回的对象写入 [共享缓存](../src/web/api/item-store.ts)。查询、图库和关联项目按有序 ID 订阅。列表命中与排序由 SQL 重新计算，短时间内的失效通知合并处理。文档正文由按 ID 共享的草稿单独管理。批量转换的持锁阶段会延迟普通请求，解锁后再更新各栏。
-- 日期在 HTTP JSON 里是 ISO 字符串；客户端在 action 响应边界还原为 `Date`，避免在业务代码里到处解析。
-- archive v2 是**线格式**，不是内部 schema 的 dump。它有 `source_id`、按名称的 `tags`、单独的 `file_pool`；导入时才映射到内部 ID 和 `item_tags`。
-- schema version 和 storage format 版本独立：`version.json` 为 4，SQLite `user_version` 为 3。打开旧库时原地迁移 schema。
-- 文档正文保存在独立的 `item_texts` 表，列表只读元数据，频繁编辑可在数据库事务中直接更新正文和 FTS5 索引。纯文本编辑器与正文接口独立，全文查询还可检索其他 Item 的关联文本。
-- legacy v2 代码被隔离在 `src/server/legacy`，不进入运行时；它的 filter oracle 仍用来检测 SQL 过滤器与旧语义的偏差。
-
-### 3.8 “稳定 ID”是兼容性的核心
-
-`ItemID` 会被存进 `attributes.last_read_position`、`attributes.listing`、`attributes.steps` 等用户 JSON 中，因此不能随便把 Item 重新编号。导入时 Item 的 `source_id` 会装回 `items.id`；冲突则拒绝整个导入。Tag 在旧格式里是独立数字空间，和 ItemID 冲突，所以旧 schema 迁移和 archive 导入都需要重新分配 Tag ID，并**同步重写** Item 关系以及 `listing`/`steps` 内的 TagID。
-
-新 Tag ID 的分配会避开 attributes 中仍被引用的旧 TagID（包括指向已删除 Tag 的悬空引用），以免一个早已失效的筛选条件突然命中一个不相关的新 Tag。宁可变回“什么都不匹配”，也不能静默改变用户查询的含义。
+内容 Item 的数字 ID 会被阅读进度等用户数据引用，因此跨版本升级和归档导入始终保持内容 `ItemID` 不变。对于旧数据中可能冲突的 `TagID`，系统通过受控的 ID 分配器避开悬空旧引用，并仅对 `attributes` 中已知的结构化路径（`listing`、`queries[*].listing`、`steps`）做精确重写，绝不做全局盲目数字替换（详见 [migration-and-archive.md](./migration-and-archive.md)）。
 
 ## 4. 关键数据流
 
-### 4.1 读取列表
+### 4.1 列表筛选与分页读取
 
 ```text
-页面（URL/筛选器/sort） → listingItemAdvanced{filter_groups, sort_by, after_id, limit}
-  → compile_filter_groups_sql → WHERE + ORDER BY + keyset 条件
-  → 内容 items（排除 role='tag'）→ ItemView
-  → 补齐 tags / children / blob / cover（封面缩略图可懒生成）
-  → 前端渲染，按 after_id 继续取下一页
+视图筛选条件 + 排序 + after_id
+  → POST /action (listingItemAdvanced)
+  → compile_filter_groups_sql + 排除 role='tag' 与顶层隐藏文档根 dir
+  → keyset 游标条件 + ORDER BY ... LIMIT → 命中 ItemID[]
+  → 批量拼装 tags / children / blob + 懒生成缺失的 384 封面缩略图 → ItemView[]
+  → 前端写入共享 ItemCache，分栏按有序 ID 窗口订阅渲染
 ```
 
-### 4.2 修改 Item 的 Tag
+### 4.2 修改标签与维护引用计数
 
 ```text
-updateItem(id, {tags}) → 仓库开始事务
-  → 按实际 role 判断：Tag Item 不能带 tags，内容 Item 才继续
-  → 删除旧 item_tags → 校验新 tag_id 都是 role='tag' → 按顺序插入
-  → item_tags 的 INSERT/DELETE trigger 调整目标 Tag 的 reference_count
-  → 更新 Item 的 update_date → 提交
+POST /action (updateItem: { id, data: { tags } })
+  → BEGIN IMMEDIATE 事务，校验目标非 tag 且非隐藏文档根
+  → DELETE FROM item_tags WHERE item_id = ?        （触发旧 Tag reference_count - 1）
+  → 校验新 tag_id 均为 role='tag' 后按序 INSERT    （触发新 Tag reference_count + 1）
+  → 更新目标 Item 的 update_date → COMMIT
 ```
 
-保存查询里的 Tag 选项/导入步骤的快照是另一回事：它们是配置数据，不增加 `reference_count`。
-
-### 4.3 添加图片并得到封面
+### 4.3 上传图片与按用途派生资产
 
 ```text
-POST /blobs (可选 purpose；默认 source)
-  → 临时字节 → SHA-256 → BlobStore 按 purpose 选择 location → 写 blob 文件和 blobs 元数据 → BlobMeta
-addItem(role='image', blob_id) → items 行 + 可选 tags
-读取 ItemView → 找第一张图片后代 → 缺 384 缩略图时生成
-  → 源图经 resolver 读取 → 缩略图写 purpose='thumbnail' → item_thumbnails → cover
+POST /blobs (multipart file, 默认 purpose='source')
+  → 暂存临时文件 → 计算 SHA-256 + 探测 MIME 与 EXIF 归一宽高
+  → BlobStore 写入 <blob_storage_path>/source/ 分片 + INSERT OR IGNORE INTO blobs
+addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
+首次读取包含该图的 ItemView
+  → ensure_image_thumbnail 进程内去重生成 384 缩略图
+  → 缩略图按 purpose='thumbnail' 落盘 + 写入 item_thumbnails → 返回 cover
 ```
 
-书封纹理 `generateBookTexture` 的生成资产使用 `purpose='derived'`；archive 导入的文件使用 `source`。同一内容 hash 可以存在于多个 purpose 位置（上传显式要求目标时仍补写）；`GET` 按其他 purpose → source 的顺序取第一个存在的文件。
-
-### 4.4 导入归档
+### 4.4 文档正文编辑与全文索引同步
 
 ```text
-archive v2 (.repo.tar)
-  → 读取 structure.json / 校验字段 + 图 + 文件
-  → 扫描所有归档，合并 Tag、检查同名同属性
-  → 计算 Tag Item ID：空闲 source_id 可沿用；冲突才分配
-  → 在目标旁的 staging 建 v3 storage（或复制已有 metadata）
-  → 按内容 hash 写 blob（source purpose）、插入 items / item_tags / attributes（重写 TagID）
-  → reference_count、foreign_key_check、integrity_check
-  → 全部通过后原子切换 metadata；失败保留原目标
+编辑器输入停顿 500ms 或按 Cmd/Ctrl+S
+  → POST /action (updateItemText: { item_id, content, revision })
+  → BEGIN IMMEDIATE：核对当前 item_texts.revision（不一致且内容不同则返回 HTTP 409）
+  → 生成新 UUID 更新 item_texts → 触发器同步刷新 item_fts(rowid, title, content)
+  → 更新 items.update_date → 返回新 revision
 ```
-
-blob 根可能在 `storage_path` 内（默认 `./storage/blobs`）也可能在外部；导入 staging 会把内部的 blob 根重定位到 staging，外部根直接用最终位置。blob 是可复用且不可变的内容寻址文件，外部位置的新 blob 在任何 metadata 提交前写入也无害；失败最多留下孤儿文件。
 
 ## 5. 设计取舍与已知代价
 
-| 选择 | 为什么 | 代价 / 现状 |
+| 选择 | 收益 | 代价与约束 |
 |---|---|---|
-| 单一 `items` + JSON attributes | 新类型不用改 schema；Tag 和内容统一 | attributes 结构不由表约束；JSON1 过滤是全表/表达式扫描 |
-| Tag 作为 Item | 统一 ID/API/Transaction/审计日期；Tag 名称唯一性由一个索引管 | 旧 TagID 与 ItemID 冲突，需要迁移/导入重映射；Tag 必须被排除出普通列表 |
-| `reference_count` 冗余计数器 | Tag 的引用数可以像普通 attributes 一样读取和过滤 | 必须靠 trigger 同步；删除必须显式处理，不能依赖 FK cascade |
-| `name_key` 单独一列 | 保留 JS `toLowerCase()` 的大小写折叠，支持部分唯一索引 | 写 title 时必须同步写 name_key；数据库不能自动推导 JS 折叠 |
-| 读取派生 `children/blob/cover` | 不制造第二个可失真的真相 | 每次读取需要额外查询/覆盖缩略图生成 |
-| SQL-only filter | 一套语义、可分页、可解释 | FTS5 占用索引空间；短关键词和复杂属性过滤可能扫描多行 |
-| keyset cursor | 翻页稳定，不随插入/删除跳项 | 必须提供 `after_id`；不能随机跳页 |
-| 保留 archive v2 | 旧导出文件仍可读；旧数据可搬 | archive 内 Tag 是名称/独立 ID，需要重写；不是内部 schema 直接快照 |
-| 单端口、主线程 `DatabaseSync` | 运行简单，无 RPC/worker 状态 | 查询会阻塞事件循环；DB Worker 是后续计划 |
-| 内容寻址但不做 GC | 重复内容省空间，删除引用不会误删共享 blob | 孤儿 blob 会累积；没有 GC/备份 CLI |
-| blob 多位置 + purpose | 缩略图/派生图可上 SSD，原图可留 HDD；读取仍是统一 `/blobs/:id` | 需要 YAML 配置、purpose 校验、启动冲突自检；location 路径变更必须搬运数据 |
-| 不记录每个 blob 的 location | 配置与目录已是放置事实；不为位置加表 | 不能自动发现被删掉的 location 路径；改路径是运维约束 |
-| 无鉴权 | 本地单人使用；部署自己的端口即可 | 不能暴露到公网；没有多租户隔离 |
+| 单一 `items` 表 + JSON `attributes` | 新增领域类型（如 `repository-options`）无需改表或拆外键 | 具体 JSON 字段结构靠共享解析器保证；复杂属性过滤需做 JSON1 扫描 |
+| Tag 作为 `role='tag'` Item | 统一主键、事务、审计日期与前端缓存模型 | 普通列表必须显式排除 `tag`；导入旧数据时需重映射冲突的旧 TagID |
+| `reference_count` 触发器冗余 | 读取和筛选标签无需每次聚合 `item_tags` | 不能使用外键级联删 `item_tags`，必须由仓库显式先删关系 |
+| `item_texts` 拆表 + FTS5 `trigram` | 列表查询轻量，支持中英文任意三字以上子串高速检索，支持正文乐观锁 | FTS5 索引占用额外磁盘；1–2 字超短词需回退子串扫描 |
+| 读取时派生 `children` / `cover` | 消除父子双写与封面字段漂移 | 首次读取未缓存图片时会在请求链路上触发缩略图生成 |
+| 主线程 `DatabaseSync` | 零 IPC 开销、实现直观、事务边界清晰 | 超大查询或密集同步写入期间会短暂占用事件循环 |
+| 内容寻址 Blob 且暂不做自动 GC | 相同文件天然去重，删除条目零误删共享文件风险 | 已无引用的孤儿 Blob 暂不自动回收磁盘空间 |
+| 多位置 `purpose` 且不建位置表 | 原图与缩略图灵活分盘，HTTP 读取路径恒定 | 已用自定义 `location` 路径不可随意更改，改配置前必须手工迁文件 |
 
-`V3Repository` 在事务中检查树的无环及父子角色约束。`entity` 使用 children 完整替换，文档树使用指定目标目录的原子移动操作。
+## 6. 当前范围与演进边界
 
-## 6. 当前范围与演进方向
+**已实现能力**：
 
-已经实现：
+- Storage v4 多位置 Blob 存储、SQLite Schema v3（含 `v1 → v3`、`v2 → v3` 自动原地迁移与 `v3 → v4` Blob 布局迁移 CLI）。
+- 泛用 `Item` 六种角色（`entity` / `image` / `file` / `dir` / `doc` / `tag`）、独立文档库与 FTS5 全文搜索。
+- SQL-only 筛选器、keyset 游标分页、递归 CTE 批量转换预览、进程内仓库锁。
+- 单端口 Hono 服务、Blob 单段 `Range` 断点续传、384 封面缩略图懒生成、四种图书贴图模式（含 `custom-spine` 自定义书脊）。
+- 多栏桌面工作区、共享 `ItemCache` 与串行写队列、框选多选、漫画卷曲翻页阅读器、archive v2 导入导出与旧 v2 导出器。
 
-- v3 SQLite storage、泛用 role/kind Item、`ItemView` 派生模型。
-- Tag 作为 `role='tag'` Item；`name_key` 唯一索引、`reference_count` 触发器、v1→v2 schema 迁移。
-- YAML 运行时配置、blob purpose/location、storage v3→v4 blob 布局迁移。
-- SQL-only filter、排序、keyset、bulk-transform predicate。
-- 单端口 server、blob 上传/读取、384 缩略图懒生成、purpose 多位置写入与全局读取。
-- archive v2 导入、多归档追加、legacy v2 导出器。
+**当前未纳入 / 有意不做**：
 
-尚未实现 / 有意未做：
+- 账号认证、权限控制、多用户协作与公网直接暴露支持。
+- 独立 DB Worker 线程与只读连接池。
+- 未引用 Blob 自动垃圾回收（GC）、v3 在线全量备份/恢复 CLI、通用升降级 migration 框架。
+- 嵌套层级 Tag，以及文档节点（`dir` / `doc`）打包进 `.repo.tar` 归档。
 
-- 账号、鉴权、多用户、远程共享。
-- DB Worker 异步查询层（当前 `DatabaseSync` 在主线程同步执行）；WAL reader 池。
-- blob GC、v3 备份/恢复、通用 schema migration 框架。
-- Tag 层级/父子关系，以及 page/text-block/database/itemlink/unity_name 等更多 Laibrary 语义。
-- 旧 v2 的 update-storage / clean / backup / restore / migrate-book-texture 不适用于 v3。
-- `has_multi_original` 被 `has_children` 取代；旧 `original: []` 语义不再保留。
+## 7. 改动设计前的自检表
 
-## 7. 改设计前的检查表
-
-1. **实体放在哪里？** 它是 Item 的 role/kind，还是 Item 之间的关系？不要因为方便就新加一张旁支表，除非它像 `item_tags` 一样有独立的不变量。
-2. **读写模型是什么？** 需要落列/落关系，还是只是在 `ItemView` 上派生？派生值不要让客户端写。
-3. **谁保证不变量？** 输入边界、仓库领域规则、DB 约束各自负责什么？是否有绕过仓库的写路径？
-4. **删除/更新的“后果”是什么？** 触发器、引用计数、更新时间、子项顺序、缩略图是否都要变？
-5. **ID 和 attributes 里还有引用吗？** 迁移和 archive 导入是否需要映射/重写旧 ID？
-6. **查询能停留在 SQL 吗？** 新 filter 怎么编译、有没有索引、游标是否稳定？
-7. **改动哪些契约？** shared 类型、HTTP payload、前端 `requestAction`、archive schema、文档是不是同步更新？
+1. **新概念属于哪一层？** 是现有 `entity` 的新 `kind` + `attributes` 约定，还是必须新增 `role` 或独立关联表？
+2. **字段是持久事实还是读取派生？** 能从现有关系派生的视图字段放进 `ItemView`，不要落冗余可写列。
+3. **三层防线如何分工？** Zod 输入、仓库事务检查与 SQLite `CHECK`/触发器各自守住什么边界？
+4. **更新与删除的连锁影响是什么？** `item_tags` 计数、`item_fts` 索引、`update_date`、父目录时间戳、前端缓存失效域（`items`/`tags`/`tree`/`relations`）是否完整同步？
+5. **`attributes` 中是否嵌入了 ID？** 若嵌入 `BlobID` 或 `TagID`，归档导出收集、导入重映射与 `tag-id-rewrite` 是否已覆盖？

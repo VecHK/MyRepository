@@ -1,42 +1,80 @@
 # MyRepository
 
-文档从 [docs/README.md](docs/README.md) 的总览开始：其中链接了[设计理念](docs/design.md)、[数据模型](docs/data-model.md)、[后端](docs/backend.md)、[前端](docs/frontend.md)、[运行与数据操作](docs/operations.md)、[开发与测试](docs/development.md) 和 [archive v2 线格式](docs/repo-export.md)。
+MyRepository 是一个面向本地单用户的泛用资料库：用一棵统一的 `Item` 树组织漫画、画集、文件与文档，用平坦的 `Tag` 词汇表做横切分类，用内容寻址（SHA-256）管理不可变原始文件与派生缩略图。元数据和全文索引保存在单文件 SQLite 中，筛选、排序与分页全部下推到 SQL 执行。
 
-## 开发
+完整技术文档从 [docs/README.md](docs/README.md) 开始。
+
+## 核心特性
+
+- **统一 Item 与 Tag 模型**：单一 `items` 表覆盖容器（`entity`）、图片（`image`）、附件（`file`）、目录/文档（`dir` / `doc`）与标签（`tag`），关联计数与约束由仓库事务和 SQLite 触发器共同守卫。
+- **独立文档库与全文搜索**：支持层级目录树、多窗口共享实时草稿、500ms 防抖保存与 `409` 版本冲突保护；基于 SQLite FTS5 `trigram` 跨标题与正文执行多关键词检索。
+- **多栏桌面工作区**：同一浏览器标签页最多并排开启四栏，共享底层 `Item` 缓存、串行写入队列与文档草稿，各自独立保留浏览、框选与滚动锚点。
+- **书架与漫画阅读器**：提供网格、列表、CoverFlow 与 3D 书架视图，支持四种图书贴图模式（含自定义书脊图层设计 `custom-spine`）、飞书展开动效、书页卷曲翻页、阅读色彩滤镜与 HDR 原图查看。
+- **批量转换与白板导入**：通过递归 CTE 精确预览标签批量变更影响范围并分批持锁写入；支持文件/文件夹拖入白板节点并套用可复用的上传选项模板。
+- **按用途分盘的 Blob 存储**：原始文件（`source`）、缩略图（`thumbnail`）与贴图资产（`derived`）可通过 YAML 映射到不同磁盘根目录（如 HDD 存原图、SSD 存缩略图），对外保持统一的 `/blobs/:id` 地址与 HTTP `Range` 断点续传。
+
+## 环境要求与快速启动
+
+- **Node.js**：`>= 26.13.1`（直接使用内置 `node:sqlite`，需支持 FTS5 `trigram` 与 `contentless_delete`）
+- **npm**：`>= 10.0.0`
 
 ```bash
+# 安装依赖
 npm install
+
+# 开发模式（单端口挂载 Hono API + Vite HMR，默认 http://localhost:44998）
 npm run dev-server
-```
 
-开发模式是单端口单体服务：Hono（Node adapter）提供 API 和 blob，Vite middleware 提供前端页面与 HMR。默认地址 `http://localhost:44998`；端口、元数据目录和 blob 位置由 [myrepository.yaml](myrepository.yaml) 配置（`http_port`、`storage_path`、`blob_storage_path`、`blob_storage_locations`）。`.env` 只保留 Vite 的 `VITE_*` 构建变量；不再使用 `FILEPOOL_PATH`。`GET/HEAD /blobs/:id` 支持 HTTP `Range` 断点续传（206/416）。
-
-运行时要求 Node >= 26.13.1（使用内置 `node:sqlite`）。
-
-## 从旧存储导出并导入
-
-旧版 v2 的 `item-pool` / `tag-pool` / `files` 不会被 v3 直接读取。先用旧存储导出器生成 archive v2 `.repo.tar`，再用 v3 导入器导入：
-
-```bash
-npm run v3:export-legacy -- storage_old backups/archives --filepool storage_old/files
-npm run v3:import -- --storage storage backups/archives/*.repo.tar
-```
-
-- 导出器为每个顶层 Root 生成一个 `.repo.tar`；Item 的旧数字 ID 会在导入时保留，Tag 的旧数字 ID 在没有冲突时沿用、冲突时由导入器重编号并重写引用。
-- 导入可一次传入多个归档，也可向已有 v3 storage 追加；先在 staging 完成校验，再原子切换。
-- v3 没有从 v2 存储升级的 updater。
-
-## 生产
-
-```bash
+# 生产模式（构建前端到 build/ 并由同一端口提供静态文件、API 与 Blob）
 npm run start
 ```
 
-等价于先 `npm run build-front`（输出 `build/`），再 `npm run start-server`（同一端口提供前端、API 和 blob）。
+## 运行配置
 
-## 测试与类型检查
+服务端配置集中在仓库根目录的 [myrepository.yaml](myrepository.yaml)：
 
-```bash
-npm test
-npm run typecheck
+```yaml
+http_port: 44998
+storage_path: ./storage
+blob_storage_path: ./storage/blobs
+
+# 可选：将派生文件分流到高速盘；内置用途 source 固定位于 <blob_storage_path>/source/
+# blob_storage_locations:
+#   thumbnail: /Volumes/SSD/myrepository-thumbnails
+#   derived: /Volumes/SSD/myrepository-derived
 ```
+
+`.env` 仅保留前端 Vite 构建变量（`VITE_BASE_PATH`、`VITE_API_PREFIX`、`VITE_BUILD_DESCRIPTION`），服务端运行时不再读取环境变量中的端口或存储路径。详细目录布局与运维约束见 [docs/operations.md](docs/operations.md)。
+
+## 常用命令
+
+| 命令 | 说明 |
+|---|---|
+| `npm run dev` / `npm run dev-server` | 启动开发服务器（监听 `./src/server` 变更 + Vite 中间件） |
+| `npm run build-front` | 使用 Vite 构建生产前端产物到 `build/` |
+| `npm run start-server` | 以生产模式直接启动服务端（需已存在 `build/`） |
+| `npm run start` | 依次执行 `build-front` 与 `start-server` |
+| `npm test` | 单次运行全部服务端与前端 Vitest 测试（`vitest run`） |
+| `npm run test-watch` | 以监听模式运行 Vitest |
+| `npm run typecheck` | 运行 `tsc --noEmit` 类型检查 |
+| `npm run v3:import -- ...` | 将一个或多个 `.repo.tar`（archive v2）原子导入 v3 存储 |
+| `npm run v3:export-legacy -- ...` | 从旧版 v2 存储只读导出 `.repo.tar` 归档 |
+| `npm run v3:migrate-blob-layout -- ...` | 将旧 storage v3 的 Blob 目录显式升级到 v4 布局 |
+
+## 归档与数据迁移
+
+- **打开旧 SQLite 库**：SQLite schema `v1` 或 `v2` 在连接打开时会在事务内自动原地升级到当前 `user_version = 3`。
+- **升级旧 Blob 布局**：若已有库的 `storage/version.json` 为 `3`，需先配置好 `myrepository.yaml` 中的 `blob_storage_path`，再执行 `npm run v3:migrate-blob-layout`。
+- **导入导出 `.repo.tar` 与迁移旧 v2 数据**：旧版 v2 存储需先通过 `v3:export-legacy` 导出为 archive v2，再通过 `v3:import` 经 staging 校验后原子导入。完整线格式与迁移细节见 [docs/migration-and-archive.md](docs/migration-and-archive.md)。
+
+## 文档导航
+
+- [文档总览](docs/README.md) — 三分钟架构图、核心词汇、全局不变量与角色阅读指引
+- [设计理念与架构](docs/design.md) — 问题边界、分层职责、核心设计原则、关键数据流与取舍
+- [数据模型](docs/data-model.md) — 6 张表结构、角色矩阵、触发器、读写模型、系统标签与 `attributes` 约定
+- [后端](docs/backend.md) — Hono 运行形态、`/action` 与 `/blobs` 协议、Action 目录、SQL/FTS5 查询引擎
+- [前端](docs/frontend.md) — 路由与多栏工作区、客户端缓存与门控队列、各功能域视图与本地存储边界
+- [UI / UX 设计原则](docs/ui-ux.md) — 「精确 / 有趣 / 克制」交互准则、瞬时反馈规范与叙事动效边界
+- [运行与数据操作](docs/operations.md) — YAML 配置、Storage v4 与多位置 Blob 布局、日常备份与故障排查
+- [归档与数据迁移](docs/migration-and-archive.md) — `.repo.tar` v2 线格式、导入导出管线、TagID 重写与各版本迁移矩阵
+- [开发与测试](docs/development.md) — 全栈代码地图、测试分层、改动检查清单与文档维护规范
