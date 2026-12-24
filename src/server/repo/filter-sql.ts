@@ -359,8 +359,36 @@ function compile_tagname_equal(input: string): Fragment {
   }
 }
 
+function compile_full_text(input: string): Fragment {
+  if (typeof input !== 'string' || input.includes('\0')) throw new Error('全文搜索需要有效文本')
+  const terms = new Set(input.split(/\s+/u).filter(Boolean))
+  const phrases: string[] = []
+  const predicates: Fragment[] = []
+  for (const term of terms) {
+    if (Array.from(term).length >= 3) {
+      // Quote every term as an FTS phrase, including literal operators and quotes.
+      phrases.push(`"${term.replaceAll('"', '""')}"`)
+    } else {
+      predicates.push({
+        sql: `instr(lower(items.title), lower(?)) > 0 OR EXISTS (
+          SELECT 1 FROM item_texts WHERE item_id = items.id AND instr(lower(content), lower(?)) > 0
+        )`,
+        params: [term, term],
+      })
+    }
+  }
+  if (phrases.length) {
+    predicates.unshift({
+      sql: 'items.id IN (SELECT rowid FROM item_fts WHERE item_fts MATCH ?)',
+      params: [phrases.join(' AND ')],
+    })
+  }
+  return join_fragments('AND', predicates)
+}
+
 function compile_rule_predicate(rule: FilterRule): Fragment {
   switch (rule.name) {
+    case 'full_text': return compile_full_text(rule.input)
     case 'title': {
       return {
         sql: `instr(items.title, ?) > 0`,
@@ -457,7 +485,11 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
  * Its `logic` field is only meaningful inside a FilterGroup.
  */
 export function compile_filter_rule_sql(rule: FilterRule): SqlFilter {
-  return as_boolean(compile_rule_predicate(rule), rule.invert)
+  const predicate = compile_rule_predicate(rule)
+  // Both the rowid set and the short-term checks are two-valued. Exposing
+  // the IN directly lets SQLite seek matching items by primary key.
+  if (rule.name === 'full_text' && !rule.invert) return predicate
+  return as_boolean(predicate, rule.invert)
 }
 
 /**
@@ -481,7 +513,10 @@ function compile_rule_sequence(
   }
 
   const rule = rules[index]
-  const predicate = as_boolean(compile_rule_predicate(rule), rule.invert)
+  if (rule.name === 'full_text' && typeof rule.input === 'string' && !rule.input.trim()) {
+    return compile_rule_sequence(rules, index + 1, any)
+  }
+  const predicate = compile_filter_rule_sql(rule)
   const is_and = rule.logic === 'and'
   const rest = compile_rule_sequence(rules, index + 1, is_and ? any : false)
 
@@ -495,7 +530,8 @@ function compile_rule_sequence(
  * The group's own `logic` is applied by compile_filter_groups_sql.
  */
 export function compile_filter_group_sql(group: FilterGroup): SqlFilter {
-  return as_boolean(compile_rule_sequence(group.rules, 0, true), group.invert)
+  const predicate = compile_rule_sequence(group.rules, 0, true)
+  return group.invert ? as_boolean(predicate, true) : predicate
 }
 
 function compile_group_sequence(

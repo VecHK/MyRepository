@@ -60,6 +60,7 @@ type TagFilterExtras = {
 export type ClientFilterRule =
   DefineClientFilterRule<'has_tag', TagOption[], TagFilterExtras> |
   DefineClientFilterRule<'title', string> |
+  DefineClientFilterRule<'full_text', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
   DefineClientFilterRule<'tagname_contains', string> |
@@ -340,11 +341,11 @@ export function buildServerFilterGroups(
         : (rule as { init_value: unknown }).init_value
     ) as any
 
-    if (rule.type === 'title') {
-      if (value.input.length === 0) {
+    if (rule.type === 'title' || rule.type === 'full_text') {
+      if (value.input.length === 0 || (rule.type === 'full_text' && !value.input.trim())) {
         return { type: 'simple', rules: [] }
       }
-      return { type: 'simple', rules: [{ name: 'title', ...value }] }
+      return { type: 'simple', rules: [{ ...value, name: rule.type }] }
     }
     if (rule.type === 'has_tag') {
       if (isTagFilterMeaning(value.meaning)) {

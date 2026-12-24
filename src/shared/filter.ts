@@ -41,6 +41,7 @@ export type AttributeObjectMatchInput = {
 
 export type FilterRule =
   DefineFilterRule<'title', string> |
+  DefineFilterRule<'full_text', string> |
   DefineFilterRule<'has_children', null> |
   DefineFilterRule<'is_child_item', null> |
   DefineFilterRule<'parent', null | ItemID> |

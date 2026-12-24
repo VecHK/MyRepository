@@ -42,6 +42,11 @@ export default function useFilterOption(init: {
     text: string,
     init(): ClientFilterRule
   }> = [
+    { text: '全文搜索', init: () => ({
+      id: Date.now(),
+      type: 'full_text',
+      init_value: { input: '', logic: 'and', invert: false },
+    }) },
     { text: '标题', init: () => ({
       id: Date.now(),
       type: 'title',
@@ -185,12 +190,13 @@ export default function useFilterOption(init: {
   }, [])
 
   const filter_option_nodes: OptionNode[] = client_filter_rules.map((rule, idx) => {
-    if (rule.type === 'title') {
+    if (rule.type === 'title' || rule.type === 'full_text') {
       const { input, invert } = getClientFilterValue(value_table, rule)
+      const label = rule.type === 'full_text' ? '全文' : '标题'
       return (
         optionNode(rule.id, (
           <ListingOptionModal
-            children={`标题${invert ? '不' : ''}含有：${input}`}
+            children={`${label}${invert ? '不' : ''}含有：${input}`}
             renderModal={(setModal) => (
               <FilterRuleModal
                 invert={invert}
@@ -201,6 +207,7 @@ export default function useFilterOption(init: {
                 onInvertChange={invert => updateValue(rule, { invert })}
                 node={
                   <TitleFilterInput
+                    placeholder={rule.type === 'full_text' ? '标题或正文，空格分隔关键词' : undefined}
                     input={input}
                     onInputChange={(input) => {
                       updateValue(rule, { input })
@@ -620,13 +627,11 @@ function FilterRuleModal({ invert, onInvertChange, onClickRemove, node }: {
 
 function TitleFilterInput({
   input,
+  placeholder,
   onInputChange
-}: { input: string; onInputChange(v: string): void }) {
+}: { input: string; placeholder?: string; onInputChange(v: string): void }) {
   return (
-    <>
-      <input value={input} onChange={(ev) => {
-        onInputChange(ev.currentTarget.value)
-      }} />
-    </>
+    <input value={input} placeholder={placeholder} aria-label={placeholder}
+      onChange={event => onInputChange(event.currentTarget.value)} />
   )
 }
