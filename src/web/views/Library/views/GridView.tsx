@@ -126,6 +126,7 @@ export function GridBook({
       {
         menu_open && (
           <ItemMenu
+            item_role={item.role}
             anchor_ref={more_button_ref}
             point={menu_point}
             item_id={item.id}

@@ -10,7 +10,7 @@ import { blobUrl, requestAction } from './api/action'
 import SideBarView, { SelectedItemsTagEditor } from './views/sidebar'
 import { useListing } from './views/ListingBar'
 import { AppContext } from './App'
-import { appAlert, appConfirm, appPrompt } from './components/AppDialog'
+import { appAlert, appConfirm } from './components/AppDialog'
 import Spinner from './components/Spinner'
 import type { CoverClickEvent } from './views/Library/types'
 import PhotoDetail, { prepareDetail, Detail } from './components/Detail'
@@ -36,7 +36,13 @@ import {
   getSelectedRootItems,
   hasChildItems,
 } from './views/Library/selection'
-import { notify_item_updated, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
+import { notify_item_updated, notify_items_deleted, subscribe_item_deletions, subscribe_item_updates } from './views/Library/shared/item-updates'
+import { isDocumentRole, type DocumentNode } from '../shared/item'
+import { useDocuments } from './views/Documents/useDocuments'
+import DocumentSidebar from './views/Documents/DocumentSidebar'
+import DocumentEditor from './views/Documents/DocumentEditor'
+import { discardDeleted, protectPendingDrafts } from './views/Documents/drafts'
+import { buildDocumentPath } from './app-routes'
 import { has_item_drag_data } from './views/Library/shared/item-drag'
 import BookTextureDialog from './views/Bookshelf/BookTextureDialog'
 import { BOOKSHELF_TAG_NAME, getBookTexture } from './views/Bookshelf/book-texture'
@@ -201,6 +207,13 @@ function MainView({
     }
   }
 
+  function select_many(item_ids: ItemID[]) {
+    if (item_ids.length > 1) {
+      setMultiSelect(true)
+    }
+    onSelect(item_ids)
+  }
+
   return (
     <main className="main-view">
       <section className={`main-top-bar${view_id === 'coverflow' ? ' main-top-bar--coverflow' : ''}`}>
@@ -278,6 +291,7 @@ function MainView({
               onClickCover={onClickCover}
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
+              onSelectMany={select_many}
               onRenameItem={onRenameItem}
               onSetupBookTexture={onSetupBookTexture}
               onMarkReaded={onMarkReaded}
@@ -380,9 +394,17 @@ function FrameContent({
     views.find(view => view.id === active_view_id)
   ), [views, active_view_id])
   const route_kind = route.base.kind
+  const documents = useDocuments()
+  const { reveal: revealDocument } = documents
+  const document_id = route.base.kind === 'document' ? route.base.item_id : null
+  useEffect(() => {
+    window.addEventListener('beforeunload', protectPendingDrafts)
+    return () => window.removeEventListener('beforeunload', protectPendingDrafts)
+  }, [])
   const rank_value = route.base.kind === 'rank' ? route.base.rank : null
   const tag_manager_tag_id = route.base.kind === 'tags' ? route.base.tag_id : null
   const active_query = useMemo<FrameQuery>(() => {
+    if (document_id !== null) return { kind: 'document', item_id: document_id }
     if (route_kind === 'home') {
       return { kind: 'home' }
     }
@@ -402,7 +424,7 @@ function FrameContent({
       return { kind: 'import' }
     }
     return { kind: 'listing' }
-  }, [rank_value, route_kind, tag_manager_tag_id])
+  }, [document_id, rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
   const is_query_tab_page = (
     active_view !== undefined
@@ -634,9 +656,11 @@ function FrameContent({
   }), [])
   useEffect(() => subscribe_item_deletions(deleted_item_ids => {
     const deleted_ids = new Set(deleted_item_ids)
+    discardDeleted(deleted_item_ids)
+    if (document_id !== null && deleted_ids.has(document_id)) navigate('/home', { replace: true })
     setItems(current => current.filter(item => !deleted_ids.has(item.id)))
     setSelectedID(current => current.filter(id => !deleted_ids.has(id)))
-  }), [])
+  }), [document_id, navigate])
   const [has_more_after, setHasMoreAfter] = useState(false)
   const [has_more_before, setHasMoreBefore] = useState(false)
   const [pending_anchor_restore, setPendingAnchorRestore] = useState<ListingAnchor | null>(null)
@@ -658,7 +682,7 @@ function FrameContent({
       setLoading(false)
       return
     }
-    if (active_query.kind === 'home' || active_query.kind === 'viewed') {
+    if (active_query.kind === 'home' || active_query.kind === 'viewed' || active_query.kind === 'document') {
       loading_ref.current = false
       setLoading(false)
       return
@@ -794,6 +818,22 @@ function FrameContent({
     sort_by,
   ])
 
+  useEffect(() => {
+    if (active_query.kind !== 'listing' && active_query.kind !== 'tags') return
+    function refreshDocuments() {
+      loading_ref.current = false
+      void refreshItems()
+    }
+    const unsubscribe = subscribe_item_updates(item => {
+      if (isDocumentRole(item.role)) refreshDocuments()
+    })
+    window.addEventListener('document-saved-after-navigation', refreshDocuments)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('document-saved-after-navigation', refreshDocuments)
+    }
+  }, [active_query.kind, refreshItems])
+
   const [is_appending, setAppending] = useState(false)
 
   useEffect(() => {
@@ -825,6 +865,7 @@ function FrameContent({
       }
       if (
         active_query.kind === 'rank' ||
+        active_query.kind === 'document' ||
         active_query.kind === 'home' ||
         active_query.kind === 'viewed' ||
         active_query.kind === 'bulk_transform' ||
@@ -1396,7 +1437,14 @@ function FrameContent({
     />
   )
 
+  const openDocument = useCallback((id: ItemID) => {
+    flushViewSave()
+    navigate(buildDocumentPath(id))
+  }, [flushViewSave, navigate])
+
   const openItemCover = useCallback((item: Item, event: CoverClickEvent) => {
+    if (item.role === 'doc') return openDocument(item.id)
+    if (item.role === 'dir') return revealDocument(item.id)
     const { from, thumbBlobUrl } = event
     if (item.role === 'entity') {
       const allow_tags = [
@@ -1432,10 +1480,12 @@ function FrameContent({
       height,
       width,
     }))
-  }, [active_base_path, location.search, navigate])
+  }, [active_base_path, location.search, navigate, openDocument, revealDocument])
 
   const deleteSelectedItems = useCallback(async () => {
-    const roots = getSelectedRootItems(items, selected_ids)
+    const roots = getSelectedRootItems(items, selected_ids).filter(item =>
+      !isDocumentRole(item.role) || !documents.tree?.path(item.id).slice(0, -1).some(node => selected_ids.includes(node.id)),
+    )
     if (roots.length === 0) {
       return
     }
@@ -1466,28 +1516,23 @@ function FrameContent({
       await appAlert('批量删除失败')
     }
 
-    if (deleted_ids.size > 0) {
-      setItems(prev => prev.filter(item => !deleted_ids.has(item.id)))
-      setSelectedID(prev => prev.filter(id => !deleted_ids.has(id)))
-    }
-  }, [items, selected_ids])
+    notify_items_deleted([...deleted_ids])
+  }, [documents.tree, items, selected_ids])
 
-  const deleteItem = useCallback(async (item: Item) => {
+  const deleteItem = useCallback(async (item: Pick<Item, 'id'>) => {
     try {
       const { deleted_ids } = await requestAction(
         'deleteItemRecursive',
         item.id,
       )
-      const deleted_id_set = new Set<ItemID>(deleted_ids)
-      setItems(prev => prev.filter(current => !deleted_id_set.has(current.id)))
-      setSelectedID(prev => prev.filter(id => !deleted_id_set.has(id)))
+      notify_items_deleted(deleted_ids)
     } catch (error) {
       console.error('删除失败', error)
       await appAlert('删除失败')
     }
   }, [])
 
-  const renameItem = useCallback(async (item: Item, raw_title: string) => {
+  const renameItem = useCallback(async (item: Item | DocumentNode, raw_title: string) => {
     const title = raw_title.trim()
     if (title === '' || title === item.title) {
       return
@@ -1498,6 +1543,10 @@ function FrameContent({
         id: item.id,
         data: { title },
       })
+      if (isDocumentRole(item.role)) {
+        notify_item_updated(await requestAction('getItem', { item_id: item.id }))
+        return
+      }
       setItems(prev => prev.map(current => (
         current.id === item.id ? { ...current, title } : current
       )))
@@ -1526,13 +1575,7 @@ function FrameContent({
     navigate(buildQueryViewPath(view.id))
   }
 
-  async function addQueryView() {
-    const raw_name = await appPrompt('请输入查询名称', {
-      title: '创建查询',
-    })
-    if (raw_name === null) {
-      return
-    }
+  async function addQueryView(raw_name: string) {
     const name = raw_name.trim()
     if (name === '') {
       return
@@ -1550,15 +1593,6 @@ function FrameContent({
   }
 
   async function deleteQueryView(view: QueryView) {
-    const confirmed = await appConfirm(`确定删除查询「${view.name}」吗？`, {
-      title: '删除查询',
-      confirmLabel: '删除',
-      tone: 'danger',
-    })
-    if (!confirmed) {
-      return
-    }
-
     try {
       const remaining = await deleteView(view.id, listing_data)
       if (active_view_id !== view.id) {
@@ -1686,7 +1720,11 @@ function FrameContent({
     <CoverFlowTagEditorContext.Provider value={render_coverflow_tag_editor}>
       <div className="frame" style={{ display: 'flex' }}>
       <SideBarView
-        query_views={query_views_node}
+        query_views={<>
+          {query_views_node}
+          <DocumentSidebar documents={documents} activeId={document_id}
+            onOpen={openDocument} onRename={renameItem} onDelete={deleteItem} />
+        </>}
         onSubmitTags={() => console.log('onSubmitTags')}
         onDeleteTags={() => console.log('onDeleteTags')}
         onUpdateTag={() => console.log('onUpdateTag')}
@@ -1695,12 +1733,15 @@ function FrameContent({
         content_policy_unavailable={
           active_query.kind === 'bulk_transform'
           || active_query.kind === 'import'
+          || active_query.kind === 'document'
         }
       />
       {
         // 批量转换、导入不应用内容策略；内容策略正在刷新时也不能把整页卸载，
         // 否则页面内的筛选器、批量操作和导入白板状态会丢失。
-        !content_policy_ready
+        active_query.kind === 'document'
+          ? <DocumentEditor key={active_query.item_id} id={active_query.item_id} tree={documents.tree} onRename={renameItem} />
+          : !content_policy_ready
         && active_query.kind !== 'bulk_transform'
         && active_query.kind !== 'import'
           ? <Spinner />

@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import { isDocumentRole, type DocumentTree, type ItemText } from '../../shared/item'
+import {
+  ROOT_TAG, VISIBLE_ITEM_SQL, document_slot, get_document_tree,
+  move_document_node, get_item_text, update_item_text,
+} from './documents'
 import type { Attributes, TagAttributes } from '../../shared/attributes'
 import type { FilterGroup, ItemIndexedField } from '../../shared/filter'
 import type {
@@ -282,7 +288,7 @@ export class V3Repository {
     const filter = payload.filter_groups.length === 0
       ? { sql: '1', params: [] as unknown[] }
       : compile_filter_groups_sql(payload.filter_groups)
-    let where = `items.role <> 'tag' AND (${filter.sql})`
+    let where = `items.role <> 'tag' AND ${VISIBLE_ITEM_SQL} AND (${filter.sql})`
     const params: unknown[] = [...filter.params]
     if (extra !== undefined) {
       where = `(${where}) AND (${extra.sql})`
@@ -349,7 +355,7 @@ export class V3Repository {
       : compile_filter_groups_sql(payload.filter_groups)
     const rows = this.db.prepare(`
       SELECT id FROM items
-      WHERE id IN (${placeholders(payload.ids.length)}) AND (${filter.sql})
+      WHERE id IN (${placeholders(payload.ids.length)}) AND ${VISIBLE_ITEM_SQL} AND (${filter.sql})
     `).all(...payload.ids as any[], ...filter.params as any[]) as Array<{ id: number }>
     const allowed = new Set(rows.map(row => row.id))
     const matched = payload.ids.filter(id => allowed.has(id as number))
@@ -372,6 +378,23 @@ export class V3Repository {
     const { steps: _steps, ...base_payload } = payload
     const ids = this.row_ids_for_listing(base_payload, { sql: step_cond.sql, params: step_cond.params })
     return this.get_item_views_for_ids(ids)
+  }
+
+  get_document_tree(): DocumentTree {
+    return get_document_tree(this.db)
+  }
+
+  async move_document_node(id: ItemID, parent_id: ItemID): Promise<ItemView> {
+    move_document_node(this.db, id, parent_id)
+    return this.get_item(id)
+  }
+
+  get_item_text(id: ItemID): ItemText {
+    return get_item_text(this.db, id)
+  }
+
+  update_item_text(id: ItemID, text: ItemText): string {
+    return update_item_text(this.db, id, text)
   }
 
   // ------------------------------------------------------------------ writes
@@ -422,6 +445,7 @@ export class V3Repository {
       if (child.role === 'tag') {
         throw new Error(`tag Item(id=${child_id}) 不能作为 children`)
       }
+      if (isDocumentRole(child.role)) throw new Error('目录和文档只能放在文档目录中')
     }
 
     const now = Date.now()
@@ -499,8 +523,21 @@ export class V3Repository {
         if ((payload.children ?? []).length > 0) {
           this.write_item_children(new_id, payload.children ?? [], true)
         }
+      } else if ('parent_id' in payload && isDocumentRole(payload.role)) {
+        if (!payload.title.trim()) throw new Error('文档或目录标题不能为空')
+        const slot = document_slot(this.db, payload.parent_id)
+        this.db.prepare(`
+          INSERT INTO items(id, role, title, attributes, parent_id, order_index, release_date, create_date, update_date)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(new_id, payload.role, payload.title.trim(), JSON.stringify(payload.attributes ?? {}),
+          payload.parent_id, slot, release_ms, now, now)
+        if (payload.role === 'doc') {
+          this.db.prepare('INSERT INTO item_texts(item_id, revision) VALUES (?, ?)').run(new_id, randomUUID())
+        }
+        this.replace_item_tags(new_id, payload.tags ?? [])
+        this.db.prepare('UPDATE items SET update_date = ? WHERE id = ?').run(now, payload.parent_id)
       } else {
-        if (typeof payload.blob_id !== 'string' || payload.blob_id.length === 0) {
+        if (!('blob_id' in payload) || typeof payload.blob_id !== 'string' || payload.blob_id.length === 0) {
           throw new Error('file/image 必须带 blob_id')
         }
         const blob = this.db.prepare('SELECT id, mime, width, height FROM blobs WHERE id = ?').get(payload.blob_id) as
@@ -527,6 +564,12 @@ export class V3Repository {
       if (!allowed.has(key)) throw new Error(`updateItem: 不支持修改字段 ${key}`)
     }
     const is_tag = before.role === 'tag'
+    if (before.role === 'dir' && before.parent_id === null) throw new Error('无法修改文档根目录')
+    if (isDocumentRole(before.role) && patch.title?.trim() === '') throw new Error('文档或目录标题不能为空')
+    if (is_tag && patch.title !== undefined && patch.title !== before.title &&
+        (normalize_tag_name_key(before.title) === ROOT_TAG || normalize_tag_name_key(patch.title) === ROOT_TAG)) {
+      throw new Error('文档根目录标签为系统保留名称')
+    }
     if (is_tag && 'tags' in patch && patch.tags !== undefined) {
       throw new Error('a tag item cannot carry tags')
     }
@@ -581,9 +624,9 @@ export class V3Repository {
   }
 
   private delete_tag_internal(id: TagID): void {
-    const row = this.db.prepare('SELECT role, parent_id FROM items WHERE id = ?').get(id as number) as
-      { role: ItemRole, parent_id: number | null } | undefined
+    const row = this.db.prepare('SELECT role, parent_id, name_key FROM items WHERE id = ?').get(id as number)
     if (row === undefined || row.role !== 'tag') throw new Error(`tag(id=${id}) not found`)
+    if (row.name_key === ROOT_TAG) throw new Error('无法删除文档根目录标签')
     if (row.parent_id !== null) throw new Error(`tag(id=${id}) is not a top-level item`)
 
     const now = Date.now()
@@ -605,6 +648,7 @@ export class V3Repository {
         this.delete_tag_internal(id as TagID)
         return
       }
+      if (item.role === 'dir' && item.parent_id === null) throw new Error('无法删除文档根目录')
       if (item.parent_id !== null) throw new Error(`removeItem: Item(id=${id}) can't delete because these is a child item`)
       const child = this.db.prepare('SELECT id FROM items WHERE parent_id = ? LIMIT 1').get(id as number)
       if (child !== undefined) throw new Error(`removeItem: Item(id=${id}) can't delete because these parent item has childs`)
@@ -618,7 +662,11 @@ export class V3Repository {
       const item = this.db.prepare('SELECT id, role, parent_id FROM items WHERE id = ?').get(id as number) as
         { id: number, role: ItemRole, parent_id: number | null } | undefined
       if (item === undefined) throw new Error(`removeItem: Item(id=${id}) not found`)
-      if (item.parent_id !== null) throw new Error(`removeItem: Item(id=${id}) can't delete because these is a child item`)
+      if (item.role === 'dir' && item.parent_id === null) throw new Error('无法删除文档根目录')
+      if (item.parent_id !== null) {
+        if (!isDocumentRole(item.role)) throw new Error(`removeItem: Item(id=${id}) can't delete because these is a child item`)
+        this.db.prepare('UPDATE items SET update_date = ? WHERE id = ?').run(Date.now(), item.parent_id)
+      }
       if (item.role === 'tag') {
         this.delete_tag_internal(id as TagID)
         return [id]

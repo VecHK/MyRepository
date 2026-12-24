@@ -89,7 +89,23 @@ const tag_add_input_schema = z.strictObject({
   release_date: release_date_schema,
 })
 
+const document_input_schema = z.strictObject({
+  role: z.enum(['dir', 'doc']),
+  parent_id: item_id_schema,
+  title: z.string().trim().min(1),
+  tags: tag_ids_schema.optional(),
+  attributes: attributes_schema.optional(),
+  release_date: release_date_schema,
+})
+const move_document_schema = z.strictObject({ item_id: item_id_schema, parent_id: item_id_schema })
+const update_text_schema = z.strictObject({
+  item_id: item_id_schema,
+  revision: z.string().min(1),
+  content: z.string().refine(value => !value.includes('\0'), '正文不能包含空字符'),
+})
+
 const item_add_input_schema = z.discriminatedUnion('role', [
+  document_input_schema,
   entity_add_input_schema,
   file_add_input_schema,
   tag_add_input_schema,
@@ -312,6 +328,26 @@ function ActionRoute(repo: V3Repository) {
       return repo.add_item(input)
     },
 
+    async getDocumentTree(payload?: Record<string, never>) {
+      z.strictObject({}).parse(payload ?? {})
+      return repo.get_document_tree()
+    },
+
+    async moveDocumentNode(payload: { item_id: ItemID, parent_id: ItemID }) {
+      const { item_id, parent_id } = move_document_schema.parse(payload)
+      return repo.move_document_node(item_id as ItemID, parent_id as ItemID)
+    },
+
+    async getItemText(payload: GetItemActionPayload) {
+      const { item_id } = get_item_payload_schema.parse(payload)
+      return repo.get_item_text(item_id as ItemID)
+    },
+
+    async updateItemText(payload: { item_id: ItemID, content: string, revision: string }) {
+      const { item_id, ...text } = update_text_schema.parse(payload)
+      return { revision: repo.update_item_text(item_id as ItemID, text) }
+    },
+
     async getItem(payload: GetItemActionPayload): Promise<ItemView> {
       const { item_id } = get_item_payload_schema.parse(payload)
       return repo.get_item(item_id as ItemID)
@@ -513,7 +549,7 @@ export function createApi(repo: V3Repository): ApiApp {
       if (error instanceof ZodError) {
         return c.json({ message: format_zod_error(error) }, 400)
       }
-      return c.json({ message: error_message(error) }, 400)
+      return c.json({ message: error_message(error) }, error_status(error) === 409 ? 409 : 400)
     }
   })
 

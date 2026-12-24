@@ -30,7 +30,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 离线命令：legacy v2 storage → archive v2 (.repo.tar) → staging → 原子导入 v3 storage
 ```
 
-- **一个 Item 模型覆盖所有东西**。`items` 的 `role` 是 `entity`、`image`、`file` 或 `tag`，`kind` 是开放的语义标签（例如 `manga`、`saved-query`）。Tag 也是 Item。
+- **一个 Item 模型覆盖所有东西**。`items.role` 支持 `entity`、`image`、`file`、`dir`、`doc` 和 `tag`。文档树用 `sys/document/root` 定位，正文按需从 `item_texts` 读取，全文搜索使用 SQLite FTS5。
 - **数据库是唯一事实源**。`ItemView` 里的 `children`、`blob`、`cover` 是读取时派生的，不另存一份；前端写操作都要经过服务器。
 - **SQL 是查询执行器**。没有内存 ItemPool 过滤；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 都会编译成带绑定参数的 SQL。排序和翻页使用 keyset cursor。
 - **写边界有层次**。HTTP 输入由 Zod 校验，仓库层做领域规则，SQLite 的 CHECK、外键和触发器守住最终不变量。
@@ -41,7 +41,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 
 | 词 | 在这里的意思 |
 |---|---|
-| **Item** | 所有东西的共同数据基座，一行 `items`。内容 Item 有 `entity` / `image` / `file` 三种 role。 |
+| **Item** | 一行 `items`。内容 Item 有 `entity` / `image` / `file` / `dir` / `doc` 五种 role。 |
 | **role / kind** | `role` 决定行的存储形状；`kind` 只对 `entity` 非空，是开放的语义类型，例如 `manga`、`saved-query`。 |
 | **ItemView** | 服务端返回、前端消费的读取模型。`ItemView = ContentItemView \| TagItemView`，带派生的 `children`、`blob`、`cover`。 |
 | **Tag Item** | `role='tag'` 的 Item。名称放在 `title`，另外维护 `name_key` 和 `attributes.reference_count`。 |
@@ -53,13 +53,13 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 Ite
 | **blob_storage_path** | 必填的 blob 基础目录；没有自定义 location 时写入 `<blob_storage_path>/<purpose>/`。 |
 | **blob_storage_locations** | YAML 中的 purpose → blob 根目录映射；`source` 不可配置。 |
 | **archive v2** | 用于导出/导入和旧数据迁移的 `.repo.tar`。它有自己的线格式，和内部 SQLite schema 不是同一套模型。 |
-| **schema version** | SQLite 的 `PRAGMA user_version`，当前仍是 **2**。storage format 的 `version.json` 当前是 **4**（4 起 blob 不再固定在 storage 目录），两者独立。 |
+| **schema version** | SQLite 的 `PRAGMA user_version` 当前为 **3**。storage format 的 `version.json` 当前为 **4**，两者独立。 |
 
 ## 几条必须知道的约束
 
 1. **一棵 Item 树**。`children` 是完整有序子项列表；没有父项时 `parent_id` 和 `order_index` 都是 NULL。树的无环、无重复、不共享子项由仓库层和导入校验保证。
 2. **Tag 不进入 Item 树，也不能有子项或标签**。它不是另一种 Item 字段，而是一种 role。
-3. **`TagID` 现在就是 `ItemID`**。旧的独立 `tags` 表已不存在；从 schema v1 打开时会在原数据库内自动迁移到 v2，旧 TagID 会重新分配并重写相关引用。
+3. **`TagID` 现在就是 `ItemID`**。从 schema v1 打开时会在原数据库内自动迁移到当前版本，旧 TagID 会重新分配并重写相关引用。schema v2 升级会保留所有 ID 并回填标题索引。
 4. **`reference_count` 是服务器维护字段，不是输入要求**。新增 Tag 从 0 开始；客户端传入的值会被忽略/覆盖；`updateTag` 替换用户 attributes 时保留当前计数。
 5. **普通列表不返回 Tag Item**。`listingItemAdvanced` / `listingItemAdvancedIds` 只查内容 Item；`getItem` / `getItems` 可以取 Tag Item；`getServerStatus.item_count` 不计 Tag。
 6. **删除不总是依赖 SQLite 级联**。`item_tags` 故意没有 `ON DELETE CASCADE`，因为 FK 级联不会触发子表的 DELETE trigger；仓库删除前必须显式删关系，才能让 `reference_count` 正确下降。

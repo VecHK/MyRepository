@@ -72,7 +72,7 @@ blob_storage_locations:
 ```
 
 - `version.json` 当前是数字 `4`。v4 的 storage 目录本身不拥有固定的 `blobs` 目录；blob 位置由 YAML 决定。默认配置把 `blob_storage_path` 放在 `./storage/blobs`，但那只是配置值，不是 storage 布局的一部分。
-- SQLite schema 当前仍是 `PRAGMA user_version = 2`。表的定义见 [schema.ts](../src/server/schema.ts)。
+- SQLite schema 当前为 `PRAGMA user_version = 3`，需要支持 FTS5 trigram 及 contentless_delete 的 Node 内置 SQLite。表的定义见 [schema.ts](../src/server/schema.ts)。
 - 每个连接打开时设置 `foreign_keys=ON`、`journal_mode=WAL`、`busy_timeout=5000`。
 - blob 按内容 id 分片；同一个 `blobs` 元数据行可以在多个 purpose 位置有副本。数据库不记录每个 blob 的位置：配置 location、`<blob_storage_path>` 下默认 purpose 目录和 `source` 共同构成候选集合。
 - 读取顺序是：所有**其他 purpose**位置（配置的 location + 默认 purpose 目录）→ 最后 `<blob_storage_path>/source/`。`GET /blobs/:id` 不知道也不传递 location。
@@ -89,9 +89,10 @@ blob_storage_locations:
    - `version=3` → 明确报错，要求先运行 `npm run v3:migrate-blob-layout`（见下节）；不会偷偷用新布局打开。
    - 其它版本 → 报“不支持的存储版本”，没有 v2 updater。
 2. 打开 `myrepository.db` 并 `initialize_v3_database(db)`：
-   - `user_version == 2`：检查必需的 4 张表存在，继续；
-   - `user_version == 1`：执行一次 v1→v2 schema 迁移后继续；
-   - `user_version == 0` 且没有业务表：按 v2 DDL 建空库；
+   - `user_version == 3`：检查业务表、正文表与全文索引；
+   - `user_version == 2`：在事务内重建 `items` 的角色约束、创建正文表并回填已有标题索引，检查外键和完整性；
+   - `user_version == 1`：重建到当前版本，并执行旧 Tag ID 迁移；
+   - `user_version == 0` 且没有业务表：按 v3 DDL 建空库；
    - `user_version == 0` 但有未知表，或其它版本：拒绝。
 3. `V3Repository` 持有这个连接；服务启动时打印 storage path、`storage format: v3 family (storage version 4; SQLite + blobs)`、Items/Tags 数量。
 
@@ -104,7 +105,7 @@ schema 迁移在“打开连接”时自动发生，不依赖 HTTP 服务启动�
 - 在一个事务里读取旧数据、重建表结构、重插数据；blob 文件不动，旧 ItemID 原样保留。
 - 旧 Tag 行变成 `role='tag'` Item；旧 Tag ID 与 Item ID 冲突，所以按旧 Tag id 升序分配新的 Tag Item ID（从旧 `max(items.id)+1` 起，避开 listing/steps 仍引用的旧 TagID）。
 - 重写 `item_tags.tag_id`、`attributes.listing` 的 Tag 选项 value、`attributes.steps` 的 tag/from/to id；旧 step 快照的 `name` 变 `title`；给 Tag 补 `name_key` 和 `reference_count`（由 item_tags trigger 累加）。
-- 运行 `foreign_key_check`、`integrity_check`，确认计数一致后才设 `user_version=2`。
+- 运行 `foreign_key_check`、`integrity_check`，确认计数一致后才设 `user_version=3`。
 - 浏览器 localStorage 的旧列表偏好因 `LISTING_DATA_VERSION` 变为 3 而失效并回退默认；数据库中的 saved-query 已经改好。
 
 迁移不会把指向早已删除 Tag 的悬空 TagID 强行映射到新 Tag；它会保留原值并让新 Tag 分配避开这些数字。详见 [data-model 的迁移章节](./data-model.md)。迁移没有降级路径；确认备份后再从旧副本回退。

@@ -1,5 +1,5 @@
 import type { Attributes } from './attributes'
-import type { ContentItemRole, ItemID } from './item'
+import type { ItemID } from './item'
 
 export const REPO_EXPORT_FORMAT = 'myrepository-repo'
 export const REPO_EXPORT_VERSION = 2
@@ -15,7 +15,7 @@ export type RepoExportTag = {
 export type RepoExportItem = {
   key: string
   source_id: ItemID
-  role: ContentItemRole
+  role: 'entity' | 'image' | 'file'
   kind: string | null
   title: string
   attributes: Attributes

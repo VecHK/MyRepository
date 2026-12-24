@@ -116,7 +116,8 @@ v3 没有内存 ItemPool 索引，也没有 JS filter fallback。`FilterGroup` �
 - 前端使用一个 `requestAction()`，所有结构化数据经 `/action`，没有直接数据库调用，也没有隐藏的 REST CRUD 层。
 - 日期在 HTTP JSON 里是 ISO 字符串；客户端在 action 响应边界还原为 `Date`，避免在业务代码里到处解析。
 - archive v2 是**线格式**，不是内部 schema 的 dump。它有 `source_id`、按名称的 `tags`、单独的 `file_pool`；导入时才映射到内部 ID 和 `item_tags`。
-- schema version 和 storage format 版本独立：`version.json` 现在是 4（4 起 blob 位置改由 YAML/purpose 决定），SQLite `user_version` 仍是 2。schema 迁移在打开旧库时原地执行；不支持的 storage 版本直接拒绝。
+- schema version 和 storage format 版本独立：`version.json` 为 4，SQLite `user_version` 为 3。打开旧库时原地迁移 schema。
+- 文档正文保存在独立的 `item_texts` 表，列表只读元数据，频繁编辑可在数据库事务中直接更新正文和 FTS5 索引。纯文本编辑器与正文接口独立，全文查询还可检索其他 Item 的关联文本。
 - legacy v2 代码被隔离在 `src/server/legacy`，不进入运行时；它的 filter oracle 仍用来检测 SQL 过滤器与旧语义的偏差。
 
 ### 3.8 “稳定 ID”是兼容性的核心
@@ -185,7 +186,7 @@ blob 根可能在 `storage_path` 内（默认 `./storage/blobs`）也可能在�
 | `reference_count` 冗余计数器 | Tag 的引用数可以像普通 attributes 一样读取和过滤 | 必须靠 trigger 同步；删除必须显式处理，不能依赖 FK cascade |
 | `name_key` 单独一列 | 保留 JS `toLowerCase()` 的大小写折叠，支持部分唯一索引 | 写 title 时必须同步写 name_key；数据库不能自动推导 JS 折叠 |
 | 读取派生 `children/blob/cover` | 不制造第二个可失真的真相 | 每次读取需要额外查询/覆盖缩略图生成 |
-| SQL-only filter | 一套语义、可分页、可解释 | 规则集合要手写；没有 FTS；复杂属性过滤会扫描 |
+| SQL-only filter | 一套语义、可分页、可解释 | FTS5 占用索引空间；短关键词和复杂属性过滤可能扫描多行 |
 | keyset cursor | 翻页稳定，不随插入/删除跳项 | 必须提供 `after_id`；不能随机跳页 |
 | 保留 archive v2 | 旧导出文件仍可读；旧数据可搬 | archive 内 Tag 是名称/独立 ID，需要重写；不是内部 schema 直接快照 |
 | 单端口、主线程 `DatabaseSync` | 运行简单，无 RPC/worker 状态 | 查询会阻塞事件循环；DB Worker 是后续计划 |
@@ -194,7 +195,7 @@ blob 根可能在 `storage_path` 内（默认 `./storage/blobs`）也可能在�
 | 不记录每个 blob 的 location | 配置与目录已是放置事实；不为位置加表 | 不能自动发现被删掉的 location 路径；改路径是运维约束 |
 | 无鉴权 | 本地单人使用；部署自己的端口即可 | 不能暴露到公网；没有多租户隔离 |
 
-另一个边界：`item_tags` 的数据库 trigger 只检查行级“谁可以引用谁”；**树的无环、父项必须是 entity、children 完整替换**主要由仓库事务表达。数据库仍允许某些直接 SQL 写出的奇怪树形状，所以所有正式写操作都必须经过 `V3Repository`，不能把数据库当作自带完整业务语义的 API。
+`V3Repository` 在事务中检查树的无环及父子角色约束。`entity` 使用 children 完整替换，文档树使用指定目标目录的原子移动操作。
 
 ## 6. 当前范围与演进方向
 

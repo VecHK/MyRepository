@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
+import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
 
 export type V3Database = DatabaseSync
 
@@ -23,7 +24,14 @@ export function initialize_v3_database(db: V3Database): void {
     ensure_schema_objects(db)
     return
   }
+  if (version === 2) {
+    ensure_schema_objects(db)
+    migrate_v2_to_v3(db)
+    ensure_schema_objects(db)
+    return
+  }
   if (version === 1) {
+    // The legacy rebuild inserts directly into the current schema.
     migrate_v3_schema_v1_to_v2(db)
     ensure_schema_objects(db)
     return
@@ -53,7 +61,11 @@ export function ensure_schema_objects(db: V3Database): void {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   ).all() as Array<{ name: string }>
   const names = new Set(rows.map(row => row.name))
-  for (const required of ['items', 'blobs', 'item_tags', 'item_thumbnails']) {
+  const tables = ['items', 'blobs', 'item_tags', 'item_thumbnails']
+  if (db.prepare('PRAGMA user_version').get()?.user_version === V3_SCHEMA_VERSION) {
+    tables.push('item_texts', 'item_fts')
+  }
+  for (const required of tables) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
     }

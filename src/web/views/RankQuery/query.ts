@@ -1,4 +1,4 @@
-import type { TagID } from '../../../shared/tag'
+import type { ItemID, TagID } from '../../../shared/item'
 import type { FilterGroup, FilterRule } from '../../../shared/filter'
 import { QUERY_VIEW_TAG_NAME } from '../QueryViews/query-view-data'
 import { IMPORT_OPTIONS_TAG_NAME } from '../Import/import-option-data'
@@ -9,6 +9,7 @@ export const DEFAULT_RANK: RankValue = '💘💘💘'
 
 export type FrameQuery =
   | { kind: 'listing' }
+  | { kind: 'document', item_id: ItemID }
   | { kind: 'rank', rank: RankValue }
   | { kind: 'home' }
   | { kind: 'viewed' }

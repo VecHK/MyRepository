@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { ItemID } from '../../../shared/item'
+import type { ItemID, ItemRole } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 
 import { formatItemDate, formatItemDateTime } from './display'
@@ -29,14 +29,17 @@ type ItemDates = {
 export default function ItemMenu({
   anchor_ref,
   point = null,
+  item_role,
   item_id,
   item_title,
   has_children,
-  download_label,
+  download_label = null,
   dates,
-  quick_tags,
-  item_tags,
+  quick_tags = [],
+  item_tags = [],
   has_related_tags,
+  on_new_document,
+  on_new_directory,
   on_open,
   on_open_related_items,
   on_browse_children,
@@ -52,27 +55,31 @@ export default function ItemMenu({
 }: {
   anchor_ref?: RefObject<HTMLElement>
   point?: MenuPoint | null
+  item_role?: ItemRole
   item_id: ItemID
   item_title: string
   has_children: boolean
-  download_label: string | null
+  download_label?: string | null
   dates?: ItemDates
-  quick_tags: Tag[]
-  item_tags: TagID[]
-  has_related_tags: boolean
+  quick_tags?: Tag[]
+  item_tags?: TagID[]
+  has_related_tags?: boolean
+  on_new_document?: () => void
+  on_new_directory?: (point: MenuPoint) => void
   on_open: () => void
-  on_open_related_items: () => void
-  on_browse_children: () => void
-  on_toggle_tag: (tag: Tag) => void | Promise<void>
-  on_download: (point: MenuPoint) => void
+  on_open_related_items?: () => void
+  on_browse_children?: () => void
+  on_toggle_tag?: (tag: Tag) => void | Promise<void>
+  on_download?: (point: MenuPoint) => void
   on_rename: (point: MenuPoint) => void
-  on_setup_book_texture: () => void
-  on_mark_readed: () => void
-  on_view_raw_data: () => void
+  on_setup_book_texture?: () => void
+  on_mark_readed?: () => void
+  on_view_raw_data?: () => void
   on_delete: (point: MenuPoint, message: string) => void
   on_close?: () => void
   variant?: 'popup' | 'sidebar'
 }) {
+  const is_document = item_role === 'doc' || item_role === 'dir'
   const menu_ref = useRef<HTMLDivElement>(null)
   const pointer_started_in_menu_ref = useRef(false)
   const pressed_action_ref = useRef<HTMLElement | null>(null)
@@ -301,7 +308,7 @@ export default function ItemMenu({
     }
   }, [on_close])
 
-  const quick_tag_menu = (
+  const quick_tag_menu = on_toggle_tag && (
     <QuickTagMenu
       quick_tags={quick_tags}
       item_tags={item_tags}
@@ -373,7 +380,20 @@ export default function ItemMenu({
           on_open()
         }}
       >打开</button>
-      {has_children && (
+      {on_new_document && (
+        <button type="button" role="menuitem" onClick={() => {
+          on_close?.()
+          on_new_document()
+        }}>新建文档</button>
+      )}
+      {on_new_directory && (
+        <button type="button" role="menuitem" onClick={event => {
+          const point = get_action_click_point(event)
+          on_close?.()
+          on_new_directory(point)
+        }}>新建目录…</button>
+      )}
+      {has_children && !is_document && on_browse_children && (
         <button
           type="button"
           role="menuitem"
@@ -383,7 +403,7 @@ export default function ItemMenu({
           }}
         >浏览子Item</button>
       )}
-      {has_related_tags && (
+      {has_related_tags && on_open_related_items && (
         <button
           type="button"
           role="menuitem"
@@ -394,7 +414,7 @@ export default function ItemMenu({
         >查看关联项……</button>
       )}
       {
-        download_label !== null && (
+        download_label !== null && on_download && (
           <button
             type="button"
             role="menuitem"
@@ -425,30 +445,24 @@ export default function ItemMenu({
             .catch(() => undefined)
         }}
       >复制itemID=({item_id})</button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
+      {!is_document && on_setup_book_texture && (
+        <button type="button" role="menuitem" onClick={() => {
           on_close?.()
           on_setup_book_texture()
-        }}
-      >设定图书贴图</button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
+        }}>设定图书贴图</button>
+      )}
+      {!is_document && on_mark_readed && (
+        <button type="button" role="menuitem" onClick={() => {
           on_close?.()
           on_mark_readed()
-        }}
-      >标记为已读</button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
+        }}>标记为已读</button>
+      )}
+      {on_view_raw_data && (
+        <button type="button" role="menuitem" onClick={() => {
           on_close?.()
           on_view_raw_data()
-        }}
-      >查看原始数据</button>
+        }}>查看原始数据</button>
+      )}
       <button
         type="button"
         role="menuitem"

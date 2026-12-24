@@ -29,7 +29,8 @@ src/server/                  v3 运行时与离线数据处理
   db.ts / storage.ts        SQLite 打开、PRAGMA、schema 初始化、事务、version.json
   storage-migration.ts      storage v3→v4 blob 布局迁移
   schema.ts                 表、索引、CHECK、trigger
-  migrations/v1-to-v2.ts    schema v1 → v2
+  migrations/               schema v1、v2 → 当前版本
+  repo/documents.ts          文档树操作、正文和版本校验
   tag-id-rewrite.ts         listing/steps 的 TagID/快照重写和引用收集
   repo/repository.ts        V3Repository：读取模型、写入、Tag、锁、blob
   repo/filter-sql.ts        filter/sort/bulk-transform SQL
@@ -87,7 +88,7 @@ npm run build-front
 5. 更新 `test/server/v3` 的 schema/迁移/repository/API 测试，特别覆盖：旧数据升级、重复/非法输入、删除后的副作用、Tag ID 映射。
 6. 更新 [data-model.md](./data-model.md)（字段/约束/Schema version），必要时更新 [design.md](./design.md) 的取舍和 [operations.md](./operations.md) 的迁移说明。
 
-注意：`Items` 树的“父项必须是 entity、无重复/环、children 完整替换”等更多是 repository 的语义，不完全由 CHECK 表达。不要把“数据库没报错”当成不变量成立。
+`Items` 树的父子角色、无环、`entity` 的 children 完整替换及 `dir` 下的移动规则由 repository 校验，改动时需要覆盖对应写路径。
 
 ### 3.2 改 blob 配置 / 存储位置
 

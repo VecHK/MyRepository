@@ -361,6 +361,7 @@ export default function CoverFlowView({
           <h2 className="coverflow-sidebar-title">{active_item.title}</h2>
           <hr className="library-item-menu-divider" />
           <ItemMenu
+            item_role={active_item.role}
             key={active_item.id}
             variant="sidebar"
             item_id={active_item.id}

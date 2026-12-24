@@ -9,7 +9,6 @@ import {
   collectBookTextureFileIds,
   parseBookTexture,
 } from '../../shared/book-texture'
-import type { ContentItemRole } from '../../shared/item'
 import {
   REPO_EXPORT_FILE_POOL_DIR,
   REPO_EXPORT_FORMAT,
@@ -51,7 +50,7 @@ export const LEGACY_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
 ])
 
 export type LegacyV2Classification = {
-  role: ContentItemRole
+  role: RepoArchiveItemV2['role']
   kind: string | null
 }
 
@@ -676,7 +675,7 @@ export type LegacyV2ExportedArchive = {
   root_id: number
   root_key: string
   root_title: string
-  root_role: ContentItemRole
+  root_role: RepoArchiveItemV2['role']
   root_kind: string | null
   archive_path: string
   archive_filename: string

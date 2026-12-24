@@ -22,7 +22,8 @@ v3 是一个单端口的 Hono 应用（`@hono/node-server` 的 Node adapter）�
 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) | FilterGroup/FilterRule → 参数化 SQL；排序 cursor；bulk-transform predicate。 |
 | [db.ts](../src/server/db.ts) | `DatabaseSync` 打开、PRAGMA、初始化、事务、完整性检查。 |
 | [storage.ts](../src/server/storage.ts) | `version.json`、目录布局、新建/打开 storage。 |
-| [schema.ts](../src/server/schema.ts) | 当前 v2 DDL、约束、trigger、版本常量。 |
+| [schema.ts](../src/server/schema.ts) | 当前 v3 DDL、约束、trigger、版本常量。 |
+| [repo/documents.ts](../src/server/repo/documents.ts) | 文档根、目录移动、正文读取与版本校验。 |
 | [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) + [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 旧 `tags` 表 → Tag Item 的原地迁移，以及 structured TagID/`name` 重写。 |
 | [blobs.ts](../src/server/blobs.ts), [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256、MIME/尺寸探测、缩略图懒生成（文件定位由 BlobStore 做）。 |
 | [client-static.ts](../src/server/client-static.ts) | 生产模式下 Hono 静态文件中间件：缓存头、路径防护、SPA fallback。 |
@@ -82,7 +83,11 @@ v3 是一个单端口的 Hono 应用（`@hono/node-server` 的 Node adapter）�
 | `updateItem` | `{id, data: ItemPatch}` → `{message:'done'}` | 更新 `update_date`；Tag 带 tags/children 被拒绝。 |
 | `updateInLock` | 同 updateItem | 仓库已 lock 时才允许，不更新 `update_date`。 |
 | `deleteItem` | `ItemID` → `{message:'done'}` | 只能删无子项、无父项的内容 Item，或一个 Tag。 |
-| `deleteItemRecursive` | `ItemID` → `{message, deleted_ids}` | 仅顶层树；先收集子树再倒序删除；Tag id 返回单元素。 |
+| `deleteItemRecursive` | `ItemID` → `{message, deleted_ids}` | 支持普通顶层树及任意文档子树；根目录受保护。 |
+| `getDocumentTree` | `{}` → `{root_id, nodes}` | 首次调用创建根与标签；递归查询返回每个后代的 id、title、role、parent_id。 |
+| `moveDocumentNode` | `{item_id, parent_id}` → `ItemView` | 事务中验证目标目录及祖先链，移动节点并更新时间。 |
+| `getItemText` | `{item_id}` → `{content, revision}` | 按需读取 doc 正文。 |
+| `updateItemText` | `{item_id, content, revision}` → `{revision}` | doc 的写入使用版本校验，重复提交相同内容可安全重试；版本冲突返回 HTTP 409。 |
 | `lock` / `unlock` | 无 payload → `{message:'done'}` | 进程内锁；重复 lock / 未锁 unlock 报错。 |
 
 **Tag**
@@ -141,6 +146,7 @@ type FilterRule = {
 | name | input | 语义 |
 |---|---|---|
 | `title` | string | `title` 中大小写敏感的子串匹配（`instr`），不是 LIKE。 |
+| `full_text` | string | 按空白分词，所有词都需命中同一 Item 的标题或正文，英文忽略大小写。三字符起用 FTS5 trigram，较短词用 `instr(lower(...))`，多个词可跨两列匹配。UI 忽略空输入。 |
 | `has_children` | null | 存在 `parent_id = item.id` 的内容子项（旧 `has_multi_original` 的替代）。 |
 | `is_child_item` | null | `parent_id IS NOT NULL`。 |
 | `parent` | `ItemID \| null` | 等于 parent_id；null 匹配顶层。 |
@@ -176,7 +182,7 @@ SQL 与 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.
 
 ## 5. 写入流程与副作用
 
-- **Add**：根据 role 插入 `items`；`entity`/`image`/`file` 可选 tags 和 children；Tag 强制 `reference_count: 0`、`name_key` 写入、无 kind/blob/parent。新 id 用 `max(id)+1`。写入在一个 `BEGIN IMMEDIATE` 事务里。
+- **Add**：根据 role 插入 `items`；内容 Item 可选 tags，`entity` 可选 children，`doc` 与 `dir` 必须指定目录 `parent_id`；Tag 初始化 `reference_count: 0` 和 `name_key`。所有写入在 `BEGIN IMMEDIATE` 事务内完成。
 - **Update**：在事务中按实际 role 校验 allowed 字段；更新 title 时（Tag）也更新 name_key；attributes 整体写入；Tag 的 attributes 若给到，再合并当前 reference_count；然后写 tags 和 children（如有）。`updateItem` / `updateInLock` 的差别是是否 touch `update_date`。
 - **Children 顺序**：children 是整个直接子项列表。写入前先把旧子项从本 parent 下摘掉，再按数组顺序赋 `parent_id/order_index`；会检查重复、不存在、Tag 子项、自指、环。没有 `children` 列的镜像。
 - **Tag 关系**：`replace_item_tags` 先校验源 Item 不是 Tag，再删旧关系并逐个校验 `tag_id` 的 role。关系插入/删除会通过 trigger 更新 reference_count。

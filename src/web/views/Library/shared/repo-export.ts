@@ -172,6 +172,9 @@ export function build_repo_export_structure({
     if (item.role === 'tag') {
       throw new Error(`Tag Item(id=${item.id}) 不能出现在内容导出树中`)
     }
+    if (item.role === 'dir' || item.role === 'doc') {
+      throw new Error('archive v2 不支持文档目录与正文')
+    }
     const key = keys.get(item.id)
     if (key === undefined) {
       throw new Error(`找不到 Item(id=${item.id}) 的归档 key`)
