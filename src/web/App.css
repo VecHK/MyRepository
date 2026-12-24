@@ -145,3 +145,19 @@ body, html { margin: 0; padding: 0; }
   justify-content: center;
   min-height: 100vh;
 }
+
+.selection-marquee {
+  position: absolute;
+  z-index: 15;
+  box-sizing: border-box;
+  border: 1px solid rgba(11, 87, 208, 0.78);
+  border-radius: 2px;
+  background: rgba(11, 87, 208, 0.12);
+  pointer-events: none;
+}
+
+body.is-marquee-selecting,
+body.is-marquee-selecting * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
