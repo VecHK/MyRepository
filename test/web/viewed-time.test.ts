@@ -1,4 +1,5 @@
 import {
+  viewedAtInputIsValid,
   viewedAtInputTimestamp,
   viewedAtInputValue,
 } from '../../src/web/views/Library/shared/viewed-time'
@@ -15,4 +16,10 @@ test('parses datetime-local values as local time and rejects empty or invalid in
   expect(viewedAtInputTimestamp('')).toBeNull()
   expect(viewedAtInputTimestamp('not-a-date')).toBeNull()
   expect(viewedAtInputTimestamp('999999-01-01T00:00')).toBeNull()
+})
+
+test('an empty datetime-local value is valid and means clearing viewed_at', () => {
+  expect(viewedAtInputIsValid('')).toBe(true)
+  expect(viewedAtInputIsValid('2026-01-15T12:30')).toBe(true)
+  expect(viewedAtInputIsValid('not-a-date')).toBe(false)
 })

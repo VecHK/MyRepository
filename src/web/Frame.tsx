@@ -127,7 +127,7 @@ type ItemsViewProps = {
   onClickCover(ev: CoverClickEvent, item_id: ItemID): void
   onRenameItem(item: Item, title: string): void
   onSetupBookTexture(item: Item): void
-  onSetViewed(item: Item, viewed_at: number): void
+  onSetViewed(item: Item, viewed_at: number | null): void
   onDeleteItem(item: Item): void
   onDeleteSelected(): void
   onOpenRelatedItems(item: Item): void
@@ -1205,13 +1205,17 @@ function usePaneActions(shared: SharedWorkspace, listing: ReturnType<typeof useP
     navigate, items, selected_ids, active_selected_items,
   } = listing
 
-  const setItemViewed = useCallback(async (item: Item, viewed_at: number) => {
+  const setItemViewed = useCallback(async (item: Item, viewed_at: number | null) => {
     try {
-      await requestAction('setItemViewed', {
-        item_id: item.id,
-        viewed: true,
-        viewed_at,
-      })
+      if (viewed_at === null) {
+        await requestAction('setItemViewed', { item_id: item.id, viewed: false })
+      } else {
+        await requestAction('setItemViewed', {
+          item_id: item.id,
+          viewed: true,
+          viewed_at,
+        })
+      }
     } catch (error) {
       console.error('设定已读失败', error)
       await appAlert('设定已读失败')

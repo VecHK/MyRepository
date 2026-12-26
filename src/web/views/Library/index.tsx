@@ -52,7 +52,7 @@ export default function Library({
   onSelectMany: (item_ids: ItemID[]) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onSetViewed: (item: Item, viewed_at: number) => void | Promise<void>
+  onSetViewed: (item: Item, viewed_at: number | null) => void | Promise<void>
   onDeleteItem: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void

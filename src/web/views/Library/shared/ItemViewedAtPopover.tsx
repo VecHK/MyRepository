@@ -12,7 +12,7 @@ import { viewedAt } from '../../../../shared/attributes'
 import type { Item } from '../../../../shared/item'
 import type { MenuPoint } from '../types'
 import { computeDeleteConfirmPosition } from './delete-confirm-position'
-import { viewedAtInputTimestamp, viewedAtInputValue } from './viewed-time'
+import { viewedAtInputIsValid, viewedAtInputTimestamp, viewedAtInputValue } from './viewed-time'
 import './ItemRenamePopover.scss'
 
 export default function ItemViewedAtPopover({
@@ -23,7 +23,7 @@ export default function ItemViewedAtPopover({
 }: {
   item: Pick<Item, 'attributes'>
   point: MenuPoint
-  on_submit: (viewed_at: number) => void
+  on_submit: (viewed_at: number | null) => void
   on_cancel: () => void
 }) {
   const input_id = useId()
@@ -33,6 +33,7 @@ export default function ItemViewedAtPopover({
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [value, setValue] = useState(() => viewedAtInputValue(viewedAt(item.attributes), Date.now()))
   const timestamp = viewedAtInputTimestamp(value)
+  const valid = viewedAtInputIsValid(value)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
   useLayoutEffect(() => {
@@ -117,7 +118,7 @@ export default function ItemViewedAtPopover({
       style={style}
       onSubmit={event => {
         event.preventDefault()
-        if (timestamp === null) return
+        if (!valid) return
         on_submit(timestamp)
       }}
       onClick={event => event.stopPropagation()}
@@ -131,9 +132,10 @@ export default function ItemViewedAtPopover({
           className="item-viewed-input"
           type="datetime-local"
           value={value}
-          required
+          aria-invalid={!valid}
           onChange={event => setValue(event.currentTarget.value)}
         />
+        <span className="item-viewed-hint">留空则取消已读</span>
       </label>
       <div className="item-viewed-actions">
         <button
@@ -141,7 +143,7 @@ export default function ItemViewedAtPopover({
           className="item-rename-confirm"
           aria-label="确认设定已读"
           title="确认"
-          disabled={timestamp === null}
+          disabled={!valid}
         >✓</button>
         <button
           ref={cancel_ref}

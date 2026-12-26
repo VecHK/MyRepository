@@ -906,7 +906,7 @@ export default function ImportView({
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onSetViewed: (item: Item, viewed_at: number) => void | Promise<void>
+  onSetViewed: (item: Item, viewed_at: number | null) => void | Promise<void>
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>

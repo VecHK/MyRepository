@@ -53,7 +53,7 @@ export default function RelatedItemsView({
   on_open_item: (item: Item, event: CoverClickEvent) => void
   on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
-  on_set_viewed: (item: Item, viewed_at: number) => void | Promise<void>
+  on_set_viewed: (item: Item, viewed_at: number | null) => void | Promise<void>
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
