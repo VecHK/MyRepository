@@ -250,7 +250,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - 历史 `{ version: 2, mode: 'no-spine', spine_design }` 数据以及 `version: 1` 贴图在 `parseBookTexture` 读取时自动兼容归一（带合法 `spine_design` 的旧 `no-spine` 归一为 `custom-spine`）。
    - 结构内的 `file_id` 字段沿用历史命名，接口输出 `$blob_<hash>`，读取兼容裸哈希。
 4. **阅读器与标签展示属性**
-   - `viewed_at`：最近一次手动标记已读的 Unix 毫秒整数，取值范围与 JavaScript `Date` 一致。取消已读时移除该键，阅读进度由 `last_read_position` 单独记录。
+   - `viewed_at`：最近一次手动设定的已读 Unix 毫秒整数，取值范围与 JavaScript `Date` 一致。`setItemViewed` 可显式指定该时间；旧接口仍支持省略时间或移除该键。阅读进度由 `last_read_position` 单独记录。
    - 历史 `status/Viewed` 标签可继续用于标签查询。旧书由用户自行补录 `viewed_at`，例如 `{"viewed_at":1735689600000}` 表示 `2025-01-01T00:00:00.000Z`。使用 `updateItem` 补录时需合并原有全部属性。
    - 内容 Item：`page_direction`（`'rtl' | 'ltr'`，翻页方向）、`last_read_position`（上次阅读到的子页 `ItemID`）。
    - Tag Item：`reference_count`（服务端只读维护）、`tag_color`（标签配色）、`quick_tag_order`（正数表示启用为快捷标签并决定排序）。

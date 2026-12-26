@@ -13,6 +13,7 @@ import ItemRawDataDialog from './shared/ItemRawDataDialog'
 import { useItemChildrenWindowStore } from './shared/item-children-window-store'
 import ItemRenamePopover from './shared/ItemRenamePopover'
 import ItemDeleteConfirmPopover from './shared/ItemDeleteConfirmPopover'
+import ItemViewedAtPopover from './shared/ItemViewedAtPopover'
 import { useTarDownloadStore } from './shared/tar-download-store'
 import './index.scss'
 
@@ -51,7 +52,7 @@ export default function Library({
   onSelectMany: (item_ids: ItemID[]) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onSetViewed: (item: Item, viewed: boolean) => void
+  onSetViewed: (item: Item, viewed_at: number) => void | Promise<void>
   onDeleteItem: (item: Item) => void
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
@@ -67,6 +68,10 @@ export default function Library({
   const [menu, setMenu] = useState<LibraryViewProps['menu']>(null)
   const [raw_data_item, setRawDataItem] = useState<Item | null>(null)
   const [rename_state, setRenameState] = useState<{
+    item: Item
+    point: MenuPoint
+  } | null>(null)
+  const [viewed_state, setViewedState] = useState<{
     item: Item
     point: MenuPoint
   } | null>(null)
@@ -107,7 +112,7 @@ export default function Library({
     onCloseMenu: () => setMenu(null),
     onRename: (item, point) => setRenameState({ item, point }),
     onSetupBookTexture,
-    onSetViewed,
+    onOpenSetViewed: (item, point) => setViewedState({ item, point }),
     onViewRawData: setRawDataItem,
     onDelete: (item, point, message) => setDeleteState({ item, point, message }),
     onDownloadTar: (item, point) => useTarDownloadStore.getState().start(item, point),
@@ -181,6 +186,20 @@ export default function Library({
             setRenameState(null)
             void Promise.resolve(onRenameItem(target, title)).catch(error => {
               console.error('重新命名失败', error)
+            })
+          }}
+        />
+      )}
+      {viewed_state !== null && (
+        <ItemViewedAtPopover
+          item={viewed_state.item}
+          point={viewed_state.point}
+          on_cancel={() => setViewedState(null)}
+          on_submit={viewed_at => {
+            const target = viewed_state.item
+            setViewedState(null)
+            void Promise.resolve(onSetViewed(target, viewed_at)).catch(error => {
+              console.error('设定已读失败', error)
             })
           }}
         />

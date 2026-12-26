@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { ZodError, z } from 'zod'
 
-import { isAttributeName, type Attributes } from '../shared/attributes'
+import { isAttributeName, MAX_DATE_MS, type Attributes } from '../shared/attributes'
 import type { FileID } from '../shared/file-id'
 import type { BookCropParams, BookDirection } from '../shared/book-texture'
 import type { BulkTagStep } from '../shared/bulk-transform-steps'
@@ -63,6 +63,7 @@ const item_ids_schema = z.array(item_id_schema)
 const tag_ids_schema = z.array(tag_id_schema)
 const attributes_schema = z.record(z.string(), z.unknown())
 const release_date_schema = z.string().nullable().optional()
+const viewed_at_schema = z.number().int().min(-MAX_DATE_MS).max(MAX_DATE_MS)
 
 const entity_add_input_schema = z.strictObject({
   role: z.literal('entity'),
@@ -376,11 +377,16 @@ function ActionRoute(repo: V3Repository) {
       return repo.get_item(item_id as ItemID)
     },
 
-    async setItemViewed(payload: { item_id: ItemID; viewed: boolean }): Promise<ItemView> {
-      const { item_id, viewed } = z.strictObject({
-        item_id: item_id_schema, viewed: z.boolean(),
+    async setItemViewed(payload: { item_id: ItemID; viewed: boolean; viewed_at?: number }): Promise<ItemView> {
+      const { item_id, viewed, viewed_at } = z.strictObject({
+        item_id: item_id_schema,
+        viewed: z.boolean(),
+        viewed_at: viewed_at_schema.optional(),
       }).parse(payload)
-      return repo.set_item_viewed(item_id as ItemID, viewed)
+      if (!viewed && viewed_at !== undefined) {
+        throw new Error('取消已读不能指定时间')
+      }
+      return repo.set_item_viewed(item_id as ItemID, viewed, viewed_at)
     },
 
     async getItems(ids: ItemID[]): Promise<ItemView[]> {

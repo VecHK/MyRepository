@@ -136,7 +136,12 @@ test('mark, refresh and clear use the latest stored attributes, preserving legac
   const want = () => ids({ filter_groups: buildWantReadFilters() })
   expect(await want()).toEqual([book.id])
   expect(await magazine()).toEqual([])
-  await action('setItemViewed', { item_id: page.id, viewed: true }, 400)
+  // Setting read is now allowed for an entity even when it has no children.
+  const pageMarked = await action<Item>('setItemViewed', {
+    item_id: page.id, viewed: true, viewed_at: 321,
+  })
+  expect(viewedAt(pageMarked.attributes)).toBe(321)
+  await action('setItemViewed', { item_id: legacy.id, viewed: true }, 400)
   const mark = (viewed: boolean) => action<Item>('setItemViewed', { item_id: book.id, viewed })
   const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
   expect((await mark(true)).attributes).toEqual({ ...attributes, viewed_at: 1000 })
@@ -156,4 +161,26 @@ test('mark, refresh and clear use the latest stored attributes, preserving legac
   expect(cleared.tags).toEqual([legacy.id, tbr.id])
   expect(await want()).toEqual([book.id])
   await expect(ids({ sort_by: by('viewed_at'), after_id: book.id })).rejects.toThrow('missing after_id')
+})
+
+test('setItemViewed accepts an explicit timestamp, preserves attributes, and validates the timestamp', async () => {
+  const book = await add({ rank: '💘', custom: { ok: true } })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(5000)
+  const marked = await action<Item>('setItemViewed', {
+    item_id: book.id, viewed: true, viewed_at: 1234,
+  })
+  expect(viewedAt(marked.attributes)).toBe(1234)
+  expect(marked.attributes.rank).toBe('💘')
+  expect(marked.attributes.custom).toEqual({ ok: true })
+  expect((await repo.get_item(book.id)).update_date.getTime()).toBe(5000)
+
+  await action('setItemViewed', { item_id: book.id, viewed: true, viewed_at: 1.5 }, 400)
+  await action('setItemViewed', { item_id: book.id, viewed: true, viewed_at: MAX_DATE_MS + 1 }, 400)
+  await action('setItemViewed', { item_id: book.id, viewed: true, viewed_at: -MAX_DATE_MS - 1 }, 400)
+  await action('setItemViewed', { item_id: book.id, viewed: false, viewed_at: 1234 }, 400)
+
+  now.mockReturnValue(6000)
+  const cleared = await action<Item>('setItemViewed', { item_id: book.id, viewed: false })
+  expect(viewedAt(cleared.attributes)).toBeNull()
+  expect((await repo.get_item(book.id)).update_date.getTime()).toBe(6000)
 })

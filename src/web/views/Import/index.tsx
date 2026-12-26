@@ -43,6 +43,7 @@ import type { CoverClickEvent, MenuPoint } from '../Library/types'
 import { resolveCoverShower } from '../Library/cover-shower/selection'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import ItemRenamePopover from '../Library/shared/ItemRenamePopover'
+import ItemViewedAtPopover from '../Library/shared/ItemViewedAtPopover'
 import ItemRawDataDialog from '../Library/shared/ItemRawDataDialog'
 import { download_single_item, get_download_label } from '../Library/shared/download'
 import { useItemChildrenWindowStore } from '../Library/shared/item-children-window-store'
@@ -905,7 +906,7 @@ export default function ImportView({
   onOpenItem: (item: Item, event: CoverClickEvent) => void
   onRenameItem: (item: Item, title: string) => void | Promise<void>
   onSetupBookTexture: (item: Item) => void
-  onSetViewed: (item: Item, viewed: boolean) => void | Promise<void>
+  onSetViewed: (item: Item, viewed_at: number) => void | Promise<void>
   onOpenRelatedItems: (item: Item) => void
   onOpenGalleryItems: (item: Item) => void
   onToggleItemTag: (item: Item, tag: Tag) => void | Promise<void>
@@ -971,6 +972,10 @@ export default function ImportView({
     message: string
   } | null>(null)
   const [menu_rename_state, setMenuRenameState] = useState<{
+    entry: ImportWhiteboardEntry
+    point: MenuPoint
+  } | null>(null)
+  const [menu_viewed_state, setMenuViewedState] = useState<{
     entry: ImportWhiteboardEntry
     point: MenuPoint
   } | null>(null)
@@ -1273,6 +1278,7 @@ export default function ImportView({
         || item_menu_state !== null
         || menu_rename_state !== null
         || menu_delete_state !== null
+        || menu_viewed_state !== null
         || raw_data_item !== null
         || useAppDialogStore.getState().queue.length > 0
       ) {
@@ -1307,6 +1313,7 @@ export default function ImportView({
     item_menu_state,
     menu_delete_state,
     menu_rename_state,
+    menu_viewed_state,
     options_open,
     raw_data_item,
   ])
@@ -2249,7 +2256,7 @@ export default function ImportView({
           }}
           on_rename={point => setMenuRenameState({ entry: item_menu_entry, point })}
           on_setup_book_texture={() => onSetupBookTexture(menu_item)}
-          on_set_viewed={viewed => reload_after_item_action(() => onSetViewed(menu_item, viewed))}
+          on_set_viewed={point => setMenuViewedState({ entry: item_menu_entry, point })}
           on_view_raw_data={() => setRawDataItem(menu_item)}
           on_delete={(point, message) => setMenuDeleteState({ entry: item_menu_entry, point, message })}
           on_close={() => setItemMenuState(null)}
@@ -2276,6 +2283,18 @@ export default function ImportView({
             const entry = menu_delete_state.entry
             setMenuDeleteState(null)
             void delete_whiteboard_entry(entry)
+          }}
+        />
+      )}
+      {menu_viewed_state !== null && (
+        <ItemViewedAtPopover
+          item={menu_viewed_state.entry.item}
+          point={menu_viewed_state.point}
+          on_cancel={() => setMenuViewedState(null)}
+          on_submit={viewed_at => {
+            const entry = menu_viewed_state.entry
+            setMenuViewedState(null)
+            reload_after_item_action(() => onSetViewed(entry.item, viewed_at))
           }}
         />
       )}

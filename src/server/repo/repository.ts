@@ -7,7 +7,7 @@ import {
   ROOT_TAG, VISIBLE_ITEM_SQL, document_slot, get_document_tree,
   move_document_node, get_item_text, update_item_text,
 } from './documents'
-import { VIEWED_AT, type Attributes, type TagAttributes } from '../../shared/attributes'
+import { MAX_DATE_MS, VIEWED_AT, type Attributes, type TagAttributes } from '../../shared/attributes'
 import type { FilterGroup, ItemSortField } from '../../shared/filter'
 import { listing_ids } from './listing-sql'
 import type {
@@ -585,20 +585,24 @@ export class V3Repository {
     with_v3_transaction(this.db, () => this.update_item_internal(id, patch, true))
   }
 
-  async set_item_viewed(id: ItemID, viewed: boolean): Promise<ItemView> {
+  async set_item_viewed(id: ItemID, viewed: boolean, viewed_at?: number): Promise<ItemView> {
+    if (viewed_at !== undefined && (!Number.isInteger(viewed_at) || Math.abs(viewed_at) > MAX_DATE_MS)) {
+      throw new Error('viewed_at 非法')
+    }
     with_v3_transaction(this.db, () => {
       const now = Date.now()
+      const next_viewed_at = viewed_at ?? now
       const path = `$.${VIEWED_AT}`
       const result = viewed
         ? this.db.prepare(`
             UPDATE items SET attributes = json_set(attributes, ?, CAST(? AS INTEGER)), update_date = ?
-            WHERE id = ? AND role = 'entity' AND EXISTS (SELECT 1 FROM items WHERE parent_id = ?)
-          `).run(path, now, now, id, id)
+            WHERE id = ? AND role = 'entity'
+          `).run(path, next_viewed_at, now, id)
         : this.db.prepare(`
             UPDATE items SET attributes = json_remove(attributes, ?), update_date = ?
             WHERE id = ? AND role = 'entity'
           `).run(path, now, id)
-      if (!result.changes) throw new Error('请为有子项目的书籍设置已读状态')
+      if (!result.changes) throw new Error('只能为 entity 设定已读时间')
     })
     return this.get_item(id)
   }

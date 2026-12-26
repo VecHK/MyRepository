@@ -37,7 +37,7 @@ type Props = Presentation & {
   on_rename: (point: MenuPoint) => void
   on_setup_book_texture?: () => void
   viewed_at?: number | null
-  on_set_viewed?: (viewed: boolean) => void
+  on_set_viewed?: (point: MenuPoint) => void
   on_view_raw_data?: () => void
   on_delete: (point: MenuPoint, message: string) => void
   on_close?: () => void
@@ -72,7 +72,7 @@ function ItemDatesSection({ dates, sidebar, viewed_at }: { dates?: ItemDates; si
 function ItemActions({
   item_role, item_id, item_title, gallery, has_children, has_related_tags, download_label,
   on_open, on_new_document, on_new_directory, on_browse_children, on_open_related_items,
-  on_download, on_rename, on_setup_book_texture, viewed_at = null, on_set_viewed, on_view_raw_data, on_delete,
+  on_download, on_rename, on_setup_book_texture, on_set_viewed, on_view_raw_data, on_delete,
 }: Props) {
   const isDocument = item_role === 'doc' || item_role === 'dir'
   function confirmDelete(point: MenuPoint) {
@@ -99,12 +99,9 @@ function ItemActions({
         复制itemID=({item_id})
       </MenuAction>
       {!isDocument && on_setup_book_texture && <MenuAction onSelect={on_setup_book_texture}>设定图书贴图</MenuAction>}
-      {item_role === 'entity' && on_set_viewed && <>
-        {has_children && <MenuAction onSelect={() => on_set_viewed(true)}>
-          {viewed_at === null ? '标记为已读' : '更新已读时间'}
-        </MenuAction>}
-        {viewed_at !== null && <MenuAction onSelect={() => on_set_viewed(false)}>取消已读</MenuAction>}
-      </>}
+      {item_role === 'entity' && on_set_viewed && (
+        <MenuAction onSelect={on_set_viewed}>设定已读</MenuAction>
+      )}
       {on_view_raw_data && <MenuAction onSelect={on_view_raw_data}>查看原始数据</MenuAction>}
       <MenuAction danger onSelect={confirmDelete}>删除</MenuAction>
     </div>
@@ -179,7 +176,7 @@ export function LibraryItemMenu({ item, actions, ...props }: LibraryMenuProps) {
       on_rename={point => actions.onRename(item, point)}
       on_setup_book_texture={() => actions.onSetupBookTexture(item)}
       viewed_at={viewedAt(item.attributes)}
-      on_set_viewed={viewed => actions.onSetViewed(item, viewed)}
+      on_set_viewed={point => actions.onOpenSetViewed(item, point)}
       on_view_raw_data={() => actions.onViewRawData(item)}
       on_delete={(point, message) => actions.onDelete(item, point, message)}
       on_close={actions.onCloseMenu}

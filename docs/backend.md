@@ -66,7 +66,7 @@
 | `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。 |
 | `addItem` | `ItemAddInput` → `ItemView` | 按 `role` 分支严格校验并在事务内创建（详见 [data-model.md](./data-model.md)）。 |
 | `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。 |
-| `setItemViewed` | `{ item_id, viewed: boolean }` → `ItemView` | `true` 为有子项的 `entity` 写入服务器当前毫秒时间，重复标记会刷新时间；`false` 移除 `attributes.viewed_at`。事务内同时刷新 `update_date`。 |
+| `setItemViewed` | `{ item_id, viewed: boolean, viewed_at?: number }` → `ItemView` | `true` 为任意 `entity` 写入 `attributes.viewed_at`：显式 `viewed_at` 必须是合法的毫秒整数，省略则使用服务器当前时间；`false` 移除该属性。不再要求 entity 有子项。事务内同时刷新 `update_date`；`false` 不接受 `viewed_at`。 |
 | `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem` 但**不刷新 `update_date`**。 |
 | `deleteItem` | `ItemID` → `{ message: 'done' }` | 仅可删除无父且无子的内容 Item，或删除非保留 Tag。 |
 | `deleteItemRecursive` | `ItemID` → `{ message: 'done', deleted_ids }` | 自底向上递归删除顶层内容树或任意非根文档子树；对 Tag 返回 `[id]`。 |

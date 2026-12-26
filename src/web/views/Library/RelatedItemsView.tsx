@@ -53,7 +53,7 @@ export default function RelatedItemsView({
   on_open_item: (item: Item, event: CoverClickEvent) => void
   on_rename_item: (item: Item, title: string) => void | Promise<void>
   on_setup_book_texture: (item: Item) => void
-  on_set_viewed: (item: Item, viewed: boolean) => void | Promise<void>
+  on_set_viewed: (item: Item, viewed_at: number) => void | Promise<void>
   on_delete_item: (item: Item) => void | Promise<void>
   on_toggle_item_tag: (item: Item, tag: Tag) => void | Promise<void>
   on_open_related_items: (item: Item) => void
@@ -280,7 +280,7 @@ export default function RelatedItemsView({
         onSelectMany={setSelectedIdList}
         onRenameItem={(item, title) => mutate_then_reload(() => on_rename_item(item, title))}
         onSetupBookTexture={on_setup_book_texture}
-        onSetViewed={(item, viewed) => mutate_then_reload(() => on_set_viewed(item, viewed))}
+        onSetViewed={(item, viewed_at) => mutate_then_reload(() => on_set_viewed(item, viewed_at))}
         onDeleteItem={item => {
           if (is_source) {
             delete_source_then_back(item)
