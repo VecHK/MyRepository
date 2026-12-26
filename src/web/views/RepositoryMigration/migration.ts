@@ -12,6 +12,15 @@ export type V2MigrationSource = {
   load_tag(tag_id: TagID): Promise<Tag>
 }
 
+/** Write-side v2 API used to mark the source Items after a successful copy. */
+export type V2MigrationMarker = {
+  get_or_create_tag(name: string): Promise<Tag>
+  lock(): Promise<void>
+  get_items(ids: ItemID[]): Promise<Item[]>
+  update_in_lock(id: ItemID, tags: TagID[]): Promise<void>
+  unlock(): Promise<void>
+}
+
 export type MigrationNode = {
   item: Item
   /** Kind for a non-file item; file leaves get their role from the uploaded BlobMeta. */
@@ -29,6 +38,7 @@ export type MigrationProgress =
   | { phase: 'tags'; done: number; total: number }
   | { phase: 'items'; done: number; total: number; title: string }
   | { phase: 'marking'; done: number; total: number }
+  | { phase: 'source_marking'; done: number; total: number }
 
 export type MigrationReport = {
   root_count: number
@@ -38,6 +48,10 @@ export type MigrationReport = {
   tagged_count: number
   migrated_tag_id: number
   created_items: { source_id: number; target_id: number; title: string }[]
+}
+
+export type CompleteMigrationReport = MigrationReport & {
+  source_tagged_count: number
 }
 
 /** Kinds used by the existing v3 legacy v2 importer for items without a direct file. */
@@ -312,4 +326,78 @@ export async function execute_v3_migration(
     migrated_tag_id,
     created_items,
   }
+}
+
+/**
+ * Mark the original v2 Items with the same migration tag. v2 has the same
+ * lock / updateInLock / unlock mechanism, so adding the tag does not change
+ * the source Items' update_date.
+ */
+export async function mark_v2_items_migrated(
+  source_ids: readonly ItemID[],
+  marker: V2MigrationMarker,
+  on_progress?: (progress: MigrationProgress) => void,
+): Promise<number> {
+  const ids = [...new Set(source_ids.map(id => Number(id)))] as ItemID[]
+  if (ids.length === 0) return 0
+  const migrated_tag = await marker.get_or_create_tag(MIGRATED_TAG_NAME)
+
+  try {
+    await marker.lock()
+  } catch (error) {
+    throw new Error(
+      `v3 迁移数据已创建，但无法锁定 v2 repository 以添加 ${MIGRATED_TAG_NAME} 标签: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  try {
+    const current_items = await marker.get_items(ids)
+    if (current_items.length !== ids.length) {
+      throw new Error(`getItems 返回数量不符（期望 ${ids.length}，实际 ${current_items.length}）`)
+    }
+    const by_id = new Map(current_items.map(item => [Number(item.id), item]))
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i]!
+      const current = by_id.get(Number(id))
+      if (current === undefined) throw new Error(`getItems 未返回 v2 Item(id=${String(id)})`)
+      if (!current.tags.includes(migrated_tag.id)) {
+        const tags = [...new Set([...current.tags, migrated_tag.id])]
+        await marker.update_in_lock(id, tags)
+      }
+      on_progress?.({ phase: 'source_marking', done: i + 1, total: ids.length })
+    }
+    const verified = await marker.get_items(ids)
+    if (
+      verified.length !== ids.length
+      || verified.some(item => !item.tags.includes(migrated_tag.id))
+    ) {
+      throw new Error(`添加 ${MIGRATED_TAG_NAME} 标签后校验失败`)
+    }
+  } catch (error) {
+    throw new Error(
+      `v3 迁移数据已创建，但 v2 原 Item 添加 ${MIGRATED_TAG_NAME} 标签失败: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  } finally {
+    await marker.unlock()
+  }
+
+  return ids.length
+}
+
+/**
+ * Complete v2→v3 migration: create v3 Items, mark them, then mark the original
+ * v2 Items with the same tag. Only resolving this function counts as success.
+ */
+export async function execute_v2_to_v3_migration(
+  plan: MigrationPlan,
+  source: V2MigrationSource & V2MigrationMarker,
+  target: V3MigrationTarget,
+  on_progress?: (progress: MigrationProgress) => void,
+): Promise<CompleteMigrationReport> {
+  const report = await execute_v3_migration(plan, source, target, on_progress)
+  const source_tagged_count = await mark_v2_items_migrated(
+    plan.nodes.map(node => node.item.id),
+    source,
+    on_progress,
+  )
+  return { ...report, source_tagged_count }
 }

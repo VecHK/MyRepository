@@ -35,4 +35,9 @@ npm run typecheck
 
 迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItem`）与 `/blobs` 完成，不依赖 `.repo.tar`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
-迁移全部 Item 创建成功之后，会用 v3 的 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 Item 追加 `v3_migrated` 标签。`updateInLock` 不刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有的 tag 顺序。若 `lock` 被占用、`updateInLock` 失败或锁定期间出错，迁移不会显示为成功，并会尽量在 `finally` 中解锁；v3 中已创建的 Item 仍会保留。
+迁移全部 Item 创建成功之后，会依次在 v3 和 v2 两边打标：
+
+1. v3：用 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 v3 Item 追加 `v3_migrated`；
+2. v2：用同样的 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加同名 `v3_migrated`。
+
+两边的 `updateInLock` 都不刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。

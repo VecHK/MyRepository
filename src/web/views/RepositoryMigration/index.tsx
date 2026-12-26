@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import type { ItemID } from '../../../server/core/Item'
 import {
   build_migration_plan,
-  execute_v3_migration,
+  execute_v2_to_v3_migration,
+  type CompleteMigrationReport,
   type MigrationPlan,
   type MigrationProgress,
-  type MigrationReport,
 } from './migration'
 import { create_v2_migration_source } from './v2-source'
 import { normalize_v3_repository_url, V3MigrationClient } from './v3-client'
@@ -35,7 +35,8 @@ function error_message(error: unknown): string {
 function progress_text(progress: MigrationProgress): string {
   if (progress.phase === 'verify') return '正在验证 v3 repository API…'
   if (progress.phase === 'tags') return `正在处理标签 ${progress.done} / ${progress.total}…`
-  if (progress.phase === 'marking') return `正在添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
+  if (progress.phase === 'marking') return `正在为 v3 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
+  if (progress.phase === 'source_marking') return `正在为 v2 原 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   return `正在迁移 Item ${progress.done} / ${progress.total}：${progress.title}`
 }
 
@@ -49,7 +50,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
   const [plan_error, setPlanError] = useState('')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<MigrationProgress | null>(null)
-  const [report, setReport] = useState<MigrationReport | null>(null)
+  const [report, setReport] = useState<CompleteMigrationReport | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -81,7 +82,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
     try {
       const target = new V3MigrationClient(base_url)
       let remembered = false
-      const result = await execute_v3_migration(
+      const result = await execute_v2_to_v3_migration(
         plan,
         create_v2_migration_source(),
         target,
@@ -113,7 +114,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         </header>
 
         <p className="v3-migration-hint">
-          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）和 tags 名称；不保留旧 ID、release_date 与旧封面。成功后会给所有新 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。
+          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）和 tags 名称；不保留旧 ID、release_date 与旧封面。成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。
         </p>
 
         <label className="v3-migration-url">
@@ -144,7 +145,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           <div className="v3-migration-report" role="status">
             <strong>迁移完成</strong>
             <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
-            <p>已为 {report.tagged_count} 个已迁移 Item 添加 v3_migrated 标签；该操作在锁内使用 updateInLock，未修改 update_date。</p>
+            <p>已在 v3 中为 {report.tagged_count} 个新 Item、在 v2 中为 {report.source_tagged_count} 个原 Item 添加 v3_migrated 标签；两边都在锁内使用 updateInLock，均未修改 update_date。</p>
             <p>新的 Item ID 与旧 v2 ID 不同；attributes 中原有的旧 ItemID / TagID 引用按原样保留，不会改写。</p>
           </div>
         )}

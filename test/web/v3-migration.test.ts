@@ -7,8 +7,11 @@ import { tagID, type Tag, type TagID } from '../../src/server/core/Tag'
 import {
   attributes_for_v3,
   build_migration_plan,
+  execute_v2_to_v3_migration,
   execute_v3_migration,
   legacy_v2_entity_kind,
+  mark_v2_items_migrated,
+  type V2MigrationMarker,
   type V2MigrationSource,
 } from '../../src/web/views/RepositoryMigration/migration'
 import {
@@ -216,6 +219,45 @@ describe('v3 migration execution', () => {
     return { target, calls, payloads, stored, is_locked: () => locked }
   }
 
+  function make_v2_marker(initial: Item[], fail?: 'lock' | 'update', migrated_tag_id = 77) {
+    const calls: string[] = []
+    const stored = new Map(initial.map(row => [Number(row.id), { ...row, tags: [...row.tags] }]))
+    const migrated_tag = { id: tagID(migrated_tag_id), name: 'v3_migrated', attributes: {} }
+    let locked = false
+    const marker: V2MigrationMarker = {
+      async get_or_create_tag(name) { calls.push(`tag:${name}`); return { ...migrated_tag, name } },
+      async lock() {
+        calls.push('lock')
+        if (fail === 'lock' || locked) throw new Error('repository is already locked')
+        locked = true
+      },
+      async get_items(ids) {
+        if (!locked) throw new Error('repository is not locked')
+        calls.push(`get:${ids.join(',')}`)
+        return ids.map(id => {
+          const row = stored.get(Number(id))
+          if (row === undefined) throw new Error(`missing ${id}`)
+          return { ...row, tags: [...row.tags] }
+        })
+      },
+      async update_in_lock(id, next_tags) {
+        if (!locked) throw new Error('repository is not locked')
+        calls.push(`mark:${Number(id)}:${next_tags.join(',')}`)
+        if (fail === 'update') throw new Error('v2 update-in-lock failed')
+        const row = stored.get(Number(id))
+        if (row === undefined) throw new Error(`missing ${id}`)
+        row.tags = [...next_tags]
+        // update_date intentionally stays exactly as it was before the tag operation.
+      },
+      async unlock() {
+        calls.push('unlock')
+        if (!locked) throw new Error('repository is not locked')
+        locked = false
+      },
+    }
+    return { marker, calls, stored, is_locked: () => locked }
+  }
+
   test('verifies first, reuses tag names, uploads leaves, and builds children in original order', async () => {
     const fake = make_target()
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
@@ -325,6 +367,68 @@ describe('v3 migration execution', () => {
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     await expect(execute_v3_migration(plan, source_from(rows, files, tags), target)).rejects.toThrow(/not v3/)
     expect(calls).toEqual(['verify'])
+  })
+
+  test('marks the original v2 Items after v3 success and preserves both update_dates', async () => {
+    const fake = make_target()
+    const v2fake = make_v2_marker(rows)
+    const read_source = source_from(rows, files, tags)
+    const source = { ...read_source, ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+    const before = new Map([...v2fake.stored].map(([id, row]) => [id, row.update_date.getTime()]))
+
+    const report = await execute_v2_to_v3_migration(plan, source, fake.target)
+
+    expect(report).toMatchObject({ item_count: 4, tagged_count: 4, source_tagged_count: 4 })
+    expect([...v2fake.stored.values()].every(row => row.tags.includes(77))).toBe(true)
+    expect([...v2fake.stored.values()].map(row => row.tags)).toEqual([
+      [10, 77], [10, 77], [11, 77], [77],
+    ])
+    expect([...v2fake.stored].every(([id, row]) => row.update_date.getTime() === before.get(id))).toBe(true)
+    expect(v2fake.calls).toEqual([
+      'tag:v3_migrated',
+      'lock',
+      'get:4,2,3,1',
+      'mark:4:77',
+      'mark:2:10,77',
+      'mark:3:11,77',
+      'mark:1:10,77',
+      'get:4,2,3,1',
+      'unlock',
+    ])
+    expect(v2fake.is_locked()).toBe(false)
+    expect(fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
+  })
+
+  test('v2 source marking: lock failure writes no tags; update failure still unlocks', async () => {
+    const lock_fail = make_v2_marker(rows, 'lock')
+    const ids = rows.map(row => row.id)
+    await expect(mark_v2_items_migrated(ids, lock_fail.marker)).rejects.toThrow(/无法锁定 v2 repository/)
+    expect(lock_fail.calls.some(call => call.startsWith('mark:'))).toBe(false)
+    expect(lock_fail.calls.includes('unlock')).toBe(false)
+
+    const update_fail = make_v2_marker(rows, 'update')
+    await expect(mark_v2_items_migrated(ids, update_fail.marker)).rejects.toThrow(/v2 原 Item 添加 v3_migrated 标签失败/)
+    expect(update_fail.calls.at(-1)).toBe('unlock')
+    expect(update_fail.is_locked()).toBe(false)
+  })
+
+  test('v2 source tag already named v3_migrated is reused without duplicate tags', async () => {
+    const source_rows = [
+      item(1, null, { title: 'saved query', tags: [12], attributes: { listing: '{}' } }),
+      item(2, fileid('4.jpg'), { title: 'page', tags: [] }),
+    ]
+    const source_tags = new Map<number, Tag>([
+      [12, { id: tagID(12), name: 'v3_migrated', attributes: {} }],
+    ])
+    const marker = make_v2_marker(source_rows, undefined, 12)
+    const count = await mark_v2_items_migrated(source_rows.map(row => row.id), marker.marker)
+    expect(count).toBe(2)
+    expect([...marker.stored.values()].map(row => row.tags)).toEqual([[12], [12]])
+    // The existing tag object is the migrated tag; only the untagged page needs updateInLock.
+    expect(marker.calls.filter(call => call.startsWith('mark:'))).toEqual(['mark:2:12'])
+    expect(marker.calls.filter(call => call === 'tag:v3_migrated')).toHaveLength(1)
   })
 })
 
