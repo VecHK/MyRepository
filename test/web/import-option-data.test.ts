@@ -1,10 +1,16 @@
 import { itemID, type Item } from '../../src/shared/item'
 import { tagID, to_tag_snapshot, type Tag } from '../../src/shared/tag'
 import {
+  defaultImportOptionChildSettings,
+  getImportOptionChildSteps,
   getImportOptionTagIds,
+  IMPORT_OPTION_SCHEMA_VERSION,
+  isCurrentImportOptionSchema,
   parseImportOptionSteps,
   parseImportUploadOption,
   serializeImportOptionAttributes,
+  serializeImportOptionSteps,
+  type ImportOptionChildSettings,
   type ImportUploadOption,
 } from '../../src/web/views/Import/import-option-data'
 import type { ImportWhiteboardPosition } from '../../src/web/views/Import/import-whiteboard-data'
@@ -24,12 +30,18 @@ const picture_tag: Tag = {
 function option_item(
   steps: ImportUploadOption['steps'],
   position: ImportWhiteboardPosition | null = null,
+  child: Partial<ImportOptionChildSettings> = {},
 ): Item {
   return makeItemView({
     id: itemID(91),
     title: '上传为漫画',
     tags: [tagID(90)],
-    attributes: serializeImportOptionAttributes(steps, position),
+    attributes: serializeImportOptionAttributes({
+      steps,
+      position,
+      ...defaultImportOptionChildSettings(),
+      ...child,
+    }),
     create_date: new Date('2026-01-01T00:00:00Z'),
     update_date: new Date('2026-01-01T00:00:00Z'),
   })
@@ -47,8 +59,11 @@ test('import option steps survive repository attribute serialization', () => {
     },
     { id: 3, kind: 'remove', tag: picture_tag },
   ]
-  expect(parseImportOptionSteps(serializeImportOptionAttributes(steps, null).steps))
-    .toEqual(steps)
+  expect(parseImportOptionSteps(serializeImportOptionAttributes({
+    steps,
+    position: null,
+    ...defaultImportOptionChildSettings(),
+  }).steps)).toEqual(steps)
 })
 
 test('parses an upload-option item from its title and attributes', () => {
@@ -60,7 +75,60 @@ test('parses an upload-option item from its title and attributes', () => {
     name: '上传为漫画',
     steps,
     position: { x: 48, y: 96 },
+    child_mode: 'none',
+    child_depth: 0,
+    child_steps: [],
   })
+})
+
+test('parses child rule settings and preserves separate child steps', () => {
+  const steps: ImportUploadOption['steps'] = [{ id: 1, kind: 'append', tag: manga_tag }]
+  const child_steps: ImportUploadOption['child_steps'] = [
+    { id: 2, kind: 'append', tag: picture_tag },
+  ]
+  const parsed = parseImportUploadOption(option_item(steps, { x: 1, y: 2 }, {
+    child_mode: 'different',
+    child_depth: 2,
+    child_steps,
+  }))
+  expect(parsed).toMatchObject({
+    child_mode: 'different',
+    child_depth: 2,
+    child_steps,
+    steps,
+    position: { x: 1, y: 2 },
+  })
+  expect(isCurrentImportOptionSchema(option_item(steps).attributes)).toBe(true)
+})
+
+test('legacy upload options default to no child rule and can be upgraded', () => {
+  const steps: ImportUploadOption['steps'] = [{ id: 1, kind: 'append', tag: manga_tag }]
+  const legacy = makeItemView({
+    id: itemID(91),
+    title: '上传为漫画',
+    tags: [tagID(90)],
+    attributes: {
+      steps: serializeImportOptionSteps(steps),
+      import_whiteboard: { x: 5, y: 6 },
+    },
+    create_date: new Date('2026-01-01T00:00:00Z'),
+    update_date: new Date('2026-01-01T00:00:00Z'),
+  })
+  expect(isCurrentImportOptionSchema(legacy.attributes)).toBe(false)
+  const parsed = parseImportUploadOption(legacy)
+  expect(parsed).toEqual({
+    id: itemID(91),
+    name: '上传为漫画',
+    steps,
+    position: { x: 5, y: 6 },
+    child_mode: 'none',
+    child_depth: 0,
+    child_steps: [],
+  })
+  const upgraded = serializeImportOptionAttributes(parsed!)
+  expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
+  expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
+  expect(parseImportUploadOption({ ...legacy, attributes: upgraded })).toEqual(parsed)
 })
 
 test('invalid option data is rejected instead of poisoning the list', () => {
@@ -72,6 +140,45 @@ test('invalid option data is rejected instead of poisoning the list', () => {
     ...option_item([]),
     attributes: { steps: '{nope}' },
   })).toBeNull()
+  const valid = option_item([])
+  for (const invalid of [
+    { child_mode: 'bad' },
+    { child_mode: 'same', child_depth: -1 },
+    { child_mode: 'same', child_depth: 1.5 },
+    { child_mode: 'different', child_steps: '[]' },
+  ]) {
+    expect(parseImportUploadOption({
+      ...valid,
+      attributes: { ...valid.attributes, ...invalid },
+    })).toBeNull()
+  }
+  expect(parseImportUploadOption({
+    ...valid,
+    attributes: { ...valid.attributes, version: 999 },
+  })).toBeNull()
+})
+
+test('child steps follow mode and inclusive depth', () => {
+  const steps: ImportUploadOption['steps'] = [{ id: 1, kind: 'append', tag: manga_tag }]
+  const child_steps: ImportUploadOption['child_steps'] = [
+    { id: 2, kind: 'append', tag: picture_tag },
+  ]
+  const option: ImportUploadOption = {
+    id: itemID(91),
+    name: '上传为漫画',
+    steps,
+    position: null,
+    ...defaultImportOptionChildSettings(),
+    child_steps,
+  }
+  expect(getImportOptionChildSteps(option, 1)).toBeNull()
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'same' }, 1)).toBe(steps)
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'same', child_depth: 1 }, 2)).toBeNull()
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'same', child_depth: 2 }, 2)).toBe(steps)
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'same', child_depth: 0 }, 99)).toBe(steps)
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'different', child_depth: 1 }, 1)).toBe(child_steps)
+  expect(getImportOptionChildSteps({ ...option, child_mode: 'different', child_depth: 1 }, 2)).toBeNull()
+  expect(getImportOptionChildSteps(option, 0)).toBeNull()
 })
 
 test('upload option tags start from an empty list and apply the configured steps', () => {
@@ -83,6 +190,7 @@ test('upload option tags start from an empty list and apply the configured steps
       { id: 2, kind: 'append', tag: picture_tag },
     ],
     position: null,
+    ...defaultImportOptionChildSettings(),
   }
   expect(getImportOptionTagIds(option)).toEqual([manga_tag.id, picture_tag.id])
   expect(getImportOptionTagIds({ ...option, steps: [] })).toEqual([])

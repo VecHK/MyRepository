@@ -243,7 +243,11 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `document_editor`: `{ font_size: 10 | 12 | 16 | 20 | 24 }`（默认 `16`）。
    - `blob_gc`: `{ auto_cleanup_days: 7 | 30 | 365 | null, policy_changed_at: number | null }`，默认两个字段均为 `null`。服务端通过 `setBlobGcPolicy` 单独写入；常规查询和侧栏配置保存会保留当前策略。
 2. **上传选项与白板坐标（`kind='import-option'` 及白板节点，代码见 [import-option-data.ts](../src/web/views/Import/import-option-data.ts)）**
-   - `steps`: JSON 字符串形式的 `BulkTagStep[]`（支持 `remove` / `append` / `replace`，内嵌 `TagSnapshot`）。
+   - `version`: 当前上传选项结构版本为 `2`；缺少版本的旧选项会在前端加载时自动补默认值并写回（不会改 `steps` 和坐标）。
+   - `steps`: JSON 字符串形式的 `BulkTagStep[]`（支持 `remove` / `append` / `replace`，内嵌 `TagSnapshot`），始终作用于根项目。
+   - `child_mode`: `'none' | 'same' | 'different'`。`none` 不动子项；`same` 子项使用主 `steps`；`different` 子项使用独立 `child_steps`。
+   - `child_depth`: 非负整数，默认 `0` 表示所有层级；`N` 表示包含第 1 层到第 N 层的子项（直接子项为第 1 层，根不计入）。
+   - `child_steps`: JSON 字符串形式的子项 `BulkTagStep[]`，仅在 `child_mode='different'` 时生效。
    - `import_whiteboard`: `{ x: number, y: number }`，记录上传选项卡片或已导入节点在白板上的画布坐标。
 3. **图书贴图（`book_texture`，代码见 [src/shared/book-texture.ts](../src/shared/book-texture.ts)）**
    - 当前为 `version: 2`，按 `mode` 区分四种并列模式：`complete`（完整展开封皮：左封、书脊、右封）、`spine-no-back`（含正面与书脊、缺失背面）、`custom-spine`（1–2 张封面源图 + 必填 `spine_design` 自定义书脊厚度、底色与文字/图片图层）、`no-spine`（1–2 张平铺封面源图，无自定义书脊设计）。

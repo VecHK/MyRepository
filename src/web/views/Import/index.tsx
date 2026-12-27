@@ -18,7 +18,7 @@ import { item_tag_ids } from '../../../shared/item'
 import { viewedAt } from '../../../shared/attributes'
 import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
-import { apply_bulk_tag_steps } from '../../../shared/bulk-transform-steps'
+import { apply_bulk_tag_steps, type BulkTagStep } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
 import { appAlert, appConfirm } from 'web/components/AppDialog'
 import { useAppDialogStore } from 'web/components/AppDialog/store'
@@ -60,7 +60,13 @@ import {
 } from '../BulkTransform/BulkStepEditor'
 import type { ImportDropPayload, ImportDropSource } from './import-drop'
 import { is_image_file } from './import-drop'
-import type { ImportUploadOption } from './import-option-data'
+import {
+  defaultImportOptionChildSettings,
+  getImportOptionChildSteps,
+  type ImportOptionChildMode,
+  type ImportOptionChildSettings,
+  type ImportUploadOption,
+} from './import-option-data'
 import {
   getImportMediaKind,
   IMPORT_MEDIA_TAG_NAMES,
@@ -188,8 +194,24 @@ function file_extension(name: string): string {
 }
 
 function option_summary(option: ImportUploadOption): string {
-  return option.steps.map(describe_bulk_step).join('；')
+  const steps = option.steps.map(describe_bulk_step).join('；')
+  const distance = option.child_depth === 0 ? '全部层级' : `最多 ${option.child_depth} 层`
+  const child = option.child_mode === 'none'
+    ? '子项：不应用'
+    : option.child_mode === 'same'
+      ? `子项：应用同一规则（${distance}）`
+      : `子项：应用不同规则（${distance}）`
+  return steps.length > 0 ? `${steps}；${child}` : child
 }
+
+const IMPORT_OPTION_CHILD_MODE_OPTIONS: ReadonlyArray<{
+  value: ImportOptionChildMode
+  label: string
+}> = [
+  { value: 'none', label: '不应用' },
+  { value: 'same', label: '应用' },
+  { value: 'different', label: '应用不同规则' },
+]
 
 function LocalUploadNodeView({
   node,
@@ -649,6 +671,9 @@ type OptionEditorState = {
   option: ImportUploadOption | null
   name: string
   steps: BulkStepDraft[]
+  child_mode: ImportOptionChildMode
+  child_depth: string
+  child_steps: BulkStepDraft[]
 }
 
 function ImportOptionsPanel({
@@ -664,7 +689,12 @@ function ImportOptionsPanel({
   loading: boolean
   error: string | null
   on_close: () => void
-  on_save: (option: ImportUploadOption | null, name: string, steps: ReturnType<typeof to_complete_steps>) => Promise<void>
+  on_save: (
+    option: ImportUploadOption | null,
+    name: string,
+    steps: ReturnType<typeof to_complete_steps>,
+    child: ImportOptionChildSettings,
+  ) => Promise<void>
   on_delete: (option: ImportUploadOption) => Promise<void>
   on_reload: () => void
 }) {
@@ -675,12 +705,16 @@ function ImportOptionsPanel({
 
   function open_create() {
     const first_step = create_step_draft(1, 'append')
+    const child = defaultImportOptionChildSettings()
     next_step_id_ref.current = first_step.id + 1
     setSaveError(null)
     setEditor({
       option: null,
       name: '',
       steps: [first_step],
+      child_mode: child.child_mode,
+      child_depth: String(child.child_depth),
+      child_steps: [],
     })
   }
 
@@ -688,12 +722,19 @@ function ImportOptionsPanel({
     // Step IDs are only React keys. Re-number them on load so options saved
     // before the ID collision fix still edit one step at a time.
     const steps = option.steps.map((step, index) => ({ ...step, id: index + 1 }))
-    next_step_id_ref.current = steps.length + 1
+    const child_steps = option.child_steps.map((step, index) => ({
+      ...step,
+      id: steps.length + index + 1,
+    }))
+    next_step_id_ref.current = steps.length + child_steps.length + 1
     setSaveError(null)
     setEditor({
       option,
       name: option.name,
       steps,
+      child_mode: option.child_mode,
+      child_depth: String(option.child_depth),
+      child_steps,
     })
   }
 
@@ -737,6 +778,46 @@ function ImportOptionsPanel({
       : { ...current, steps: current.steps.filter((_, i) => i !== index) })
   }
 
+  function add_child_step() {
+    const id = next_step_id_ref.current
+    next_step_id_ref.current += 1
+    setEditor(current => current === null
+      ? current
+      : { ...current, child_steps: [...current.child_steps, { id, kind: null }] })
+  }
+
+  function change_child_step(index: number, next_step: BulkStepDraft) {
+    setEditor(current => current === null
+      ? current
+      : {
+          ...current,
+          child_steps: current.child_steps.map((step, step_index) => (
+            step_index === index ? next_step : step
+          )),
+        })
+  }
+
+  function move_child_step(index: number, offset: -1 | 1) {
+    setEditor(current => {
+      if (current === null) {
+        return current
+      }
+      const target = index + offset
+      if (target < 0 || target >= current.child_steps.length) {
+        return current
+      }
+      const next = [...current.child_steps]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return { ...current, child_steps: next }
+    })
+  }
+
+  function remove_child_step(index: number) {
+    setEditor(current => current === null
+      ? current
+      : { ...current, child_steps: current.child_steps.filter((_, i) => i !== index) })
+  }
+
   async function save() {
     if (editor === null) {
       return
@@ -751,10 +832,32 @@ function ImportOptionsPanel({
       setSaveError(steps_error)
       return
     }
+    const depth_text = editor.child_depth.trim()
+    const depth = /^\d+$/.test(depth_text) ? Number(depth_text) : Number.NaN
+    if (
+      editor.child_mode !== 'none'
+      && (!Number.isSafeInteger(depth) || depth < 0)
+    ) {
+      setSaveError('层级深度必须是非负整数')
+      return
+    }
+    let child_steps: BulkTagStep[] = []
+    if (editor.child_mode === 'different') {
+      const child_steps_error = get_step_drafts_error(editor.child_steps)
+      if (child_steps_error !== null) {
+        setSaveError(`子项目标签步骤：${child_steps_error}`)
+        return
+      }
+      child_steps = to_complete_steps(editor.child_steps)
+    }
     setSaving(true)
     setSaveError(null)
     try {
-      await on_save(editor.option, name, to_complete_steps(editor.steps))
+      await on_save(editor.option, name, to_complete_steps(editor.steps), {
+        child_mode: editor.child_mode,
+        child_depth: editor.child_mode === 'none' ? 0 : depth,
+        child_steps,
+      })
       setEditor(null)
     } catch (save_error_value) {
       console.error('保存上传选项失败', save_error_value)
@@ -871,6 +974,74 @@ function ImportOptionsPanel({
                   disabled={saving}
                   onClick={add_step}
                 >添加步骤</button>
+                <div className="import-option-child-policy">
+                  <label className="import-option-child-mode-field">
+                    <span>子项目标签</span>
+                    <select
+                      aria-label="子项目标签规则"
+                      value={editor.child_mode}
+                      disabled={saving}
+                      onChange={event => setEditor(current => current === null
+                        ? current
+                        : {
+                            ...current,
+                            child_mode: event.target.value as ImportOptionChildMode,
+                          })}
+                    >
+                      {IMPORT_OPTION_CHILD_MODE_OPTIONS.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {editor.child_mode !== 'none' && (
+                    <>
+                      <label className="import-option-child-depth-field">
+                        <span>层级深度</span>
+                        <input
+                          aria-label="层级深度"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={editor.child_depth}
+                          disabled={saving}
+                          onChange={event => setEditor(current => current === null
+                            ? current
+                            : { ...current, child_depth: event.target.value })}
+                        />
+                        <span className="import-option-child-depth-hint">
+                          0 = 所有层级；2 表示第 1 层和第 2 层
+                        </span>
+                      </label>
+                      {editor.child_mode === 'different' && (
+                        <div className="import-option-child-steps">
+                          <div className="import-option-steps-head">子项目标签步骤</div>
+                          {editor.child_steps.length > 0 && (
+                            <ol className="bulk-transform-steps import-option-steps">
+                              {editor.child_steps.map((step, index) => (
+                                <BulkStepRow
+                                  key={step.id}
+                                  step={step}
+                                  index={index}
+                                  total={editor.child_steps.length}
+                                  disabled={saving}
+                                  on_change={next_step => change_child_step(index, next_step)}
+                                  on_move={offset => move_child_step(index, offset)}
+                                  on_remove={() => remove_child_step(index)}
+                                />
+                              ))}
+                            </ol>
+                          )}
+                          <button
+                            type="button"
+                            className="bulk-transform-add-step-button import-options-add-step"
+                            disabled={saving}
+                            onClick={add_child_step}
+                          >添加子项目步骤</button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
                 {save_error !== null && <div className="import-options-error" role="alert">{save_error}</div>}
                 <div className="import-options-actions">
                   <button type="button" className="import-options-cancel" disabled={saving} onClick={() => { setEditor(null); setSaveError(null) }}>取消</button>
@@ -1384,14 +1555,21 @@ export default function ImportView({
           return kind === null ? [] : [await get_import_media_tag_id(kind)]
         }),
       )
-      const apply_option = (tags: readonly TagID[]) => (
+      const apply_main_option = (tags: readonly TagID[]) => (
         option === null ? [...tags] : apply_bulk_tag_steps(tags, option.steps)
       )
-      const file_tags = media_tags_by_file.map(apply_option)
+      const child_option_steps = option === null ? null : getImportOptionChildSteps(option, 1)
+      const file_tags = media_tags_by_file.map(tags => (
+        node.source.kind === 'file'
+          ? apply_main_option(tags)
+          : child_option_steps === null
+            ? [...tags]
+            : apply_bulk_tag_steps(tags, child_option_steps)
+      ))
       const root_media_tags = node.source.kind === 'file'
         ? media_tags_by_file[0] ?? []
         : []
-      const root_tags = apply_option(root_media_tags)
+      const root_tags = apply_main_option(root_media_tags)
 
       if (option === null) {
         const whiteboard_tag_id = await get_whiteboard_tag_id()
@@ -1492,19 +1670,41 @@ export default function ImportView({
     let applied_count = 0
     try {
       const whiteboard_tag_id = await get_whiteboard_tag_id()
-      const next_tags = (tags: readonly TagID[]) => (
-        apply_bulk_tag_steps(tags, option.steps).filter(tag_id => (
+      const next_tags = (tags: readonly TagID[], steps: readonly BulkTagStep[]) => (
+        apply_bulk_tag_steps(tags, steps).filter(tag_id => (
           tag_id !== whiteboard_tag_id
         ))
       )
       const applied_ids = new Set<ItemID>()
-      // An upload option only applies to the dragged whiteboard entries
-      // themselves; their children are not hidden extra targets.
+      const visited_child_ids = new Set<ItemID>()
       for (const entry of actionable) {
+        let frontier: ItemID[] = [...entry.item.children]
+        let child_depth = 1
+        while (frontier.length > 0) {
+          const child_steps = getImportOptionChildSteps(option, child_depth)
+          if (child_steps === null) {
+            break
+          }
+          const children = await requestAction('getItems', frontier)
+          const next_frontier: ItemID[] = []
+          for (const child of children) {
+            if (visited_child_ids.has(child.id)) {
+              continue
+            }
+            visited_child_ids.add(child.id)
+            await requestAction('updateItem', {
+              id: child.id,
+              data: { tags: next_tags(item_tag_ids(child), child_steps) },
+            }, child)
+            next_frontier.push(...child.children)
+          }
+          frontier = next_frontier
+          child_depth += 1
+        }
         await requestAction('updateItem', {
           id: entry.item.id,
           data: {
-            tags: next_tags(item_tag_ids(entry.item)),
+            tags: next_tags(item_tag_ids(entry.item), option.steps),
             attributes: withoutImportWhiteboardPosition(entry.item.attributes),
           },
         }, entry.item)
@@ -2001,11 +2201,12 @@ export default function ImportView({
     existing: ImportUploadOption | null,
     name: string,
     steps: ReturnType<typeof to_complete_steps>,
+    child: ImportOptionChildSettings,
   ) {
     if (existing === null) {
-      await createOption(name, steps, defaultImportWhiteboardPosition(options.length))
+      await createOption(name, steps, defaultImportWhiteboardPosition(options.length), child)
     } else {
-      await updateOption(existing, name, steps)
+      await updateOption(existing, name, steps, child)
     }
   }
 

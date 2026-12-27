@@ -716,6 +716,44 @@
   margin-top: 8px;
 }
 
+.import-option-child-policy {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e2eaf1;
+}
+
+.import-option-child-mode-field,
+.import-option-child-depth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+  color: #6c7f90;
+  font-size: 12px;
+}
+
+.import-option-child-mode-field select,
+.import-option-child-depth-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #c6d4df;
+  border-radius: 7px;
+  background: #fff;
+  color: #294155;
+  font: inherit;
+  font-size: 13px;
+}
+
+.import-option-child-depth-hint {
+  color: #8a9aa8;
+  font-size: 11px;
+}
+
+.import-option-child-steps {
+  margin-top: 4px;
+}
+
 .import-options-actions {
   display: flex;
   justify-content: flex-end;

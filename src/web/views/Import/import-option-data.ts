@@ -11,13 +11,32 @@ import {
 } from './import-whiteboard-data'
 
 export const IMPORT_OPTIONS_TAG_NAME = 'sys/repository_import_options'
+export const IMPORT_OPTION_SCHEMA_VERSION = 2
 const IMPORT_OPTION_STEPS_ATTRIBUTE = 'steps'
+const IMPORT_OPTION_CHILD_MODE_ATTRIBUTE = 'child_mode'
+const IMPORT_OPTION_CHILD_DEPTH_ATTRIBUTE = 'child_depth'
+const IMPORT_OPTION_CHILD_STEPS_ATTRIBUTE = 'child_steps'
+
+export const IMPORT_OPTION_CHILD_MODES = ['none', 'same', 'different'] as const
+export type ImportOptionChildMode = (typeof IMPORT_OPTION_CHILD_MODES)[number]
 
 export type ImportUploadOption = {
   id: ItemID
   name: string
   steps: BulkTagStep[]
   position: ImportWhiteboardPosition | null
+  child_mode: ImportOptionChildMode
+  child_depth: number
+  child_steps: BulkTagStep[]
+}
+
+export type ImportOptionChildSettings = Pick<
+  ImportUploadOption,
+  'child_mode' | 'child_depth' | 'child_steps'
+>
+
+export function defaultImportOptionChildSettings(): ImportOptionChildSettings {
+  return { child_mode: 'none', child_depth: 0, child_steps: [] }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -98,6 +117,10 @@ export function parseImportOptionSteps(value: unknown): BulkTagStep[] | null {
   return steps
 }
 
+function parseChildMode(value: unknown): ImportOptionChildMode | null {
+  return value === 'none' || value === 'same' || value === 'different' ? value : null
+}
+
 export function parseImportUploadOption(item: Item): ImportUploadOption | null {
   const name = item.title.trim()
   if (name.length === 0) {
@@ -107,24 +130,78 @@ export function parseImportUploadOption(item: Item): ImportUploadOption | null {
   if (steps === null) {
     return null
   }
+  const version = item.attributes.version
+  if (version === undefined) {
+    // Legacy options had no child rule and only changed the dragged Item.
+    return {
+      id: item.id,
+      name,
+      steps,
+      position: parseImportWhiteboardPosition(item.attributes),
+      child_mode: 'none',
+      child_depth: 0,
+      child_steps: [],
+    }
+  }
+  if (version !== IMPORT_OPTION_SCHEMA_VERSION) {
+    return null
+  }
+  const child_mode = parseChildMode(item.attributes[IMPORT_OPTION_CHILD_MODE_ATTRIBUTE])
+  const child_depth = item.attributes[IMPORT_OPTION_CHILD_DEPTH_ATTRIBUTE]
+  const child_steps = parseImportOptionSteps(item.attributes[IMPORT_OPTION_CHILD_STEPS_ATTRIBUTE])
+  if (
+    child_mode === null
+    || typeof child_depth !== 'number'
+    || !Number.isSafeInteger(child_depth)
+    || child_depth < 0
+    || child_steps === null
+    || (child_mode === 'different' && child_steps.length === 0)
+  ) {
+    return null
+  }
   return {
     id: item.id,
     name,
     steps,
     position: parseImportWhiteboardPosition(item.attributes),
+    child_mode,
+    child_depth,
+    child_steps,
   }
 }
 
 export function serializeImportOptionAttributes(
-  steps: readonly BulkTagStep[],
-  position: ImportWhiteboardPosition | null,
+  option: Pick<ImportUploadOption, 'steps' | 'position' | 'child_mode' | 'child_depth' | 'child_steps'>,
 ): Item['attributes'] {
   return {
-    [IMPORT_OPTION_STEPS_ATTRIBUTE]: serializeImportOptionSteps(steps),
-    ...(position === null ? {} : {
-      [IMPORT_WHITEBOARD_ATTRIBUTE]: { x: position.x, y: position.y },
+    version: IMPORT_OPTION_SCHEMA_VERSION,
+    [IMPORT_OPTION_STEPS_ATTRIBUTE]: serializeImportOptionSteps(option.steps),
+    [IMPORT_OPTION_CHILD_MODE_ATTRIBUTE]: option.child_mode,
+    [IMPORT_OPTION_CHILD_DEPTH_ATTRIBUTE]: option.child_depth,
+    [IMPORT_OPTION_CHILD_STEPS_ATTRIBUTE]: serializeImportOptionSteps(option.child_steps),
+    ...(option.position === null ? {} : {
+      [IMPORT_WHITEBOARD_ATTRIBUTE]: { x: option.position.x, y: option.position.y },
     }),
   }
+}
+
+export function isCurrentImportOptionSchema(attributes: Item['attributes']): boolean {
+  return attributes.version === IMPORT_OPTION_SCHEMA_VERSION
+}
+
+export function getImportOptionChildSteps(
+  option: ImportUploadOption,
+  child_depth: number,
+): readonly BulkTagStep[] | null {
+  if (
+    !Number.isSafeInteger(child_depth)
+    || child_depth < 1
+    || option.child_mode === 'none'
+    || (option.child_depth !== 0 && child_depth > option.child_depth)
+  ) {
+    return null
+  }
+  return option.child_mode === 'same' ? option.steps : option.child_steps
 }
 
 export function getImportOptionTagIds(option: ImportUploadOption): TagID[] {
