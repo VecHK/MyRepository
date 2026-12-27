@@ -699,11 +699,13 @@ function ImportOptionsPanel({
   on_save,
   on_delete,
   on_reload,
+  initial_edit_option_id = null,
 }: {
   options: ImportUploadOption[]
   loading: boolean
   error: string | null
   on_close: () => void
+  initial_edit_option_id?: ItemID | null
   on_save: (
     option: ImportUploadOption | null,
     name: string,
@@ -717,6 +719,22 @@ function ImportOptionsPanel({
   const [saving, setSaving] = useState(false)
   const [save_error, setSaveError] = useState<string | null>(null)
   const next_step_id_ref = useRef(1)
+  const initial_edit_checked_ref = useRef(false)
+
+  useEffect(() => {
+    if (
+      initial_edit_option_id === null
+      || initial_edit_checked_ref.current
+    ) {
+      return
+    }
+    const option = options.find(candidate => candidate.id === initial_edit_option_id)
+    if (option === undefined) {
+      return
+    }
+    initial_edit_checked_ref.current = true
+    open_edit(option)
+  }, [initial_edit_option_id, options])
 
   function open_create() {
     const first_step = create_step_draft(1, 'append')
@@ -1131,6 +1149,7 @@ export default function ImportView({
   const [marquee_box, setMarqueeBox] = useState<MarqueeBox | null>(null)
   const [drop_notice, setDropNotice] = useState<string | null>(null)
   const [options_open, setOptionsOpen] = useState(false)
+  const [options_initial_edit_id, setOptionsInitialEditId] = useState<ItemID | null>(null)
   const [applying_item_ids, setApplyingItemIds] = useState<ItemID[]>([])
   const pane = useContext(PaneContext)
   const busy = pane?.busy
@@ -2095,6 +2114,11 @@ export default function ImportView({
     setDragView(null)
     release_drag_pointer(event)
     if (!drag.moved) {
+      if (drag.kind === 'option') {
+        setOptionsInitialEditId(drag.id)
+        setOptionsOpen(true)
+        return
+      }
       if (drag.kind === 'item') {
         if (drag.modifier_kind === 'toggle') {
           setSelectedItemIds(current => (
@@ -2362,7 +2386,14 @@ export default function ImportView({
                 >批量删除</button>
               </>
             )}
-            <button type="button" className="import-options-open" onClick={() => setOptionsOpen(true)}>
+            <button
+              type="button"
+              className="import-options-open"
+              onClick={() => {
+                setOptionsInitialEditId(null)
+                setOptionsOpen(true)
+              }}
+            >
               管理上传选项
               {!options_loading && options.length > 0 && <span>{options.length}</span>}
             </button>
@@ -2473,7 +2504,11 @@ export default function ImportView({
           options={options}
           loading={options_loading}
           error={options_error}
-          on_close={() => setOptionsOpen(false)}
+          initial_edit_option_id={options_initial_edit_id}
+          on_close={() => {
+            setOptionsOpen(false)
+            setOptionsInitialEditId(null)
+          }}
           on_save={save_option}
           on_delete={deleteOption}
           on_reload={() => { void reload_options() }}
