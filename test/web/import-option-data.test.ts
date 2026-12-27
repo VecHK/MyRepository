@@ -4,7 +4,8 @@ import {
   defaultImportOptionRuleSettings,
   getImportOptionChildSteps,
   importOptionAcceptsDropSource,
-  importOptionAcceptsItem,
+  importOptionAcceptsSubtreeDepth,
+  getImportOptionAcceptDepth,
   getImportOptionTagIds,
   IMPORT_OPTION_SCHEMA_VERSION,
   isCurrentImportOptionSchema,
@@ -81,6 +82,7 @@ test('parses an upload-option item from its title and attributes', () => {
     child_depth: 0,
     child_steps: [],
     accept_mode: 'any',
+    accept_depth: 1,
   })
 })
 
@@ -99,6 +101,7 @@ test('parses child rule settings and preserves separate child steps', () => {
     child_depth: 2,
     child_steps,
     accept_mode: 'any',
+    accept_depth: 1,
     steps,
     position: { x: 1, y: 2 },
   })
@@ -129,6 +132,7 @@ test('legacy upload options default to no child rule and can be upgraded', () =>
     child_depth: 0,
     child_steps: [],
     accept_mode: 'any',
+    accept_depth: 1,
   })
   const upgraded = serializeImportOptionAttributes(parsed!)
   expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
@@ -136,7 +140,7 @@ test('legacy upload options default to no child rule and can be upgraded', () =>
   expect(parseImportUploadOption({ ...legacy, attributes: upgraded })).toEqual(parsed)
 })
 
-test('version 2 child-only options default accept_mode to any and upgrade to v3', () => {
+test('version 2 child-only options default accept settings and upgrade to v4', () => {
   const valid = option_item([])
   const v2_attrs = { ...valid.attributes, version: 2 }
   delete v2_attrs.accept_mode
@@ -148,6 +152,7 @@ test('version 2 child-only options default accept_mode to any and upgrade to v3'
     child_depth: 0,
     child_steps: [],
     accept_mode: 'any',
+    accept_depth: 1,
   })
   const upgraded = serializeImportOptionAttributes(parsed!)
   expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
@@ -155,15 +160,37 @@ test('version 2 child-only options default accept_mode to any and upgrade to v3'
   expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
 })
 
+test('version 3 options without accept_depth upgrade to v4', () => {
+  const valid = option_item([], null, { accept_mode: 'leaf_only' })
+  const v3_attrs = { ...valid.attributes, version: 3 }
+  delete v3_attrs.accept_depth
+  const v3 = { ...valid, attributes: v3_attrs }
+  expect(isCurrentImportOptionSchema(v3.attributes)).toBe(false)
+  const parsed = parseImportUploadOption(v3)
+  expect(parsed).toMatchObject({ accept_mode: 'leaf_only', accept_depth: 1 })
+  const upgraded = serializeImportOptionAttributes(parsed!)
+  expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
+  expect(upgraded.accept_depth).toBe(1)
+  expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
+})
+
 test('acceptance rules gate both whiteboard Items and direct folder uploads', () => {
-  const leaf = { children: [] }
-  const parent = { children: [itemID(2)] }
-  expect(importOptionAcceptsItem({ accept_mode: 'any' }, parent)).toBe(true)
-  expect(importOptionAcceptsItem({ accept_mode: 'leaf_only' }, parent)).toBe(false)
-  expect(importOptionAcceptsItem({ accept_mode: 'leaf_only' }, leaf)).toBe(true)
-  expect(importOptionAcceptsDropSource({ accept_mode: 'any' }, { kind: 'folder' })).toBe(true)
-  expect(importOptionAcceptsDropSource({ accept_mode: 'leaf_only' }, { kind: 'folder' })).toBe(false)
-  expect(importOptionAcceptsDropSource({ accept_mode: 'leaf_only' }, { kind: 'file' })).toBe(true)
+  const any = { accept_mode: 'any' as const, accept_depth: 1 }
+  const leaf = { accept_mode: 'leaf_only' as const, accept_depth: 1 }
+  const depth2 = { accept_mode: 'max_depth' as const, accept_depth: 2 }
+  expect(getImportOptionAcceptDepth(any)).toBeNull()
+  expect(getImportOptionAcceptDepth(leaf)).toBe(0)
+  expect(getImportOptionAcceptDepth(depth2)).toBe(2)
+  expect(importOptionAcceptsSubtreeDepth(any, 99)).toBe(true)
+  expect(importOptionAcceptsSubtreeDepth(leaf, 0)).toBe(true)
+  expect(importOptionAcceptsSubtreeDepth(leaf, 1)).toBe(false)
+  expect(importOptionAcceptsSubtreeDepth(depth2, 0)).toBe(true)
+  expect(importOptionAcceptsSubtreeDepth(depth2, 2)).toBe(true)
+  expect(importOptionAcceptsSubtreeDepth(depth2, 3)).toBe(false)
+  expect(importOptionAcceptsDropSource(any, { kind: 'folder' })).toBe(true)
+  expect(importOptionAcceptsDropSource(leaf, { kind: 'folder' })).toBe(false)
+  expect(importOptionAcceptsDropSource(leaf, { kind: 'file' })).toBe(true)
+  expect(importOptionAcceptsDropSource(depth2, { kind: 'folder' })).toBe(true)
 })
 
 test('invalid option data is rejected instead of poisoning the list', () => {
@@ -182,6 +209,9 @@ test('invalid option data is rejected instead of poisoning the list', () => {
     { child_mode: 'same', child_depth: 1.5 },
     { child_mode: 'different', child_steps: '[]' },
     { accept_mode: 'bad' },
+    { accept_mode: 'max_depth', accept_depth: 0 },
+    { accept_mode: 'max_depth', accept_depth: -1 },
+    { accept_mode: 'max_depth', accept_depth: 1.5 },
   ]) {
     expect(parseImportUploadOption({
       ...valid,

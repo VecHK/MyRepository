@@ -63,8 +63,8 @@ import { is_image_file } from './import-drop'
 import {
   defaultImportOptionRuleSettings,
   getImportOptionChildSteps,
+  getImportOptionAcceptDepth,
   importOptionAcceptsDropSource,
-  importOptionAcceptsItem,
   type ImportOptionAcceptMode,
   type ImportOptionChildMode,
   type ImportOptionRuleSettings,
@@ -204,9 +204,11 @@ function option_summary(option: ImportUploadOption): string {
     : option.child_mode === 'same'
       ? `子项：应用同一规则（${distance}）`
       : `子项：应用不同规则（${distance}）`
-  const accept = option.accept_mode === 'leaf_only'
-    ? '接收：仅无子项 Item'
-    : '接收：任意 Item'
+  const accept = option.accept_mode === 'any'
+    ? '接收：任意 Item'
+    : option.accept_mode === 'leaf_only'
+      ? '接收：仅无子项 Item'
+      : `接收：最多 ${option.accept_depth} 层子树`
   return [steps, child, accept].filter(text => text.length > 0).join('；')
 }
 
@@ -224,8 +226,40 @@ const IMPORT_OPTION_ACCEPT_MODE_OPTIONS: ReadonlyArray<{
   label: string
 }> = [
   { value: 'any', label: '任意 Item' },
-  { value: 'leaf_only', label: '仅接受无子项 Item（单文件）' },
+  { value: 'leaf_only', label: '仅接受无子项 Item' },
+  { value: 'max_depth', label: '最多 N 层子树' },
 ]
+
+function import_option_accept_limit_text(option: ImportUploadOption): string {
+  if (option.accept_mode === 'leaf_only') {
+    return '仅接受无子项 Item'
+  }
+  if (option.accept_mode === 'max_depth') {
+    return `最多接受 ${option.accept_depth} 层子树`
+  }
+  return ''
+}
+
+async function import_option_rejects_whiteboard_item(
+  option: ImportUploadOption,
+  item: Item,
+): Promise<boolean> {
+  const max_child_depth = getImportOptionAcceptDepth(option)
+  if (max_child_depth === null) {
+    return false
+  }
+  let frontier: ItemID[] = [...item.children]
+  let depth = 1
+  while (frontier.length > 0) {
+    if (depth > max_child_depth) {
+      return true
+    }
+    const children = await requestAction('getItems', frontier)
+    frontier = children.flatMap(child => child.children)
+    depth += 1
+  }
+  return false
+}
 
 function LocalUploadNodeView({
   node,
@@ -689,6 +723,7 @@ type OptionEditorState = {
   child_depth: string
   child_steps: BulkStepDraft[]
   accept_mode: ImportOptionAcceptMode
+  accept_depth: string
 }
 
 function ImportOptionsPanel({
@@ -749,6 +784,7 @@ function ImportOptionsPanel({
       child_depth: String(rule.child_depth),
       child_steps: [],
       accept_mode: rule.accept_mode,
+      accept_depth: String(rule.accept_depth),
     })
   }
 
@@ -770,6 +806,7 @@ function ImportOptionsPanel({
       child_depth: String(option.child_depth),
       child_steps,
       accept_mode: option.accept_mode,
+      accept_depth: String(option.accept_depth),
     })
   }
 
@@ -876,6 +913,15 @@ function ImportOptionsPanel({
       setSaveError('层级深度必须是非负整数')
       return
     }
+    const accept_depth_text = editor.accept_depth.trim()
+    const accept_depth = /^\d+$/.test(accept_depth_text) ? Number(accept_depth_text) : Number.NaN
+    if (
+      editor.accept_mode === 'max_depth'
+      && (!Number.isSafeInteger(accept_depth) || accept_depth < 1)
+    ) {
+      setSaveError('接收规则的层级必须是正整数')
+      return
+    }
     let child_steps: BulkTagStep[] = []
     if (editor.child_mode === 'different') {
       const child_steps_error = get_step_drafts_error(editor.child_steps)
@@ -893,6 +939,7 @@ function ImportOptionsPanel({
         child_depth: editor.child_mode === 'none' ? 0 : depth,
         child_steps,
         accept_mode: editor.accept_mode,
+        accept_depth: editor.accept_mode === 'max_depth' ? accept_depth : 1,
       })
       setEditor(null)
     } catch (save_error_value) {
@@ -1007,6 +1054,26 @@ function ImportOptionsPanel({
                   <span className="import-option-accept-hint">
                     仅接受无子项 Item 时，含子项的 Item 和系统文件夹都会被拒绝。
                   </span>
+                  {editor.accept_mode === 'max_depth' && (
+                    <div className="import-option-accept-depth-field">
+                      <span>最多</span>
+                      <input
+                        aria-label="最多 N 层子树"
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={editor.accept_depth}
+                        disabled={saving}
+                        onChange={event => setEditor(current => current === null
+                          ? current
+                          : { ...current, accept_depth: event.target.value })}
+                      />
+                      <span>层子树</span>
+                      <span className="import-option-accept-depth-hint">
+                        根不计入深度；1 表示允许直接子项，2 表示再包含孙项。
+                      </span>
+                    </div>
+                  )}
                 </label>
                 <div className="import-option-steps-head">标签步骤</div>
                 {editor.steps.length > 0 && (
@@ -2159,35 +2226,43 @@ export default function ImportView({
     const target_option = target_id === null
       ? null
       : options.find(option => option.id === target_id) ?? null
-    if (target_option !== null) {
-      const blocked_entry = drag.items
-        .map(moved_item => entry_by_id.get(moved_item.id))
-        .find(entry => entry !== undefined && !importOptionAcceptsItem(target_option, entry.item))
-      if (blocked_entry !== undefined) {
-        setDropNotice(
-          `上传选项「${target_option.name}」只接受无子项 Item，未应用到「${blocked_entry.item.title}」。`,
-        )
-        return
-      }
-    }
     void (async () => {
-      const moved_results = await Promise.all(
-        drag.items.map(async moved_item => {
-          const entry = entry_by_id.get(moved_item.id)
-          if (entry === undefined) {
-            return null
+      try {
+        if (target_option !== null) {
+          for (const moved_item of drag.items) {
+            const entry = entry_by_id.get(moved_item.id)
+            if (entry === undefined) {
+              continue
+            }
+            if (await import_option_rejects_whiteboard_item(target_option, entry.item)) {
+              setDropNotice(
+                `上传选项「${target_option.name}」${import_option_accept_limit_text(target_option)}，未应用到「${entry.item.title}」。`,
+              )
+              return
+            }
           }
-          return persist_whiteboard_entry_position(entry, {
-            x: moved_item.start_x + drag.dx,
-            y: moved_item.start_y + drag.dy,
-          })
-        }),
-      )
-      const moved_entries = moved_results.filter(
-        (candidate): candidate is ImportWhiteboardEntry => candidate !== null,
-      )
-      if (moved_entries.length > 0 && target_option !== null) {
-        await apply_option_to_whiteboard_entries(moved_entries, target_option)
+        }
+        const moved_results = await Promise.all(
+          drag.items.map(async moved_item => {
+            const entry = entry_by_id.get(moved_item.id)
+            if (entry === undefined) {
+              return null
+            }
+            return persist_whiteboard_entry_position(entry, {
+              x: moved_item.start_x + drag.dx,
+              y: moved_item.start_y + drag.dy,
+            })
+          }),
+        )
+        const moved_entries = moved_results.filter(
+          (candidate): candidate is ImportWhiteboardEntry => candidate !== null,
+        )
+        if (moved_entries.length > 0 && target_option !== null) {
+          await apply_option_to_whiteboard_entries(moved_entries, target_option)
+        }
+      } catch (acceptance_error) {
+        console.error('校验上传选项失败', acceptance_error)
+        setDropNotice(`校验上传选项失败：${error_message(acceptance_error)}`)
       }
     })()
   }
@@ -2218,7 +2293,9 @@ export default function ImportView({
       target_option !== null
       && pending_drop.sources.some(source => !importOptionAcceptsDropSource(target_option, source))
     ) {
-      setDropNotice(`上传选项「${target_option.name}」只接受无子项 Item，已放弃上传。`)
+      setDropNotice(
+        `上传选项「${target_option.name}」${import_option_accept_limit_text(target_option)}，已放弃上传。`,
+      )
       on_pending_drop_consumed()
       return
     }
