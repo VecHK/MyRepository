@@ -1498,16 +1498,9 @@ export default function ImportView({
         ))
       )
       const applied_ids = new Set<ItemID>()
+      // An upload option only applies to the dragged whiteboard entries
+      // themselves; their children are not hidden extra targets.
       for (const entry of actionable) {
-        if (entry.item.role === 'entity' && entry.item.children.length > 0) {
-          const children = await requestAction('getItems', entry.item.children)
-          for (const child of children) {
-            await requestAction('updateItem', {
-              id: child.id,
-              data: { tags: next_tags(item_tag_ids(child)) },
-            }, child)
-          }
-        }
         await requestAction('updateItem', {
           id: entry.item.id,
           data: {
