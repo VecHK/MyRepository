@@ -61,10 +61,13 @@ import {
 import type { ImportDropPayload, ImportDropSource } from './import-drop'
 import { is_image_file } from './import-drop'
 import {
-  defaultImportOptionChildSettings,
+  defaultImportOptionRuleSettings,
   getImportOptionChildSteps,
+  importOptionAcceptsDropSource,
+  importOptionAcceptsItem,
+  type ImportOptionAcceptMode,
   type ImportOptionChildMode,
-  type ImportOptionChildSettings,
+  type ImportOptionRuleSettings,
   type ImportUploadOption,
 } from './import-option-data'
 import {
@@ -201,7 +204,10 @@ function option_summary(option: ImportUploadOption): string {
     : option.child_mode === 'same'
       ? `子项：应用同一规则（${distance}）`
       : `子项：应用不同规则（${distance}）`
-  return steps.length > 0 ? `${steps}；${child}` : child
+  const accept = option.accept_mode === 'leaf_only'
+    ? '接收：仅无子项 Item'
+    : '接收：任意 Item'
+  return [steps, child, accept].filter(text => text.length > 0).join('；')
 }
 
 const IMPORT_OPTION_CHILD_MODE_OPTIONS: ReadonlyArray<{
@@ -211,6 +217,14 @@ const IMPORT_OPTION_CHILD_MODE_OPTIONS: ReadonlyArray<{
   { value: 'none', label: '不应用' },
   { value: 'same', label: '应用' },
   { value: 'different', label: '应用不同规则' },
+]
+
+const IMPORT_OPTION_ACCEPT_MODE_OPTIONS: ReadonlyArray<{
+  value: ImportOptionAcceptMode
+  label: string
+}> = [
+  { value: 'any', label: '任意 Item' },
+  { value: 'leaf_only', label: '仅接受无子项 Item（单文件）' },
 ]
 
 function LocalUploadNodeView({
@@ -674,6 +688,7 @@ type OptionEditorState = {
   child_mode: ImportOptionChildMode
   child_depth: string
   child_steps: BulkStepDraft[]
+  accept_mode: ImportOptionAcceptMode
 }
 
 function ImportOptionsPanel({
@@ -693,7 +708,7 @@ function ImportOptionsPanel({
     option: ImportUploadOption | null,
     name: string,
     steps: ReturnType<typeof to_complete_steps>,
-    child: ImportOptionChildSettings,
+    rule: ImportOptionRuleSettings,
   ) => Promise<void>
   on_delete: (option: ImportUploadOption) => Promise<void>
   on_reload: () => void
@@ -705,16 +720,17 @@ function ImportOptionsPanel({
 
   function open_create() {
     const first_step = create_step_draft(1, 'append')
-    const child = defaultImportOptionChildSettings()
+    const rule = defaultImportOptionRuleSettings()
     next_step_id_ref.current = first_step.id + 1
     setSaveError(null)
     setEditor({
       option: null,
       name: '',
       steps: [first_step],
-      child_mode: child.child_mode,
-      child_depth: String(child.child_depth),
+      child_mode: rule.child_mode,
+      child_depth: String(rule.child_depth),
       child_steps: [],
+      accept_mode: rule.accept_mode,
     })
   }
 
@@ -735,6 +751,7 @@ function ImportOptionsPanel({
       child_mode: option.child_mode,
       child_depth: String(option.child_depth),
       child_steps,
+      accept_mode: option.accept_mode,
     })
   }
 
@@ -857,6 +874,7 @@ function ImportOptionsPanel({
         child_mode: editor.child_mode,
         child_depth: editor.child_mode === 'none' ? 0 : depth,
         child_steps,
+        accept_mode: editor.accept_mode,
       })
       setEditor(null)
     } catch (save_error_value) {
@@ -950,6 +968,27 @@ function ImportOptionsPanel({
                       ? current
                       : { ...current, name: event.target.value })}
                   />
+                </label>
+                <label className="import-option-accept-field">
+                  <span>接收规则</span>
+                  <select
+                    aria-label="接收规则"
+                    value={editor.accept_mode}
+                    disabled={saving}
+                    onChange={event => setEditor(current => current === null
+                      ? current
+                      : {
+                          ...current,
+                          accept_mode: event.target.value as ImportOptionAcceptMode,
+                        })}
+                  >
+                    {IMPORT_OPTION_ACCEPT_MODE_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  <span className="import-option-accept-hint">
+                    仅接受无子项 Item 时，含子项的 Item 和系统文件夹都会被拒绝。
+                  </span>
                 </label>
                 <div className="import-option-steps-head">标签步骤</div>
                 {editor.steps.length > 0 && (
@@ -2096,6 +2135,17 @@ export default function ImportView({
     const target_option = target_id === null
       ? null
       : options.find(option => option.id === target_id) ?? null
+    if (target_option !== null) {
+      const blocked_entry = drag.items
+        .map(moved_item => entry_by_id.get(moved_item.id))
+        .find(entry => entry !== undefined && !importOptionAcceptsItem(target_option, entry.item))
+      if (blocked_entry !== undefined) {
+        setDropNotice(
+          `上传选项「${target_option.name}」只接受无子项 Item，未应用到「${blocked_entry.item.title}」。`,
+        )
+        return
+      }
+    }
     void (async () => {
       const moved_results = await Promise.all(
         drag.items.map(async moved_item => {
@@ -2137,6 +2187,14 @@ export default function ImportView({
     }
     if (pending_drop.sources.length === 0) {
       setDropNotice('没有找到可以导入的文件。')
+      on_pending_drop_consumed()
+      return
+    }
+    if (
+      target_option !== null
+      && pending_drop.sources.some(source => !importOptionAcceptsDropSource(target_option, source))
+    ) {
+      setDropNotice(`上传选项「${target_option.name}」只接受无子项 Item，已放弃上传。`)
       on_pending_drop_consumed()
       return
     }
@@ -2201,12 +2259,12 @@ export default function ImportView({
     existing: ImportUploadOption | null,
     name: string,
     steps: ReturnType<typeof to_complete_steps>,
-    child: ImportOptionChildSettings,
+    rule: ImportOptionRuleSettings,
   ) {
     if (existing === null) {
-      await createOption(name, steps, defaultImportWhiteboardPosition(options.length), child)
+      await createOption(name, steps, defaultImportWhiteboardPosition(options.length), rule)
     } else {
-      await updateOption(existing, name, steps, child)
+      await updateOption(existing, name, steps, rule)
     }
   }
 

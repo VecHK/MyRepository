@@ -10,7 +10,7 @@ import {
   isCurrentImportOptionSchema,
   parseImportUploadOption,
   serializeImportOptionAttributes,
-  type ImportOptionChildSettings,
+  type ImportOptionRuleSettings,
   type ImportUploadOption,
 } from './import-option-data'
 import {
@@ -107,7 +107,7 @@ export function useImportOptions() {
     name: string,
     steps: BulkTagStep[],
     position: ImportWhiteboardPosition,
-    child: ImportOptionChildSettings,
+    rule: ImportOptionRuleSettings,
   ): Promise<ImportUploadOption> => {
     const tag = await requestAction(
       'getTagIfNoexistsWillCreateIt',
@@ -118,7 +118,7 @@ export function useImportOptions() {
       kind: 'import-option',
       title: name,
       tags: [tag.id],
-      attributes: serializeImportOptionAttributes({ steps, position, ...child }),
+      attributes: serializeImportOptionAttributes({ steps, position, ...rule }),
       release_date: null,
     })
     const option = parseImportUploadOption(parseRawItem(raw_item as any as Item_raw))
@@ -133,7 +133,7 @@ export function useImportOptions() {
     option: ImportUploadOption,
     name: string,
     steps: BulkTagStep[],
-    child: ImportOptionChildSettings,
+    rule: ImportOptionRuleSettings,
   ): Promise<ImportUploadOption> => {
     await requestAction('updateItem', {
       id: option.id,
@@ -142,11 +142,11 @@ export function useImportOptions() {
         attributes: serializeImportOptionAttributes({
           steps,
           position: option.position,
-          ...child,
+          ...rule,
         }),
       },
     })
-    const next: ImportUploadOption = { ...option, name, steps, ...child }
+    const next: ImportUploadOption = { ...option, name, steps, ...rule }
     setOptions(current => current.map(item => item.id === next.id ? next : item))
     return next
   }, [])

@@ -1,8 +1,10 @@
 import { itemID, type Item } from '../../src/shared/item'
 import { tagID, to_tag_snapshot, type Tag } from '../../src/shared/tag'
 import {
-  defaultImportOptionChildSettings,
+  defaultImportOptionRuleSettings,
   getImportOptionChildSteps,
+  importOptionAcceptsDropSource,
+  importOptionAcceptsItem,
   getImportOptionTagIds,
   IMPORT_OPTION_SCHEMA_VERSION,
   isCurrentImportOptionSchema,
@@ -10,7 +12,7 @@ import {
   parseImportUploadOption,
   serializeImportOptionAttributes,
   serializeImportOptionSteps,
-  type ImportOptionChildSettings,
+  type ImportOptionRuleSettings,
   type ImportUploadOption,
 } from '../../src/web/views/Import/import-option-data'
 import type { ImportWhiteboardPosition } from '../../src/web/views/Import/import-whiteboard-data'
@@ -30,7 +32,7 @@ const picture_tag: Tag = {
 function option_item(
   steps: ImportUploadOption['steps'],
   position: ImportWhiteboardPosition | null = null,
-  child: Partial<ImportOptionChildSettings> = {},
+  rule: Partial<ImportOptionRuleSettings> = {},
 ): Item {
   return makeItemView({
     id: itemID(91),
@@ -39,8 +41,8 @@ function option_item(
     attributes: serializeImportOptionAttributes({
       steps,
       position,
-      ...defaultImportOptionChildSettings(),
-      ...child,
+      ...defaultImportOptionRuleSettings(),
+      ...rule,
     }),
     create_date: new Date('2026-01-01T00:00:00Z'),
     update_date: new Date('2026-01-01T00:00:00Z'),
@@ -62,7 +64,7 @@ test('import option steps survive repository attribute serialization', () => {
   expect(parseImportOptionSteps(serializeImportOptionAttributes({
     steps,
     position: null,
-    ...defaultImportOptionChildSettings(),
+    ...defaultImportOptionRuleSettings(),
   }).steps)).toEqual(steps)
 })
 
@@ -78,6 +80,7 @@ test('parses an upload-option item from its title and attributes', () => {
     child_mode: 'none',
     child_depth: 0,
     child_steps: [],
+    accept_mode: 'any',
   })
 })
 
@@ -95,6 +98,7 @@ test('parses child rule settings and preserves separate child steps', () => {
     child_mode: 'different',
     child_depth: 2,
     child_steps,
+    accept_mode: 'any',
     steps,
     position: { x: 1, y: 2 },
   })
@@ -124,11 +128,42 @@ test('legacy upload options default to no child rule and can be upgraded', () =>
     child_mode: 'none',
     child_depth: 0,
     child_steps: [],
+    accept_mode: 'any',
   })
   const upgraded = serializeImportOptionAttributes(parsed!)
   expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
   expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
   expect(parseImportUploadOption({ ...legacy, attributes: upgraded })).toEqual(parsed)
+})
+
+test('version 2 child-only options default accept_mode to any and upgrade to v3', () => {
+  const valid = option_item([])
+  const v2_attrs = { ...valid.attributes, version: 2 }
+  delete v2_attrs.accept_mode
+  const v2 = { ...valid, attributes: v2_attrs }
+  expect(isCurrentImportOptionSchema(v2.attributes)).toBe(false)
+  const parsed = parseImportUploadOption(v2)
+  expect(parsed).toMatchObject({
+    child_mode: 'none',
+    child_depth: 0,
+    child_steps: [],
+    accept_mode: 'any',
+  })
+  const upgraded = serializeImportOptionAttributes(parsed!)
+  expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
+  expect(upgraded.accept_mode).toBe('any')
+  expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
+})
+
+test('acceptance rules gate both whiteboard Items and direct folder uploads', () => {
+  const leaf = { children: [] }
+  const parent = { children: [itemID(2)] }
+  expect(importOptionAcceptsItem({ accept_mode: 'any' }, parent)).toBe(true)
+  expect(importOptionAcceptsItem({ accept_mode: 'leaf_only' }, parent)).toBe(false)
+  expect(importOptionAcceptsItem({ accept_mode: 'leaf_only' }, leaf)).toBe(true)
+  expect(importOptionAcceptsDropSource({ accept_mode: 'any' }, { kind: 'folder' })).toBe(true)
+  expect(importOptionAcceptsDropSource({ accept_mode: 'leaf_only' }, { kind: 'folder' })).toBe(false)
+  expect(importOptionAcceptsDropSource({ accept_mode: 'leaf_only' }, { kind: 'file' })).toBe(true)
 })
 
 test('invalid option data is rejected instead of poisoning the list', () => {
@@ -146,6 +181,7 @@ test('invalid option data is rejected instead of poisoning the list', () => {
     { child_mode: 'same', child_depth: -1 },
     { child_mode: 'same', child_depth: 1.5 },
     { child_mode: 'different', child_steps: '[]' },
+    { accept_mode: 'bad' },
   ]) {
     expect(parseImportUploadOption({
       ...valid,
@@ -168,7 +204,7 @@ test('child steps follow mode and inclusive depth', () => {
     name: '上传为漫画',
     steps,
     position: null,
-    ...defaultImportOptionChildSettings(),
+    ...defaultImportOptionRuleSettings(),
     child_steps,
   }
   expect(getImportOptionChildSteps(option, 1)).toBeNull()
@@ -190,7 +226,7 @@ test('upload option tags start from an empty list and apply the configured steps
       { id: 2, kind: 'append', tag: picture_tag },
     ],
     position: null,
-    ...defaultImportOptionChildSettings(),
+    ...defaultImportOptionRuleSettings(),
   }
   expect(getImportOptionTagIds(option)).toEqual([manga_tag.id, picture_tag.id])
   expect(getImportOptionTagIds({ ...option, steps: [] })).toEqual([])
