@@ -7,6 +7,7 @@ import type { Tag, TagID } from '../../../server/core/Tag'
 import type { V3MigrationTarget } from './v3-client'
 
 export const MIGRATED_TAG_NAME = 'v3_migrated'
+const AUTHOR_ITEM_TAG_NAME = 'type/author'
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
@@ -162,11 +163,28 @@ export async function build_migration_plan(
     throw new Error('v2 Item 树存在循环或孤立子项，无法确定迁移顺序')
   }
 
+  // hitorepo stores author profiles as null-original Items tagged type/author.
+  // Resolve those tag names before mapping kinds so they become entity/author.
+  const null_original_tag_ids = [...new Set(order
+    .filter(item => item.original === null)
+    .flatMap(item => (item.tags ?? []).map(Number)))]
+  const null_original_tag_names = new Map<number, string>()
+  await Promise.all(null_original_tag_ids.map(async tag_id => {
+    const tag = await source.load_tag(tag_id as TagID)
+    if (tag === null || tag === undefined || typeof tag.name !== 'string' || tag.name.length === 0) {
+      throw new Error(`无法读取 v2 Tag(id=${tag_id}) 的名称`)
+    }
+    null_original_tag_names.set(tag_id, tag.name)
+  }))
+
   const nodes: MigrationNode[] = order.map(item => {
     if (typeof item.original === 'string') return { item, entity_kind: null }
     if (Array.isArray(item.original)) return { item, entity_kind: 'manga' }
     if (item.original === null) {
-      const kind = legacy_v2_entity_kind(item.attributes ?? {})
+      const is_author = (item.tags ?? []).some(tag_id => (
+        null_original_tag_names.get(Number(tag_id)) === AUTHOR_ITEM_TAG_NAME
+      ))
+      const kind = is_author ? 'author' : legacy_v2_entity_kind(item.attributes ?? {})
       if (kind === null) {
         throw new Error(`无法确定 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 的 v3 kind；请先归类或不要迁移此项`)
       }

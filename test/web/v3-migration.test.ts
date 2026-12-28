@@ -155,6 +155,26 @@ describe('subtree planning', () => {
     await expect(build_migration_plan([itemID(9)], source_from([item(9, null, { attributes: { note: 'x' } })])))
       .rejects.toThrow(/无法确定.*kind/)
   })
+
+  test('maps null-original Items tagged type/author to entity kind author', async () => {
+    const author_tags = new Map<number, Tag>([
+      [20, { id: tagID(20), name: 'type/author', attributes: {} }],
+      [21, { id: tagID(21), name: 'author/remu', attributes: {} }],
+    ])
+    const author = item(1812052, null, {
+      title: 'remu',
+      tags: [20, 21],
+      attributes: { rank: '⭐⭐', listing: '{}' },
+    })
+    const plan = await build_migration_plan([itemID(1812052)], source_from([author], new Map(), author_tags))
+
+    expect(plan.nodes).toHaveLength(1)
+    expect(plan.nodes[0]).toMatchObject({
+      entity_kind: 'author',
+      item: { id: 1812052, title: 'remu' },
+    })
+    expect(plan.tag_ids).toEqual([20, 21])
+  })
 })
 
 describe('v3 migration execution', () => {
@@ -625,6 +645,38 @@ describe('v3 migration execution', () => {
         .rejects.toThrow(/并发数必须是正整数/)
     }
     expect(fake.calls).toEqual([])
+  })
+
+  test('creates a type/author Item as entity kind author with its rank, tags and dates', async () => {
+    const author_tags = new Map<number, Tag>([
+      [20, { id: tagID(20), name: 'type/author', attributes: {} }],
+      [21, { id: tagID(21), name: 'author/remu', attributes: {} }],
+    ])
+    const author = item(1812052, null, {
+      title: 'remu',
+      tags: [20, 21],
+      attributes: { rank: '⭐⭐' },
+      create_date: new Date('2020-01-02T03:04:05.006Z'),
+      update_date: new Date('2025-02-03T04:05:06.007Z'),
+      release_date: new Date('2024-06-07T08:09:10.111Z'),
+    })
+    const source = source_from([author], new Map(), author_tags)
+    const plan = await build_migration_plan([itemID(1812052)], source)
+    const fake = make_target()
+
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    expect(fake.payloads).toEqual([{
+      role: 'entity',
+      kind: 'author',
+      title: 'remu',
+      attributes: { rank: '⭐⭐' },
+      tags: [700, 701],
+      create_date: '2020-01-02T03:04:05.006Z',
+      update_date: '2025-02-03T04:05:06.007Z',
+      release_date: '2024-06-07T08:09:10.111Z',
+    }])
+    expect(report.created_items).toEqual([{ source_id: 1812052, target_id: 900, title: 'remu' }])
   })
 })
 

@@ -32,6 +32,7 @@ npm run typecheck
 2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItemWithDates.children` 保持原来的子项顺序。
 3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
+5. `original` 为 `null` 且带有 `type/author` 标签的 Item 按作者资料迁移为 `role: 'entity'`、`kind: 'author'`；标题、`attributes`（如 `rank`）、全部标签、`release_date` 及三个时间照常保留，不附带 `children`。
 
 迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须支持 `addItemWithDates`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
