@@ -142,6 +142,44 @@ export async function deleteFiles(
   }
 }
 
+export type DeletedFilesReport = {
+  removed: number
+  missing: number
+  failed: Array<{ file_id: string; message: string }>
+}
+
+async function deleteFileIds(
+  filepool_path: string,
+  interval: number,
+  file_ids: readonly FileID[],
+): Promise<DeletedFilesReport> {
+  const report: DeletedFilesReport = { removed: 0, missing: 0, failed: [] }
+  const root = path.resolve(filepool_path)
+
+  for (const file_id of new Set(file_ids)) {
+    const target = path.resolve(getFilePath(filepool_path, interval, file_id))
+    if (target === root || !target.startsWith(`${root}${path.sep}`)) {
+      report.failed.push({ file_id, message: 'FileID 解析到文件池之外' })
+      continue
+    }
+    try {
+      await fs.promises.unlink(target)
+      report.removed += 1
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        report.missing += 1
+      } else {
+        report.failed.push({
+          file_id,
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
+
+  return report
+}
+
 export async function initFilePool(
   filepool_path: string,
   interval: number = __FILE_POOL_SPLIT_INTERVAL__
@@ -163,6 +201,9 @@ export async function initFilePool(
         await collectUnReferencedFiles(filepool_path, pool, () => {}),
         () => {}
       )
+    },
+    deleteFilesByIds(file_ids: readonly FileID[]) {
+      return deleteFileIds(filepool_path, interval, file_ids)
     },
     async saveFile(f_id: FileID, buf: Buffer) {
       const write_path = filePath(f_id)

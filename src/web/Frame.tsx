@@ -360,6 +360,7 @@ function FrameContent({
   const [selected_ids, setSelectedID] = useState<ItemID[]>([])
   const [subview_selected_items, setSubviewSelectedItems] = useState<Item[]>([])
   const [v3_migration_roots, setV3MigrationRoots] = useState<ItemID[] | null>(null)
+  const batch_delete_inflight_ref = useRef(false)
   const subview_selected_items_update_ref = useRef<
     ((new_items: Pick<Item, 'id' | 'tags'>[]) => Promise<boolean>) | null
   >(null)
@@ -1433,35 +1434,45 @@ function FrameContent({
   }, [active_base_path, location.search, navigate])
 
   const deleteSelectedItems = useCallback(async () => {
+    if (batch_delete_inflight_ref.current) {
+      return
+    }
     const roots = getSelectedRootItems(items, selected_ids)
     if (roots.length === 0) {
       return
     }
 
     const message = roots.some(hasChildItems)
-      ? '选中的项目中含有子项目，删除会删掉所有的子项目，你确定吗？'
-      : `确定删除选中的 ${selected_ids.length} 个项目吗？`
+      ? '选中的项目中含有子项目，删除会删掉所有的子项目，并永久删除它们释放的源文件、封面和书籍贴图文件。确定继续吗？'
+      : `确定删除选中的 ${selected_ids.length} 个项目，并永久删除它们释放的源文件、封面和书籍贴图文件吗？`
 
     if (!window.confirm(message)) {
       return
     }
 
-    const deleted_ids = new Set<ItemID>()
+    batch_delete_inflight_ref.current = true
     try {
-      for (const item of roots) {
-        const result = await requestAction('deleteItemRecursive', item.id)
-        for (const id of result.deleted_ids) {
-          deleted_ids.add(id)
-        }
+      const result = await requestAction('deleteItemsRecursiveWithFileCleanup', {
+        root_ids: roots.map(item => item.id),
+      })
+      const deleted_ids = new Set<ItemID>(result.deleted_ids)
+      if (deleted_ids.size > 0) {
+        setItems(prev => prev.filter(item => !deleted_ids.has(item.id)))
+        setSelectedID(prev => prev.filter(id => !deleted_ids.has(id)))
+      }
+      if (result.file_cleanup.failed.length > 0) {
+        window.alert(
+          `已删除项目，但有 ${result.file_cleanup.failed.length} 个文件未能清理。` +
+          '可稍后运行 npm run clean 处理残留文件。',
+        )
       }
     } catch (error) {
       console.error('批量删除失败', error)
-      window.alert('批量删除失败')
-    }
-
-    if (deleted_ids.size > 0) {
-      setItems(prev => prev.filter(item => !deleted_ids.has(item.id)))
-      setSelectedID(prev => prev.filter(id => !deleted_ids.has(id)))
+      window.alert(
+        `批量删除失败：${error instanceof Error ? error.message : String(error)}`,
+      )
+    } finally {
+      batch_delete_inflight_ref.current = false
     }
   }, [items, selected_ids])
 

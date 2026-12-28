@@ -29,6 +29,7 @@ import {
 import type { BookCropParams, BookDirection } from '../../shared/book-texture'
 import pathExists, { initDirectorySync, prepareWriteDirectory } from '../utils/directory'
 import { deleteTagAndUpdateItems } from '../core/Pool'
+import { delete_items_recursive_with_file_cleanup } from '../repo/batch-delete-cleanup'
 
 function backFail(
   ctx: Koa.ParameterizedContext<Koa.DefaultState, Koa.DefaultContext, any>,
@@ -228,6 +229,10 @@ export function createApi(
       ctx.request.body !== null
     ) {
       const action_name = ctx.request.body.action
+      if (repo_inst.file_cleanup_state.active) {
+        backFail(ctx, 423, 'repository is cleaning deleted files')
+        return
+      }
       if (
         repo_inst.item_lock_state.item_pool_snapshot !== null &&
         action_name !== 'updateInLock' &&
@@ -507,6 +512,10 @@ function ActionRoute(
     ...ItemActionRoute(repo),
 
     ...TagActionRoute(repo),
+
+    deleteItemsRecursiveWithFileCleanup(payload: { root_ids: ItemID[] }) {
+      return delete_items_recursive_with_file_cleanup(repo, payload.root_ids)
+    },
 
     save(): { message: 'done' } {
       throw new Error('save action is deprecated.')

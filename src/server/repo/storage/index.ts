@@ -4,6 +4,7 @@ import { ItemPool, getItem } from '../../core/ItemPool'
 import { PoolOperation, diffItemPoolMap, diffItemPoolMapFast, diffTagPoolMap } from '../../core/Pool'
 import { Tag } from '../../core/Tag'
 import { PoolStorage } from './init/v2'
+import { Signal } from 'vait'
 
 let has_failure: Error | null = null
 
@@ -101,7 +102,16 @@ export function ApplyItemStorage({
     )
   }
 
-  return [itemPool, itemOp, setItemPool, sync_full_diff] as const
+  async function wait_for_pending_storage() {
+    const queuePool = storageQueue.queuePool
+    queuePool.addTask(0 as ItemID, 'other', () => Promise.resolve())
+    await Signal.wait(queuePool.signal.ALL_DONE)
+    if (has_failure) {
+      throw has_failure
+    }
+  }
+
+  return [itemPool, itemOp, setItemPool, sync_full_diff, wait_for_pending_storage] as const
 }
 
 export function ApplyTagStorage({

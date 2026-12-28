@@ -49,3 +49,15 @@ npm run typecheck
 2. v2：用同样的 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加同名 `v3_migrated`。
 
 新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，之后两边打标使用的 `updateInLock` 都不再刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。
+
+## 批量删除与 FileID 清理
+
+`v2_legacy` 的「批量删除」通过服务端动作 `deleteItemsRecursiveWithFileCleanup` 一次删除所有选中根及其全部后代，并顺带清理本次删除释放的文件：
+
+- FileID 引用只来自 Item：`cover`、字符串形式的 `original`，以及 `attributes.book_texture`（v1/v2 的源图、合成图和生成的资源）。`original` 为数组时是子 ItemID，不当作文件。
+- 删除前记录整个仓库的引用集合；Item 删除后先等待存储队列确认写入完成，再用剩余 Item 的全部引用做差集，只删除“本次删除释放且已无任何剩余引用”的文件。被其它 Item 共享的封面、原始文件或书籍贴图文件会保留。
+- 返回结果包含已删除、原本已不存在和删除失败的文件统计。文件删除失败不会回滚已经成功的 Item 删除；前端会提示仍有文件未能清理，可稍后运行 `npm run clean`。如果 Item 删除的持久化写入失败，则不会删除任何文件。
+- 从 Item 删除开始到文件清理结束期间，其它 `/action` 请求返回 `423`（`repository is cleaning deleted files`），避免并发修改重新引用待删除文件。仓库处于原有锁定状态时，该动作同样返回 `423`。
+- 不会扫描或删除与本次删除无关的未引用文件、历史上已经存在的孤儿文件或失败上传残留；`npm run clean` 继续保留用于这些情况。
+- 只有批量删除启用自动清理。单条 `deleteItem`、`deleteItemRecursive`、导入失败回滚、白板删除等其它入口保持原行为，不自动清理文件。
+- 批量删除确认框会明确提示源文件、封面和书籍贴图文件将被永久删除。

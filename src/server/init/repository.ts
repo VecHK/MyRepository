@@ -22,6 +22,7 @@ export type RepositoryInstance = {
   itempool_op: ReturnType<typeof ApplyItemStorage>
   tagpool_op: ReturnType<typeof ApplyTagStorage>
   item_lock_state: ItemLockState
+  file_cleanup_state: { active: boolean }
 }
 
 export async function initRepositoryInstance(
@@ -108,5 +109,6 @@ async function createRepositoryInstance({
       })
     ),
     item_lock_state: { item_pool_snapshot: null },
+    file_cleanup_state: { active: false },
   })
 }
