@@ -37,7 +37,9 @@
   box-sizing: border-box;
   height: var(--top-bar-height);
   line-height: var(--top-bar-height);
-  padding: 0 var(--screen-edge-gutter);
+  padding: 0;
+  padding-left: var(--screen-edge-gutter);
+  padding-right: 0;
   color: #306785;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 22px;
