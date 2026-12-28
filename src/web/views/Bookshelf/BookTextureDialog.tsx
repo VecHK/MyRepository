@@ -30,7 +30,9 @@ import {
 } from './book-texture-related'
 import SpineEditor from './SpineEditor'
 import SpineCropEditor from './SpineCropEditor'
-import { initialCrop } from './spine-crop'
+import {
+  CROP_CORNERS, CROP_EDGES, initialCrop, moveFrame, resizeFrame, type CropHandle,
+} from './spine-crop'
 import { TextureDraftFiles } from './texture-draft-files'
 import { useSpineDraft } from './useSpineDraft'
 import { imageLayer } from './spine-layout'
@@ -109,7 +111,6 @@ const SOURCE_PLUS_WIDTH = 84
 const SOURCE_PLUS_MARGIN = 10
 const CROP_MIN_FRACTION = 0.0001
 const CROP_FULL_MIN_FRACTION = 0.9999
-const CROP_MIN_EDGE = 0.03
 const DEFAULT_SOURCE_ASPECT = 0.7
 const MIN_SOURCE_CARD_WIDTH = 40
 const MIN_SOURCE_STRIP_HEIGHT = 80
@@ -332,7 +333,7 @@ function SourceCropEditor({
 }) {
   const stage_ref = useRef<HTMLDivElement>(null)
   const drag_ref = useRef<{
-    handle: string
+    handle: 'move' | CropHandle
     start_x: number
     start_y: number
     start_crop: NormalizedCrop
@@ -343,7 +344,7 @@ function SourceCropEditor({
 
   function onPointerDown(
     event: React.PointerEvent<HTMLElement>,
-    handle: string,
+    handle: 'move' | CropHandle,
   ) {
     const stage = stage_ref.current
     if (stage === null) {
@@ -370,32 +371,10 @@ function SourceCropEditor({
     const dx = (event.clientX - drag.start_x) / drag.stage_width
     const dy = (event.clientY - drag.start_y) / drag.stage_height
     const start = drag.start_crop
-    let next = { ...start }
-
-    const min_width = CROP_MIN_EDGE
-    const min_height = CROP_MIN_EDGE
-
-    if (drag.handle === 'move') {
-      next.x = clamp(start.x + dx, 0, 1 - start.width)
-      next.y = clamp(start.y + dy, 0, 1 - start.height)
-    } else {
-      if (drag.handle.includes('w')) {
-        const right = start.x + start.width
-        next.x = clamp(start.x + dx, 0, right - min_width)
-        next.width = right - next.x
-      }
-      if (drag.handle.includes('e')) {
-        next.width = clamp(start.width + dx, min_width, 1 - start.x)
-      }
-      if (drag.handle.includes('n')) {
-        const bottom = start.y + start.height
-        next.y = clamp(start.y + dy, 0, bottom - min_height)
-        next.height = bottom - next.y
-      }
-      if (drag.handle.includes('s')) {
-        next.height = clamp(start.height + dy, min_height, 1 - start.y)
-      }
-    }
+    const delta = { x: dx, y: dy }
+    const next = drag.handle === 'move'
+      ? moveFrame(start, delta)
+      : resizeFrame(start, drag.handle, delta, source, false)
     setCrop(next)
   }
 
@@ -442,7 +421,17 @@ function SourceCropEditor({
               onPointerDown={event => onPointerDown(event, 'move')}
             >
               <div className="book-texture-crop-grid" />
-              {(['nw', 'ne', 'sw', 'se'] as const).map(handle => (
+              {CROP_EDGES.map(handle => (
+                <span
+                  key={handle}
+                  className={`book-texture-crop-edge is-${handle}`}
+                  onPointerDown={event => {
+                    event.stopPropagation()
+                    onPointerDown(event, handle)
+                  }}
+                />
+              ))}
+              {CROP_CORNERS.map(handle => (
                 <span
                   key={handle}
                   className={`book-texture-crop-handle is-${handle}`}

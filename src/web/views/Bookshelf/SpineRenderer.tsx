@@ -38,6 +38,7 @@ export function SpineArtwork({ layer, bounds }: { layer: SpineImageLayer; bounds
   const { x, y, width, height } = bounds
   const { crop, file_id } = layer.source
   const circle = layer.clip_shape === 'circle'
+  const rotation = layer.rotation ?? 0
   return (
     <g clipPath={circle ? `url(#${clipId})` : undefined}>
       {circle && (
@@ -49,7 +50,13 @@ export function SpineArtwork({ layer, bounds }: { layer: SpineImageLayer; bounds
       )}
       <svg x={x} y={y} width={width} height={height} overflow="hidden"
         viewBox={`${crop.x} ${crop.y} ${crop.width} ${crop.height}`} preserveAspectRatio="none">
-        <image href={spineImageUrl(file_id)} width={1} height={1} preserveAspectRatio="none" />
+        <image
+          href={spineImageUrl(file_id)}
+          width={1}
+          height={1}
+          preserveAspectRatio="none"
+          transform={rotation === 0 ? undefined : `rotate(${rotation} 0.5 0.5)`}
+        />
       </svg>
     </g>
   )

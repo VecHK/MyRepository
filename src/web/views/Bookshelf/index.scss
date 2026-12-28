@@ -1139,12 +1139,53 @@
 }
 
 .book-texture-crop-handle {
+  z-index: 2;
   position: absolute;
   width: 16px;
   height: 16px;
   border: 2px solid #fff;
   border-radius: 50%;
   background: #3a76c4;
+}
+
+.book-texture-crop-edge {
+  position: absolute;
+  z-index: 1;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border: 1px solid #fff;
+    border-radius: 999px;
+    background: #3a76c4;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  }
+
+  &.is-n,
+  &.is-s {
+    left: 0;
+    right: 0;
+    height: 18px;
+    cursor: ns-resize;
+    &::after { width: 26px; height: 5px; }
+  }
+
+  &.is-e,
+  &.is-w {
+    top: 0;
+    bottom: 0;
+    width: 18px;
+    cursor: ew-resize;
+    &::after { width: 5px; height: 26px; }
+  }
+
+  &.is-n { top: -9px; }
+  &.is-s { bottom: -9px; }
+  &.is-e { right: -9px; }
+  &.is-w { left: -9px; }
 }
 
 .book-texture-crop-handle.is-nw {

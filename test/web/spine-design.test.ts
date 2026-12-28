@@ -1,12 +1,13 @@
 import {
-  collectBookTextureFileIds, parseBookTexture, type TextureSource,
+  collectBookTextureFileIds, parseBookTexture, type NormalizedCrop, type TextureSource,
 } from '../../src/shared/book-texture'
 import { bookThickness, getSpineDesign } from '../../src/web/views/Bookshelf/book-geometry'
 import {
   defaultSpine, imageLayer, layerBox, moveLayer, scaleLayer, SPINE_HEADER, SPINE_CONTENT_BOTTOM,
 } from '../../src/web/views/Bookshelf/spine-layout'
 import {
-  fitView, frameCenter, initialCrop, moveFrame, resizeFrame, sourceCrop, squareFrame, transformImage,
+  CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation, orientedSize,
+  resizeFrame, rotateCropClockwise, sourceCrop, squareFrame, transformImage,
 } from '../../src/web/views/Bookshelf/spine-crop'
 
 const source: TextureSource = {
@@ -17,6 +18,12 @@ const cover = { ...source, file_id: 'cover.png' }
 const design = defaultSpine('银河书店')
 design.thickness = 30
 design.layers.push(imageLayer(source, 0))
+
+function expectCrop(actual: NormalizedCrop, expected: NormalizedCrop) {
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    expect(actual[key]).toBeCloseTo(expected[key], 8)
+  }
+}
 
 test.each(['single', 'spread'])('keeps editable %s spines in custom-spine and normalizes legacy no-spine spine_design', kind => {
   const faces = kind === 'single' ? { front: cover } : { left: cover, right: cover }
@@ -119,3 +126,115 @@ test('zoom, pan and fit map the selection back into the full original', () => {
   expect(moved.y).toBeGreaterThan(crop.y)
   expect(sourceCrop(fitView(moved))).toEqual(moved)
 })
+
+test('image layer rotation is validated, preserved and reflected in layout aspect', () => {
+  const full_source = { ...source, crop: { x: 0, y: 0, width: 1, height: 1 } }
+  const layer = imageLayer(full_source, 0)
+  const make_config = (rotation: unknown) => ({
+    version: 2,
+    mode: 'custom-spine',
+    spine_design: {
+      thickness: 30,
+      background: '#ffffff',
+      layers: [{ ...layer, rotation }],
+    },
+    sources: [cover],
+    assets: { kind: 'single', faces: { front: cover }, thumbs: { front: cover } },
+  })
+
+  for (const rotation of [0, 90, 180, 270]) {
+    const parsed = parseBookTexture(JSON.stringify(make_config(rotation)))
+    expect(parsed).not.toBeNull()
+    expect(getSpineDesign(parsed)?.layers[0]).toMatchObject({ rotation })
+  }
+  for (const rotation of [-90, 45, 360, '90', null]) {
+    expect(parseBookTexture(make_config(rotation))).toBeNull()
+  }
+
+  const normal = layerBox(layer, 60)
+  const rotated = layerBox({ ...layer, rotation: 90 }, 60)
+  expect(normal.width / normal.height).toBeCloseTo(600 / 900)
+  expect(rotated.width / rotated.height).toBeCloseTo(900 / 600)
+})
+
+test('clockwise rotation keeps the current framed region and cycles back', () => {
+  const frame = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 }
+  expectCrop(rotateCropClockwise(frame), { x: 0.5, y: 0.1, width: 0.3, height: 0.5 })
+
+  let rotated = frame
+  for (let index = 0; index < 4; index += 1) rotated = rotateCropClockwise(rotated)
+  expectCrop(rotated, frame)
+  expect(nextClockwiseRotation(0)).toBe(90)
+  expect(nextClockwiseRotation(270)).toBe(0)
+
+  expect(orientedSize(source, 0)).toEqual({ width: 600, height: 900 })
+  expect(orientedSize(source, 90)).toEqual({ width: 900, height: 600 })
+  const oriented = orientedSize(source, 90)
+  const square = initialCrop(source, 'circle', 90)
+  expect(square.width * oriented.width).toBeCloseTo(square.height * oriented.height)
+  const resized = resizeFrame(square, 'e', { x: 0.02, y: 0 }, oriented, true)
+  expect(resized.width * oriented.width).toBeCloseTo(resized.height * oriented.height)
+})
+
+test('free rectangle edges resize their own side without moving the others', () => {
+  const image = { ...source, width: 600, height: 900 }
+  const frame = { x: 0.2, y: 0.2, width: 0.5, height: 0.4 }
+
+  expectCrop(resizeFrame(frame, 'e', { x: 0.1, y: 0.2 }, image, false), {
+    x: 0.2, y: 0.2, width: 0.6, height: 0.4,
+  })
+  expectCrop(resizeFrame(frame, 'w', { x: -0.1, y: 0.2 }, image, false), {
+    x: 0.1, y: 0.2, width: 0.6, height: 0.4,
+  })
+  expectCrop(resizeFrame(frame, 'n', { x: 0.2, y: -0.1 }, image, false), {
+    x: 0.2, y: 0.1, width: 0.5, height: 0.5,
+  })
+  expectCrop(resizeFrame(frame, 's', { x: 0.2, y: 0.1 }, image, false), {
+    x: 0.2, y: 0.2, width: 0.5, height: 0.5,
+  })
+  expectCrop(resizeFrame(frame, 'w', { x: 1, y: 0 }, image, false), {
+    x: 0.67, y: 0.2, width: 0.03, height: 0.4,
+  })
+  expectCrop(resizeFrame(frame, 's', { x: 0, y: -1 }, image, false), {
+    x: 0.2, y: 0.2, width: 0.5, height: 0.03,
+  })
+})
+
+test.each([[600, 1200], [1500, 800]])(
+  'locked edge handles keep a square crop and anchor the opposite side in %i × %i',
+  (width, height) => {
+    const image = { ...source, width, height }
+    const frame = initialCrop(image, 'square')
+    for (const handle of CROP_EDGES) {
+      for (const delta of [{ x: -0.4, y: 0.2 }, { x: 0, y: 0 }, { x: 0.2, y: -0.3 }, { x: 1, y: 1 }]) {
+        const resized = resizeFrame(frame, handle, delta, image, true)
+        expect(resized.width * width).toBeCloseTo(resized.height * height)
+        expect(resized.x).toBeGreaterThanOrEqual(0)
+        expect(resized.y).toBeGreaterThanOrEqual(0)
+        expect(resized.x + resized.width).toBeLessThanOrEqual(1)
+        expect(resized.y + resized.height).toBeLessThanOrEqual(1)
+        expect(resized.width * width).toBeGreaterThanOrEqual(Math.min(width, height) * 0.05 - 1e-6)
+      }
+    }
+
+    const right = resizeFrame(frame, 'e', { x: 0.04, y: 0 }, image, true)
+    expect(right.x).toBeCloseTo(frame.x)
+    expect(right.y + right.height / 2).toBeCloseTo(frame.y + frame.height / 2)
+    expect(right.width).toBeGreaterThan(frame.width)
+
+    const left = resizeFrame(frame, 'w', { x: -0.04, y: 0 }, image, true)
+    expect(left.x + left.width).toBeCloseTo(frame.x + frame.width)
+    expect(left.y + left.height / 2).toBeCloseTo(frame.y + frame.height / 2)
+    expect(left.width).toBeGreaterThan(frame.width)
+
+    const top = resizeFrame(frame, 'n', { x: 0, y: -0.04 }, image, true)
+    expect(top.y + top.height).toBeCloseTo(frame.y + frame.height)
+    expect(top.x + top.width / 2).toBeCloseTo(frame.x + frame.width / 2)
+    expect(top.height).toBeGreaterThan(frame.height)
+
+    const bottom = resizeFrame(frame, 's', { x: 0, y: 0.04 }, image, true)
+    expect(bottom.y).toBeCloseTo(frame.y)
+    expect(bottom.x + bottom.width / 2).toBeCloseTo(frame.x + frame.width / 2)
+    expect(bottom.height).toBeGreaterThan(frame.height)
+  },
+)

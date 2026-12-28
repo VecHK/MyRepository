@@ -1,11 +1,21 @@
-import type { NormalizedCrop, SpineClipShape, TextureSource } from './book-texture'
+import type {
+  NormalizedCrop, SpineClipShape, SpineImageRotation, TextureSource,
+} from './book-texture'
 
 export type Point = { x: number; y: number }
 export type CropCorner = 'nw' | 'ne' | 'sw' | 'se'
+export type CropEdge = 'n' | 'e' | 's' | 'w'
+export type CropHandle = CropCorner | CropEdge
 type Size = { width: number; height: number }
 
+export const CROP_CORNERS = ['nw', 'ne', 'sw', 'se'] as const
+export const CROP_EDGES = ['n', 'e', 's', 'w'] as const
+
+const MIN_FRAME_SIZE = 0.03
+const MIN_LOCKED_SIDE_FRACTION = 0.05
+
 // Frame and image origin are fractions of the fitted stage. Only the resulting
-// crop in original image coordinates goes into the saved texture.
+// crop in the layer's rotated orientation goes into the saved texture.
 export type CropView = {
   frame: NormalizedCrop
   origin: Point
@@ -38,9 +48,39 @@ export function squareFrame(frame: NormalizedCrop, image: Size): NormalizedCrop 
   }
 }
 
-export function initialCrop(source: TextureSource, shape: SpineClipShape): NormalizedCrop {
+export function orientedSize(
+  source: Pick<TextureSource, 'width' | 'height'>,
+  rotation: SpineImageRotation,
+): Size {
+  return rotation === 90 || rotation === 270
+    ? { width: source.height, height: source.width }
+    : { width: source.width, height: source.height }
+}
+
+/** Rotate a normalized crop in place with the image's orientation. */
+export function rotateCropClockwise(frame: NormalizedCrop): NormalizedCrop {
+  return {
+    x: 1 - frame.y - frame.height,
+    y: frame.x,
+    width: frame.height,
+    height: frame.width,
+  }
+}
+
+export function nextClockwiseRotation(rotation: SpineImageRotation): SpineImageRotation {
+  return ((rotation + 90) % 360) as SpineImageRotation
+}
+
+export function initialCrop(
+  source: TextureSource,
+  shape: SpineClipShape,
+  rotation: SpineImageRotation = 0,
+): NormalizedCrop {
   if (shape === 'rect') return { x: 0, y: 0, width: 1, height: 1 }
-  return squareFrame({ x: 0.16, y: 0.16, width: 0.68, height: 0.68 }, source)
+  return squareFrame(
+    { x: 0.16, y: 0.16, width: 0.68, height: 0.68 },
+    orientedSize(source, rotation),
+  )
 }
 
 export function moveFrame(frame: NormalizedCrop, delta: Point): NormalizedCrop {
@@ -51,26 +91,94 @@ export function moveFrame(frame: NormalizedCrop, delta: Point): NormalizedCrop {
   }
 }
 
-export function resizeFrame(frame: NormalizedCrop, corner: CropCorner, delta: Point, image: Size, lock: boolean): NormalizedCrop {
-  const left = corner.endsWith('w')
-  const top = corner.startsWith('n')
+export function resizeFrame(
+  frame: NormalizedCrop,
+  handle: CropHandle,
+  delta: Point,
+  image: Size,
+  lock: boolean,
+): NormalizedCrop {
+  if (!lock) {
+    let { x, y, width, height } = frame
+    if (handle.includes('w')) {
+      const right = frame.x + frame.width
+      x = clamp(frame.x + delta.x, 0, right - MIN_FRAME_SIZE)
+      width = right - x
+    } else if (handle.includes('e')) {
+      width = clamp(frame.width + delta.x, MIN_FRAME_SIZE, 1 - frame.x)
+    }
+    if (handle.includes('n')) {
+      const bottom = frame.y + frame.height
+      y = clamp(frame.y + delta.y, 0, bottom - MIN_FRAME_SIZE)
+      height = bottom - y
+    } else if (handle.includes('s')) {
+      height = clamp(frame.height + delta.y, MIN_FRAME_SIZE, 1 - frame.y)
+    }
+    return { x, y, width, height }
+  }
+
+  const minSide = Math.min(image.width, image.height) * MIN_LOCKED_SIDE_FRACTION
+  if (handle === 'e' || handle === 'w') {
+    const centerY = frame.y + frame.height / 2
+    const anchorX = handle === 'w' ? frame.x + frame.width : frame.x
+    const maxWidth = handle === 'w' ? anchorX : 1 - anchorX
+    const maxHeight = 2 * Math.min(centerY, 1 - centerY)
+    const side = Math.min(
+      maxWidth * image.width,
+      maxHeight * image.height,
+      Math.max(minSide, frame.width * image.width + (handle === 'w' ? -delta.x : delta.x) * image.width),
+    )
+    const width = side / image.width
+    const height = side / image.height
+    return {
+      x: clamp(handle === 'w' ? anchorX - width : anchorX, 0, 1 - width),
+      y: clamp(centerY - height / 2, 0, 1 - height),
+      width,
+      height,
+    }
+  }
+  if (handle === 'n' || handle === 's') {
+    const centerX = frame.x + frame.width / 2
+    const anchorY = handle === 'n' ? frame.y + frame.height : frame.y
+    const maxHeight = handle === 'n' ? anchorY : 1 - anchorY
+    const maxWidth = 2 * Math.min(centerX, 1 - centerX)
+    const side = Math.min(
+      maxHeight * image.height,
+      maxWidth * image.width,
+      Math.max(minSide, frame.height * image.height + (handle === 'n' ? -delta.y : delta.y) * image.height),
+    )
+    const width = side / image.width
+    const height = side / image.height
+    return {
+      x: clamp(centerX - width / 2, 0, 1 - width),
+      y: clamp(handle === 'n' ? anchorY - height : anchorY, 0, 1 - height),
+      width,
+      height,
+    }
+  }
+
+  const left = handle.endsWith('w')
+  const top = handle.startsWith('n')
   const anchorX = left ? frame.x + frame.width : frame.x
   const anchorY = top ? frame.y + frame.height : frame.y
   const maxWidth = left ? anchorX : 1 - anchorX
   const maxHeight = top ? anchorY : 1 - anchorY
   const dx = left ? -delta.x : delta.x
   const dy = top ? -delta.y : delta.y
-  let width = Math.min(maxWidth, Math.max(0.03, frame.width + dx))
-  let height = Math.min(maxHeight, Math.max(0.03, frame.height + dy))
-  if (lock) {
-    const change = (dx * image.width + dy * image.height) / 2
-    const minSide = Math.min(image.width, image.height) * 0.05
-    const side = Math.min(maxWidth * image.width, maxHeight * image.height,
-      Math.max(minSide, frame.width * image.width + change))
-    width = side / image.width
-    height = side / image.height
+  const change = (dx * image.width + dy * image.height) / 2
+  const side = Math.min(
+    maxWidth * image.width,
+    maxHeight * image.height,
+    Math.max(minSide, frame.width * image.width + change),
+  )
+  const width = side / image.width
+  const height = side / image.height
+  return {
+    x: clamp(left ? anchorX - width : anchorX, 0, 1 - width),
+    y: clamp(top ? anchorY - height : anchorY, 0, 1 - height),
+    width,
+    height,
   }
-  return { x: left ? Math.max(0, anchorX - width) : anchorX, y: top ? Math.max(0, anchorY - height) : anchorY, width, height }
 }
 
 export function frameCenter(frame: NormalizedCrop): Point {

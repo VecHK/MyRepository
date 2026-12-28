@@ -564,7 +564,10 @@ describe('export_legacy_v2_archives', () => {
     const source = { file_id: '2005.png', width: 28, height: 32, crop: { x: 0.1, y: 0.25, width: 0.5, height: 14 / 32 } }
     fixture.book_texture.spine_design = {
       thickness: 36, background: '#eeeeee', mark_color: '#bb403e',
-      layers: [{ kind: 'image', source, x: 0.5, y: 0.6, width: 0.8, clip_shape: 'circle' }],
+      layers: [{
+        kind: 'image', source, x: 0.5, y: 0.6, width: 0.8,
+        clip_shape: 'circle', rotation: 90,
+      }],
     }
     await write_legacy_storage_files(fixture.storage_path, fixture.items, fixture.tags, { '2005.png': illustration })
     const out_dir = path.join(tmp_dir, 'spine-archive')
@@ -582,6 +585,7 @@ describe('export_legacy_v2_archives', () => {
       const design = JSON.parse(row.attributes).book_texture.spine_design
       expect(design.layers[0].source).toEqual({ ...source, file_id: sha256_hex(illustration) })
       expect(design.layers[0].clip_shape).toBe('circle')
+      expect(design.layers[0].rotation).toBe(90)
       expect(design.mark_color).toBe('#bb403e')
       expect(design.thickness).toBe(36)
     } finally {

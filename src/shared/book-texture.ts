@@ -82,11 +82,18 @@ export const SPINE_DESIGN_MIN_WIDTH = 24
 export const SPINE_DESIGN_MAX_WIDTH = 80
 
 export type SpineClipShape = 'circle' | 'square' | 'rect'
+export type SpineImageRotation = 0 | 90 | 180 | 270
 
 // Centres are fractions of the spine; font size and thickness use the 480px reference height.
 export type SpineLayer = { x: number; y: number } & (
   | { kind: 'text'; text: string; size: number; color: string; vertical: boolean; bold: boolean }
-  | { kind: 'image'; source: TextureSource; width: number; clip_shape?: SpineClipShape }
+  | {
+    kind: 'image'
+    source: TextureSource
+    width: number
+    clip_shape?: SpineClipShape
+    rotation?: SpineImageRotation
+  }
 )
 
 export type SpineImageLayer = Extract<SpineLayer, { kind: 'image' }>
@@ -229,6 +236,10 @@ function isSpineLayer(value: unknown): value is SpineLayer {
   if (value.source.file_id.startsWith('blob:')) return false
   const shape = value.clip_shape
   if (shape !== undefined && shape !== 'circle' && shape !== 'square' && shape !== 'rect') return false
+  const rotation = value.rotation
+  if (rotation !== undefined && rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270) {
+    return false
+  }
   const { crop } = value.source
   return isPositiveNumber(value.width) && value.width <= 1 &&
     crop.x + crop.width <= 1.000001 && crop.y + crop.height <= 1.000001

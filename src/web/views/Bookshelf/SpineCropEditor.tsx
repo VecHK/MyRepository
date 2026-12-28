@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import type { SpineClipShape, SpineImageLayer } from './book-texture'
+import type { SpineClipShape, SpineImageLayer, SpineImageRotation } from './book-texture'
 import {
-  fitView, frameCenter, initialCrop, moveFrame, resizeFrame, sourceCrop, squareFrame,
-  transformImage, type CropCorner, type CropView, type Point,
+  CROP_CORNERS, CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame,
+  nextClockwiseRotation, orientedSize, resizeFrame, rotateCropClockwise, sourceCrop,
+  squareFrame, transformImage, type CropHandle, type CropView, type Point,
 } from './spine-crop'
 import { SpineArtwork, spineImageUrl } from './SpineRenderer'
 import './SpineCropEditor.scss'
 
 const shapes: Record<SpineClipShape, string> = { circle: '圆形', square: '正方形', rect: '自由矩形' }
-const corners = ['nw', 'ne', 'sw', 'se'] as const
 
 type Drag = {
-  action: CropCorner | 'move' | 'pan' | 'pinch'
+  action: CropHandle | 'move' | 'pan' | 'pinch'
   start: Point
   view: CropView
   distance?: number
@@ -37,6 +37,7 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
 }) {
   const { source } = layer
   const [shape, setShape] = useState<SpineClipShape>(layer.clip_shape ?? 'rect')
+  const [rotation, setRotation] = useState<SpineImageRotation>(layer.rotation ?? 0)
   const [view, setView] = useState(() => fitView(source.crop))
   const [panMode, setPanMode] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -45,8 +46,9 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
   const drag = useRef<Drag | null>(null)
   const { frame, zoom, origin } = view
   const crop = sourceCrop(view)
-  const preview = { ...layer, clip_shape: shape, source: { ...source, crop } }
-  const ratio = source.width / source.height
+  const preview = { ...layer, rotation, clip_shape: shape, source: { ...source, crop } }
+  const oriented = orientedSize(source, rotation)
+  const ratio = oriented.width / oriented.height
   const cropRatio = ratio * crop.width / crop.height
   const url = spineImageUrl(source.file_id)
 
@@ -76,10 +78,10 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
       return
     }
     const target = event.target as HTMLElement
-    const corner = corners.find(name => name === target.dataset.corner)
+    const handle = target.dataset.handle as CropHandle | undefined
     const inside = target.closest('.spine-crop-selection')
-    const pan = zoom > 1 && (panMode || !inside)
-    drag.current = { action: corner ?? (pan ? 'pan' : 'move'), view, start: point }
+    const pan = handle === undefined && zoom > 1 && (panMode || !inside)
+    drag.current = { action: handle ?? (pan ? 'pan' : 'move'), view, start: point }
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -97,7 +99,7 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
       const delta = { x: point.x - start.x, y: point.y - start.y }
       const next = action === 'move'
         ? moveFrame(base.frame, delta)
-        : resizeFrame(base.frame, action, delta, source, shape !== 'rect')
+        : resizeFrame(base.frame, action, delta, oriented, shape !== 'rect')
       setView({ ...base, frame: next })
     }
   }
@@ -110,8 +112,15 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
   }
 
   function chooseShape(next: SpineClipShape) {
-    if (next !== 'rect' && shape === 'rect') setView({ ...view, frame: squareFrame(frame, source) })
+    if (next !== 'rect' && shape === 'rect') setView({ ...view, frame: squareFrame(frame, oriented) })
     setShape(next)
+  }
+
+  function rotateRight() {
+    const rotated = rotateCropClockwise(crop)
+    setRotation(nextClockwiseRotation(rotation))
+    setView(fitView(rotated))
+    setPanMode(false)
   }
 
   const selection = {
@@ -132,14 +141,23 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
             style={{ aspectRatio: String(ratio), width: `min(100cqw, ${100 * ratio}cqh)` }}
             onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
             <div className="spine-crop-viewport">
-              <img src={url} alt="配图原图" draggable={false}
-                onLoad={() => setStatus('ready')} onError={() => setStatus('error')}
-                style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, left: `${origin.x * 100}%`, top: `${origin.y * 100}%` }} />
+              <svg className="spine-crop-image" viewBox="0 0 1 1" preserveAspectRatio="none"
+                role="img" aria-label="配图原图"
+                style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, left: `${origin.x * 100}%`, top: `${origin.y * 100}%` }}>
+                <image href={url} width={1} height={1} preserveAspectRatio="none"
+                  transform={rotation === 0 ? undefined : `rotate(${rotation} 0.5 0.5)`}
+                  onLoad={() => setStatus('ready')} onError={() => setStatus('error')} />
+              </svg>
               {status === 'ready' && <div className={`spine-crop-selection is-${shape}`} style={selection} />}
             </div>
             {status === 'ready' && (
               <div className="spine-crop-handles" style={selection}>
-                {corners.map(corner => <span key={corner} data-corner={corner} />)}
+                {CROP_EDGES.map(handle => (
+                  <span key={handle} data-handle={handle} className={`spine-crop-edge is-${handle}`} />
+                ))}
+                {CROP_CORNERS.map(handle => (
+                  <span key={handle} data-handle={handle} className={`spine-crop-corner is-${handle}`} />
+                ))}
               </div>
             )}
           </div>
@@ -159,17 +177,25 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
             </svg>
           </div>
           <div className="spine-crop-tools">
+            <div className="spine-crop-rotate">
+              <button type="button" onClick={rotateRight} aria-label="向右旋转 90 度">向右旋转 90°</button>
+              <output aria-label="当前旋转角度">{rotation}°</output>
+            </div>
             <label>缩放 <output>{Math.round(zoom * 100)}%</output>
               <input type="range" aria-label="缩放原图" min={1} max={8} step={0.01} value={zoom}
                 onChange={event => setView(transformImage(view, event.currentTarget.valueAsNumber, frameCenter(frame)))} />
             </label>
             <button type="button" disabled={zoom <= 1} aria-pressed={panMode && zoom > 1}
               onClick={() => setPanMode(!panMode)}>平移原图</button>
-            <small>拖动选区或四角调整取景。滚轮或双指缩放，放大后可拖动暗部平移。</small>
+            <small>拖动选区或四角、四边调整取景。向右旋转可校正图片方向。滚轮或双指缩放，放大后可拖动暗部平移。</small>
           </div>
         </aside>
         <footer>
-          <button type="button" onClick={() => { setView(fitView(initialCrop(source, shape))); setPanMode(false) }}>重置</button>
+          <button type="button" onClick={() => {
+            setRotation(0)
+            setView(fitView(initialCrop(source, shape)))
+            setPanMode(false)
+          }}>重置</button>
           <button type="button" onClick={() => { setView(fitView(crop)); setPanMode(false) }}>适应窗口</button>
           <button type="button" onClick={onCancel}>取消</button>
           <button type="button" disabled={status !== 'ready'} onClick={() => onConfirm(preview)}>确定</button>
