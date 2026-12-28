@@ -19,6 +19,7 @@ type ListingAnchorStore = {
 // load establish a fresh, correctly aligned anchor on the next scroll.
 const LISTING_ANCHOR_KEY = 'library-listing-anchors-v2'
 const MAX_STORED_ANCHORS = 20
+const pane_generations = new Map<string, number>()
 
 function is_record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -89,6 +90,48 @@ function write_store(entries: Record<string, ListingAnchor>): void {
   }
 }
 
+function read_raw_entries(): Record<string, unknown> | null {
+  try {
+    const raw = window.sessionStorage.getItem(LISTING_ANCHOR_KEY)
+    if (raw === null) {
+      return null
+    }
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      !is_record(parsed)
+      || parsed.version !== 2
+      || !is_record(parsed.entries)
+    ) {
+      return null
+    }
+    return parsed.entries
+  } catch {
+    return null
+  }
+}
+
+function write_raw_entries(entries: Record<string, unknown>): void {
+  try {
+    window.sessionStorage.setItem(LISTING_ANCHOR_KEY, JSON.stringify({
+      version: 2,
+      entries,
+    }))
+  } catch {
+    // sessionStorage unavailable: the generation bump still blocks old captures.
+  }
+}
+
+function signature_pane(signature: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(signature)
+    return is_record(parsed) && typeof parsed.pane === 'string'
+      ? parsed.pane
+      : null
+  } catch {
+    return null
+  }
+}
+
 export function load_listing_anchor(signature: string): ListingAnchor | null {
   return read_store()[signature] ?? null
 }
@@ -115,4 +158,35 @@ export function save_listing_anchor(
     }
   }
   write_store(entries)
+}
+
+/**
+ * Remove every stored listing anchor for a pane and invalidate captures that
+ * were scheduled before the reset. The generation is intentionally in-memory:
+ * a reload starts with fresh callbacks and the cleared storage is enough.
+ */
+export function reset_listing_anchors_for_pane(pane_id: string): number {
+  let removed = 0
+  const entries = read_raw_entries()
+  if (entries !== null) {
+    let changed = false
+    const next: Record<string, unknown> = {}
+    for (const [signature, value] of Object.entries(entries)) {
+      if (signature_pane(signature) === pane_id) {
+        removed += 1
+        changed = true
+      } else {
+        next[signature] = value
+      }
+    }
+    if (changed) {
+      write_raw_entries(next)
+    }
+  }
+  pane_generations.set(pane_id, get_listing_anchor_generation(pane_id) + 1)
+  return removed
+}
+
+export function get_listing_anchor_generation(pane_id: string): number {
+  return pane_generations.get(pane_id) ?? 0
 }

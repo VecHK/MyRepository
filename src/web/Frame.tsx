@@ -61,7 +61,9 @@ import BlobCleanView from './views/BlobClean'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
 import {
+  get_listing_anchor_generation,
   load_listing_anchor,
+  reset_listing_anchors_for_pane,
   save_listing_anchor,
   type ListingAnchor,
 } from './views/Library/shared/listing-anchor-storage'
@@ -481,6 +483,7 @@ function usePaneListing(shared: SharedWorkspace) {
     related_item_id,
     sort_by,
   ])
+  const listing_anchor_generation = get_listing_anchor_generation(pane.id)
 
   const listing_ready = active_view_id === null || active_view !== undefined
   useLayoutEffect(() => {
@@ -863,6 +866,9 @@ function usePaneListing(shared: SharedWorkspace) {
     if (!listing_anchor_enabled || !root) {
       return
     }
+    if (get_listing_anchor_generation(pane.id) !== listing_anchor_generation) {
+      return
+    }
     if (items_listing_signature_ref.current !== listing_anchor_signature) {
       return
     }
@@ -935,7 +941,9 @@ function usePaneListing(shared: SharedWorkspace) {
   }, [
     library_view_controls.view_id,
     listing_anchor_enabled,
+    listing_anchor_generation,
     listing_anchor_signature,
+    pane.id,
   ])
 
   useEffect(() => {
@@ -1383,7 +1391,11 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
   const active_view_id = base.kind === 'query' ? base.view_id : null
   const document_id = base.kind === 'document' ? base.item_id : null
   const active_query: FrameQuery = base.kind === 'query' ? { kind: 'listing' } : base
-  const navigate = (path: string) => controls.open(pane.id, path)
+  const navigate = (path: string) => {
+    if (controls.open(pane.id, path, true) === 'navigated') {
+      reset_listing_anchors_for_pane(pane.id)
+    }
+  }
   const currentListing = () => workspace.listings.get(pane.id) ?? DEFAULT_LISTING_DATA
   useEffect(() => subscribe_item_deletions(ids => {
     const removed = new Set(ids)

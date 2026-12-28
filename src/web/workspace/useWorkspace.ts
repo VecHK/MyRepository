@@ -20,6 +20,8 @@ export type Navigation = (path: string | { pathname: string; search: string }, o
   replace?: boolean; state?: unknown
 }) => void
 
+export type PaneOpenOutcome = 'navigated' | 'focused' | 'blocked' | 'noop'
+
 export type PaneCommands = {
   pane: Pane
   active: boolean
@@ -82,18 +84,21 @@ export function useWorkspace(views: QueryView[]) {
       if (reason) void appAlert(reason)
       return !!reason
     }
-    function open(id: string, path: string, replace = false, back?: string) {
+    function open(id: string, path: string, replace = false, back?: string): PaneOpenOutcome {
       const current = store.getState()
       const target = page(path)
       const source = current.panes.find(p => p.id === id)
-      if (!target || !source) return
+      if (!target || !source) return 'noop'
       const existing = existingTool(current, target.route)
       if (existing && existing.id !== id) {
         commit(activate(current, existing.id))
-        return
+        return 'focused'
       }
-      if (path !== source.path && blocked(id)) return
-      commit(openPage(current, id, path, false, back), replace)
+      if (path !== source.path && blocked(id)) return 'blocked'
+      const next = openPage(current, id, path, false, back)
+      const navigated = next.panes.find(pane => pane.id === id)?.path !== source.path
+      commit(next, replace)
+      return navigated ? 'navigated' : 'noop'
     }
     function canSplit(path: string) {
       const current = store.getState()
