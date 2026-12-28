@@ -69,6 +69,14 @@ export function attributes_for_v3(attributes: Attributes): Attributes {
   return next
 }
 
+function explicit_item_dates(item: Item) {
+  return {
+    create_date: item.create_date.toISOString(),
+    update_date: item.update_date.toISOString(),
+    release_date: item.release_date === null ? null : item.release_date.toISOString(),
+  }
+}
+
 /**
  * Load the selected roots and every descendant, validate the v2 `original`
  * tree, and return a children-before-parent creation order.
@@ -223,6 +231,7 @@ export async function execute_v3_migration(
     }))]
 
     try {
+      const dates = explicit_item_dates(item)
       let new_item: { id: number }
       if (typeof item.original === 'string') {
         const file = await source.load_file(item.original)
@@ -237,6 +246,7 @@ export async function execute_v3_migration(
           title: item.title,
           attributes,
           tags,
+          ...dates,
         })
       } else if (Array.isArray(item.original)) {
         const children = item.original.map(child_id => {
@@ -253,6 +263,7 @@ export async function execute_v3_migration(
           attributes,
           tags,
           children,
+          ...dates,
         })
       } else if (item.original === null) {
         if (node.entity_kind === null) {
@@ -264,6 +275,7 @@ export async function execute_v3_migration(
           title: item.title,
           attributes,
           tags,
+          ...dates,
         })
       } else {
         throw new Error('无法识别的 original 类型')

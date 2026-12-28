@@ -18,22 +18,28 @@ export type V3ItemTags = {
   tags: number[]
 }
 
+type V3ExplicitItemDates = {
+  create_date: string
+  update_date: string
+  release_date: string | null
+}
+
 export type V3AddItemInput =
-  | {
+  | (V3ExplicitItemDates & {
     role: 'entity'
     kind: string
     title: string
     attributes: Attributes
     tags: number[]
     children?: number[]
-  }
-  | {
+  })
+  | (V3ExplicitItemDates & {
     role: 'image' | 'file'
     blob_id: string
     title: string
     attributes: Attributes
     tags: number[]
-  }
+  })
 
 export type V3MigrationTarget = {
   verify(): Promise<void>
@@ -178,9 +184,9 @@ export class V3MigrationClient implements V3MigrationTarget {
   }
 
   async add_item(payload: V3AddItemInput): Promise<{ id: number }> {
-    const result = await this.request_json('addItem', payload)
+    const result = await this.request_json('addItemWithDates', payload)
     if (result === null || typeof result !== 'object' || typeof (result as { id?: unknown }).id !== 'number') {
-      throw new Error('v3 API addItem 响应缺少 id')
+      throw new Error('v3 API addItemWithDates 响应缺少 id')
     }
     return result as { id: number }
   }

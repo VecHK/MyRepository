@@ -29,15 +29,15 @@ npm run typecheck
 `v2_legacy` 分支从 `v2_storage` 派生。列表进入多选后，在「批量删除」旁有「批量迁移至v3 repository」：
 
 1. 首次点击会弹出迁移窗口，填写当前 `master` 分支启动的 MyRepository v3 API 地址（例如 `http://localhost:45000`）；握手成功后地址会保存在本浏览器。也可以用 `VITE_V3_REPOSITORY_URL` 预填。
-2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItem.children` 保持原来的子项顺序。
-3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）和原标签名（按名称在 v3 查找或创建）。`release_date`、旧封面、旧 ID 和时间戳不传输。
+2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItemWithDates.children` 保持原来的子项顺序。
+3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
 
-迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItem`）与 `/blobs` 完成，不依赖 `.repo.tar`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
+迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须支持 `addItemWithDates`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
 迁移全部 Item 创建成功之后，会依次在 v3 和 v2 两边打标：
 
 1. v3：用 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 v3 Item 追加 `v3_migrated`；
 2. v2：用同样的 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加同名 `v3_migrated`。
 
-两边的 `updateInLock` 都不刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。
+新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，之后两边打标使用的 `updateInLock` 都不再刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。

@@ -28,7 +28,14 @@ function tag(id: number): TagID { return tagID(id) }
 function item(
   id: number,
   original: Item['original'],
-  options: { title?: string; attributes?: Attributes; tags?: number[] } = {},
+  options: {
+    title?: string
+    attributes?: Attributes
+    tags?: number[]
+    create_date?: Date
+    update_date?: Date
+    release_date?: Date | null
+  } = {},
 ): Item {
   return {
     id: itemID(id),
@@ -40,9 +47,9 @@ function item(
     cover_width: 0,
     cover_height: 0,
     parent: null,
-    release_date: null,
-    create_date: new Date(0),
-    update_date: new Date(0),
+    release_date: options.release_date === undefined ? null : options.release_date,
+    create_date: options.create_date ?? new Date(0),
+    update_date: options.update_date ?? new Date(0),
   }
 }
 
@@ -133,13 +140,48 @@ describe('subtree planning', () => {
 })
 
 describe('v3 migration execution', () => {
+  const PAGE_DATES = {
+    create_date: new Date('2016-02-03T04:05:06.222Z'),
+    update_date: new Date('2024-07-08T09:10:11.333Z'),
+    release_date: new Date('2023-06-07T08:09:10.111Z'),
+  }
+  const CHAPTER_DATES = {
+    create_date: new Date('2017-01-02T03:04:05.006Z'),
+    update_date: new Date('2022-03-04T05:06:07.890Z'),
+    release_date: new Date('2019-04-05T06:07:08.901Z'),
+  }
+  const NOTES_DATES = {
+    create_date: new Date('1970-01-01T00:00:00.001Z'),
+    update_date: new Date('1970-01-01T00:00:00.002Z'),
+    release_date: null,
+  }
+  const ROOT_DATES = {
+    create_date: new Date('2018-01-02T03:04:05.678Z'),
+    update_date: new Date('2021-02-03T04:05:06.789Z'),
+    release_date: new Date('2020-05-06T07:08:09.123Z'),
+  }
+
+  function target_dates(dates: {
+    create_date: Date
+    update_date: Date
+    release_date: Date | null
+  }) {
+    return {
+      create_date: dates.create_date.toISOString(),
+      update_date: dates.update_date.toISOString(),
+      release_date: dates.release_date === null ? null : dates.release_date.toISOString(),
+    }
+  }
+
   const rows = [
     item(1, [2, 3] as unknown as Item['original'], {
-      title: 'root', tags: [10], attributes: { page_direction: 'rtl', book_texture: { mode: 'x' } },
+      title: 'root', tags: [10], attributes: { page_direction: 'rtl', book_texture: { mode: 'x' } }, ...ROOT_DATES,
     }),
-    item(2, [4] as unknown as Item['original'], { title: 'chapter', tags: [10] }),
-    item(3, fileid('3.txt'), { title: 'notes', tags: [11], attributes: { book_texture: { mode: 'x' } } }),
-    item(4, fileid('4.jpg'), { title: 'page' }),
+    item(2, [4] as unknown as Item['original'], { title: 'chapter', tags: [10], ...CHAPTER_DATES }),
+    item(3, fileid('3.txt'), {
+      title: 'notes', tags: [11], attributes: { book_texture: { mode: 'x' } }, ...NOTES_DATES,
+    }),
+    item(4, fileid('4.jpg'), { title: 'page', ...PAGE_DATES }),
   ]
   const tags = new Map<number, Tag>([
     [10, { id: tagID(10), name: 'type/manga', attributes: {} }],
@@ -184,7 +226,7 @@ describe('v3 migration execution', () => {
         calls.push(`add:${payload.title}`)
         payloads.push(payload)
         const id = next_item++
-        stored.set(id, { tags: [...payload.tags], update_date: 'created-time' })
+        stored.set(id, { tags: [...payload.tags], update_date: payload.update_date })
         return { id }
       },
       async lock() {
@@ -281,20 +323,25 @@ describe('v3 migration execution', () => {
     expect(fake.calls.includes('updateItem')).toBe(false)
 
     expect(fake.payloads).toEqual([
-      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [] },
-      { role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700], children: [900] },
-      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701] },
+      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [], ...target_dates(PAGE_DATES) },
+      {
+        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700], children: [900],
+        ...target_dates(CHAPTER_DATES),
+      },
+      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701], ...target_dates(NOTES_DATES) },
       {
         role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700], children: [901, 902],
+        ...target_dates(ROOT_DATES),
       },
     ])
     expect(fake.payloads.every(payload => !('book_texture' in payload.attributes))).toBe(true)
-    expect(fake.payloads.every(payload => !('release_date' in payload))).toBe(true)
+    expect(fake.payloads.every(payload => 'release_date' in payload)).toBe(true)
     expect(fake.payloads.every(payload => !payload.tags.includes(702))).toBe(true)
     expect([...fake.stored.values()].map(state => state.tags)).toEqual([
       [702], [700, 702], [701, 702], [700, 702],
     ])
-    expect([...fake.stored.values()].every(state => state.update_date === 'created-time')).toBe(true)
+    expect([...fake.stored.values()].map(state => state.update_date))
+      .toEqual(fake.payloads.map(payload => payload.update_date))
     expect(fake.is_locked()).toBe(false)
     expect(report).toMatchObject({
       root_count: 1,
@@ -444,6 +491,11 @@ describe('v3 API client', () => {
 
   test('calls current master action and blob endpoints with the expected JSON/form bodies', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
+    const item_dates = {
+      create_date: '2011-01-02T03:04:05.678Z',
+      update_date: '2012-02-03T04:05:06.789Z',
+      release_date: null,
+    }
     const fetcher: FetchLike = async (input, init) => {
       const url = String(input)
       requests.push({ url, init })
@@ -451,7 +503,7 @@ describe('v3 API client', () => {
         const body = JSON.parse(String(init?.body)) as { action: string }
         if (body.action === 'getBlobGcStatus') return new Response(JSON.stringify({ ready: true, registered: 2 }))
         if (body.action === 'getTagIfNoexistsWillCreateIt') return new Response(JSON.stringify({ id: 7, title: 'tag' }))
-        if (body.action === 'addItem') return new Response(JSON.stringify({ id: 33 }))
+        if (body.action === 'addItemWithDates') return new Response(JSON.stringify({ id: 33 }))
         if (body.action === 'getItems') return new Response(JSON.stringify([{ id: 33, tags: [7] }]))
         if (['lock', 'updateInLock', 'unlock'].includes(body.action)) return new Response(JSON.stringify({ message: 'done' }))
       }
@@ -465,7 +517,7 @@ describe('v3 API client', () => {
     expect(await client.get_or_create_tag('tag')).toEqual({ id: 7, title: 'tag' })
     expect(await client.upload_blob(new Blob(['abc'], { type: 'image/png' }), 'a.png')).toMatchObject({ id: '$blob_abc' })
     expect(await client.add_item({
-      role: 'image', blob_id: '$blob_abc', title: 'a', attributes: {}, tags: [7],
+      role: 'image', blob_id: '$blob_abc', title: 'a', attributes: {}, tags: [7], ...item_dates,
     })).toEqual({ id: 33 })
     await client.lock()
     expect(await client.get_items([33])).toEqual([{ id: 33, tags: [7] }])
@@ -488,7 +540,8 @@ describe('v3 API client', () => {
     expect(form.get('file')?.constructor.name).toBe('File')
     expect((form.get('file') as File).name).toBe('a.png')
     expect(JSON.parse(String(requests[3].init?.body))).toMatchObject({
-      action: 'addItem', payload: { role: 'image', blob_id: '$blob_abc', title: 'a', tags: [7] },
+      action: 'addItemWithDates',
+      payload: { role: 'image', blob_id: '$blob_abc', title: 'a', tags: [7], ...item_dates },
     })
     expect(JSON.parse(String(requests[4].init?.body))).toEqual({ action: 'lock' })
     expect(JSON.parse(String(requests[5].init?.body))).toEqual({ action: 'getItems', payload: [33] })
@@ -496,6 +549,27 @@ describe('v3 API client', () => {
       action: 'updateInLock', payload: { id: 33, data: { tags: [7, 9] } },
     })
     expect(JSON.parse(String(requests[7].init?.body))).toEqual({ action: 'unlock' })
+  })
+
+  test('fails instead of falling back to addItem when addItemWithDates is unavailable', async () => {
+    const actions: string[] = []
+    const fetcher: FetchLike = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { action: string }
+      actions.push(body.action)
+      return new Response(JSON.stringify({ message: `unknown ACTION: ${body.action}` }), { status: 400 })
+    }
+    const client = new V3MigrationClient('http://localhost:45000', fetcher)
+    await expect(client.add_item({
+      role: 'image',
+      blob_id: '$blob_abc',
+      title: 'a',
+      attributes: {},
+      tags: [],
+      create_date: '2011-01-02T03:04:05.678Z',
+      update_date: '2012-02-03T04:05:06.789Z',
+      release_date: null,
+    })).rejects.toThrow(/addItemWithDates.*unknown ACTION: addItemWithDates/)
+    expect(actions).toEqual(['addItemWithDates'])
   })
 
   test('a non-v3 target fails the handshake without being treated as an addItem error', async () => {
