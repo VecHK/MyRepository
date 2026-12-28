@@ -38,7 +38,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 - **SQL 是唯一的查询执行器**。没有内存池过滤回退；`filterList`、`listingItemAdvanced`、`listingItemAdvancedIds` 全部编译为参数化 SQL，分页采用基于排序值元组的 keyset 游标（`after_id`）。
 - **三层写边界各司其职**。HTTP 与归档入口用 Zod 做严格结构校验，`V3Repository` 在 `BEGIN IMMEDIATE` 事务内执行树无环、角色与删除顺序等领域规则，SQLite `STRICT` 表、`CHECK`、部分唯一索引和触发器守住最终不变量。
 - **Tag 是平坦词汇表**。`role='tag'` 的 Item 没有 `tags`、`children`、`kind`、`blob_id`；`attributes.reference_count` 只统计真实的 `item_tags` 关联行数，由数据库触发器自动维护。
-- **Blob 身份与物理位置解耦**。`blobs` 表只记录 SHA-256 内容元数据；写入目录由 `purpose` 与 `myrepository.yaml` 决定，`GET /blobs/:id` 按“非 `source` 位置 → `source`”顺序查找，URL 恒定不变并支持单段 `Range` 断点续传。
+- **Blob 身份与物理位置解耦**。`blobs` 表只记录 SHA-256 内容元数据；写入目录由 `purpose` 与 `myrepository.local.yaml` 决定，`GET /blobs/:id` 按“非 `source` 位置 → `source`”顺序查找，URL 恒定不变并支持单段 `Range` 断点续传。
 
 ## 核心词汇
 
@@ -75,7 +75,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 | 加 HTTP action、改 SQL/FTS5 过滤规则、看事务与锁行为 | [后端](./backend.md) |
 | 了解页面路由、多栏工作区、客户端缓存队列与各视图交互 | [前端](./frontend.md) |
 | 把握界面交互调性、判断何时瞬时切换或破例使用动效与音效 | [UI / UX 设计原则](./ui-ux.md) |
-| 配置 `myrepository.yaml`、规划多盘 Blob 目录、执行日常备份与排障 | [运行与数据操作](./operations.md) |
+| 配置 `myrepository.local.yaml`、规划多盘 Blob 目录、执行日常备份与排障 | [运行与数据操作](./operations.md) |
 | 查 `.repo.tar` 字段规范、导入导出归档或升级旧版存储 | [归档与数据迁移](./migration-and-archive.md) |
 | 浏览代码地图、跑测试、按检查清单改代码或维护文档 | [开发与测试](./development.md) |
 

@@ -21,7 +21,7 @@ src/server/                 服务端运行时与离线数据命令
   main.ts                   单端口 Hono + Node HTTP server、开发 Vite / 生产静态分流
   program-start.ts          加载 YAML、Blob 目录自检、打开存储并打印诊断摘要
   diagnosis.ts              输出存储路径与 Item/Tag 计数
-  config.ts                 myrepository.yaml 解析与严格 Zod 校验
+  config.ts                 myrepository.local.yaml 解析与严格 Zod 校验
   blob-store.ts             BlobStore：purpose 写入路由、候选目录读取遍历、冲突检测
   api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/500 映射
   api-blob-routes.ts        POST /blobs 上传、GET/HEAD /blobs/:id 与 Range 流式响应
@@ -143,7 +143,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | Hono 启动链路、`/action` 与 `/blobs` 协议、Action 目录、可见性规则与 SQL/FTS5 编译 | [docs/backend.md](./backend.md) |
 | 路由与多栏工作区、各业务视图职责、客户端 `ItemCache`/`RepositoryGate` 与浏览器存储边界 | [docs/frontend.md](./frontend.md) |
 | 「精确 / 有趣 / 克制」交互准则、瞬时反馈要求、叙事动效与声音边界 | [docs/ui-ux.md](./ui-ux.md) |
-| `myrepository.yaml` 配置、Storage v4 多盘运维约束、日常启停、冷备份与故障排查 | [docs/operations.md](./operations.md) |
+| `myrepository.local.yaml` 配置、Storage v4 多盘运维约束、日常启停、冷备份与故障排查 | [docs/operations.md](./operations.md) |
 | `.repo.tar` archive v2 线格式、导出与 staging 导入管线、`TagID` 结构化重写与全版本迁移 | [docs/migration-and-archive.md](./migration-and-archive.md) |
 | 全栈代码地图、脚本与测试分层、改动检查清单与文档规范 | [docs/development.md](./development.md) |
 

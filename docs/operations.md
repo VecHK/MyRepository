@@ -2,7 +2,7 @@
 
 [返回文档总览](./README.md)
 
-这篇文档面向日常部署与运维：如何配置 `myrepository.yaml`、启停服务、规划多盘 Blob 目录、理解启动时的版本自检、执行冷备份以及排查启动故障。表结构细节见 [data-model.md](./data-model.md)，`.repo.tar` 归档导入导出与跨版本迁移流程见 [migration-and-archive.md](./migration-and-archive.md)。
+这篇文档面向日常部署与运维：如何配置 `myrepository.local.yaml`、启停服务、规划多盘 Blob 目录、理解启动时的版本自检、执行冷备份以及排查启动故障。表结构细节见 [data-model.md](./data-model.md)，`.repo.tar` 归档导入导出与跨版本迁移流程见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 1. 环境与启动命令
 
@@ -26,7 +26,13 @@ npm run v3:migrate-blob-layout -- [--config <yaml>] [--json]
 
 ## 2. YAML 运行配置
 
-服务端与 `v3:*` 数据命令默认读取仓库根目录下的 [myrepository.yaml](../myrepository.yaml)（离线命令可通过 `--config <path>` 指定其他配置文件）：
+服务端与 `v3:*` 数据命令默认读取仓库根目录下的 `myrepository.local.yaml`（本地文件，已被 `.gitignore` 忽略；离线命令也可通过 `--config <path>` 指定其他配置文件）。首次使用先复制带注释的示例 [myrepository.sample.yaml](../myrepository.sample.yaml)：
+
+```bash
+cp myrepository.sample.yaml myrepository.local.yaml
+```
+
+如果 `myrepository.local.yaml` 不存在，程序会直接报错并提示该路径。配置结构：
 
 ```yaml
 http_port: 44998
@@ -76,7 +82,7 @@ blob_storage_locations:
 
 - **SQLite 连接参数**：每次打开连接固定设置 `PRAGMA foreign_keys = ON`、`PRAGMA journal_mode = WAL`、`PRAGMA busy_timeout = 5000`。
 - **读取顺序与无位置表设计**：数据库 `blobs` 表不记录物理路径。`GET/HEAD /blobs/:id` 先检查所有非 `source` 候选根（`blob_storage_locations` 配置值 + `<blob_storage_path>` 下已存在的默认用途子目录），最后检查 `<blob_storage_path>/source/`。
-- **自定义目录路径的不可变约束**：一旦某个 `purpose` 已向某个自定义 `location` 写入过文件，就不能直接从 YAML 删除该映射或改指新空目录，否则原有文件会脱离读取候选集而返回 `404`。如需更换磁盘路径，必须先停服、把原目录下的两级哈希分片完整迁移到新目录，再修改 `myrepository.yaml`。
+- **自定义目录路径的不可变约束**：一旦某个 `purpose` 已向某个自定义 `location` 写入过文件，就不能直接从 YAML 删除该映射或改指新空目录，否则原有文件会脱离读取候选集而返回 `404`。如需更换磁盘路径，必须先停服、把原目录下的两级哈希分片完整迁移到新目录，再修改 `myrepository.local.yaml`。
 - **启动冲突硬保护**：如果某个 `purpose` 在 `blob_storage_locations` 中配置了自定义路径，同时默认路径 `<blob_storage_path>/<purpose>` 也存在，服务在启动阶段会直接打印两侧路径并报错退出（不提供忽略开关），防止同一用途出现双写分裂。
 
 ## 4. 启动时的版本与完整性自检
@@ -104,12 +110,12 @@ blob_storage_locations:
 
 1. **先停止服务进程**（发送 `SIGINT` / `SIGTERM` 让 SQLite 正常关闭并落盘 WAL），避免在写入中途单拷 `.db` 文件而遗漏 `-wal` 数据。
 2. 完整复制 `<storage_path>` 目录（含 `version.json`、`myrepository.db` 及可能残留的 `-wal`/`-shm`）。
-3. 完整复制 `<blob_storage_path>` 以及 `myrepository.yaml` 中 `blob_storage_locations` 指向的**每一个**外部目录。
+3. 完整复制 `<blob_storage_path>` 以及 `myrepository.local.yaml` 中 `blob_storage_locations` 指向的**每一个**外部目录。
 4. 在打开涉及 Schema 自动升级（如 `v3 → v4`）或运行 `v3:migrate-blob-layout` 前，务必先保留一份上述完整冷备份——所有迁移均为单向升级，不提供自动降级脚本。
 
 ### 5.2 启动失败排查顺序
 
-1. 核对 `myrepository.yaml` 语法、必填字段 `blob_storage_path` 及 `purpose` 命名规则（禁止配置 `source`）。
+1. 核对 `myrepository.local.yaml` 语法、必填字段 `blob_storage_path` 及 `purpose` 命名规则（禁止配置 `source`）。
 2. 若报 Blob 目录冲突：核实 `<blob_storage_path>/<purpose>` 与自定义 `location` 的文件归属，合并到目标位置并移除多余目录后再启动。
 3. 若报存储版本为 `3`：确认 YAML 的 `blob_storage_path` 已指向期望位置后运行 `npm run v3:migrate-blob-layout`。
 4. 若运行期上传或封面生成报目录不存在/权限错误：检查 `blob_storage_locations` 对应的外接盘是否已挂载且可写。

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -13,7 +14,7 @@ import {
   rebase_blob_storage_for_staging,
   type BlobStorageConfig,
 } from '../../../src/server/blob-store'
-import { load_v3_config, parse_v3_config } from '../../../src/server/config'
+import { DEFAULT_RUNTIME_CONFIG_PATH, load_v3_config, parse_v3_config } from '../../../src/server/config'
 import { open_v3_repository } from '../../../src/server/repo/repository'
 import { create_v3_storage } from '../../../src/server/storage'
 import { hono_request } from './hono-test-client'
@@ -47,6 +48,34 @@ async function sha256(data: string): Promise<string> {
 }
 
 describe('YAML runtime config', () => {
+  test('defaults to myrepository.local.yaml next to the repository', () => {
+    const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+    expect(DEFAULT_RUNTIME_CONFIG_PATH).toBe(path.join(repo_root, 'myrepository.local.yaml'))
+  })
+
+  test('missing local config reports a clear error and never falls back to the sample', async () => {
+    const config_dir = path.join(tmpdir, 'missing-config')
+    await fs.mkdir(config_dir, { recursive: true })
+    const sample_path = path.join(config_dir, 'myrepository.sample.yaml')
+    await fs.writeFile(sample_path, [
+      'http_port: 45001',
+      'storage_path: ./storage',
+      'blob_storage_path: ./storage/blobs',
+    ].join('\n'))
+    const local_path = path.join(config_dir, 'myrepository.local.yaml')
+
+    await expect(load_v3_config(local_path)).rejects.toThrow(`找不到配置文件：${local_path}`)
+    await expect(load_v3_config(local_path)).rejects.toThrow(/myrepository\.sample\.yaml/)
+  })
+
+  test('the checked-in sample config is valid YAML for the current schema', async () => {
+    const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+    const config = await load_v3_config(path.join(repo_root, 'myrepository.sample.yaml'))
+    expect(config.http_port).toBe(44998)
+    expect(config.storage_path).toBe(path.join(repo_root, 'storage'))
+    expect(config.blob_storage_path).toBe(path.join(repo_root, 'storage', 'blobs'))
+  })
+
   test('parses purpose locations relative to the YAML file and keeps source unconfigurable', async () => {
     const config_dir = path.join(tmpdir, 'config')
     await fs.mkdir(config_dir, { recursive: true })

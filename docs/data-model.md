@@ -79,7 +79,7 @@ item_thumbnails (STRICT)
 | `width` / `height` | `INTEGER` | 图片像素宽高（经 EXIF 方向归一）；必须同时为 `NULL` 或同时 `> 0`。 |
 | `create_date` | `INTEGER NOT NULL` | 首次写入数据库的时间（epoch 毫秒）。 |
 
-`blobs` 表**不记录物理文件路径**。文件落点由写入时的 `purpose`（匹配 `^[a-z0-9_-]+$`，默认 `source`）与 `myrepository.yaml` 共同决定：
+`blobs` 表**不记录物理文件路径**。文件落点由写入时的 `purpose`（匹配 `^[a-z0-9_-]+$`，默认 `source`）与 `myrepository.local.yaml` 共同决定：
 
 - `source` 为内置用途，不可在 `blob_storage_locations` 中覆盖，固定写入 `<blob_storage_path>/source/<id[0:2]>/<id[2:4]>/<id>`。
 - 其他 `purpose`（如缩略图 `thumbnail`、书封派生图 `derived`）：若配置了 `blob_storage_locations[purpose]` 则直接写入该根目录下的两级分片，否则写入 `<blob_storage_path>/<purpose>/` 下。

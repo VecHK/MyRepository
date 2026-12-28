@@ -5,7 +5,7 @@ import { load_v3_config } from '../config'
 import { migrate_v3_blob_layout, type BlobLayoutMigrationReport } from '../storage-migration'
 
 const USAGE = `用法:
-  npm run v3:migrate-blob-layout -- [--config <myrepository.yaml>] [--json]
+  npm run v3:migrate-blob-layout -- [--config <path>] [--json]
 
 将旧 storage v3 的 blob 布局迁移到当前 YAML 配置：
 - 旧位置: <storage_path>/blobs/<aa>/<bb>/<id>

@@ -12,7 +12,7 @@
 |---|---|
 | [main.ts](../src/server/main.ts) | 创建 Node HTTP server；分流 API/Blob 与页面请求；挂载 Vite（开发）或静态中间件（生产）；处理 `SIGINT`/`SIGTERM` 优雅关闭。 |
 | [program-start.ts](../src/server/program-start.ts) / [diagnosis.ts](../src/server/diagnosis.ts) | 加载 YAML、执行 Blob 目录冲突自检、打开 `V3Repository` 并打印启动摘要。 |
-| [config.ts](../src/server/config.ts) | 解析并严格校验 `myrepository.yaml`，将相对路径规范化为绝对路径。 |
+| [config.ts](../src/server/config.ts) | 解析并严格校验 `myrepository.local.yaml`，将相对路径规范化为绝对路径。 |
 | [blob-store.ts](../src/server/blob-store.ts) | 管理 `purpose` 到物理目录的写入路由、跨候选目录读取遍历及启动冲突检查。 |
 | [api.ts](../src/server/api.ts) | Hono 应用入口、CORS、`POST /action` 分发、Zod 输入校验、仓库锁门控与错误状态码映射。 |
 | [api-blob-routes.ts](../src/server/api-blob-routes.ts) / [blob-range.ts](../src/server/blob-range.ts) | `POST /blobs` 上传、`GET/HEAD /blobs/:id` 下载、单段 `Range` 解析（`206`/`416`）与强 `ETag`。 |
@@ -29,7 +29,7 @@
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 调用 `programStart()`：解析 `myrepository.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 4`）→ 准备默认存储目录、恢复清理日志并调度每日扫描。
+1. `main.ts` 调用 `programStart()`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 4`）→ 准备默认存储目录、恢复清理日志并调度每日扫描。
 2. `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server 与 SQLite 连接。
 

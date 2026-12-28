@@ -9,7 +9,7 @@ import { is_valid_purpose } from './blob-store'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-export const DEFAULT_RUNTIME_CONFIG_PATH = path.join(project_root, 'myrepository.yaml')
+export const DEFAULT_RUNTIME_CONFIG_PATH = path.join(project_root, 'myrepository.local.yaml')
 
 /**
  * Runtime config for the v3 server. Paths are resolved to absolute paths when
@@ -60,6 +60,12 @@ export async function load_v3_config(config_path: string = DEFAULT_RUNTIME_CONFI
   try {
     text = await fs.readFile(absolute_config_path, 'utf8')
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(
+        `找不到配置文件：${absolute_config_path}。请复制 myrepository.sample.yaml 为 myrepository.local.yaml 后修改。`,
+        { cause: error },
+      )
+    }
     throw new Error(`读取服务器配置失败: ${absolute_config_path}: ${error instanceof Error ? error.message : String(error)}`)
   }
   const document = parseDocument(text, { uniqueKeys: true })

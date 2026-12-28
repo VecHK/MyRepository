@@ -1,0 +1,20 @@
+# MyRepository v3 运行配置示例。
+# 复制为 myrepository.local.yaml 后按本机环境修改；本地文件不会提交。
+# 相对路径都以本文件所在目录（仓库根目录）为基准。
+
+# HTTP 服务监听端口（1–65535 的整数）
+http_port: 44998
+
+# v3 存储根目录，包含 myrepository.db、version.json 等
+storage_path: ./storage
+
+# Blob 根目录；source 以及未单独映射的 purpose 默认存放在这里
+blob_storage_path: ./storage/blobs
+
+# 可选：按 purpose 将 Blob 分流到独立目录。
+# 键名只能使用小写字母、数字、_、-；内置的 source 不可在此配置。
+# blob_storage_locations:
+#   # 缩略图（purpose=thumbnail）
+#   thumbnail: /Volumes/SSD/myrepository-thumbnails
+#   # 派生图（purpose=derived）
+#   derived: /Volumes/SSD/myrepository-derived

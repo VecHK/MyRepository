@@ -102,7 +102,7 @@ file_pool/
 
 ```bash
 # 导入单个或多个归档（多归档必须显式传 --storage；目标不存在或为空时新建，已是 v4 库时追加）
-npm run v3:import -- backups/archives/*.repo.tar --storage ./storage [--config myrepository.yaml] [--json]
+npm run v3:import -- backups/archives/*.repo.tar --storage ./storage [--config myrepository.local.yaml] [--json]
 ```
 
 `import_repo_archives()`（见 [src/server/archive/import-repo.ts](../src/server/archive/import-repo.ts)）严格遵循 **staging 预演 + 原子切换** 流程：
@@ -146,10 +146,10 @@ npm run v3:import -- backups/archives/*.repo.tar --storage ./storage [--config m
 
 旧 Storage v3 将所有 Blob 混放在 `<storage_path>/blobs/<id[0:2]>/<id[2:4]>/<id>`；v4 要求原始文件位于 `<blob_storage_path>/source/...`。升级步骤：
 
-1. 先确认 `myrepository.yaml` 中的 `storage_path` 与 `blob_storage_path` 已配置妥当，并做好冷备份。
+1. 先确认 `myrepository.local.yaml` 中的 `storage_path` 与 `blob_storage_path` 已配置妥当，并做好冷备份。
 2. 执行迁移命令：
    ```bash
-   npm run v3:migrate-blob-layout -- [--config myrepository.yaml] [--json]
+   npm run v3:migrate-blob-layout -- [--config myrepository.local.yaml] [--json]
    ```
 3. 命令逐条扫描数据库的 `blobs` 表，将旧分片文件复制到 `<blob_storage_path>/source/` 对应分片并重新校验 SHA-256（若目标已存在且哈希一致则幂等跳过；若源文件缺失则立即中止且保持 `version.json = 3` 不变）。
 4. 全部校验通过后才将 `version.json` 改写为 `4`，最后清理旧 `<storage_path>/blobs` 下的两级哈希分片文件与空目录。

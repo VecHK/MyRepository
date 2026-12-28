@@ -1,6 +1,7 @@
 /coverage
 /build
 /node_modules
+/myrepository.local.yaml
 /test/server/init/storage
 /test/server/file-pool/storage
 /test/server/storage/test-path
