@@ -1,7 +1,8 @@
 import { GC_SQL } from './gc/schema'
+import { BLOB_STATS_SQL } from './gc/stats'
 
 export const V3_STORAGE_VERSION = 4 as const
-export const V3_SCHEMA_VERSION = 4 as const
+export const V3_SCHEMA_VERSION = 5 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
@@ -237,4 +238,5 @@ END;
 
 export const V3_SCHEMA_SQL = [
   BLOBS_SQL, ITEMS_SQL, RELATIONS_SQL, IMAGE_TRIGGERS_SQL, THUMBNAIL_TRIGGER_SQL, TEXT_SQL, GC_SQL,
+  BLOB_STATS_SQL,
 ].join('\n')

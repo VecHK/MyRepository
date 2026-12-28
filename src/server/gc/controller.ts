@@ -7,6 +7,7 @@ import { counts, history, scanFiles, state } from './inventory'
 import { gcPolicy } from './policy'
 import { flushBlobReferences } from './references'
 import { GC_TRIGGERS } from './schema'
+import { refresh_blob_gc_stats } from './stats'
 
 type Task = 'scan' | 'rebuild' | 'clean'
 
@@ -33,6 +34,9 @@ export class BlobGc {
 
   async start() {
     try { await recoverCleanup(this.repo) } catch (error) { this.recordError(error) }
+    try {
+      with_v3_transaction(this.repo.db, () => refresh_blob_gc_stats(this.repo.db))
+    } catch (error) { this.recordError(error) }
     this.scheduling = true
     this.schedule(false)
   }

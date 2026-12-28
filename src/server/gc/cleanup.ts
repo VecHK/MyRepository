@@ -10,6 +10,7 @@ import {
 import { matchingFiles, state } from './inventory'
 import { gcPolicy } from './policy'
 import { flushBlobReferences } from './references'
+import { refresh_blob_gc_stats } from './stats'
 
 type Candidate = DiskFile & { candidate: string; since: number }
 type Pending = { root: string; candidate: string; blob_id: string; size: number; job: number; committed: number }
@@ -148,5 +149,6 @@ export async function cleanFiles(repo: V3Repository, selection: GcSelection, aut
     db.exec('DROP TABLE IF EXISTS temp.gc_pick')
     db.prepare('UPDATE blob_gc_history SET finished_at=?,skipped=?,failed=? WHERE id=?')
       .run(Date.now(), skipped, failed, job)
+    with_v3_transaction(db, () => refresh_blob_gc_stats(db))
   }
 }

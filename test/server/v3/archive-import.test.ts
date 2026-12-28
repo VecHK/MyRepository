@@ -367,6 +367,16 @@ describe('import_repo_archive', () => {
         { item_id: 10, source: 'attributes' }, { item_id: 11, source: 'original' },
       ])
       expect(db.prepare('SELECT * FROM blob_unreferenced').all()).toEqual([])
+      const blob_totals = db.prepare(
+        'SELECT count(*) AS count, COALESCE(sum(size), 0) AS bytes FROM blobs',
+      ).get() as { count: number; bytes: number }
+      expect(db.prepare(
+        'SELECT registered_count, registered_bytes, file_count FROM blob_stats WHERE id = 1',
+      ).get()).toEqual({
+        registered_count: blob_totals.count,
+        registered_bytes: blob_totals.bytes,
+        file_count: 0,
+      })
     } finally { db.close() }
   })
 

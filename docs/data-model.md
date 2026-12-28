@@ -107,10 +107,11 @@ item_thumbnails (STRICT)
 
 主键为 `(image_id, size)`。删除图片 Item 时缓存行随外键级联清理，底层文件进入 Blob 引用检查流程。
 
-**Blob 反向索引与清理状态（Schema 4）**
+**Blob 反向索引、清理状态与汇总（Schema 5）**
 
 - `blob_uses` 合并 `items.blob_id`、`item_thumbnails.blob_id` 和 `blob_references(blob_id, item_id, source)`。属性与文档引用按来源去重，允许跟踪目标已缺失的引用。`blob_dirty` 与 `blob_changed` 记录待处理的来源和哈希，写事务提交前增量更新。
 - `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 和 `blob_gc_files` 保存扫描批次、目录身份及物理文件快照，读取文件时仍由 `BlobStore` 按配置定位。`blob_gc_history` 与 `blob_gc_pending` 保存任务结果及中断恢复所需的移动日志。
+- `blob_stats` 是单行派生汇总：`registered_count` / `registered_bytes` 由 `blobs` 的 INSERT、DELETE、size UPDATE 触发器实时维护；`file_count` / `file_bytes` / `unused_count` / `unused_bytes` / `issue_count` 由扫描提交、清理结束和启动恢复时从 `blob_gc_files` 重算，candidate 被引用恢复清除时由触发器即时扣减。`getBlobGcStatus` 只读该行，不聚合大表。
 
 ### 2.5 `item_texts`
 
@@ -267,7 +268,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 - **ID 稳定性**：`ItemID` 会被 `last_read_position` 等属性直接引用，导入与升级时始终原样保留内容 Item 的 ID；旧 `TagID` 若发生冲突则分配新 ID，并由 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 精确重写 `attributes.listing`、`attributes.queries[*].listing` 与 `attributes.steps` 中的标签 ID。
 - **时间表示**：`create_date`、`update_date` 非空，`release_date` 可空；数据库存 epoch 毫秒整数，HTTP JSON 传 ISO 8601 字符串，客户端在响应边界还原为 `Date`。
-- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 4`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
+- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 5`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 8. 规则执行落点
 

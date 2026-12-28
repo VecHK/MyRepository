@@ -6,6 +6,7 @@ import { with_v3_transaction, type V3Database } from '../db'
 import type { V3Repository } from '../repo/repository'
 import { checkRoots, hashMatches, inventoryRoots, shards, type Root } from './files'
 import { flushBlobReferences, reconcileOrphans } from './references'
+import { refresh_blob_gc_stats } from './stats'
 
 export type ScanState = { scan: string; scanned_at: number | null; roots: string; error: string | null; ready: number }
 export function state(db: V3Database) {
@@ -72,6 +73,7 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
         ) AS known WHERE NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=known.id)`)
       db.prepare('UPDATE blob_gc_state SET scan=?, scanned_at=?, roots=?, error=NULL WHERE id=1')
         .run(randomUUID(), now, JSON.stringify(roots))
+      refresh_blob_gc_stats(db)
     })
     return roots
   } finally {
@@ -80,11 +82,11 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
 }
 
 export function counts(db: V3Database) {
-  return db.prepare(`SELECT (SELECT COUNT(*) FROM blobs) AS registered,
-    COUNT(*) FILTER (WHERE root<>'') AS files, COALESCE(SUM(size),0) AS bytes,
-    COUNT(candidate) AS unused, COALESCE(SUM(size) FILTER(WHERE candidate IS NOT NULL),0) AS unused_bytes,
-    COUNT(issue) AS issues FROM blob_gc_files`).get() as {
-    registered: number; files: number; bytes: number; unused: number; unused_bytes: number; issues: number
+  return db.prepare(`SELECT registered_count AS registered, registered_bytes,
+    file_count AS files, file_bytes AS bytes, unused_count AS unused,
+    unused_bytes, issue_count AS issues FROM blob_stats WHERE id=1`).get() as {
+    registered: number; registered_bytes: number; files: number; bytes: number;
+    unused: number; unused_bytes: number; issues: number
   }
 }
 

@@ -416,6 +416,13 @@
   line-height: 1.1;
 }
 
+.home-server-status-card strong .gc-capacity-label {
+  color: #697886;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 @media (max-width: 700px) {
   .home-server-status-cards {
     margin-left: calc(var(--side-bar-width) + 12px);

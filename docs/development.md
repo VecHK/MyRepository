@@ -30,7 +30,7 @@ src/server/                 服务端运行时与离线数据命令
   db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
   schema.ts                 数据表、虚表、约束、索引与触发器定义
   gc/                       Blob 增量引用索引、存储盘点、策略、清理和恢复
-  migrations/               历史库升级；db.ts 接续升级至 user_version = 4
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 5
   storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
   tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
@@ -79,7 +79,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 | 测试层 | 代表测试文件 | 主要守卫的契约 |
 |---|---|---|
-| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts` | `v1/v2/v3 → v4` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 回收和恢复。 |
+| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4 → v5` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
 | 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
 | Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |

@@ -29,7 +29,7 @@
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 调用 `programStart()`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 4`）→ 准备默认存储目录、恢复清理日志并调度每日扫描。
+1. `main.ts` 调用 `programStart()`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 5`）→ 准备默认存储目录、恢复清理日志、刷新 Blob 扫描汇总并调度每日扫描。
 2. `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server 与 SQLite 连接。
 
@@ -110,7 +110,7 @@
 
 | Action | 输入和结果 |
 |---|---|
-| `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常及最近任务。 |
+| `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常及最近任务。`registered` / `registered_bytes` 是实时登记数量与登记容量（由触发器维护的单行汇总）；`files` / `bytes` / `unused` / `unused_bytes` / `issues` 是最近一次扫描的物理清单快照。接口不再对 `blobs` 或 `blob_gc_files` 做全表聚合。 |
 | `setBlobGcPolicy` | `{ auto_cleanup_days: 7 \| 30 \| 365 \| null }`，由服务器更新仓库选项及策略生效时间。 |
 | `scanBlobGc` / `rebuildBlobReferences` | 启动后台扫描 / 重建并扫描；通过状态接口查看进度。 |
 | `listBlobGcCandidates` | `{ filter, page, as_of }`，按用途、登记状态、时长筛选并按大小或时间排序。`page` 从 0 开始，每页 50 条；`as_of` 为毫秒时间。 |

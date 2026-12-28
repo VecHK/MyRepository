@@ -28,7 +28,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 <storage_path>/myrepository.db                         Blob 物理存储（无位置表）
   ├─ items / item_tags / blobs / item_thumbnails         ├─ <blob_storage_path>/source/…
   └─ item_texts（文档正文+乐观锁） / item_fts（FTS5）     ├─ <blob_storage_path>/<purpose>/…
-  （version.json = 4，PRAGMA user_version = 4）          └─ blob_storage_locations[purpose]/…
+  （version.json = 4，PRAGMA user_version = 5）          └─ blob_storage_locations[purpose]/…
 
 离线管线：legacy v2 存储 / 前端导出 ──▶ archive v2 (.repo.tar) ──▶ staging 校验 ──▶ 原子切换 v3 storage
 ```
@@ -54,7 +54,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 | **上传选项（`import-option`）** | 带 `sys/repository_import_options` 标签的 `entity`，保存导入白板中的预设标签转换步骤（`steps`）与节点坐标。 |
 | **blob / purpose** | `blob` 是以 64 位小写 SHA-256 命名的不可变文件；`purpose`（默认 `source`，另有 `thumbnail`、`derived` 等）决定写入哪个物理根目录。 |
 | **archive v2** | 后缀为 `.repo.tar` 的外部交换归档格式，包含 `structure.json` 与 `file_pool/`，与内部 SQLite 表结构相互独立。 |
-| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **4**（含反向引用索引与清理记录），二者独立演进。 |
+| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **5**（含反向引用索引、清理记录与 Blob 统计汇总），二者独立演进。 |
 
 ## 几条必须知道的约束
 
@@ -104,4 +104,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 
 ## 当前边界（摘要）
 
-当前使用 Storage v4 + SQLite Schema v4，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏工作区、多位置 Blob 存储与 `Range` 下载、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片进入 `/blobs-clean` 分栏页面，提供引用查询和手动清理，默认每天扫描，可选 7、30、365 天自动回收。详见 [operations.md](./operations.md)。
+当前使用 Storage v4 + SQLite Schema v5，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 查询与 keyset 分页、多栏工作区、多位置 Blob 存储与 `Range` 下载、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片主数字是实时登记容量，实际物理文件大小与无引用数量来自最近一次成功扫描；点击进入 `/blobs-clean` 分栏页面，提供引用查询和手动清理，默认每天扫描，可选 7、30、365 天自动回收。详见 [operations.md](./operations.md)。

@@ -1,9 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
 import { GC_SQL } from './gc/schema'
+import { BLOB_STATS_TRIGGERS } from './gc/stats'
 import { flushBlobReferences, rebuildBlobReferences } from './gc/references'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
+import { migrate_v4_to_v5 } from './migrations/v4-to-v5'
 
 export type V3Database = DatabaseSync
 
@@ -33,6 +35,9 @@ export function initialize_v3_database(db: V3Database): void {
         db.exec('PRAGMA user_version = 4')
       }
     })
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 4) {
+      migrate_v4_to_v5(db)
+    }
     ensure_schema_objects(db)
     return
   }
@@ -68,9 +73,20 @@ export function ensure_schema_objects(db: V3Database): void {
     tables.push('blob_references', 'blob_dirty', 'blob_changed', 'blob_unreferenced',
       'blob_gc_state', 'blob_gc_files', 'blob_gc_pending', 'blob_gc_history')
   }
+  if (version >= 5) tables.push('blob_stats')
   for (const required of tables) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
+    }
+  }
+  if (version >= 5) {
+    const triggers = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>)
+        .map(row => row.name),
+    )
+    const missing = BLOB_STATS_TRIGGERS.filter(name => !triggers.has(name))
+    if (missing.length > 0) {
+      throw new Error(`v3 数据库缺少 Blob 统计触发器: ${missing.join(', ')}`)
     }
   }
 }

@@ -87,6 +87,8 @@ describe('v1 → v2 Tag Item schema migration', () => {
         .toBe(V3_SCHEMA_VERSION)
       expect((db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tags'").all()))
         .toEqual([])
+      expect(db.prepare('SELECT registered_count, registered_bytes, file_count FROM blob_stats WHERE id = 1').get())
+        .toEqual({ registered_count: 1, registered_bytes: 1, file_count: 0 })
 
       const items = db.prepare('SELECT id, role, title, name_key, attributes FROM items ORDER BY id').all() as Array<
         Record<string, any>

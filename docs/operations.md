@@ -61,7 +61,7 @@ blob_storage_locations:
 ```text
 <storage_path>/
   version.json               # 存储格式版本，当前固定为 4
-  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 4）
+  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 5）
   myrepository.db-wal        # WAL 预写日志（运行期存在）
   myrepository.db-shm        # WAL 共享内存索引（运行期存在）
 
@@ -90,14 +90,14 @@ blob_storage_locations:
 调用 `programStart()` / `open_v3_storage()` 打开存储目录时按以下顺序检查：
 
 1. **检查 `version.json`（存储目录布局版本）**
-   - 目录不存在或为空目录：自动初始化新库，创建 Schema v4 并写入 `version.json = 4`。
+   - 目录不存在或为空目录：自动初始化新库，创建 Storage v4 与 SQLite Schema v5，并写入 `version.json = 4`。
    - `version.json == 4`：校验通过，继续打开 SQLite。
    - `version.json == 3`：拒绝启动，提示先执行 `npm run v3:migrate-blob-layout` 将旧 `<storage_path>/blobs/` 分片迁移至 `<blob_storage_path>/source/`。
    - 目录非空但缺少 `version.json`，或为其他未知版本号：直接报错中止（不支持直接打开旧版 v2 的 `item-pool` 目录）。
 2. **检查 SQLite `PRAGMA user_version`（数据库表结构版本）**
-   - `user_version == 4`：校验核心表、全文索引和 Blob GC 表，处理遗留的引用变更。
-   - `user_version == 1 / 2 / 3`：按版本自动迁移至 v4，首次构建属性、正文和文件的引用索引。旧库的无引用时间从首次识别时算起。
-   - `user_version == 0` 且无用户表：建表并设为 `4`；若有未知表或未知版本号则拒绝打开。
+   - `user_version == 5`：校验核心表、全文索引、Blob GC 表和汇总触发器，处理遗留的引用变更。
+   - `user_version == 1 / 2 / 3 / 4`：按版本自动迁移至 v5；低版本会首次构建属性、正文和文件的引用索引，v4 会回填 Blob 统计汇总。旧库的无引用时间从首次识别时算起。
+   - `user_version == 0` 且无用户表：建表并设为 `5`；若有未知表或未知版本号则拒绝打开。
 3. **打印诊断信息**：启动成功后输出 `storage path`、`storage format: v3 family (storage version 4; SQLite + blobs)` 以及当前 `Items` / `Tags` 数量，开始监听 HTTP 端口。
 
 各版本升级的内部细节与 `.repo.tar` 导入导出流程统一见 [migration-and-archive.md](./migration-and-archive.md)。
@@ -129,13 +129,15 @@ blob_storage_locations:
 
 ### Blob 扫描与清理
 
-首页「信息展示 → Blob 存储」摘要卡片显示最近一次成功扫描的文件量、无引用数量及预计可释放空间；点击卡片在分栏内打开 `/blobs-clean` 管理页面。服务启动时补齐过期扫描，之后每 24 小时扫描一次。上传、删除或修改引用后可点击「重新扫描」更新清单。
+首页「信息展示 → Blob 存储」摘要卡片的大数字是 `blobs` 表的**实时登记容量**（`SUM(blobs.size)` 由数据库触发器增量维护，状态接口读取单行汇总），会随 Blob 登记和 GC 删除立即变化；已登记数量同样实时。物理文件实际大小、文件数、无引用数量及预计可释放空间仍来自最近一次成功扫描，并在卡片上标注为「上次扫描」。点击卡片在分栏内打开 `/blobs-clean` 管理页面。服务启动时补齐过期扫描，之后每 24 小时扫描一次。扫描仍用于核对未登记/缺失/异常文件与生成清理候选，上传、删除或修改引用后可点击「重新扫描」更新物理清单。
+
+登记容量不等于实际磁盘占用：同一内容如果出现在多个 purpose 根目录，登记容量只计一次而物理扫描会计算多份；未登记文件计入物理占用但不计入登记容量；缺失文件则相反。状态接口的 `bytes` 仍表示上次扫描物理文件总大小，`registered_bytes` 才是实时登记容量。
 
 - **不定时清理（默认）**：每日扫描、记录无引用起点，由用户手动清理。所有策略均支持随时勾选无引用文件，确认后永久删除。表头全选覆盖当前筛选结果的所有页。
 - **7 / 30 / 365 天后清理**：扫描完成时，自动删除到期的无引用文件，包含原图、派生文件及校验通过的未登记分片。生效起点取首次无引用时间和最近策略变更时间中的较晚者。重复保存相同策略沿用原起点，重新引用或上传会撤销旧资格。
 - **引用查询**：输入 `$blob_<64 位小写哈希>` 或历史裸哈希，可查看原文件、缩略图、属性、文档中的引用。丢失的资源可按 ID 定位引用者。索引需要校正时使用「重建引用索引」，完成后自动扫描。
 - **异常与恢复**：磁盘离线或扫描失败时保留上次快照，暂停物理清理。接回原盘后重新扫描。清理使用各根目录内的 `.myrepository-gc` 暂存区和数据库日志，启动时还原未提交的移动、完成已提交的删除。清理记录按物理文件统计移除的字节数，文件系统实际可用空间还受硬链接和快照影响。
-- **主线程同步查询**：当前 SQLite 运行在 Node 主线程，极端大体量全表 JSON 过滤期间会短暂阻塞同进程并发请求。
+- **主线程同步查询**：当前 SQLite 运行在 Node 主线程，极端大体量全表 JSON 过滤期间会短暂阻塞同进程并发请求；Blob 状态统计已改为读取单行汇总，避免在百万级 Blob 时每次轮询全表聚合。
 
 ## 6. 相关文档
 
