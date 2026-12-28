@@ -194,6 +194,51 @@ describe('subtree planning', () => {
     })
   })
 
+  test('limits planning tag reads to 16 concurrent requests', async () => {
+    const tag_count = 40
+    const concurrent_limit = 16
+    const source_rows = Array.from({ length: tag_count }, (_, index) => {
+      const id = index + 1
+      return item(id, null, { tags: [100 + index] })
+    })
+    const source_tags = new Map<number, Tag>(Array.from({ length: tag_count }, (_, index) => {
+      const id = 100 + index
+      return [id, { id: tagID(id), name: `type/itemset${index}`, attributes: {} }]
+    }))
+    const source = source_from(source_rows, new Map(), source_tags)
+    const load_tag = source.load_tag
+    let started = 0
+    let active = 0
+    let peak = 0
+    let waiting: Array<() => void> = []
+    source.load_tag = async id => {
+      started += 1
+      active += 1
+      peak = Math.max(peak, active)
+      try {
+        await new Promise<void>(resolve => {
+          waiting.push(resolve)
+          if (started % concurrent_limit === 0 || started === tag_count) {
+            const release = waiting
+            waiting = []
+            for (const resume of release) resume()
+          }
+        })
+        return await load_tag(id)
+      } finally {
+        active -= 1
+      }
+    }
+
+    const plan = await wait_with_timeout(
+      build_migration_plan(source_rows.map(row => row.id), source),
+      '读取迁移标签',
+    )
+    expect(started).toBe(tag_count)
+    expect(peak).toBe(concurrent_limit)
+    expect(plan.tag_ids).toEqual([...source_tags.keys()])
+  })
+
   test('rejects a type/* suffix that is not a valid v3 kind', async () => {
     const type_tags = new Map<number, Tag>([
       [20, { id: tagID(20), name: 'type/Imageset', attributes: {} }],

@@ -14,6 +14,7 @@ const V3_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
+const V2_MIGRATION_TAG_LOAD_CONCURRENCY = 16
 
 export type MigrationExecutionOptions = {
   /** Maximum number of file leaves migrated at the same time. Defaults to 1. */
@@ -180,8 +181,9 @@ export async function build_migration_plan(
     .filter(item => item.original === null || Array.isArray(item.original))
     .flatMap(item => (item.tags ?? []).map(Number)))]
   const entity_tag_names = new Map<number, string>()
+  const load_tag = Executor({ capacity: V2_MIGRATION_TAG_LOAD_CONCURRENCY })
   await Promise.all(entity_tag_ids.map(async tag_id => {
-    const tag = await source.load_tag(tag_id as TagID)
+    const tag = await load_tag(() => source.load_tag(tag_id as TagID))
     if (tag === null || tag === undefined || typeof tag.name !== 'string' || tag.name.length === 0) {
       throw new Error(`无法读取 v2 Tag(id=${tag_id}) 的名称`)
     }
