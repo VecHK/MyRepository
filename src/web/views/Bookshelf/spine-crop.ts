@@ -14,8 +14,8 @@ export const CROP_EDGES = ['n', 'e', 's', 'w'] as const
 const MIN_FRAME_SIZE = 0.03
 const MIN_LOCKED_SIDE_FRACTION = 0.05
 
-// Frame and image origin are fractions of the fitted stage. Only the resulting
-// crop in the layer's rotated orientation goes into the saved texture.
+// Frame and image origin are fractions of the fitted stage. The crop is always
+// stored in the original image orientation; rotation applies to its result.
 export type CropView = {
   frame: NormalizedCrop
   origin: Point
@@ -48,39 +48,36 @@ export function squareFrame(frame: NormalizedCrop, image: Size): NormalizedCrop 
   }
 }
 
-export function orientedSize(
-  source: Pick<TextureSource, 'width' | 'height'>,
-  rotation: SpineImageRotation,
-): Size {
-  return rotation === 90 || rotation === 270
-    ? { width: source.height, height: source.width }
-    : { width: source.width, height: source.height }
-}
-
-/** Rotate a normalized crop in place with the image's orientation. */
-export function rotateCropClockwise(frame: NormalizedCrop): NormalizedCrop {
-  return {
-    x: 1 - frame.y - frame.height,
-    y: frame.x,
-    width: frame.height,
-    height: frame.width,
-  }
-}
-
 export function nextClockwiseRotation(rotation: SpineImageRotation): SpineImageRotation {
   return ((rotation + 90) % 360) as SpineImageRotation
 }
 
-export function initialCrop(
-  source: TextureSource,
-  shape: SpineClipShape,
-  rotation: SpineImageRotation = 0,
-): NormalizedCrop {
+/** Bounds in original image coordinates after rotating the cropped result around its centre. */
+export function rotatedCropBounds(crop: NormalizedCrop, rotation: SpineImageRotation): NormalizedCrop {
+  if (rotation !== 90 && rotation !== 270) return crop
+  const centerX = crop.x + crop.width / 2
+  const centerY = crop.y + crop.height / 2
+  return {
+    x: centerX - crop.height / 2,
+    y: centerY - crop.width / 2,
+    width: crop.height,
+    height: crop.width,
+  }
+}
+
+/** Output aspect of the cropped pixels after applying the layer rotation. */
+export function rotatedCropAspect(
+  source: Pick<TextureSource, 'width' | 'height'>,
+  crop: NormalizedCrop,
+  rotation: SpineImageRotation,
+): number {
+  const aspect = (source.width * crop.width) / (source.height * crop.height)
+  return rotation === 90 || rotation === 270 ? 1 / aspect : aspect
+}
+
+export function initialCrop(source: TextureSource, shape: SpineClipShape): NormalizedCrop {
   if (shape === 'rect') return { x: 0, y: 0, width: 1, height: 1 }
-  return squareFrame(
-    { x: 0.16, y: 0.16, width: 0.68, height: 0.68 },
-    orientedSize(source, rotation),
-  )
+  return squareFrame({ x: 0.16, y: 0.16, width: 0.68, height: 0.68 }, source)
 }
 
 export function moveFrame(frame: NormalizedCrop, delta: Point): NormalizedCrop {

@@ -6,8 +6,8 @@ import {
   defaultSpine, imageLayer, layerBox, moveLayer, scaleLayer, SPINE_HEADER, SPINE_CONTENT_BOTTOM,
 } from '../../src/web/views/Bookshelf/spine-layout'
 import {
-  CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation, orientedSize,
-  resizeFrame, rotateCropClockwise, sourceCrop, squareFrame, transformImage,
+  CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation,
+  resizeFrame, rotatedCropAspect, rotatedCropBounds, sourceCrop, squareFrame, transformImage,
 } from '../../src/web/views/Bookshelf/spine-crop'
 
 const source: TextureSource = {
@@ -128,8 +128,7 @@ test('zoom, pan and fit map the selection back into the full original', () => {
 })
 
 test('image layer rotation is validated, preserved and reflected in layout aspect', () => {
-  const full_source = { ...source, crop: { x: 0, y: 0, width: 1, height: 1 } }
-  const layer = imageLayer(full_source, 0)
+  const layer = imageLayer(source, 0)
   const make_config = (rotation: unknown) => ({
     version: 2,
     mode: 'custom-spine',
@@ -153,27 +152,27 @@ test('image layer rotation is validated, preserved and reflected in layout aspec
 
   const normal = layerBox(layer, 60)
   const rotated = layerBox({ ...layer, rotation: 90 }, 60)
-  expect(normal.width / normal.height).toBeCloseTo(600 / 900)
-  expect(rotated.width / rotated.height).toBeCloseTo(900 / 600)
+  expect(normal.width / normal.height).toBeCloseTo(300 / 720)
+  expect(rotated.width / rotated.height).toBeCloseTo(720 / 300)
 })
 
-test('clockwise rotation keeps the current framed region and cycles back', () => {
-  const frame = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 }
-  expectCrop(rotateCropClockwise(frame), { x: 0.5, y: 0.1, width: 0.3, height: 0.5 })
-
-  let rotated = frame
-  for (let index = 0; index < 4; index += 1) rotated = rotateCropClockwise(rotated)
-  expectCrop(rotated, frame)
+test('rotation applies to the cropped result without changing crop geometry', () => {
+  const crop = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 }
+  expectCrop(rotatedCropBounds(crop, 90), { x: 0.2, y: 0.1, width: 0.3, height: 0.5 })
+  expectCrop(rotatedCropBounds(crop, 180), crop)
+  expectCrop(rotatedCropBounds(crop, 270), { x: 0.2, y: 0.1, width: 0.3, height: 0.5 })
+  expect(rotatedCropAspect(source, crop, 0)).toBeCloseTo(300 / 270)
+  expect(rotatedCropAspect(source, crop, 90)).toBeCloseTo(270 / 300)
+  expect(rotatedCropAspect(source, crop, 180)).toBeCloseTo(300 / 270)
+  expect(rotatedCropAspect(source, crop, 270)).toBeCloseTo(270 / 300)
   expect(nextClockwiseRotation(0)).toBe(90)
   expect(nextClockwiseRotation(270)).toBe(0)
 
-  expect(orientedSize(source, 0)).toEqual({ width: 600, height: 900 })
-  expect(orientedSize(source, 90)).toEqual({ width: 900, height: 600 })
-  const oriented = orientedSize(source, 90)
-  const square = initialCrop(source, 'circle', 90)
-  expect(square.width * oriented.width).toBeCloseTo(square.height * oriented.height)
-  const resized = resizeFrame(square, 'e', { x: 0.02, y: 0 }, oriented, true)
-  expect(resized.width * oriented.width).toBeCloseTo(resized.height * oriented.height)
+  const square = initialCrop(source, 'circle')
+  expect(square.width * source.width).toBeCloseTo(square.height * source.height)
+  expect(rotatedCropAspect(source, square, 90)).toBeCloseTo(1)
+  const resized = resizeFrame(square, 'e', { x: 0.02, y: 0 }, source, true)
+  expect(resized.width * source.width).toBeCloseTo(resized.height * source.height)
 })
 
 test('free rectangle edges resize their own side without moving the others', () => {

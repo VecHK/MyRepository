@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { SpineClipShape, SpineImageLayer, SpineImageRotation } from './book-texture'
 import {
   CROP_CORNERS, CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame,
-  nextClockwiseRotation, orientedSize, resizeFrame, rotateCropClockwise, sourceCrop,
-  squareFrame, transformImage, type CropHandle, type CropView, type Point,
+  nextClockwiseRotation, resizeFrame, rotatedCropAspect, sourceCrop, squareFrame,
+  transformImage, type CropHandle, type CropView, type Point,
 } from './spine-crop'
 import { SpineArtwork, spineImageUrl } from './SpineRenderer'
 import './SpineCropEditor.scss'
@@ -47,9 +47,8 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
   const { frame, zoom, origin } = view
   const crop = sourceCrop(view)
   const preview = { ...layer, rotation, clip_shape: shape, source: { ...source, crop } }
-  const oriented = orientedSize(source, rotation)
-  const ratio = oriented.width / oriented.height
-  const cropRatio = ratio * crop.width / crop.height
+  const ratio = source.width / source.height
+  const cropRatio = rotatedCropAspect(source, crop, rotation)
   const url = spineImageUrl(source.file_id)
 
   useEffect(() => {
@@ -99,7 +98,7 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
       const delta = { x: point.x - start.x, y: point.y - start.y }
       const next = action === 'move'
         ? moveFrame(base.frame, delta)
-        : resizeFrame(base.frame, action, delta, oriented, shape !== 'rect')
+        : resizeFrame(base.frame, action, delta, source, shape !== 'rect')
       setView({ ...base, frame: next })
     }
   }
@@ -112,15 +111,12 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
   }
 
   function chooseShape(next: SpineClipShape) {
-    if (next !== 'rect' && shape === 'rect') setView({ ...view, frame: squareFrame(frame, oriented) })
+    if (next !== 'rect' && shape === 'rect') setView({ ...view, frame: squareFrame(frame, source) })
     setShape(next)
   }
 
   function rotateRight() {
-    const rotated = rotateCropClockwise(crop)
     setRotation(nextClockwiseRotation(rotation))
-    setView(fitView(rotated))
-    setPanMode(false)
   }
 
   const selection = {
@@ -145,7 +141,6 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
                 role="img" aria-label="配图原图"
                 style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, left: `${origin.x * 100}%`, top: `${origin.y * 100}%` }}>
                 <image href={url} width={1} height={1} preserveAspectRatio="none"
-                  transform={rotation === 0 ? undefined : `rotate(${rotation} 0.5 0.5)`}
                   onLoad={() => setStatus('ready')} onError={() => setStatus('error')} />
               </svg>
               {status === 'ready' && <div className={`spine-crop-selection is-${shape}`} style={selection} />}
@@ -177,17 +172,17 @@ export default function SpineCropEditor({ layer, background, onCancel, onConfirm
             </svg>
           </div>
           <div className="spine-crop-tools">
-            <div className="spine-crop-rotate">
-              <button type="button" onClick={rotateRight} aria-label="向右旋转 90 度">向右旋转 90°</button>
-              <output aria-label="当前旋转角度">{rotation}°</output>
-            </div>
             <label>缩放 <output>{Math.round(zoom * 100)}%</output>
               <input type="range" aria-label="缩放原图" min={1} max={8} step={0.01} value={zoom}
                 onChange={event => setView(transformImage(view, event.currentTarget.valueAsNumber, frameCenter(frame)))} />
             </label>
             <button type="button" disabled={zoom <= 1} aria-pressed={panMode && zoom > 1}
               onClick={() => setPanMode(!panMode)}>平移原图</button>
-            <small>拖动选区或四角、四边调整取景。向右旋转可校正图片方向。滚轮或双指缩放，放大后可拖动暗部平移。</small>
+            <div className="spine-crop-rotate">
+              <button type="button" onClick={rotateRight} aria-label="向右旋转裁剪后的配图 90 度">向右旋转 90°</button>
+              <output aria-label="裁剪结果旋转角度">裁剪后 {rotation}°</output>
+            </div>
+            <small>拖动选区或四角、四边调整取景。旋转作用于裁剪后的配图，不改动原图和裁剪框。滚轮或双指缩放，放大后可拖动暗部平移。</small>
           </div>
         </aside>
         <footer>

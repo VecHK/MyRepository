@@ -256,7 +256,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `import_whiteboard`: `{ x: number, y: number }`，记录上传选项卡片或已导入节点在白板上的画布坐标。
 3. **图书贴图（`book_texture`，代码见 [src/shared/book-texture.ts](../src/shared/book-texture.ts)）**
    - 当前为 `version: 2`，按 `mode` 区分四种并列模式：`complete`（完整展开封皮：左封、书脊、右封）、`spine-no-back`（含正面与书脊、缺失背面）、`custom-spine`（1–2 张封面源图 + 必填 `spine_design` 自定义书脊厚度、底色与文字/图片图层）、`no-spine`（1–2 张平铺封面源图，无自定义书脊设计）。
-   - `spine_design.layers` 的图片图层可带可选 `rotation`（`0 | 90 | 180 | 270`，顺时针角度，缺省按 `0`）；`source.crop` 的坐标相对于旋转后的图片方向。旋转不修改原 Blob，排版和渲染按旋转后的宽高比计算。
+   - `spine_design.layers` 的图片图层可带可选 `rotation`（`0 | 90 | 180 | 270`，顺时针角度，缺省按 `0`）；`source.crop` 的坐标始终基于原图方向，`rotation` 在裁剪之后作用于裁剪结果。旋转不修改原 Blob，裁剪预览、书脊排版和渲染按旋转后的裁剪结果宽高比计算。
    - 历史 `{ version: 2, mode: 'no-spine', spine_design }` 数据以及 `version: 1` 贴图在 `parseBookTexture` 读取时自动兼容归一（带合法 `spine_design` 的旧 `no-spine` 归一为 `custom-spine`）。
    - 结构内的 `file_id` 字段沿用历史命名，接口输出 `$blob_<hash>`，读取兼容裸哈希。
 4. **阅读器与标签展示属性**

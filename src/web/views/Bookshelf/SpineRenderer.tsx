@@ -4,6 +4,7 @@ import type { ItemID } from '../../../shared/item'
 import type { SpineDesign, SpineImageLayer, SpineLayer } from './book-texture'
 import { BOOK_REFERENCE_HEIGHT } from './book-geometry'
 import { DEFAULT_MARK_COLOR, layerBox, SPINE_CONTENT_BOTTOM, SPINE_FONT, SPINE_HEADER } from './spine-layout'
+import { rotatedCropBounds } from './spine-crop'
 
 function RepositoryMark({ thickness, color, itemId }: { thickness: number; color: string; itemId: ItemID }) {
   const size = Math.min(thickness * 0.8, 34)
@@ -39,6 +40,9 @@ export function SpineArtwork({ layer, bounds }: { layer: SpineImageLayer; bounds
   const { crop, file_id } = layer.source
   const circle = layer.clip_shape === 'circle'
   const rotation = layer.rotation ?? 0
+  const view = rotatedCropBounds(crop, rotation)
+  const centerX = crop.x + crop.width / 2
+  const centerY = crop.y + crop.height / 2
   return (
     <g clipPath={circle ? `url(#${clipId})` : undefined}>
       {circle && (
@@ -49,13 +53,13 @@ export function SpineArtwork({ layer, bounds }: { layer: SpineImageLayer; bounds
         </defs>
       )}
       <svg x={x} y={y} width={width} height={height} overflow="hidden"
-        viewBox={`${crop.x} ${crop.y} ${crop.width} ${crop.height}`} preserveAspectRatio="none">
+        viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} preserveAspectRatio="none">
         <image
           href={spineImageUrl(file_id)}
           width={1}
           height={1}
           preserveAspectRatio="none"
-          transform={rotation === 0 ? undefined : `rotate(${rotation} 0.5 0.5)`}
+          transform={rotation === 0 ? undefined : `rotate(${rotation} ${centerX} ${centerY})`}
         />
       </svg>
     </g>

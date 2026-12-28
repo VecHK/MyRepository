@@ -1,6 +1,6 @@
 import type { SpineDesign, SpineImageLayer, SpineLayer, TextureSource } from './book-texture'
 import { BOOK_NO_SPINE_MIN_THICKNESS, BOOK_REFERENCE_HEIGHT } from './book-geometry'
-import { orientedSize } from './spine-crop'
+import { rotatedCropAspect } from './spine-crop'
 
 export const SPINE_HEADER = 44
 export const SPINE_CONTENT_BOTTOM = BOOK_REFERENCE_HEIGHT - 36
@@ -49,9 +49,7 @@ function verticalTextHeight(text: string, size: number, bold: boolean) {
 
 function layerSize(layer: SpineLayer, thickness: number) {
   if (layer.kind === 'image') {
-    const { crop } = layer.source
-    const source = orientedSize(layer.source, layer.rotation ?? 0)
-    const aspect = (source.width * crop.width) / (source.height * crop.height)
+    const aspect = rotatedCropAspect(layer.source, layer.source.crop, layer.rotation ?? 0)
     return { width: thickness * layer.width, height: thickness * layer.width / aspect }
   }
   if (layer.vertical) {
