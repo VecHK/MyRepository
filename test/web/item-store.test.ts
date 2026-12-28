@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { itemID, type ContentItemView } from '../../src/shared/item'
+import { itemID, type ContentItemView, type TagItemView } from '../../src/shared/item'
 import { itemCache, ItemCache, rebasePatch, changes, invalidate } from '../../src/web/api/item-store'
 import { repositoryAction, RepositoryGate } from '../../src/web/api/repository-actions'
 
@@ -9,6 +9,14 @@ function item(title: string): ContentItemView {
     id, title, role: 'doc', kind: null, attributes: {}, tags: [], children: [],
     blob_id: null, blob: null, cover: null, create_date: new Date(1), update_date: new Date(2),
     parent_id: itemID(1), order_index: 0, release_date: null,
+  }
+}
+
+function tag_item(title: string, attributes: TagItemView['attributes']): TagItemView {
+  return {
+    id, title, role: 'tag', kind: null, attributes,
+    parent_id: null, order_index: null, blob_id: null, blob: null, cover: null,
+    children: [], release_date: null, create_date: new Date(1), update_date: new Date(2),
   }
 }
 
@@ -69,6 +77,35 @@ test('same-id write queue survives errors and merges independent tag and attribu
   }))
   await expect(op).rejects.toThrow('retry')
   expect(await next).toEqual({ attributes: { a: 3, b: 9 }, tags: [3, 2] })
+})
+
+test('updateTag sends only its attribute patch even when the cached tag is newer', async () => {
+  vi.useFakeTimers()
+  const previous_changes = changes.getState()
+  const before = tag_item('tag', { quick_tag_order: 0, tag_color: 'red', reference_count: 0 })
+  const latest = tag_item('tag', { quick_tag_order: 1, tag_color: 'red', reference_count: 2 })
+  const updated = tag_item('tag', { quick_tag_order: 1, tag_color: 'blue', reference_count: 2 })
+  const send = vi.fn(async (action: string, payload: unknown) => {
+    if (action === 'updateTag') return { message: 'done' }
+    if (action === 'getItem') return updated
+    throw new Error(`unexpected action: ${action}`)
+  })
+  itemCache.publish([latest])
+  try {
+    await repositoryAction(send, 'updateTag', {
+      id,
+      data: { attributes: { tag_color: 'blue' } },
+    }, before)
+    expect(send).toHaveBeenNthCalledWith(1, 'updateTag', {
+      id,
+      data: { attributes: { tag_color: 'blue' } },
+    })
+    await vi.advanceTimersByTimeAsync(80)
+  } finally {
+    itemCache.publish([], [id])
+    changes.setState(previous_changes)
+    vi.useRealTimers()
+  }
 })
 
 test('normalized cache retains pinned items and evicts old entries once panes release them', () => {

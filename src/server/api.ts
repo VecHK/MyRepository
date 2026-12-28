@@ -2,10 +2,11 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { ZodError, z } from 'zod'
 
-import { isAttributeName, MAX_DATE_MS, type Attributes } from '../shared/attributes'
+import { isAttributeName, MAX_DATE_MS } from '../shared/attributes'
 import type { FileID } from '../shared/file-id'
 import type { BookCropParams, BookDirection } from '../shared/book-texture'
 import type { BulkTagStep } from '../shared/bulk-transform-steps'
+import type { TagAttributesPatch, TagUserAttributes } from '../shared/quick-tags'
 import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
 import type {
   ItemAddInput,
@@ -23,6 +24,10 @@ import {
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
+import {
+  tag_attributes_patch_schema,
+  tag_user_attributes_schema,
+} from './tag-attributes'
 import type {
   ListingAdvancedIdsPayload,
   ListingAdvancedPayload,
@@ -35,10 +40,10 @@ export type GetItemActionPayload = { item_id: ItemID }
 export type UpdateItemActionPayload = { id: ItemID; data: ItemPatch }
 export type UpdateInLockActionPayload = UpdateItemActionPayload
 export type FilterListActionPayload = { ids: ItemID[]; filter_groups: FilterGroup[] }
-export type NewTagActionPayload = { title: string; attributes?: Attributes }
+export type NewTagActionPayload = { title: string; attributes?: TagUserAttributes }
 export type UpdateTagActionPayload = {
   id: TagID
-  data: { title?: string; attributes?: Attributes }
+  data: { title?: string; attributes?: TagAttributesPatch }
 }
 export type TagIdActionPayload = { tag_id: TagID }
 export type SearchTagPageActionPayload = { query: string; offset: number; limit: number }
@@ -95,7 +100,7 @@ const file_add_input_schema = z.strictObject({
 const tag_add_input_schema = z.strictObject({
   role: z.literal('tag'),
   title: z.string().min(1),
-  attributes: attributes_schema.optional(),
+  attributes: tag_user_attributes_schema.optional(),
   release_date: release_date_schema,
 })
 
@@ -179,14 +184,14 @@ const update_item_payload_schema = z.strictObject({
 
 const new_tag_payload_schema = z.strictObject({
   title: z.string(),
-  attributes: attributes_schema.optional(),
+  attributes: tag_user_attributes_schema.optional(),
 })
 
 const update_tag_payload_schema = z.strictObject({
   id: tag_id_schema,
   data: z.strictObject({
     title: z.string().optional(),
-    attributes: attributes_schema.optional(),
+    attributes: tag_attributes_patch_schema.optional(),
   }),
 })
 
@@ -474,7 +479,7 @@ function ActionRoute(repo: V3Repository) {
       const parsed = new_tag_payload_schema.parse(form)
       return repo.new_tag({
         title: parsed.title,
-        attributes: parsed.attributes as unknown as Attributes | undefined,
+        attributes: parsed.attributes as TagUserAttributes | undefined,
       })
     },
 
@@ -507,7 +512,7 @@ function ActionRoute(repo: V3Repository) {
         ...(parsed.data.title === undefined ? {} : { title: parsed.data.title }),
         ...(parsed.data.attributes === undefined
           ? {}
-          : { attributes: parsed.data.attributes as unknown as Attributes }),
+          : { attributes: parsed.data.attributes as TagAttributesPatch }),
       })
       return { message: 'done' }
     },

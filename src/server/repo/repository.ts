@@ -22,8 +22,17 @@ import type {
 } from '../../shared/item'
 import type { ContentItemView, TagID, TagItemView } from '../../shared/item'
 import type { Tag } from '../../shared/tag'
-import { sortQuickTags } from '../../shared/quick-tags'
+import {
+  sortQuickTags,
+  type TagAttributesPatch,
+  type TagUserAttributes,
+} from '../../shared/quick-tags'
 import type { BulkTagStep } from '../../shared/bulk-transform-steps'
+import {
+  apply_tag_attributes_patch,
+  parse_tag_attributes_patch,
+  parse_tag_user_attributes,
+} from '../tag-attributes'
 import type { V3Database } from '../db'
 import { check_v3_database, with_v3_transaction } from '../db'
 import { blob_metadata_for_file } from '../blobs'
@@ -54,6 +63,14 @@ type ItemRow = {
   blob_mime: string | null
   blob_width: number | null
   blob_height: number | null
+}
+
+type InternalItemPatch = {
+  title?: string
+  attributes?: Attributes | TagAttributesPatch
+  tags?: TagID[]
+  release_date?: string | null
+  children?: ItemID[]
 }
 
 
@@ -471,8 +488,9 @@ export class V3Repository {
           throw new Error('a tag item cannot have a kind')
         }
         this.assert_tag_title_available(payload.title)
+        const user_attributes = parse_tag_user_attributes(payload.attributes ?? {})
         const attributes = {
-          ...(payload.attributes ?? {}),
+          ...user_attributes,
           reference_count: 0,
         }
         this.db.prepare(`
@@ -548,7 +566,12 @@ export class V3Repository {
     return this.insert_item(payload, dates, true)
   }
 
-  private update_item_internal(id: ItemID, patch: ItemPatch, touch_date: boolean): void {
+  private update_item_internal(
+    id: ItemID,
+    patch: InternalItemPatch,
+    touch_date: boolean,
+    tag_attributes_mode: 'forbid' | 'patch' = 'forbid',
+  ): void {
     const before = this.db.prepare('SELECT * FROM items WHERE id = ?').get(id as number) as ItemRow | undefined
     if (before === undefined) throw new Error(`updateItem: Item(id=${id}) not found`)
     const allowed = new Set(['title', 'attributes', 'tags', 'release_date', 'children'])
@@ -568,6 +591,9 @@ export class V3Repository {
     if (is_tag && 'children' in patch && patch.children !== undefined) {
       throw new Error('a tag item cannot have children')
     }
+    if (is_tag && patch.attributes !== undefined && tag_attributes_mode !== 'patch') {
+      throw new Error('role=tag 的 attributes 只能通过 updateTag 修改')
+    }
     if (is_tag && patch.title !== undefined) {
       if (patch.title.length === 0) throw new Error("can't set empty tagname")
       this.assert_tag_title_available(patch.title, id as number)
@@ -581,7 +607,7 @@ export class V3Repository {
       if (is_tag) { sets.push('name_key = ?'); params.push(normalize_tag_name_key(patch.title)) }
     }
     if (patch.attributes !== undefined) {
-      let next_attributes: Attributes = patch.attributes
+      let next_attributes: Attributes = patch.attributes as Attributes
       // A delayed query/sidebar save must never re-enable a previous GC policy.
       if (before.kind === 'repository-options') {
         const existing = parse_attributes(before.attributes)
@@ -591,8 +617,9 @@ export class V3Repository {
       }
       if (is_tag) {
         const current_attributes = parse_attributes(before.attributes)
+        const attributes_patch = parse_tag_attributes_patch(patch.attributes)
         next_attributes = {
-          ...patch.attributes,
+          ...apply_tag_attributes_patch(current_attributes, attributes_patch),
           reference_count: current_attributes.reference_count as number,
         }
       }
@@ -709,7 +736,7 @@ export class V3Repository {
 
   // -------------------------------------------------------------------- tags
 
-  async new_tag(form: { title: string, attributes?: Attributes }): Promise<Tag> {
+  async new_tag(form: { title: string, attributes?: TagUserAttributes }): Promise<Tag> {
     if (typeof form.title !== 'string' || form.title.length === 0) throw new Error('can\'t set empty tagname')
     const item = await this.add_item({
       role: 'tag',
@@ -746,12 +773,12 @@ export class V3Repository {
     return this.new_tag({ title: name, attributes: {} })
   }
 
-  async update_tag(id: TagID, data: { title?: string, attributes?: Attributes }): Promise<void> {
+  async update_tag(id: TagID, data: { title?: string, attributes?: TagAttributesPatch }): Promise<void> {
     await this.get_tag(id)
-    const patch: { title?: string, attributes?: Attributes } = {}
+    const patch: InternalItemPatch = {}
     if (data.title !== undefined) patch.title = data.title
     if (data.attributes !== undefined) patch.attributes = data.attributes
-    await this.update_item(id, patch)
+    with_v3_transaction(this.db, () => this.update_item_internal(id, patch, true, 'patch'))
   }
 
   async delete_tag(id: TagID): Promise<void> {

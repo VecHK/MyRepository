@@ -41,7 +41,7 @@ async function ref_count(tag_id: TagID): Promise<number> {
 
 describe('role=tag Items and reference_count', () => {
   test('newTag creates a Tag ItemView with zero count and no tags field', async () => {
-    const tag = await repo.new_tag({ title: 'type/manga', attributes: { color: 'red' } })
+    const tag = await repo.new_tag({ title: 'type/manga', attributes: { tag_color: 'red' } })
 
     expect(tag).toMatchObject({
       role: 'tag',
@@ -53,7 +53,7 @@ describe('role=tag Items and reference_count', () => {
       children: [],
       blob: null,
       cover: null,
-      attributes: { color: 'red', reference_count: 0 },
+      attributes: { tag_color: 'red', reference_count: 0 },
     })
     expect('tags' in tag).toBe(false)
 
@@ -106,15 +106,26 @@ describe('role=tag Items and reference_count', () => {
     expect(await ref_count(beta.id)).toBe(0)
   })
 
-  test('updating a tag keeps the server-managed count even if a client supplies one', async () => {
-    const tag = await repo.new_tag({ title: 'alpha' })
+  test('updating a tag applies a per-key patch and keeps the server-managed count', async () => {
+    const tag = await repo.new_tag({
+      title: 'alpha',
+      attributes: { tag_color: 'red', quick_tag_order: 0 },
+    })
     const item = await repo.add_item({ role: 'entity', kind: 'note', title: 'A', tags: [tag.id] })
 
-    await repo.update_tag(tag.id, {
-      attributes: { color: 'blue', reference_count: 999 },
-    })
+    await repo.update_tag(tag.id, { attributes: { tag_color: 'blue' } })
     const updated = await repo.get_tag(tag.id)
-    expect(updated.attributes).toEqual({ color: 'blue', reference_count: 1 })
+    expect(updated.attributes).toEqual({
+      tag_color: 'blue',
+      quick_tag_order: 0,
+      reference_count: 1,
+    })
+
+    await repo.update_tag(tag.id, { attributes: { quick_tag_order: null } })
+    expect((await repo.get_tag(tag.id)).attributes).toEqual({
+      tag_color: 'blue',
+      reference_count: 1,
+    })
 
     await repo.update_item(item.id, { tags: [] })
     expect((await repo.get_tag(tag.id)).attributes.reference_count).toBe(0)
@@ -138,7 +149,7 @@ describe('role=tag Items and reference_count', () => {
     const content = await repo.add_item({
       role: 'entity', kind: 'note', title: 'Keep me', attributes: { keep: true },
     })
-    await expect(repo.update_tag(content.id, { title: 'Hacked', attributes: { wiped: true } }))
+    await expect(repo.update_tag(content.id, { title: 'Hacked', attributes: { tag_color: 'blue' } }))
       .rejects.toThrow(/tag\(id=.*\) not found/)
     const after = await repo.get_item(content.id)
     expect(after.title).toBe('Keep me')

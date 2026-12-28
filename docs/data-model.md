@@ -158,7 +158,7 @@ CREATE VIRTUAL TABLE item_fts USING fts5(
 
 `items(role='tag').attributes.reference_count` 统计有多少个内容 Item 通过 `item_tags` 关联了该标签（同一 Item 不重复关联，不按父子树累加，也不统计 `attributes` JSON 内嵌的查询或步骤快照）：
 
-- 创建 Tag 时固定写入 `reference_count: 0`，忽略客户端传入值；`updateTag` 整体替换用户 `attributes` 时自动读出并保留当前 `reference_count`。
+- 创建 Tag 时由服务端固定写入 `reference_count: 0`；客户端 payload 中出现 `reference_count` 一律返回 400，不能设置或覆盖。Tag 的用户属性只允许 `quick_tag_order`（非负安全整数）和 `tag_color`（`red`/`orange`/`yellow`/`green`/`blue`/`purple`/`gray`）。`updateTag` 的 `attributes` 是字段级补丁，未出现的键保持不变，`null` 表示删除；更新时自动保留当前 `reference_count`。
 - `item_tags` 增删改触发器只更新 `$.reference_count`，**不修改 Tag 自身的 `update_date`**。
 - SQLite 外键 `ON DELETE CASCADE` 删除子表行时不会触发子表上的 `DELETE` 触发器；因此 `item_tags` 故意不设级联删除，所有删除入口必须先显式执行 `DELETE FROM item_tags` 再删除 `items` 行。
 
@@ -211,9 +211,10 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 ## 5. 写入、删除与保护规则
 
-- **`addItem`**：按 `role` 分支校验（`entity` 必带 `kind`；`image`/`file` 必带已存在的 `blob_id`；`dir`/`doc` 必带有效目录 `parent_id` 且标题非空白，`doc` 同时初始化空 `item_texts` 行并刷新父目录 `update_date`；`tag` 禁止携带 `tags`/`children`/`kind`/`blob_id`）。服务端以当前时间写入 `create_date`/`update_date`；创建带 `children` 的 `entity` 时刷新子项 `update_date`。
+- **`addItem`**：按 `role` 分支校验（`entity` 必带 `kind`；`image`/`file` 必带已存在的 `blob_id`；`dir`/`doc` 必带有效目录 `parent_id` 且标题非空白，`doc` 同时初始化空 `item_texts` 行并刷新父目录 `update_date`；`tag` 禁止携带 `tags`/`children`/`kind`/`blob_id`，属性只允许 `quick_tag_order` / `tag_color`，出现 `reference_count` 返回 400）。服务端以当前时间写入 `create_date`/`update_date`；创建带 `children` 的 `entity` 时刷新子项 `update_date`。
 - **`addItemWithDates`**：迁移专用的创建入口，role 形态与 `addItem` 相同，但必须提供 `create_date`、`update_date` 和 `release_date`（后者可为 `null`）。三个值使用带时区的 ISO 8601 字符串，按毫秒原值写入，不检查先后顺序也不截断；缺失、格式错误或未通过 role 校验时返回 400 且不创建 Item。创建带 `children` 的 `entity`、以及 `dir`/`doc` 时，不会改写任何已有子项或父目录的 `update_date`；原来的 `addItem` 联动语义不变。后续用 `updateInLock` 补标签也不会改写 `update_date`。
-- **`updateItem` / `updateInLock`**：`role`、`kind`、`blob_id` 创建后不可变；`attributes` 为**整体替换**（Tag 自动保留当前 `reference_count`）；`tags` 去重后全量重插；`children` 仅允许 `entity` 传入并全量重排直接子项。`updateItem` 刷新 `update_date`，`updateInLock` 仅在持锁期间可用且不改 `update_date`。
+- **`updateItem` / `updateInLock`**：`role`、`kind`、`blob_id` 创建后不可变；内容 Item 的 `attributes` 为**整体替换**，Tag 的 `attributes` 不能经这两个接口修改（返回 400，必须使用 `updateTag`）；`tags` 去重后全量重插；`children` 仅允许 `entity` 传入并全量重排直接子项。`updateItem` 刷新 `update_date`，`updateInLock` 仅在持锁期间可用且不改 `update_date`。
+- **`updateTag`**：确认目标是 Tag 后，`title` 与 `attributes` 在同一事务内更新。`attributes` 是字段级补丁：只处理传入的键，未出现键保持不变，`null` 删除该键；仅接受 `quick_tag_order` / `tag_color`，未知键、非法值或 `reference_count` 返回 400。当前 `reference_count` 由服务端保留，触发器和 `item_tags` 维护不变。
 - **`moveDocumentNode` 与 `updateItemText`**：文档树父子变更只走 `moveDocumentNode`（同时刷新新旧父目录及自身 `update_date`）。`updateItemText` 校验传入 `revision`：若 `content` 与当前库内完全一致则幂等返回当前 `revision`；否则若 `revision` 不匹配则抛出 HTTP `409` 冲突；写入成功生成新 UUID 并刷新文档 `update_date`。
 - **删除与系统根保护**：
   - 隐藏文档根 `dir`（`role='dir' AND parent_id IS NULL`）禁止通过 `updateItem` 修改，也禁止通过 `deleteItem` / `deleteItemRecursive` 删除。
@@ -260,7 +261,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `viewed_at`：最近一次手动设定的已读 Unix 毫秒整数，取值范围与 JavaScript `Date` 一致。`setItemViewed` 可显式指定该时间；旧接口仍支持省略时间，`viewed: false`（或设定已读浮层留空）会移除该键。阅读进度由 `last_read_position` 单独记录。
    - 历史 `status/Viewed` 标签可继续用于标签查询。旧书由用户自行补录 `viewed_at`，例如 `{"viewed_at":1735689600000}` 表示 `2025-01-01T00:00:00.000Z`。使用 `updateItem` 补录时需合并原有全部属性。
    - 内容 Item：`page_direction`（`'rtl' | 'ltr'`，翻页方向）、`last_read_position`（上次阅读到的子页 `ItemID`）。
-   - Tag Item：`reference_count`（服务端只读维护）、`tag_color`（标签配色）、`quick_tag_order`（正数表示启用为快捷标签并决定排序）。
+   - Tag Item：`reference_count`（服务端只读维护，外部写入 400）、`tag_color`（标签配色，7 种颜色枚举）、`quick_tag_order`（非负安全整数；存在即启用为快捷标签，按数值升序排序，`0` 表示首位）。
 
 ## 7. ID、时间与版本摘要
 

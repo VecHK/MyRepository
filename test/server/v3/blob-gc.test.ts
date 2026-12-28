@@ -57,12 +57,17 @@ test('prefixed IDs, raw hashes, serialized textures and repeated references', ()
     .toBe(JSON.stringify({ source_file_ids: [publicId], label: id }))
 })
 
-test('referrers include shared files, attributes, tags, and text; rollback and rebuild preserve protection', async () => {
+test('referrers include shared files, attributes, and text; rollback and rebuild preserve protection', async () => {
   const { id } = await upload('shared')
   const publicId = formatBlobId(id)
   const a = await repo.add_item({ role: 'file', title: 'A', blob_id: id })
   const b = await repo.add_item({ role: 'file', title: 'B', blob_id: id, attributes: { custom: [id, publicId] } })
-  const tag = await repo.new_tag({ title: 'tag', attributes: { background: publicId } })
+  const referrer = await repo.add_item({
+    role: 'entity',
+    kind: 'test',
+    title: 'referrer',
+    attributes: { background: publicId },
+  })
   const doc = await repo.add_item({ role: 'doc', title: 'D', parent_id: repo.get_document_tree().root_id })
   repo.update_item_text(doc.id, { ...repo.get_item_text(doc.id), content: `![](/blobs/${publicId})` })
   const lookup = () => references(repo, publicId, 0)
@@ -71,14 +76,14 @@ test('referrers include shared files, attributes, tags, and text; rollback and r
   await repo.delete_item(b.id)
   expect(lookup().rows.map(row => row.source)).toEqual(['attributes', 'document'])
   expect(() => with_v3_transaction(repo.db, () => {
-    repo.db.prepare(`UPDATE items SET attributes='{}' WHERE id=?`).run(tag.id)
+    repo.db.prepare(`UPDATE items SET attributes='{}' WHERE id=?`).run(referrer.id)
     throw new Error('abort')
   })).toThrow('abort')
   repo.db.exec('DELETE FROM blob_references')
   await repo.gc.run('rebuild')
   expect(lookup().total).toBe(2)
   expect(list().total).toBe(0)
-  await repo.delete_item(tag.id)
+  await repo.delete_item(referrer.id)
   await repo.delete_item_recursive(doc.id)
   await repo.gc.run('scan')
   expect(list().total).toBe(1)

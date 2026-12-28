@@ -1,4 +1,5 @@
 import type { Attributes } from './attributes'
+import type { TagUserAttributes } from './quick-tags'
 
 export type ItemID = number & { __TYPE__: 'ItemID' }
 export type TagID = ItemID
@@ -120,7 +121,7 @@ export type FileAddInput = {
 export type TagAddInput = {
   role: 'tag'
   title: string
-  attributes?: Attributes
+  attributes?: TagUserAttributes
   release_date?: string | null
 }
 
@@ -156,7 +157,6 @@ export type ContentItemPatch = {
 
 export type TagItemPatch = {
   title?: string
-  attributes?: Attributes
   release_date?: string | null
 }
 

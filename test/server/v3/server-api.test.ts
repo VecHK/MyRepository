@@ -137,9 +137,9 @@ describe('v3 server API', () => {
   })
 
   test('tag actions keep their v2 semantics on the v3 repository', async () => {
-    const alpha = await action<RepoTag>('newTag', { title: 'Alpha', attributes: { color: 'blue' } })
+    const alpha = await action<RepoTag>('newTag', { title: 'Alpha', attributes: { tag_color: 'blue' } })
     const beta = await action<RepoTag>('newTag', { title: 'Beta', attributes: {} })
-    expect(alpha).toMatchObject({ title: 'Alpha', attributes: { color: 'blue' } })
+    expect(alpha).toMatchObject({ title: 'Alpha', attributes: { tag_color: 'blue' } })
     expect(typeof alpha.id).toBe('number')
 
     expect(await action('tagnameHasDuplicate', ['Alpha', 'Gamma', 'alpha']))
@@ -161,10 +161,13 @@ describe('v3 server API', () => {
     expect(page.has_more).toBe(true)
     expect(page.tags.map(tag => tag.title)).toEqual(['Alpha', 'Beta'])
 
-    await action('updateTag', { id: alpha.id, data: { attributes: { quick_tag_order: 1, color: 'blue' } } })
+    await action('updateTag', { id: alpha.id, data: { attributes: { quick_tag_order: 1 } } })
     await action('updateTag', { id: beta.id, data: { attributes: { quick_tag_order: 0 } } })
     const quick_tags = await action<RepoTag[]>('getQuickTags')
     expect(quick_tags.map(tag => tag.id)).toEqual([beta.id, alpha.id])
+    expect(await action<RepoTag>('getTag', { tag_id: alpha.id })).toMatchObject({
+      attributes: { tag_color: 'blue', quick_tag_order: 1, reference_count: 0 },
+    })
 
     const status = await action<{ item_count: number, tag_count: number }>('getServerStatus')
     expect(status).toEqual({ item_count: 0, tag_count: 3 })

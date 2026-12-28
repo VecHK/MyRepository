@@ -18,6 +18,18 @@ export const QUICK_TAG_COLORS = [
 ] as const
 export type QuickTagColor = typeof QUICK_TAG_COLORS[number]
 
+/** User-editable attributes stored on role='tag' Items. */
+export type TagUserAttributes = {
+  quick_tag_order?: number
+  tag_color?: QuickTagColor
+}
+
+/** Per-key patch for tag user attributes; null removes the key. */
+export type TagAttributesPatch = {
+  quick_tag_order?: number | null
+  tag_color?: QuickTagColor | null
+}
+
 export const QUICK_TAG_COLOR_HEX: Record<QuickTagColor, string> = {
   red: '#ff453a',
   orange: '#ff9f0a',

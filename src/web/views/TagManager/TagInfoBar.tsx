@@ -108,7 +108,7 @@ export default function TagInfoBar({
     try {
       await requestAction('updateTag', {
         id: tag.id,
-        data: { attributes },
+        data: { attributes: { tag_color: next_color } },
       })
       if (!active_ref.current) {
         return

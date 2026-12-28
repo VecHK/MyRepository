@@ -272,9 +272,11 @@ export default function TagManagerView({
     setQuickTagsError(null)
     try {
       for (const tag of updates) {
+        const order = getQuickTagOrder(tag.attributes)
+        if (order === null) continue
         await requestAction('updateTag', {
           id: tag.id,
-          data: { attributes: tag.attributes },
+          data: { attributes: { quick_tag_order: order } },
         })
       }
       apply_quick_tags(next_quick_tags)
@@ -299,7 +301,7 @@ export default function TagManagerView({
       const attributes = withQuickTagOrder(tag.attributes, null)
       await requestAction('updateTag', {
         id: tag.id,
-        data: { attributes },
+        data: { attributes: { quick_tag_order: null } },
       })
       const next_tag = { ...tag, attributes }
       apply_quick_tags(quick_tags.filter(item => item.id !== tag.id))

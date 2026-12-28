@@ -76,13 +76,13 @@ describe('addItemWithDates', () => {
     const tag = await action<RepoTag>('addItemWithDates', {
       role: 'tag',
       title: 'migrated-tag',
-      attributes: { color: 'red' },
+      attributes: { tag_color: 'red' },
       create_date: '2017-01-02T03:04:05.006Z',
       update_date: '2017-07-08T09:10:11.012Z',
       release_date: null,
     })
     expect(tag.role).toBe('tag')
-    expect(tag.attributes).toMatchObject({ color: 'red', reference_count: 0 })
+    expect(tag.attributes).toMatchObject({ tag_color: 'red', reference_count: 0 })
     expect(iso(tag.create_date)).toBe('2017-01-02T03:04:05.006Z')
     expect(iso(tag.update_date)).toBe('2017-07-08T09:10:11.012Z')
     expect(tag.release_date).toBeNull()

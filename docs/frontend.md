@@ -108,7 +108,7 @@ Library 是承载查询结果的核心浏览区，提供**网格（`grid`）**�
 
 1. **实体级缓存与窗口订阅（`ItemCache`）**：各分栏持有各自有序的 `ItemID[]` 列表并通过 `useItemWindow()` 钉住（pin）正在展示的 ID，而每个 `ItemID` 的最新对象全局只存一份。相同时刻相同参数的读请求自动合并在途 Promise；乱序返回的旧批次读请求通过递增 `sequence`/`epoch` 戳记防止覆盖新写入结果；未发生实质内容变化的行复用原对象引用以避免重置打开中的编辑器。
 2. **合并失效通知（`invalidate`）**：多选改标或连续上传触发的变更按 `'items' | 'tags' | 'tree' | 'relations'` 四个维度在 `75ms` 窗口内去重合并，每栏每次突发写操作只重查一次 SQL 列表。
-3. **同 ID 串行写队列与补丁变基（`enqueue` + `rebasePatch`）**：针对同一个 `ItemID` 的 `updateItem` / `updateTag` 自动排队串行发送；若排队期间缓存里的最新对象已前进，`rebasePatch` 会基于修改前后差异自动合并 `tags` 增删与 `attributes` 键值变更，避免并发点选标签互相覆盖（`repository-options` 单例由自身写入队列全量管理，跳过变基）。
+3. **同 ID 串行写队列与补丁更新（`enqueue` + `rebasePatch`）**：针对同一个 `ItemID` 的 `updateItem` / `updateTag` 自动排队串行发送。`updateItem` 在排队期间若缓存里的最新对象已前进，`rebasePatch` 会基于修改前后差异自动合并 `tags` 增删与 `attributes` 键值变更，避免并发点选标签互相覆盖（`repository-options` 单例由自身写入队列全量管理，跳过变基）。`updateTag` 只提交被修改的字段，Tag 的 `attributes` 服务端按字段补丁合并（`null` 表示删除），因此不经过整份 attributes 的 `rebasePatch` 重建；并发修改不同属性时不会相互覆盖。
 4. **持锁门控（`RepositoryGate`）**：当批量转换发起 `lock` 时，门控先等待当前在途普通请求收尾，随后挂起其他分栏发起的新常规读写（放行持锁作业自身的 `getItems`、`updateInLock` 与 `unlock`），从而避免其他分栏撞上服务端 `423` 报错；`unlock` 完成后自动按每批 250 条拉取期间变更过的全部 `Item` 刷新缓存并广播失效。
 
 ### 4.2 服务端持久化 vs 浏览器存储对照

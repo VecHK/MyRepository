@@ -66,7 +66,7 @@
 | `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。 |
 | `addItem` | `ItemAddInput` → `ItemView` | 按 `role` 分支严格校验并在事务内创建（详见 [data-model.md](./data-model.md)）。 |
 | `addItemWithDates` | `ItemAddWithDatesInput` → `ItemView` | 迁移专用创建：与 `addItem` 相同的 role 校验，但必填 `create_date`、`update_date` 和可空的 `release_date`（带时区的 ISO 8601）；三个时间按毫秒原值写入，不校正先后顺序。挂载子项或创建文档时不改写已有子项/父目录的 `update_date`；普通 `addItem` 仍自动写入当前时间。 |
-| `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。 |
+| `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。Tag 的 `attributes` 不能经此接口修改，必须使用 `updateTag`。 |
 | `setItemViewed` | `{ item_id, viewed: boolean, viewed_at?: number }` → `ItemView` | `true` 为任意 `entity` 写入 `attributes.viewed_at`：显式 `viewed_at` 必须是合法的毫秒整数，省略则使用服务器当前时间；`false` 移除该属性。不再要求 entity 有子项。事务内同时刷新 `update_date`；`false` 不接受 `viewed_at`。 |
 | `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem` 但**不刷新 `update_date`**。 |
 | `deleteItem` | `ItemID` → `{ message: 'done' }` | 仅可删除无父且无子的内容 Item，或删除非保留 Tag。 |
@@ -86,12 +86,12 @@
 
 | Action | Payload → 返回值 | 关键语义 |
 |---|---|---|
-| `newTag` | `{ title, attributes? }` → `TagItemView` | 创建 `role='tag'`，强制 `reference_count: 0`。 |
+| `newTag` | `{ title, attributes? }` → `TagItemView` | 创建 `role='tag'`，强制 `reference_count: 0`；`attributes` 只接受 `quick_tag_order`（非负安全整数）和 `tag_color`（`red`/`orange`/`yellow`/`green`/`blue`/`purple`/`gray`），未知键、非法值或客户端传入的 `reference_count` 返回 400。 |
 | `getTag` | `{ tag_id }` → `TagItemView` | 不存在或目标非 `tag` 时报错。 |
 | `getTagByName` | `string` → `TagItemView \| null` | 按 `name_key`（`toLowerCase()`）走唯一索引等值查找。 |
 | `getTagIfNoexistsWillCreateIt` | `string` → `TagItemView` | 按名称查找，不存在则创建。 |
 | `tagnameHasDuplicate` | `string[]` → `boolean[]` | 批量判断每个名称（忽略大小写）是否已存在。 |
-| `updateTag` | `{ id, data: { title?, attributes? } }` → `{ message: 'done' }` | 确认目标是 Tag（禁止触碰 `sys/document/root`），整体替换用户属性并保留 `reference_count`。 |
+| `updateTag` | `{ id, data: { title?, attributes? } }` → `{ message: 'done' }` | 确认目标是 Tag（禁止触碰 `sys/document/root`）。`data.attributes` 是字段级补丁：只处理出现的键，未出现的键保持不变；允许的键为 `quick_tag_order` / `tag_color`，`null` 表示删除该键；未知键、非法值或出现 `reference_count` 返回 400。服务端始终保留当前引用计数。 |
 | `deleteTag` | `{ tag_id }` → `{ message: 'done' }` | 刷新受影响内容 Item 的 `update_date`，显式删 `item_tags` 后删 Tag 行。 |
 | `searchTag` | `string` → `TagItemView[]` | 按 `instr(name_key, ?)` 子串匹配，最多返回 30 条。 |
 | `searchTagPage` | `{ query?, offset?, limit? }` → `{ tags, has_more }` | 大小写不敏感子串过滤，按 `zh-u-kn-true` 自然排序，`limit` 上限 100。 |

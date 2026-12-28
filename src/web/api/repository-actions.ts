@@ -87,7 +87,7 @@ export function repositoryAction<N extends ActionName>(send: Send, action: N, pa
   }
   const run = () => gate.run<Result<N>>(action, async (): Promise<Result<N>> => {
     let requestPayload = payload
-    if ((action === 'updateItem' || action === 'updateTag') && before && id) {
+    if (action === 'updateItem' && before && id) {
       const latest = itemCache.get(id)
       if (latest && latest !== before && latest.kind !== 'repository-options') {
         const { data } = payload as ActionPayload<'updateItem'>
@@ -132,8 +132,11 @@ export function repositoryAction<N extends ActionName>(send: Send, action: N, pa
       case 'updateItemText': {
         if (!id) break
         const patch = (payload as ActionPayload<'updateItem'>).data
-        if (before?.kind === 'repository-options' && patch?.attributes) {
-          itemCache.publish([{ ...before, attributes: patch.attributes }])
+        const patch_attributes = patch !== undefined && 'attributes' in patch
+          ? patch.attributes
+          : undefined
+        if (before?.kind === 'repository-options' && patch_attributes) {
+          itemCache.publish([{ ...before, attributes: patch_attributes }])
           break
         }
         // A failed metadata read must never turn a successful write into a retry.

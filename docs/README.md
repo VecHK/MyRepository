@@ -61,7 +61,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 1. **两类树职责分明**。普通收藏树仅允许 `entity` 拥有 `children`（子项可为 `entity` / `image` / `file`），通过完整替换 `children` 数组维护顺序；文档树由 `dir` 包含 `dir` / `doc`，通过 `moveDocumentNode` 原子移动。Tag 不进入任何树。
 2. **隐藏文档根受保护且默认不可见**。唯一顶层 `dir`（`parent_id IS NULL`）及系统标签 `sys/document/root` 禁止通过常规接口重命名或删除；`listingItemAdvanced`、`listingItemAdvancedIds` 与 `filterList` 均通过 `VISIBLE_ITEM_SQL` 将其排除。
 3. **`TagID` 与 `ItemID` 共用同一主键空间**。新建行取 `MAX(id) + 1`；归档导入与旧库升级时，`Item` 的原数字 ID 保持不变，冲突的旧 `TagID` 会重编号并结构化重写 `attributes` 中的查询与步骤引用。
-4. **`reference_count` 由服务端与触发器独占维护**。新增 Tag 固定从 `0` 开始，`updateTag` 替换用户 `attributes` 时自动保留当前计数；保存查询或导入步骤里的 TagID 快照不计入引用计数。
+4. **`reference_count` 由服务端与触发器独占维护**。新增 Tag 固定从 `0` 开始，客户端 payload 中出现 `reference_count` 一律返回 400；Tag 的用户属性只允许 `quick_tag_order`（非负安全整数）和 `tag_color`（7 种颜色之一），`updateTag` 按字段补丁更新，未出现的键保持不变，`null` 表示删除。保存查询或导入步骤里的 TagID 快照不计入引用计数。
 5. **普通列表不返回 Tag Item**。`listingItemAdvanced` / `listingItemAdvancedIds` 排除 `role='tag'`；`getItem` / `getItems` 可按 ID 读取任意角色。
 6. **删除必须显式清理 `item_tags`**。由于 SQLite 外键 `ON DELETE CASCADE` 不会触发子表 `DELETE` 触发器，仓库在删除 Item 或 Tag 前必须先显式 `DELETE FROM item_tags`，以保证 `reference_count` 准确递减。
 7. **日期在线协议为 ISO 字符串，落库为毫秒整数**。SQLite 存储 epoch 毫秒，`POST /action` JSON 传输 ISO 字符串，客户端在 `requestAction()` 响应边界统一还原为 `Date` 实例（不触碰用户 `attributes` 内的普通字符串）。普通 `addItem` 由服务端写入当前时间；需要保留源数据的迁移使用 `addItemWithDates` 显式传入三个日期，服务端按原值保存。
