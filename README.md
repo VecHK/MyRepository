@@ -32,7 +32,12 @@ npm run typecheck
 2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItemWithDates.children` 保持原来的子项顺序。
 3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
-5. `original` 为 `null` 且带有 `type/author` 标签的 Item 按作者资料迁移为 `role: 'entity'`、`kind: 'author'`；标题、`attributes`（如 `rank`）、全部标签、`release_date` 及三个时间照常保留，不附带 `children`。
+5. Entity 的 `kind` 按以下顺序确定：
+   - 带有 `type/author` 标签的 Entity 优先作为作者资料，迁移为 `role: 'entity'`、`kind: 'author'`；标题、`attributes`（如 `rank`）、全部标签、`release_date` 及三个时间照常保留，不附带 `children`。
+   - 否则取标签顺序中第一个 `type/*` 的 `*` 作为 `kind`，例如 `type/doujinshi` → `doujinshi`、`type/imageset` → `imageset`。后缀必须符合 v3 kind 约束（小写字母开头，仅含小写字母、数字、`.`、`_`、`-`，长度 1–64），否则规划阶段直接报错。
+   - 没有 `type/*` 标签的 Entity 使用 `default`；但如果它带有子项，则等直接子项都创建后，按 v3 返回的实际 `role` 判断：子项非空且全部是 `image` 时为 `gallery`，否则为 `default`。
+   - 文件叶子仍根据上传后的 Blob 判定为 `image` 或 `file`，`kind` 为 `null`。
+   - 不再用 `attributes.queries`、`attributes.listing`、`attributes.steps`、`attributes.import_whiteboard` 推断 kind。任何待迁移 Item 只要含有这四个属性之一，规划阶段直接报错并拒绝迁移，避免把程序运行配置写入 v3。
 
 迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须支持 `addItemWithDates`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 

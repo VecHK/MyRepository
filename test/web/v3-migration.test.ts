@@ -9,7 +9,6 @@ import {
   build_migration_plan,
   execute_v2_to_v3_migration,
   execute_v3_migration,
-  legacy_v2_entity_kind,
   mark_v2_items_migrated,
   type V2MigrationMarker,
   type V2MigrationSource,
@@ -104,13 +103,6 @@ describe('v2 → v3 field mapping', () => {
     expect('book_texture' in original).toBe(true)
   })
 
-  test('uses the v3 legacy importer kinds for null-original entities', () => {
-    expect(legacy_v2_entity_kind({ listing: '{}' })).toBe('saved-query')
-    expect(legacy_v2_entity_kind({ steps: '[]' })).toBe('import-option')
-    expect(legacy_v2_entity_kind({ import_whiteboard: {} })).toBe('import-option')
-    expect(legacy_v2_entity_kind({ queries: [] })).toBe('repository-options')
-    expect(legacy_v2_entity_kind({ some_note: 'x' })).toBeNull()
-  })
 })
 
 describe('subtree planning', () => {
@@ -120,9 +112,13 @@ describe('subtree planning', () => {
     item(3, fileid('3.txt'), { tags: [11] }),
     item(4, fileid('4.jpg')),
   ]
+  const planning_tags = new Map<number, Tag>([
+    [10, { id: tagID(10), name: 'type/manga', attributes: {} }],
+    [11, { id: tagID(11), name: 'color/red', attributes: {} }],
+  ])
 
   test('walks descendants, deduplicates selected descendants and returns postorder', async () => {
-    const plan = await build_migration_plan([itemID(1), itemID(2)], source_from(rows))
+    const plan = await build_migration_plan([itemID(1), itemID(2)], source_from(rows, new Map(), planning_tags))
     expect(plan.root_ids).toEqual([1])
     expect(plan.nodes.map(node => node.item.id)).toEqual([4, 2, 3, 1])
     expect(plan.nodes.map(node => node.entity_kind)).toEqual([null, 'manga', null, 'manga'])
@@ -151,29 +147,87 @@ describe('subtree planning', () => {
     await expect(build_migration_plan([itemID(1)], source_from(shared))).rejects.toThrow(/同时被/)
   })
 
-  test('rejects a null-original entity with no recognizable kind', async () => {
-    await expect(build_migration_plan([itemID(9)], source_from([item(9, null, { attributes: { note: 'x' } })])))
-      .rejects.toThrow(/无法确定.*kind/)
+  test('defaults null-original entities without type tags', async () => {
+    const plan = await build_migration_plan(
+      [itemID(9)],
+      source_from([item(9, null, { attributes: { note: 'x' } })]),
+    )
+    expect(plan.nodes).toHaveLength(1)
+    expect(plan.nodes[0]).toMatchObject({ entity_kind: 'default', kind_from_children: false })
   })
 
-  test('maps null-original Items tagged type/author to entity kind author', async () => {
+  test('gives type/author priority over other type tags', async () => {
     const author_tags = new Map<number, Tag>([
+      [22, { id: tagID(22), name: 'type/doujinshi', attributes: {} }],
       [20, { id: tagID(20), name: 'type/author', attributes: {} }],
       [21, { id: tagID(21), name: 'author/remu', attributes: {} }],
     ])
     const author = item(1812052, null, {
       title: 'remu',
-      tags: [20, 21],
-      attributes: { rank: '⭐⭐', listing: '{}' },
+      tags: [22, 20, 21],
+      attributes: { rank: '⭐⭐' },
     })
     const plan = await build_migration_plan([itemID(1812052)], source_from([author], new Map(), author_tags))
 
     expect(plan.nodes).toHaveLength(1)
     expect(plan.nodes[0]).toMatchObject({
       entity_kind: 'author',
+      kind_from_children: false,
       item: { id: 1812052, title: 'remu' },
     })
-    expect(plan.tag_ids).toEqual([20, 21])
+    expect(plan.tag_ids).toEqual([22, 20, 21])
+  })
+
+  test('derives container kind from the first type/* tag', async () => {
+    const type_tags = new Map<number, Tag>([
+      [20, { id: tagID(20), name: 'type/doujinshi', attributes: {} }],
+      [21, { id: tagID(21), name: 'type/imageset', attributes: {} }],
+    ])
+    const source_rows = [
+      item(1, [2] as unknown as Item['original'], { tags: [21, 20] }),
+      item(2, fileid('2.jpg')),
+    ]
+    const plan = await build_migration_plan([itemID(1)], source_from(source_rows, new Map(), type_tags))
+    expect(plan.nodes.find(node => Number(node.item.id) === 1)).toMatchObject({
+      entity_kind: 'imageset',
+      kind_from_children: false,
+    })
+  })
+
+  test('rejects a type/* suffix that is not a valid v3 kind', async () => {
+    const type_tags = new Map<number, Tag>([
+      [20, { id: tagID(20), name: 'type/Imageset', attributes: {} }],
+    ])
+    const source_rows = [item(1, null, { tags: [20] })]
+    await expect(build_migration_plan([itemID(1)], source_from(source_rows, new Map(), type_tags)))
+      .rejects.toThrow(/type\/Imageset.*无法转换为合法的 v3 kind/)
+  })
+
+  test('defers gallery/default until the direct children have actual v3 roles', async () => {
+    const source_rows = [
+      item(1, [2, 3] as unknown as Item['original']),
+      item(2, fileid('2.jpg')),
+      item(3, fileid('3.jpg')),
+    ]
+    const plan = await build_migration_plan([itemID(1)], source_from(source_rows))
+    expect(plan.nodes.find(node => Number(node.item.id) === 1)).toMatchObject({
+      entity_kind: null,
+      kind_from_children: true,
+    })
+  })
+
+  test('rejects runtime configuration attributes in any Item', async () => {
+    const author_tags = new Map<number, Tag>([
+      [20, { id: tagID(20), name: 'type/author', attributes: {} }],
+    ])
+    for (const name of ['queries', 'listing', 'steps', 'import_whiteboard'] as const) {
+      const author = item(9, null, {
+        tags: [20],
+        attributes: { rank: '⭐', [name]: 'runtime-config' },
+      })
+      await expect(build_migration_plan([itemID(9)], source_from([author], new Map(), author_tags)))
+        .rejects.toThrow(new RegExp(`attributes\\.${name}`))
+    }
   })
 })
 
@@ -251,7 +305,7 @@ describe('v3 migration execution', () => {
       },
       async upload_blob(_file, filename) {
         calls.push(`upload:${filename}`)
-        const is_image = filename === '4.jpg'
+        const is_image = filename.endsWith('.jpg')
         return {
           id: `$blob_${filename}`,
           size: 5,
@@ -677,6 +731,92 @@ describe('v3 migration execution', () => {
       release_date: '2024-06-07T08:09:10.111Z',
     }])
     expect(report.created_items).toEqual([{ source_id: 1812052, target_id: 900, title: 'remu' }])
+  })
+
+  test('creates gallery only when every direct child becomes an image Item', async () => {
+    const image_files = new Map<string, Blob>([
+      ...files,
+      ['5.jpg', new Blob(['image-2'])],
+    ])
+    const source_rows = [
+      item(1, [2, 3] as unknown as Item['original'], { title: 'image-gallery' }),
+      item(2, fileid('4.jpg')),
+      item(3, fileid('5.jpg')),
+    ]
+    const source = source_from(source_rows, image_files)
+    const plan = await build_migration_plan([itemID(1)], source)
+    const fake = make_target()
+
+    await execute_v3_migration(plan, source, fake.target)
+
+    expect(fake.payloads.find(payload => payload.title === 'image-gallery')).toMatchObject({
+      role: 'entity',
+      kind: 'gallery',
+      children: [900, 901],
+    })
+  })
+
+  test('uses actual v3 child roles for default and handles nested or empty children', async () => {
+    const image_files = new Map<string, Blob>([
+      ...files,
+      ['5.jpg', new Blob(['image-2'])],
+    ])
+
+    // Both FileIDs end in .jpg, but the target reports the second upload as a
+    // non-image, so the parent must be default rather than gallery.
+    const mixed_source_rows = [
+      item(1, [2, 3] as unknown as Item['original'], { title: 'mixed-by-actual-role' }),
+      item(2, fileid('4.jpg')),
+      item(3, fileid('5.jpg')),
+    ]
+    const mixed_source = source_from(mixed_source_rows, image_files)
+    const mixed_plan = await build_migration_plan([itemID(1)], mixed_source)
+    const mixed_fake = make_target()
+    const mixed_target: V3MigrationTarget = {
+      ...mixed_fake.target,
+      async upload_blob(file, filename) {
+        if (filename === '5.jpg') {
+          return { id: '$blob_5.jpg', size: 5, mime: 'text/plain', width: null, height: null }
+        }
+        return mixed_fake.target.upload_blob(file, filename)
+      },
+    }
+    await execute_v3_migration(mixed_plan, mixed_source, mixed_target)
+    expect(mixed_fake.payloads.find(payload => payload.title === 'mixed-by-actual-role')).toMatchObject({
+      role: 'entity',
+      kind: 'default',
+    })
+
+    const nested_source_rows = [
+      item(1, [2, 4] as unknown as Item['original'], { title: 'outer-default' }),
+      item(2, [3] as unknown as Item['original'], { title: 'inner-gallery' }),
+      item(3, fileid('4.jpg')),
+      item(4, fileid('5.jpg')),
+    ]
+    const nested_source = source_from(nested_source_rows, image_files)
+    const nested_plan = await build_migration_plan([itemID(1)], nested_source)
+    const nested_fake = make_target()
+    await execute_v3_migration(nested_plan, nested_source, nested_fake.target)
+    expect(nested_fake.payloads.find(payload => payload.title === 'inner-gallery')).toMatchObject({
+      role: 'entity',
+      kind: 'gallery',
+    })
+    expect(nested_fake.payloads.find(payload => payload.title === 'outer-default')).toMatchObject({
+      role: 'entity',
+      kind: 'default',
+    })
+
+    const empty_source_rows = [
+      item(1, [] as unknown as Item['original'], { title: 'empty-default' }),
+    ]
+    const empty_source = source_from(empty_source_rows)
+    const empty_plan = await build_migration_plan([itemID(1)], empty_source)
+    const empty_fake = make_target()
+    await execute_v3_migration(empty_plan, empty_source, empty_fake.target)
+    expect(empty_fake.payloads.find(payload => payload.title === 'empty-default')).toMatchObject({
+      role: 'entity',
+      kind: 'default',
+    })
   })
 })
 

@@ -8,6 +8,9 @@ import type { V3MigrationTarget } from './v3-client'
 
 export const MIGRATED_TAG_NAME = 'v3_migrated'
 const AUTHOR_ITEM_TAG_NAME = 'type/author'
+const TYPE_TAG_PREFIX = 'type/'
+const RUNTIME_CONFIG_ATTRIBUTES = ['queries', 'listing', 'steps', 'import_whiteboard'] as const
+const V3_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
@@ -34,8 +37,10 @@ export type V2MigrationMarker = {
 
 export type MigrationNode = {
   item: Item
-  /** Kind for a non-file item; file leaves get their role from the uploaded BlobMeta. */
+  /** Fixed kind for a non-file item; null for file leaves and child-derived entity kinds. */
   entity_kind: string | null
+  /** True when an entity without type tags gets gallery/default from its created children. */
+  kind_from_children: boolean
 }
 
 export type MigrationPlan = {
@@ -63,14 +68,6 @@ export type MigrationReport = {
 
 export type CompleteMigrationReport = MigrationReport & {
   source_tagged_count: number
-}
-
-/** Kinds used by the existing v3 legacy v2 importer for items without a direct file. */
-export function legacy_v2_entity_kind(attributes: Attributes): string | null {
-  if (Array.isArray(attributes.queries)) return 'repository-options'
-  if (attributes.listing !== undefined) return 'saved-query'
-  if (attributes.steps !== undefined || attributes.import_whiteboard !== undefined) return 'import-option'
-  return null
 }
 
 /** Copy attributes for v3 without the legacy book-texture payload. */
@@ -163,32 +160,58 @@ export async function build_migration_plan(
     throw new Error('v2 Item 树存在循环或孤立子项，无法确定迁移顺序')
   }
 
-  // hitorepo stores author profiles as null-original Items tagged type/author.
-  // Resolve those tag names before mapping kinds so they become entity/author.
-  const null_original_tag_ids = [...new Set(order
-    .filter(item => item.original === null)
+  for (const item of order) {
+    const attributes = item.attributes ?? {}
+    const runtime_config_attributes = RUNTIME_CONFIG_ATTRIBUTES.filter(name => (
+      Object.prototype.hasOwnProperty.call(attributes, name)
+    ))
+    if (runtime_config_attributes.length > 0) {
+      throw new Error(
+        `Item(id=${item.id}, title=${JSON.stringify(item.title)}) 含有程序运行配置属性 ` +
+        `${runtime_config_attributes.map(name => `attributes.${name}`).join('、')}；` +
+        '此类 Item 不迁移到 v3，请先移除该属性或不要迁移此项',
+      )
+    }
+  }
+
+  // Entity kinds come from tags. Resolve names for every entity candidate
+  // (type/author wins, then the first type/* suffix).
+  const entity_tag_ids = [...new Set(order
+    .filter(item => item.original === null || Array.isArray(item.original))
     .flatMap(item => (item.tags ?? []).map(Number)))]
-  const null_original_tag_names = new Map<number, string>()
-  await Promise.all(null_original_tag_ids.map(async tag_id => {
+  const entity_tag_names = new Map<number, string>()
+  await Promise.all(entity_tag_ids.map(async tag_id => {
     const tag = await source.load_tag(tag_id as TagID)
     if (tag === null || tag === undefined || typeof tag.name !== 'string' || tag.name.length === 0) {
       throw new Error(`无法读取 v2 Tag(id=${tag_id}) 的名称`)
     }
-    null_original_tag_names.set(tag_id, tag.name)
+    entity_tag_names.set(tag_id, tag.name)
   }))
 
   const nodes: MigrationNode[] = order.map(item => {
-    if (typeof item.original === 'string') return { item, entity_kind: null }
-    if (Array.isArray(item.original)) return { item, entity_kind: 'manga' }
-    if (item.original === null) {
-      const is_author = (item.tags ?? []).some(tag_id => (
-        null_original_tag_names.get(Number(tag_id)) === AUTHOR_ITEM_TAG_NAME
-      ))
-      const kind = is_author ? 'author' : legacy_v2_entity_kind(item.attributes ?? {})
-      if (kind === null) {
-        throw new Error(`无法确定 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 的 v3 kind；请先归类或不要迁移此项`)
+    if (typeof item.original === 'string') {
+      return { item, entity_kind: null, kind_from_children: false }
+    }
+    if (item.original === null || Array.isArray(item.original)) {
+      const names = (item.tags ?? []).map(tag_id => entity_tag_names.get(Number(tag_id))!)
+      if (names.includes(AUTHOR_ITEM_TAG_NAME)) {
+        return { item, entity_kind: 'author', kind_from_children: false }
       }
-      return { item, entity_kind: kind }
+      const type_tag = names.find(name => name.startsWith(TYPE_TAG_PREFIX))
+      if (type_tag !== undefined) {
+        const kind = type_tag.slice(TYPE_TAG_PREFIX.length)
+        if (!V3_KIND_PATTERN.test(kind)) {
+          throw new Error(
+            `Item(id=${item.id}, title=${JSON.stringify(item.title)}) 的标签 ${JSON.stringify(type_tag)} ` +
+            '无法转换为合法的 v3 kind；kind 必须以小写字母开头，只能包含小写字母、数字、.、_、-，长度 1–64',
+          )
+        }
+        return { item, entity_kind: kind, kind_from_children: false }
+      }
+      if (Array.isArray(item.original)) {
+        return { item, entity_kind: null, kind_from_children: true }
+      }
+      return { item, entity_kind: 'default', kind_from_children: false }
     }
     throw new Error(`Item(id=${item.id}) 的 original 类型无法识别`)
   })
@@ -250,13 +273,14 @@ export async function execute_v3_migration(
   }
 
   const target_id_by_source = new Map<number, number>()
+  const target_role_by_source = new Map<number, 'entity' | 'image' | 'file'>()
   const created_slots: Array<MigrationReport['created_items'][number] | undefined> = Array(plan.nodes.length)
   let uploaded_count = 0
   let completed_count = 0
 
   async function migrate_node(node_index: number, node: MigrationNode): Promise<void> {
     const item = node.item
-    let outcome: { new_item: { id: number }; uploaded: boolean }
+    let outcome: { new_item: { id: number }; uploaded: boolean; role: 'entity' | 'image' | 'file' }
     try {
       const attributes = attributes_for_v3(item.attributes ?? {})
       const tags = [...new Set((item.tags ?? []).map(old_tag_id => {
@@ -269,6 +293,7 @@ export async function execute_v3_migration(
       const dates = explicit_item_dates(item)
       let new_item: { id: number }
       let uploaded = false
+      let role: 'entity' | 'image' | 'file' = 'entity'
       if (typeof item.original === 'string') {
         const file = await source.load_file(item.original)
         const meta = await target.upload_blob(file, item.original)
@@ -276,8 +301,9 @@ export async function execute_v3_migration(
         const is_image = meta.mime.startsWith('image/') &&
           typeof meta.width === 'number' && meta.width > 0 &&
           typeof meta.height === 'number' && meta.height > 0
+        role = is_image ? 'image' : 'file'
         new_item = await target.add_item({
-          role: is_image ? 'image' : 'file',
+          role,
           blob_id: meta.id,
           title: item.title,
           attributes,
@@ -292,9 +318,23 @@ export async function execute_v3_migration(
           }
           return target_id
         })
+        let kind = node.entity_kind
+        if (node.kind_from_children) {
+          const child_roles = item.original.map(child_id => target_role_by_source.get(Number(child_id)))
+          if (child_roles.some(child_role => child_role === undefined)) {
+            const missing_child_id = item.original.find(child_id => (
+              target_role_by_source.get(Number(child_id)) === undefined
+            ))
+            throw new Error(`子项 Item(id=${missing_child_id}) 的 v3 role 尚未记录，无法决定 gallery/default`)
+          }
+          kind = item.original.length > 0 && child_roles.every(child_role => child_role === 'image')
+            ? 'gallery'
+            : 'default'
+        }
+        if (kind === null) throw new Error('无法确定 entity kind')
         new_item = await target.add_item({
           role: 'entity',
-          kind: node.entity_kind ?? 'manga',
+          kind,
           title: item.title,
           attributes,
           tags,
@@ -316,12 +356,13 @@ export async function execute_v3_migration(
       } else {
         throw new Error('无法识别的 original 类型')
       }
-      outcome = { new_item, uploaded }
+      outcome = { new_item, uploaded, role }
     } catch (error) {
       throw new Error(`迁移 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 失败: ${error instanceof Error ? error.message : String(error)}`)
     }
 
     target_id_by_source.set(Number(item.id), outcome.new_item.id)
+    target_role_by_source.set(Number(item.id), outcome.role)
     created_slots[node_index] = {
       source_id: Number(item.id),
       target_id: outcome.new_item.id,
