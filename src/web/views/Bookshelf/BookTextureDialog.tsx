@@ -20,6 +20,7 @@ import {
   type BookTextureConfigV2,
   type CoverOnlyAssetsV2,
   type NormalizedCrop,
+  type SpineDesign,
   type SpineImageLayer,
   type TextureFileRef,
   type TextureSource,
@@ -30,9 +31,11 @@ import {
 } from './book-texture-related'
 import SpineEditor from './SpineEditor'
 import SpineCropEditor from './SpineCropEditor'
+import SpineLibraryDialog from './SpineLibraryDialog'
 import {
   CROP_CORNERS, CROP_EDGES, initialCrop, moveFrame, resizeFrame, type CropHandle,
 } from './spine-crop'
+import { clone_spine_design } from './spine-library'
 import { TextureDraftFiles } from './texture-draft-files'
 import { useSpineDraft } from './useSpineDraft'
 import { imageLayer } from './spine-layout'
@@ -635,6 +638,8 @@ export default function BookTextureDialog({
   const spine = useSpineDraft(item)
   const designing = step === 'crop' && mode === 'custom-spine'
   const [spineCrop, setSpineCrop] = useState<{ layer: SpineImageLayer; index: number | null } | null>(null)
+  const [spine_library_open, setSpineLibraryOpen] = useState(false)
+  const spine_library_trigger = useRef<HTMLButtonElement | null>(null)
   const [draftFiles] = useState(() => new TextureDraftFiles())
   const [direction, setDirection] = useState<BookDirection>(() => (
     getInitialDirection(item)
@@ -665,6 +670,11 @@ export default function BookTextureDialog({
   const crop_drag_ref = useRef<CropDrag | null>(null)
   const [source_strip_width, setSourceStripWidth] = useState(0)
   const [sourceHeight, setSourceHeight] = useState(0)
+
+  useEffect(() => {
+    if (spine_library_open) return
+    spine_library_trigger.current?.focus()
+  }, [spine_library_open])
 
   useEffect(() => {
     let active = true
@@ -1013,6 +1023,17 @@ export default function BookTextureDialog({
     setCropDraft(null)
   }
 
+  function openSpineLibrary(trigger: HTMLButtonElement) {
+    spine_library_trigger.current = trigger
+    setSpineLibraryOpen(true)
+  }
+
+  function applySpineDesign(design: SpineDesign) {
+    const copied = clone_spine_design(design)
+    spine.change(copied, copied.layers.length > 0 ? 0 : -1)
+    setSpineLibraryOpen(false)
+  }
+
   const crop = useMemo<BookCropParams>(() => ({
     center_x,
     spine_width,
@@ -1289,7 +1310,10 @@ export default function BookTextureDialog({
         className={`book-texture-dialog${designing ? ' is-designing' : ''}`}
         role="dialog" aria-modal="true" aria-busy={processing}
         ref={element => {
-          if (element) element.inert = processing || picker_side !== null || crop_draft !== null || !!spineCrop
+          if (element) {
+            element.inert = processing || picker_side !== null || crop_draft !== null ||
+              !!spineCrop || spine_library_open
+          }
         }}
       >
         <div className="book-texture-head">
@@ -1471,6 +1495,7 @@ export default function BookTextureDialog({
                             const layer = spine.design.layers[index]
                             if (layer.kind === 'image') setSpineCrop({ index, layer })
                           }}
+                          onCopySpine={openSpineLibrary}
                         />
                       )}
                       {isCoverOnlyMode(mode)
@@ -1598,6 +1623,14 @@ export default function BookTextureDialog({
           onConfirm={crop_value => {
             applyCrop(crop_draft.index, crop_value)
           }}
+        />
+      )}
+      {spine_library_open && (
+        <SpineLibraryDialog
+          item={item}
+          content_filter={content_filter}
+          onClose={() => setSpineLibraryOpen(false)}
+          onPick={applySpineDesign}
         />
       )}
     </div>

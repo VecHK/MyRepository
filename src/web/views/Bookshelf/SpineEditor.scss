@@ -143,6 +143,7 @@
     .book-texture-head { flex-wrap: wrap; gap: 8px; }
     .book-texture-footer { position: sticky; bottom: 0; background: white; padding: 8px 0; z-index: 2; }
     .spine-panel { padding: 10px; overflow: visible; min-height: auto; }
+    .spine-studio header { flex-wrap: wrap; }
     .spine-layers { flex: none; max-height: 160px; }
     .spine-actions { flex-wrap: wrap; }
   }

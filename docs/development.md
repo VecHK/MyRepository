@@ -86,7 +86,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
 | 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
 | 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |
-| 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`app-dialog.test.ts` | 网格/白板框选几何、自定义书脊与装订判定、卷曲翻页布局、模态对话框队列与菜单交互。 |
+| 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`spine-library.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`app-dialog.test.ts` | 网格/白板框选几何、自定义书脊复制与装订判定、卷曲翻页布局、模态对话框队列与菜单交互。 |
 | 自动化测试外的手工验证 | 真实副本演练 / 浏览器实测 | 完整服务启停、备份副本上的 CLI 迁移检查（`--help` / `--json`）、视觉动效与触控手势核验。 |
 
 ## 3. 分场景改动检查清单

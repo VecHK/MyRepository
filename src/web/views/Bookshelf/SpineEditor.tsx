@@ -20,7 +20,11 @@ type Drag = {
   units: number
 }
 
-function SpineCanvas({ draft, onCrop }: { draft: Draft; onCrop: (index: number) => void }) {
+function SpineCanvas({ draft, onCrop, onCopySpine }: {
+  draft: Draft
+  onCrop: (index: number) => void
+  onCopySpine: (trigger: HTMLButtonElement) => void
+}) {
   const { selected, design } = draft
   const { thickness, layers } = design
   const [zoom, setZoom] = useState(1)
@@ -96,6 +100,11 @@ function SpineCanvas({ draft, onCrop }: { draft: Draft; onCrop: (index: number) 
     <section className="spine-studio">
       <header>
         <strong>书脊</strong>
+        <button
+          type="button"
+          title="从其他书复制自定义书脊"
+          onClick={event => onCopySpine(event.currentTarget)}
+        >复制书脊</button>
         <button type="button" onClick={() => setZoom(zoom === 1 ? 1.5 : 1)}>{zoom === 1 ? '放大' : '适应'}</button>
       </header>
       <div className="spine-scroll" onPointerDown={event => {
@@ -178,10 +187,11 @@ function ColorPalette({ draft, field }: { draft: Draft; field: 'background' | 'm
   )
 }
 
-export default function SpineEditor({ draft, onInsert, onCrop }: {
+export default function SpineEditor({ draft, onInsert, onCrop, onCopySpine }: {
   draft: Draft
   onInsert: () => void
   onCrop: (index: number) => void
+  onCopySpine: (trigger: HTMLButtonElement) => void
 }) {
   const { design, selected, replace } = draft
   const layer = design.layers[selected]
@@ -194,7 +204,7 @@ export default function SpineEditor({ draft, onInsert, onCrop }: {
   }
   return (
     <>
-      <SpineCanvas draft={draft} onCrop={onCrop} />
+      <SpineCanvas draft={draft} onCrop={onCrop} onCopySpine={onCopySpine} />
       <section className="spine-panel" onBlur={draft.endGroup} onPointerUp={draft.endGroup}>
         <header>
           <strong>书脊设置</strong>
