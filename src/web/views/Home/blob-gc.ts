@@ -8,7 +8,7 @@ export type GcPage = ReturnType<ActionRouteTable['listBlobGcCandidates']>
 export type GcReferences = ReturnType<ActionRouteTable['getBlobReferences']>
 
 export function sizeText(bytes: number) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
   let index = 0
   while (bytes >= 1024 && index < units.length - 1) {
     index++
