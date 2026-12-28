@@ -57,6 +57,16 @@
   font: inherit;
   &:disabled { background: #f5f7fa; }
 }
+.v3-migration-concurrency {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+  color: #344454;
+  font-size: 13px;
+}
 .v3-migration-note { margin: 5px 0 0; color: #788594; font-size: 12px; }
 .v3-migration-summary { margin: 14px 0 0; font-weight: 600; }
 .v3-migration-status { margin: 12px 0 0; color: #506273; }

@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import type { ItemID } from '../../../server/core/Item'
 import {
   build_migration_plan,
+  DEFAULT_V3_MIGRATION_FILE_CONCURRENCY,
   execute_v2_to_v3_migration,
+  V3_MIGRATION_FILE_CONCURRENCY_TICKS,
   type CompleteMigrationReport,
   type MigrationPlan,
   type MigrationProgress,
@@ -12,6 +15,7 @@ import { normalize_v3_repository_url, V3MigrationClient } from './v3-client'
 import './index.scss'
 
 const V3_REPOSITORY_URL_KEY = 'v2-legacy.v3-repository-url'
+const V3_MIGRATION_SLIDER_TRACK_WIDTH_PX = 220
 
 function initial_v3_url(): string {
   try {
@@ -49,6 +53,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
   const [plan, setPlan] = useState<MigrationPlan | null>(null)
   const [plan_error, setPlanError] = useState('')
   const [running, setRunning] = useState(false)
+  const [file_concurrency, set_file_concurrency] = useState<number>(DEFAULT_V3_MIGRATION_FILE_CONCURRENCY)
   const [progress, setProgress] = useState<MigrationProgress | null>(null)
   const [report, setReport] = useState<CompleteMigrationReport | null>(null)
   const [error, setError] = useState('')
@@ -94,6 +99,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           }
           setProgress(next_progress)
         },
+        { file_concurrency },
       )
       setReport(result)
     } catch (migration_error) {
@@ -129,6 +135,21 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         </label>
         <p className="v3-migration-note">地址会保存在本浏览器。开始前会调用 getBlobGcStatus 验证对方是当前 master 的 v3 API。</p>
         {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
+
+        <label className="v3-migration-concurrency">
+          <span>文件叶子并发：</span>
+          <TicksSlider
+            ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
+            value={file_concurrency}
+            onChange={set_file_concurrency}
+            disabled={running || report !== null}
+            ariaLabel="文件叶子并发"
+            trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
+          />
+        </label>
+        <p className="v3-migration-note">
+          只并发文件叶子（读取源文件、上传 Blob、创建 Item；图片会在创建时同步生成缩略图）；其余 Item 等叶子全部完成后按顺序创建。迁移期间并发数不可修改。
+        </p>
 
         {plan_error !== ''
           ? <p className="v3-migration-error" role="alert">{plan_error}</p>

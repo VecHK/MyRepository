@@ -25,6 +25,24 @@ import {
 function fileid(value: string): FileID { return value as FileID }
 function tag(id: number): TagID { return tagID(id) }
 
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function wait_with_timeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} 超时`)), 2000)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 function item(
   id: number,
   original: Item['original'],
@@ -476,6 +494,137 @@ describe('v3 migration execution', () => {
     // The existing tag object is the migrated tag; only the untagged page needs updateInLock.
     expect(marker.calls.filter(call => call.startsWith('mark:'))).toEqual(['mark:2:12'])
     expect(marker.calls.filter(call => call === 'tag:v3_migrated')).toHaveLength(1)
+  })
+
+  const concurrent_rows = [
+    item(1, [2, 3, 4] as unknown as Item['original'], { title: 'root' }),
+    item(2, fileid('2.txt'), { title: 'leaf-a' }),
+    item(3, fileid('3.txt'), { title: 'leaf-b' }),
+    item(4, fileid('4.jpg'), { title: 'leaf-c' }),
+  ]
+  const concurrent_files = new Map<string, Blob>([
+    ...files,
+    ['2.txt', new Blob(['two'])],
+  ])
+
+  test('file concurrency overlaps only file leaves, then creates non-leaves in plan order', async () => {
+    const read_source = source_from(concurrent_rows, concurrent_files)
+    const v2fake = make_v2_marker(concurrent_rows)
+    const source = { ...read_source, ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+    const fake = make_target()
+
+    let active_leaves = 0
+    let max_active_leaves = 0
+    let started_leaves = 0
+    let completed_leaves = 0
+    let release_first_two!: () => void
+    const first_two_started = new Promise<void>(resolve => { release_first_two = resolve })
+    const add_started: string[] = []
+    const non_leaf_started_early: string[] = []
+    const target: V3MigrationTarget = {
+      ...fake.target,
+      async add_item(payload) {
+        add_started.push(payload.title)
+        if (payload.role === 'image' || payload.role === 'file') {
+          active_leaves += 1
+          max_active_leaves = Math.max(max_active_leaves, active_leaves)
+          started_leaves += 1
+          if (started_leaves === 2) release_first_two()
+          try {
+            await wait_with_timeout(first_two_started, '前两个文件叶子并发')
+            await delay(10)
+            return await fake.target.add_item(payload)
+          } finally {
+            active_leaves -= 1
+            completed_leaves += 1
+          }
+        }
+        if (completed_leaves !== 3) non_leaf_started_early.push(payload.title)
+        return fake.target.add_item(payload)
+      },
+    }
+
+    const item_progress: number[] = []
+    const report = await execute_v2_to_v3_migration(
+      plan,
+      source,
+      target,
+      progress => {
+        if (progress.phase === 'items') item_progress.push(progress.done)
+      },
+      { file_concurrency: 2 },
+    )
+
+    expect(max_active_leaves).toBe(2)
+    expect(started_leaves).toBe(3)
+    expect(completed_leaves).toBe(3)
+    expect(non_leaf_started_early).toEqual([])
+    expect(add_started).toHaveLength(4)
+    expect([...add_started.slice(0, 2)].sort()).toEqual(['leaf-a', 'leaf-b'])
+    expect(add_started.at(-1)).toBe('root')
+    expect(item_progress).toEqual([1, 2, 3, 4])
+    expect(report.created_items.map(item => item.title)).toEqual(['leaf-a', 'leaf-b', 'leaf-c', 'root'])
+    expect(report.item_count).toBe(4)
+    expect(report.uploaded_count).toBe(3)
+
+    const target_id_by_source = new Map(report.created_items.map(row => [row.source_id, row.target_id]))
+    const root_payload = fake.payloads.find(payload => payload.title === 'root')
+    expect(root_payload?.role).toBe('entity')
+    if (root_payload?.role !== 'entity') throw new Error('root payload missing')
+    expect(root_payload.children).toEqual([2, 3, 4].map(source_id => target_id_by_source.get(source_id)))
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('stops dispatching file leaves after an error and waits for in-flight leaves', async () => {
+    const source = source_from(concurrent_rows, concurrent_files)
+    const plan = await build_migration_plan([itemID(1)], source)
+    const fake = make_target()
+    let signal_slow_started!: () => void
+    const slow_started = new Promise<void>(resolve => { signal_slow_started = resolve })
+    const add_started: string[] = []
+    let slow_finished = false
+    const target: V3MigrationTarget = {
+      ...fake.target,
+      async add_item(payload) {
+        add_started.push(payload.title)
+        if (payload.title === 'leaf-a') {
+          await wait_with_timeout(slow_started, '第二个文件叶子启动')
+          throw new Error('leaf-a failed')
+        }
+        if (payload.title === 'leaf-b') {
+          signal_slow_started()
+          await delay(30)
+          try {
+            return await fake.target.add_item(payload)
+          } finally {
+            slow_finished = true
+          }
+        }
+        return fake.target.add_item(payload)
+      },
+    }
+
+    await expect(execute_v3_migration(plan, source, target, undefined, { file_concurrency: 2 }))
+      .rejects.toThrow(/leaf-a failed/)
+    expect([...add_started].sort()).toEqual(['leaf-a', 'leaf-b'])
+    expect(add_started).not.toContain('leaf-c')
+    expect(add_started).not.toContain('root')
+    expect(slow_finished).toBe(true)
+    expect(fake.payloads.map(payload => payload.title)).toEqual(['leaf-b'])
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(0)
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('rejects invalid file concurrency before verifying or writing', async () => {
+    const fake = make_target()
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    for (const file_concurrency of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(execute_v3_migration(plan, source, fake.target, undefined, { file_concurrency }))
+        .rejects.toThrow(/并发数必须是正整数/)
+    }
+    expect(fake.calls).toEqual([])
   })
 })
 

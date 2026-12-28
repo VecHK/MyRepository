@@ -1,3 +1,5 @@
+import { Executor } from 'vait'
+
 import type { Attributes } from '../../../server/core/Attributes'
 import type { FileID } from '../../../server/core/File'
 import type { Item, ItemID } from '../../../server/core/Item'
@@ -5,6 +7,14 @@ import type { Tag, TagID } from '../../../server/core/Tag'
 import type { V3MigrationTarget } from './v3-client'
 
 export const MIGRATED_TAG_NAME = 'v3_migrated'
+
+export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
+export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
+
+export type MigrationExecutionOptions = {
+  /** Maximum number of file leaves migrated at the same time. Defaults to 1. */
+  file_concurrency?: number
+}
 
 export type V2MigrationSource = {
   load_items(ids: ItemID[]): Promise<Item[]>
@@ -183,7 +193,13 @@ export async function execute_v3_migration(
   source: V2MigrationSource,
   target: V3MigrationTarget,
   on_progress?: (progress: MigrationProgress) => void,
+  options: MigrationExecutionOptions = {},
 ): Promise<MigrationReport> {
+  const file_concurrency = options.file_concurrency ?? 1
+  if (!Number.isSafeInteger(file_concurrency) || file_concurrency < 1) {
+    throw new Error('文件叶子并发数必须是正整数')
+  }
+
   await target.verify()
   on_progress?.({ phase: 'verify' })
 
@@ -216,27 +232,29 @@ export async function execute_v3_migration(
   }
 
   const target_id_by_source = new Map<number, number>()
-  const created_items: MigrationReport['created_items'] = []
+  const created_slots: Array<MigrationReport['created_items'][number] | undefined> = Array(plan.nodes.length)
   let uploaded_count = 0
+  let completed_count = 0
 
-  for (const node of plan.nodes) {
+  async function migrate_node(node_index: number, node: MigrationNode): Promise<void> {
     const item = node.item
-    const attributes = attributes_for_v3(item.attributes ?? {})
-    const tags = [...new Set((item.tags ?? []).map(old_tag_id => {
-      const name = tag_name_by_id.get(Number(old_tag_id))
-      if (name === undefined) throw new Error(`Item(id=${item.id}) 引用了未知的 v2 TagID: ${String(old_tag_id)}`)
-      const target_id = target_tag_by_name.get(name)
-      if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
-      return target_id
-    }))]
-
+    let outcome: { new_item: { id: number }; uploaded: boolean }
     try {
+      const attributes = attributes_for_v3(item.attributes ?? {})
+      const tags = [...new Set((item.tags ?? []).map(old_tag_id => {
+        const name = tag_name_by_id.get(Number(old_tag_id))
+        if (name === undefined) throw new Error(`Item(id=${item.id}) 引用了未知的 v2 TagID: ${String(old_tag_id)}`)
+        const target_id = target_tag_by_name.get(name)
+        if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
+        return target_id
+      }))]
       const dates = explicit_item_dates(item)
       let new_item: { id: number }
+      let uploaded = false
       if (typeof item.original === 'string') {
         const file = await source.load_file(item.original)
         const meta = await target.upload_blob(file, item.original)
-        uploaded_count += 1
+        uploaded = true
         const is_image = meta.mime.startsWith('image/') &&
           typeof meta.width === 'number' && meta.width > 0 &&
           typeof meta.height === 'number' && meta.height > 0
@@ -280,16 +298,72 @@ export async function execute_v3_migration(
       } else {
         throw new Error('无法识别的 original 类型')
       }
-
-      target_id_by_source.set(Number(item.id), new_item.id)
-      created_items.push({ source_id: Number(item.id), target_id: new_item.id, title: item.title })
+      outcome = { new_item, uploaded }
     } catch (error) {
       throw new Error(`迁移 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 失败: ${error instanceof Error ? error.message : String(error)}`)
     }
 
-    on_progress?.({ phase: 'items', done: created_items.length, total: plan.nodes.length, title: item.title })
+    target_id_by_source.set(Number(item.id), outcome.new_item.id)
+    created_slots[node_index] = {
+      source_id: Number(item.id),
+      target_id: outcome.new_item.id,
+      title: item.title,
+    }
+    if (outcome.uploaded) uploaded_count += 1
+    completed_count += 1
+    on_progress?.({
+      phase: 'items',
+      done: completed_count,
+      total: plan.nodes.length,
+      title: item.title,
+    })
   }
 
+  if (file_concurrency === 1) {
+    for (let index = 0; index < plan.nodes.length; index += 1) {
+      await migrate_node(index, plan.nodes[index]!)
+    }
+  } else {
+    const file_leaf_indexes: number[] = []
+    const other_indexes: number[] = []
+    plan.nodes.forEach((node, index) => {
+      if (typeof node.item.original === 'string') file_leaf_indexes.push(index)
+      else other_indexes.push(index)
+    })
+
+    const execute = Executor({ capacity: file_concurrency })
+    const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
+    let next_index = 0
+    async function worker(): Promise<void> {
+      while (!failure.stopped) {
+        const cursor = next_index
+        if (cursor >= file_leaf_indexes.length) return
+        next_index += 1
+        const node_index = file_leaf_indexes[cursor]!
+        try {
+          await execute(() => migrate_node(node_index, plan.nodes[node_index]!))
+        } catch (error) {
+          if (!failure.stopped) {
+            failure.stopped = true
+            failure.error = error
+          }
+          return
+        }
+      }
+    }
+
+    const worker_count = Math.min(file_concurrency, file_leaf_indexes.length)
+    await Promise.all(Array.from({ length: worker_count }, () => worker()))
+    if (failure.stopped) throw failure.error
+
+    // Only file leaves are concurrent. Every other node waits until all leaves
+    // exist, then keeps the plan's children-before-parents order.
+    for (const node_index of other_indexes) {
+      await migrate_node(node_index, plan.nodes[node_index]!)
+    }
+  }
+
+  const created_items = created_slots.flatMap(item => item === undefined ? [] : [item])
   const created_ids = created_items.map(item => item.target_id)
   try {
     await target.lock()
@@ -404,8 +478,9 @@ export async function execute_v2_to_v3_migration(
   source: V2MigrationSource & V2MigrationMarker,
   target: V3MigrationTarget,
   on_progress?: (progress: MigrationProgress) => void,
+  options: MigrationExecutionOptions = {},
 ): Promise<CompleteMigrationReport> {
-  const report = await execute_v3_migration(plan, source, target, on_progress)
+  const report = await execute_v3_migration(plan, source, target, on_progress, options)
   const source_tagged_count = await mark_v2_items_migrated(
     plan.nodes.map(node => node.item.id),
     source,
