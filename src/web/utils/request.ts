@@ -4,7 +4,7 @@ const rawBase = import.meta.env.VITE_API_PREFIX || import.meta.env.BASE_URL || '
 
 const config = {
   baseURL: rawBase,
-  timeout: 100000
+  timeout: 60 * 60 * 1000
 }
 
 const axiosInst = axios.create(config)
