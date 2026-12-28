@@ -13,6 +13,8 @@ blob_storage_path: ./storage/blobs
 
 # 可选：按 purpose 将 Blob 分流到独立目录。
 # 键名只能使用小写字母、数字、_、-；内置的 source 不可在此配置。
+# 这些目录必须在启动前已经存在且是目录（不会自动创建）；
+# 不能位于 blob_storage_path 内，各根之间也不能相等或互相包含。
 # blob_storage_locations:
 #   # 缩略图（purpose=thumbnail）
 #   thumbnail: /Volumes/SSD/myrepository-thumbnails

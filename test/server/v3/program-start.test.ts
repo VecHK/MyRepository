@@ -27,6 +27,27 @@ describe('v3 program-start config', () => {
   })
 })
 
+test('programStart rejects a missing custom blob location before touching storage', async () => {
+  const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-program-start-missing-'))
+  try {
+    const storage_path = path.join(tmpdir, 'storage')
+    const blob_storage_path = path.join(tmpdir, 'blobs')
+    const config_path = path.join(tmpdir, 'myrepository.local.yaml')
+    await fs.writeFile(config_path, [
+      'http_port: 45001',
+      `storage_path: ${JSON.stringify(storage_path)}`,
+      `blob_storage_path: ${JSON.stringify(blob_storage_path)}`,
+      'blob_storage_locations:',
+      `  thumbnail: ${JSON.stringify(path.join(tmpdir, 'missing-thumbnails'))}`,
+    ].join('\n'))
+    await expect(programStart(config_path)).rejects.toThrow(/blob 存储位置不存在.*thumbnail|thumbnail.*blob 存储位置不存在/)
+    await expect(fs.stat(storage_path)).rejects.toThrow()
+    await expect(fs.stat(blob_storage_path)).rejects.toThrow()
+  } finally {
+    await fs.rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
 test('programStart can initialize a fresh storage whose blob base is inside it', async () => {
   const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-program-start-'))
   try {

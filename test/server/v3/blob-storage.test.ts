@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApi } from '../../../src/server/api'
 import {
   BlobStore,
+  assert_blob_storage_locations_available,
   assert_no_blob_location_conflicts,
   prepare_blob_storage,
   rebase_blob_storage_for_staging,
@@ -228,10 +229,72 @@ describe('BlobStore purpose locations', () => {
 
 describe('startup conflict check', () => {
   test('a mapped purpose with an existing default directory fails, even if empty, with no bypass', async () => {
-    const config = configWithLocations({ thumbnail: path.join(tmpdir, 'ssd') })
+    const custom_root = path.join(tmpdir, 'ssd')
+    await fs.mkdir(custom_root, { recursive: true })
+    const config = configWithLocations({ thumbnail: custom_root })
     await fs.mkdir(path.join(config.blob_storage_path, 'thumbnail'), { recursive: true })
     expect(() => assert_no_blob_location_conflicts(config)).toThrow(/位置冲突/)
     await expect(prepare_blob_storage(config)).rejects.toThrow(/thumbnail/)
+  })
+
+  test('custom locations must exist and be directories before preparing storage', async () => {
+    const missing_root = path.join(tmpdir, 'missing-thumbnails')
+    const missing = configWithLocations({ thumbnail: missing_root })
+    await expect(assert_blob_storage_locations_available(missing)).rejects.toThrow(/不存在.*thumbnail|thumbnail.*不存在/)
+    await expect(prepare_blob_storage(missing)).rejects.toThrow(/不存在/)
+    await expect(fs.stat(path.join(missing.blob_storage_path, 'source'))).rejects.toThrow()
+
+    const file_root = path.join(tmpdir, 'thumbnail-file')
+    await fs.writeFile(file_root, 'not a directory')
+    await expect(assert_blob_storage_locations_available(configWithLocations({ thumbnail: file_root })))
+      .rejects.toThrow(/不是目录/)
+
+    const empty_root = path.join(tmpdir, 'empty-thumbnail-root')
+    await fs.mkdir(empty_root)
+    await expect(assert_blob_storage_locations_available(configWithLocations({ thumbnail: empty_root })))
+      .resolves.toBeUndefined()
+  })
+
+  test('managed blob roots may not equal or contain one another', () => {
+    const blob_base = path.join(tmpdir, 'blobs')
+    const nested = path.join(tmpdir, 'a', 'b')
+    const config = (blob_storage_path: string, locations: Record<string, string>): BlobStorageConfig => ({
+      blob_storage_path,
+      blob_storage_locations: locations,
+    })
+
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      a: path.join(tmpdir, 'a'),
+      b: nested,
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      a: path.join(tmpdir, 'a'),
+      c: path.join(tmpdir, 'a', 'c'),
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      a: path.join(tmpdir, 'a'),
+      b: path.join(tmpdir, 'a'),
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      inside: path.join(blob_base, 'thumbnail'),
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(path.join(tmpdir, 'a'), {
+      child: nested,
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      parent: tmpdir,
+    }))).toThrow(/包含关系/)
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      same: blob_base,
+    }))).toThrow(/包含关系/)
+
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      a: path.join(tmpdir, 'a'),
+      c: path.join(tmpdir, 'c'),
+    }))).not.toThrow()
+    expect(() => assert_no_blob_location_conflicts(config(blob_base, {
+      prefix_only: path.join(tmpdir, 'blobs-other'),
+    }))).not.toThrow()
   })
 })
 

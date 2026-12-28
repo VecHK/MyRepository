@@ -3,7 +3,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { load_v3_config, type V3ServerConfig } from './config'
-import { assert_no_blob_location_conflicts, prepare_blob_storage } from './blob-store'
+import {
+  assert_blob_storage_locations_available,
+  assert_no_blob_location_conflicts,
+  prepare_blob_storage,
+} from './blob-store'
 import { open_v3_repository, type V3Repository } from './repo/repository'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -28,6 +32,7 @@ export default async function programStart(config_path?: string): Promise<{
   // inside storage_path, and creating it first would make a fresh storage
   // directory look non-empty to open_v3_storage().
   assert_no_blob_location_conflicts(config)
+  await assert_blob_storage_locations_available(config)
   const repo = await open_v3_repository(config.storage_path, config)
   await prepare_blob_storage(config)
   return { repo, config }

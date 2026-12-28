@@ -56,10 +56,57 @@ export function assert_no_blob_location_conflicts(config: BlobStorageConfig): vo
       )
     }
   }
+  const roots = [
+    { label: 'blob_storage_path', root: config.blob_storage_path },
+    ...Object.entries(config.blob_storage_locations).map(([purpose, root]) => ({
+      label: `blob_storage_locations.${purpose}`,
+      root,
+    })),
+  ]
+  for (let index = 0; index < roots.length; index += 1) {
+    for (let other_index = index + 1; other_index < roots.length; other_index += 1) {
+      const left = roots[index]!
+      const right = roots[other_index]!
+      if (!is_path_inside(left.root, right.root) && !is_path_inside(right.root, left.root)) {
+        continue
+      }
+      conflicts.push(
+        `${left.label} 与 ${right.label} 存在包含关系（仅允许互相独立的位置）:\n` +
+          `  ${left.label}: ${path.resolve(left.root)}\n` +
+          `  ${right.label}: ${path.resolve(right.root)}`,
+      )
+    }
+  }
   if (conflicts.length > 0) {
     throw new Error(
       `blob purpose 位置冲突（不会自动解决，也没有跳过选项）:\n${conflicts.join('\n')}`,
     )
+  }
+}
+
+export async function assert_blob_storage_locations_available(
+  config: BlobStorageConfig,
+): Promise<void> {
+  assert_config_locations(config)
+  for (const [purpose, root] of Object.entries(config.blob_storage_locations)) {
+    let stat
+    try {
+      stat = await fsp.stat(root)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new Error(
+          `blob 存储位置不存在：purpose=${purpose}, path=${root}。请先创建这个目录（不会自动创建或回退）。`,
+          { cause: error },
+        )
+      }
+      throw new Error(
+        `blob 存储位置不可访问：purpose=${purpose}, path=${root}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      )
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(`blob 存储位置不是目录：purpose=${purpose}, path=${root}`)
+    }
   }
 }
 
@@ -70,6 +117,7 @@ export function assert_no_blob_location_conflicts(config: BlobStorageConfig): vo
  */
 export async function prepare_blob_storage(config: BlobStorageConfig): Promise<void> {
   assert_no_blob_location_conflicts(config)
+  await assert_blob_storage_locations_available(config)
   await fsp.mkdir(path.join(config.blob_storage_path, SOURCE_PURPOSE), { recursive: true })
 }
 

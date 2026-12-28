@@ -51,9 +51,9 @@ blob_storage_locations:
 - **`http_port`**：`1–65535` 整数。
 - **`storage_path`**：SQLite 元数据目录（存放 `version.json` 与 `myrepository.db`），不要求包含 Blob 目录。
 - **`blob_storage_path`**：**必填**的默认 Blob 根目录。内置的原始文件用途 `source` 固定写入 `<blob_storage_path>/source/`；未在 `blob_storage_locations` 中单独声明的其他 `purpose` 写入 `<blob_storage_path>/<purpose>/`。
-- **`blob_storage_locations`**：可选的 `purpose → 直接根目录` 映射（不再追加 `<purpose>` 子目录名）。`purpose` 名称必须非空且仅含小写字母、数字、`_`、`-`；显式配置 `source` 会被拒绝。
+- **`blob_storage_locations`**：可选的 `purpose → 直接根目录` 映射（不再追加 `<purpose>` 子目录名）。`purpose` 名称必须非空且仅含小写字母、数字、`_`、`-`；显式配置 `source` 会被拒绝；自定义目录必须预先存在、是目录，并且不能和 `blob_storage_path` 或其他自定义根相等或互相包含。
 - **相对路径解析**：配置文件内的相对路径统一相对于**该 YAML 文件所在目录**解析为绝对路径。
-- **目录创建策略**：启动时会自动创建 `blob_storage_path` 及其 `source/` 子目录，但**不会自动创建 `blob_storage_locations` 中的自定义根目录**——这样当外接盘未挂载时，上传或生成会立即报错而不会静默把文件写进挂载点空目录或回退默认目录。
+- **目录创建策略与启动校验**：启动时会自动创建 `blob_storage_path` 及其 `source/` 子目录，但**不会自动创建 `blob_storage_locations` 中的自定义根目录**。每个自定义根必须已存在且是目录，否则在打开数据库之前启动失败并报 `purpose` 和路径；空目录可用，不自动创建、不回退默认目录。
 - **严格校验与 `.env` 边界**：YAML 由严格 Zod schema 校验，未知字段、重复键或缺失必填项都会在打开数据库前报错中止。`.env` 仅用于前端 Vite 构建期变量（`VITE_BASE_PATH`、`VITE_API_PREFIX`、`VITE_BUILD_DESCRIPTION`），服务端运行期不读取环境变量配置。
 
 ## 3. Storage v4 与多位置 Blob 物理布局
@@ -83,7 +83,7 @@ blob_storage_locations:
 - **SQLite 连接参数**：每次打开连接固定设置 `PRAGMA foreign_keys = ON`、`PRAGMA journal_mode = WAL`、`PRAGMA busy_timeout = 5000`。
 - **读取顺序与无位置表设计**：数据库 `blobs` 表不记录物理路径。`GET/HEAD /blobs/:id` 先检查所有非 `source` 候选根（`blob_storage_locations` 配置值 + `<blob_storage_path>` 下已存在的默认用途子目录），最后检查 `<blob_storage_path>/source/`。
 - **自定义目录路径的不可变约束**：一旦某个 `purpose` 已向某个自定义 `location` 写入过文件，就不能直接从 YAML 删除该映射或改指新空目录，否则原有文件会脱离读取候选集而返回 `404`。如需更换磁盘路径，必须先停服、把原目录下的两级哈希分片完整迁移到新目录，再修改 `myrepository.local.yaml`。
-- **启动冲突硬保护**：如果某个 `purpose` 在 `blob_storage_locations` 中配置了自定义路径，同时默认路径 `<blob_storage_path>/<purpose>` 也存在，服务在启动阶段会直接打印两侧路径并报错退出（不提供忽略开关），防止同一用途出现双写分裂。
+- **启动冲突硬保护**：如果某个 `purpose` 在 `blob_storage_locations` 中配置了自定义路径，同时默认路径 `<blob_storage_path>/<purpose>` 也存在，服务在启动阶段会直接打印两侧路径并报错退出（不提供忽略开关），防止同一用途出现双写分裂。此外，`blob_storage_path` 与所有自定义 purpose 根之间、以及各自定义根之间不能相等或互相包含；包含关系检查**不包含 `storage_path`**（配置文件默认就可能把 `blob_storage_path` 放在 `storage_path` 下）。
 
 ## 4. 启动时的版本与完整性自检
 
@@ -116,10 +116,11 @@ blob_storage_locations:
 ### 5.2 启动失败排查顺序
 
 1. 核对 `myrepository.local.yaml` 语法、必填字段 `blob_storage_path` 及 `purpose` 命名规则（禁止配置 `source`）。
-2. 若报 Blob 目录冲突：核实 `<blob_storage_path>/<purpose>` 与自定义 `location` 的文件归属，合并到目标位置并移除多余目录后再启动。
-3. 若报存储版本为 `3`：确认 YAML 的 `blob_storage_path` 已指向期望位置后运行 `npm run v3:migrate-blob-layout`。
-4. 若运行期上传或封面生成报目录不存在/权限错误：检查 `blob_storage_locations` 对应的外接盘是否已挂载且可写。
-5. 使用首页「Blob 存储」卡片进入 `/blobs-clean` 页面核对引用和清理文件。手工修改版本、触发器和分片目录可能造成索引失效或文件丢失。
+2. 若报 `blob 存储位置不存在` / `不是目录`：先创建对应自定义目录；若报位置冲突：检查 `blob_storage_path` 与自定义根是否相等或互相包含。
+3. 若报 Blob 目录冲突：核实 `<blob_storage_path>/<purpose>` 与自定义 `location` 的文件归属，合并到目标位置并移除多余目录后再启动。
+4. 若报存储版本为 `3`：确认 YAML 的 `blob_storage_path` 已指向期望位置后运行 `npm run v3:migrate-blob-layout`。
+5. 若运行期上传或封面生成报目录不存在/权限错误：检查 `blob_storage_locations` 对应的外接盘是否已挂载且可写。
+6. 使用首页「Blob 存储」卡片进入 `/blobs-clean` 页面核对引用和清理文件。手工修改版本、触发器和分片目录可能造成索引失效或文件丢失。
 
 ### 5.3 运维与安全边界
 
