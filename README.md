@@ -17,6 +17,8 @@ npm run start
 
 等价于先 `npm run build-front`（输出 `build/`），再 `npm run start-server`（同一端口提供前端、API 和文件）。
 
+服务端（`dev` / `start-server`）及读取仓库数据的 Node 命令（`clean`、`backup-items-tags`、`restore-items-tags`、`update-storage`、`migrate-book-texture`）均以 Node 参数 `--max-old-space-size=8192` 启动，将 V8 老生代堆上限设为 8192MB。
+
 ## 测试与类型检查
 
 ```bash
