@@ -14,6 +14,7 @@ import type {
   BlobMeta,
   Item as ItemView,
   ItemAddInput,
+  ItemAddWithDatesInput,
   ItemCover,
   ItemID,
   ItemPatch,
@@ -89,6 +90,19 @@ function parse_attributes(text: string): Attributes {
 
 function normalize_tag_name_key(name: string): string {
   return name.toLowerCase()
+}
+
+type ItemInsertDates = {
+  release_ms: number | null
+  create_ms: number
+  update_ms: number
+}
+
+function parse_item_date(value: string, field: string): number {
+  if (typeof value !== 'string') throw new Error(`${field} 非法`)
+  const ms = Date.parse(value)
+  if (!Number.isSafeInteger(ms) || Math.abs(ms) > MAX_DATE_MS) throw new Error(`${field} 非法`)
+  return ms
 }
 
 /**
@@ -432,15 +446,14 @@ export class V3Repository {
     }
   }
 
-  async add_item(payload: ItemAddInput): Promise<ItemView> {
+  private async insert_item(
+    payload: ItemAddInput,
+    dates: ItemInsertDates,
+    preserve_related_dates: boolean,
+  ): Promise<ItemView> {
     const new_id = this.next_item_id()
-    const now = Date.now()
-    const release_ms = payload.release_date === undefined
-      ? null
-      : payload.release_date === null
-        ? null
-        : Date.parse(payload.release_date)
-    if (release_ms !== null && Number.isNaN(release_ms)) throw new Error('release_date 非法')
+    const { release_ms, create_ms, update_ms } = dates
+    const touch_related_dates = !preserve_related_dates
 
     with_v3_transaction(this.db, () => {
       if (payload.role === 'tag') {
@@ -465,7 +478,7 @@ export class V3Repository {
         this.db.prepare(`
           INSERT INTO items(id, role, kind, title, name_key, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
           VALUES (?, 'tag', NULL, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
-        `).run(new_id, payload.title, normalize_tag_name_key(payload.title), JSON.stringify(attributes), release_ms, now, now)
+        `).run(new_id, payload.title, normalize_tag_name_key(payload.title), JSON.stringify(attributes), release_ms, create_ms, update_ms)
       } else if (payload.role === 'entity') {
         if (typeof payload.kind !== 'string' || payload.kind.length === 0) {
           throw new Error('entity 必须带 kind')
@@ -473,10 +486,10 @@ export class V3Repository {
         this.db.prepare(`
           INSERT INTO items(id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
           VALUES (?, 'entity', ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
-        `).run(new_id, payload.kind, payload.title, JSON.stringify(payload.attributes ?? {}), release_ms, now, now)
+        `).run(new_id, payload.kind, payload.title, JSON.stringify(payload.attributes ?? {}), release_ms, create_ms, update_ms)
         this.replace_item_tags(new_id, payload.tags ?? [])
         if ((payload.children ?? []).length > 0) {
-          this.write_item_children(new_id, payload.children ?? [], true)
+          this.write_item_children(new_id, payload.children ?? [], touch_related_dates)
         }
       } else if ('parent_id' in payload && isDocumentRole(payload.role)) {
         if (!payload.title.trim()) throw new Error('文档或目录标题不能为空')
@@ -485,12 +498,14 @@ export class V3Repository {
           INSERT INTO items(id, role, title, attributes, parent_id, order_index, release_date, create_date, update_date)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(new_id, payload.role, payload.title.trim(), JSON.stringify(payload.attributes ?? {}),
-          payload.parent_id, slot, release_ms, now, now)
+          payload.parent_id, slot, release_ms, create_ms, update_ms)
         if (payload.role === 'doc') {
           this.db.prepare('INSERT INTO item_texts(item_id, revision) VALUES (?, ?)').run(new_id, randomUUID())
         }
         this.replace_item_tags(new_id, payload.tags ?? [])
-        this.db.prepare('UPDATE items SET update_date = ? WHERE id = ?').run(now, payload.parent_id)
+        if (touch_related_dates) {
+          this.db.prepare('UPDATE items SET update_date = ? WHERE id = ?').run(create_ms, payload.parent_id)
+        }
       } else {
         if (!('blob_id' in payload) || typeof payload.blob_id !== 'string' || payload.blob_id.length === 0) {
           throw new Error('file/image 必须带 blob_id')
@@ -504,11 +519,33 @@ export class V3Repository {
         this.db.prepare(`
           INSERT INTO items(id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
           VALUES (?, ?, NULL, ?, ?, NULL, NULL, ?, ?, ?, ?)
-        `).run(new_id, payload.role, payload.title, JSON.stringify(payload.attributes ?? {}), payload.blob_id, release_ms, now, now)
+        `).run(new_id, payload.role, payload.title, JSON.stringify(payload.attributes ?? {}), payload.blob_id, release_ms, create_ms, update_ms)
         this.replace_item_tags(new_id, payload.tags ?? [])
       }
     })
     return this.get_item(new_id as ItemID)
+  }
+
+  async add_item(payload: ItemAddInput): Promise<ItemView> {
+    const now = Date.now()
+    const release_ms = payload.release_date === undefined
+      ? null
+      : payload.release_date === null
+        ? null
+        : Date.parse(payload.release_date)
+    if (release_ms !== null && Number.isNaN(release_ms)) throw new Error('release_date 非法')
+    return this.insert_item(payload, { release_ms, create_ms: now, update_ms: now }, false)
+  }
+
+  async add_item_with_dates(payload: ItemAddWithDatesInput): Promise<ItemView> {
+    const dates: ItemInsertDates = {
+      release_ms: payload.release_date === null
+        ? null
+        : parse_item_date(payload.release_date, 'release_date'),
+      create_ms: parse_item_date(payload.create_date, 'create_date'),
+      update_ms: parse_item_date(payload.update_date, 'update_date'),
+    }
+    return this.insert_item(payload, dates, true)
   }
 
   private update_item_internal(id: ItemID, patch: ItemPatch, touch_date: boolean): void {

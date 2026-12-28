@@ -9,6 +9,7 @@ import type { BulkTagStep } from '../shared/bulk-transform-steps'
 import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
 import type {
   ItemAddInput,
+  ItemAddWithDatesInput,
   ItemID,
   ItemPatch,
   ItemView,
@@ -63,6 +64,13 @@ const item_ids_schema = z.array(item_id_schema)
 const tag_ids_schema = z.array(tag_id_schema)
 const attributes_schema = z.record(z.string(), z.unknown())
 const release_date_schema = z.string().nullable().optional()
+const required_item_date_schema = z.iso.datetime({ offset: true })
+const required_release_date_schema = z.iso.datetime({ offset: true }).nullable()
+const migration_dates_schema = {
+  release_date: required_release_date_schema,
+  create_date: required_item_date_schema,
+  update_date: required_item_date_schema,
+}
 const viewed_at_schema = z.number().int().min(-MAX_DATE_MS).max(MAX_DATE_MS)
 
 const entity_add_input_schema = z.strictObject({
@@ -111,6 +119,13 @@ const item_add_input_schema = z.discriminatedUnion('role', [
   entity_add_input_schema,
   file_add_input_schema,
   tag_add_input_schema,
+])
+
+const item_add_with_dates_input_schema = z.discriminatedUnion('role', [
+  document_input_schema.extend(migration_dates_schema),
+  entity_add_input_schema.extend(migration_dates_schema),
+  file_add_input_schema.extend(migration_dates_schema),
+  tag_add_input_schema.extend(migration_dates_schema),
 ])
 
 const item_patch_schema = z.strictObject({
@@ -350,6 +365,11 @@ function ActionRoute(repo: V3Repository) {
     async addItem(payload: ItemAddInput): Promise<ItemView> {
       const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput
       return repo.add_item(input)
+    },
+
+    async addItemWithDates(payload: ItemAddWithDatesInput): Promise<ItemView> {
+      const input = item_add_with_dates_input_schema.parse(payload) as unknown as ItemAddWithDatesInput
+      return repo.add_item_with_dates(input)
     },
 
     async getDocumentTree(payload?: Record<string, never>) {

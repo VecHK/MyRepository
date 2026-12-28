@@ -64,7 +64,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 4. **`reference_count` 由服务端与触发器独占维护**。新增 Tag 固定从 `0` 开始，`updateTag` 替换用户 `attributes` 时自动保留当前计数；保存查询或导入步骤里的 TagID 快照不计入引用计数。
 5. **普通列表不返回 Tag Item**。`listingItemAdvanced` / `listingItemAdvancedIds` 排除 `role='tag'`；`getItem` / `getItems` 可按 ID 读取任意角色。
 6. **删除必须显式清理 `item_tags`**。由于 SQLite 外键 `ON DELETE CASCADE` 不会触发子表 `DELETE` 触发器，仓库在删除 Item 或 Tag 前必须先显式 `DELETE FROM item_tags`，以保证 `reference_count` 准确递减。
-7. **日期在线协议为 ISO 字符串，落库为毫秒整数**。SQLite 存储 epoch 毫秒，`POST /action` JSON 传输 ISO 字符串，客户端在 `requestAction()` 响应边界统一还原为 `Date` 实例（不触碰用户 `attributes` 内的普通字符串）。
+7. **日期在线协议为 ISO 字符串，落库为毫秒整数**。SQLite 存储 epoch 毫秒，`POST /action` JSON 传输 ISO 字符串，客户端在 `requestAction()` 响应边界统一还原为 `Date` 实例（不触碰用户 `attributes` 内的普通字符串）。普通 `addItem` 由服务端写入当前时间；需要保留源数据的迁移使用 `addItemWithDates` 显式传入三个日期，服务端按原值保存。
 
 ## 按角色阅读
 

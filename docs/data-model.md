@@ -211,7 +211,8 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 ## 5. 写入、删除与保护规则
 
-- **`addItem`**：按 `role` 分支校验（`entity` 必带 `kind`；`image`/`file` 必带已存在的 `blob_id`；`dir`/`doc` 必带有效目录 `parent_id` 且标题非空白，`doc` 同时初始化空 `item_texts` 行并刷新父目录 `update_date`；`tag` 禁止携带 `tags`/`children`/`kind`/`blob_id`）。
+- **`addItem`**：按 `role` 分支校验（`entity` 必带 `kind`；`image`/`file` 必带已存在的 `blob_id`；`dir`/`doc` 必带有效目录 `parent_id` 且标题非空白，`doc` 同时初始化空 `item_texts` 行并刷新父目录 `update_date`；`tag` 禁止携带 `tags`/`children`/`kind`/`blob_id`）。服务端以当前时间写入 `create_date`/`update_date`；创建带 `children` 的 `entity` 时刷新子项 `update_date`。
+- **`addItemWithDates`**：迁移专用的创建入口，role 形态与 `addItem` 相同，但必须提供 `create_date`、`update_date` 和 `release_date`（后者可为 `null`）。三个值使用带时区的 ISO 8601 字符串，按毫秒原值写入，不检查先后顺序也不截断；缺失、格式错误或未通过 role 校验时返回 400 且不创建 Item。创建带 `children` 的 `entity`、以及 `dir`/`doc` 时，不会改写任何已有子项或父目录的 `update_date`；原来的 `addItem` 联动语义不变。后续用 `updateInLock` 补标签也不会改写 `update_date`。
 - **`updateItem` / `updateInLock`**：`role`、`kind`、`blob_id` 创建后不可变；`attributes` 为**整体替换**（Tag 自动保留当前 `reference_count`）；`tags` 去重后全量重插；`children` 仅允许 `entity` 传入并全量重排直接子项。`updateItem` 刷新 `update_date`，`updateInLock` 仅在持锁期间可用且不改 `update_date`。
 - **`moveDocumentNode` 与 `updateItemText`**：文档树父子变更只走 `moveDocumentNode`（同时刷新新旧父目录及自身 `update_date`）。`updateItemText` 校验传入 `revision`：若 `content` 与当前库内完全一致则幂等返回当前 `revision`；否则若 `revision` 不匹配则抛出 HTTP `409` 冲突；写入成功生成新 UUID 并刷新文档 `update_date`。
 - **删除与系统根保护**：

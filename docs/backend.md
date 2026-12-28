@@ -65,6 +65,7 @@
 | `listingItemAdvanced` | `{ sort_by?, after_id?, desc?, limit, filter_groups }` → `ItemView[]` | 主列表查询；排除 `tag` 与隐藏文档根；keyset 分页，`limit = 0` 表示不限条数。 |
 | `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。 |
 | `addItem` | `ItemAddInput` → `ItemView` | 按 `role` 分支严格校验并在事务内创建（详见 [data-model.md](./data-model.md)）。 |
+| `addItemWithDates` | `ItemAddWithDatesInput` → `ItemView` | 迁移专用创建：与 `addItem` 相同的 role 校验，但必填 `create_date`、`update_date` 和可空的 `release_date`（带时区的 ISO 8601）；三个时间按毫秒原值写入，不校正先后顺序。挂载子项或创建文档时不改写已有子项/父目录的 `update_date`；普通 `addItem` 仍自动写入当前时间。 |
 | `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。 |
 | `setItemViewed` | `{ item_id, viewed: boolean, viewed_at?: number }` → `ItemView` | `true` 为任意 `entity` 写入 `attributes.viewed_at`：显式 `viewed_at` 必须是合法的毫秒整数，省略则使用服务器当前时间；`false` 移除该属性。不再要求 entity 有子项。事务内同时刷新 `update_date`；`false` 不接受 `viewed_at`。 |
 | `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem` 但**不刷新 `update_date`**。 |

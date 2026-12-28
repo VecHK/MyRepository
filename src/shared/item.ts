@@ -135,6 +135,17 @@ export type DocumentAddInput = {
 
 export type ItemAddInput = EntityAddInput | FileAddInput | TagAddInput | DocumentAddInput
 
+type WithRequiredItemDates<T> = T extends unknown
+  ? Omit<T, 'release_date'> & {
+    release_date: string | null
+    create_date: string
+    update_date: string
+  }
+  : never
+
+/** Migration input: same role payloads as addItem, with explicit Item dates. */
+export type ItemAddWithDatesInput = WithRequiredItemDates<ItemAddInput>
+
 export type ContentItemPatch = {
   title?: string
   attributes?: Attributes
