@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +9,7 @@ import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createApi } from '../../../src/server/api'
+import { sha256_stream } from '../../../src/server/blobs'
 import {
   BlobStore,
   assert_blob_storage_locations_available,
@@ -43,6 +45,16 @@ function configWithLocations(
 
 function shardPath(root: string, blob_id: string): string {
   return path.join(root, blob_id.slice(0, 2), blob_id.slice(2, 4), blob_id)
+}
+
+function binary_parser(
+  res: NodeJS.ReadableStream,
+  callback: (err: Error | null, body?: Buffer) => void,
+) {
+  const chunks: Buffer[] = []
+  res.on('data', (chunk: Buffer) => chunks.push(chunk))
+  res.on('end', () => callback(null, Buffer.concat(chunks)))
+  res.on('error', (error: Error) => callback(error))
 }
 
 async function sha256(data: string): Promise<string> {
@@ -453,7 +465,7 @@ describe('HTTP blob purpose handling', () => {
     }
   })
 
-  test('POST /blobs hashes a multi-chunk upload incrementally and stores the exact bytes', async () => {
+  test('streamed upload SHA-256 matches a direct file read, the downloaded bytes and the stored file stream', async () => {
     const storage_path = path.join(tmpdir, 'meta-streamed')
     const config = configWithLocations({})
     await prepare_blob_storage(config)
@@ -464,10 +476,13 @@ describe('HTTP blob purpose handling', () => {
       for (let index = 0; index < bytes.length; index += 1) {
         bytes[index] = (index * 31 + 7) & 0xff
       }
-      const expected_hash = createHash('sha256').update(bytes).digest('hex')
+      const source_path = path.join(tmpdir, 'streamed-source.bin')
+      await fs.writeFile(source_path, bytes)
+      const direct_bytes = await fs.readFile(source_path)
+      const expected_hash = createHash('sha256').update(direct_bytes).digest('hex')
       const response = await hono_request(app)
         .post('/blobs')
-        .attach('file', bytes, 'streamed.bin')
+        .attach('file', source_path)
       expect(response.status, response.text).toBe(200)
       expect(response.body).toMatchObject({
         id: `$blob_${expected_hash}`,
@@ -475,7 +490,18 @@ describe('HTTP blob purpose handling', () => {
         mime: 'application/octet-stream',
       })
       const target = shardPath(path.join(config.blob_storage_path, 'source'), expected_hash)
-      expect((await fs.readFile(target)).equals(bytes)).toBe(true)
+      expect((await fs.readFile(target)).equals(direct_bytes)).toBe(true)
+
+      const downloaded = await hono_request(app)
+        .get(`/blobs/${response.body.id}`)
+        .buffer(true)
+        .parse(binary_parser)
+      expect(downloaded.status).toBe(200)
+      const downloaded_bytes = downloaded.body as Buffer
+      expect(createHash('sha256').update(downloaded_bytes).digest('hex')).toBe(expected_hash)
+      expect(downloaded_bytes.equals(direct_bytes)).toBe(true)
+
+      expect(await sha256_stream(createReadStream(target))).toBe(expected_hash)
     } finally {
       repo.close()
     }
