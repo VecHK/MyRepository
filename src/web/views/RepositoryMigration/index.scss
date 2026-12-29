@@ -73,6 +73,15 @@
 .v3-migration-error { margin: 10px 0 0; color: #b6302b; overflow-wrap: anywhere; }
 .v3-migration-report { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #f1f7f2; color: #2e4e36; }
 .v3-migration-report p { margin: 6px 0 0; }
+.v3-migration-warning {
+  padding: 8px 10px;
+  border: 1px solid #efc57f;
+  border-radius: 6px;
+  background: #fff7e8;
+  color: #8a4b08;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .v3-migration-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .v3-migration-actions button {
   padding: 7px 14px;

@@ -329,14 +329,29 @@ describe('v3 migration execution', () => {
     ['4.jpg', new Blob(['image'])],
   ])
 
-  function make_target(fail?: 'lock' | 'update') {
+  function make_target(options: {
+    fail?: 'lock' | 'update'
+    cleanup_fail?: 'lock' | 'update' | 'unlock'
+    existing_migrating_tag_id?: number
+    initial_items?: Array<{ id: number; tags: number[]; update_date: string }>
+  } = {}) {
     const calls: string[] = []
     const payloads: V3AddItemInput[] = []
     const stored = new Map<number, { tags: number[]; update_date: string }>()
     const target_tag_by_name = new Map<string, number>()
+    if (options.existing_migrating_tag_id !== undefined) {
+      target_tag_by_name.set('sys/migrating', options.existing_migrating_tag_id)
+    }
+    for (const initial of options.initial_items ?? []) {
+      stored.set(initial.id, { tags: [...initial.tags], update_date: initial.update_date })
+    }
     let next_item = 900
     let next_tag = 700
     let locked = false
+    let lock_count = 0
+    let cleaning = false
+    const fail = options.fail
+    const cleanup_fail = options.cleanup_fail
     const target: V3MigrationTarget = {
       async verify() { calls.push('verify') },
       async get_or_create_tag(name) {
@@ -369,7 +384,10 @@ describe('v3 migration execution', () => {
       async lock() {
         calls.push('lock')
         if (fail === 'lock' || locked) throw new Error('repository is already locked')
+        if (cleanup_fail === 'lock' && lock_count === 1) throw new Error('cleanup lock failed')
         locked = true
+        lock_count += 1
+        cleaning = lock_count >= 2
       },
       async get_items(ids) {
         if (!locked) throw new Error('repository is not locked')
@@ -383,7 +401,9 @@ describe('v3 migration execution', () => {
       async update_in_lock(id, next_tags) {
         if (!locked) throw new Error('repository is not locked')
         calls.push(`mark:${id}:${next_tags.join(',')}`)
-        if (fail === 'update') throw new Error('update-in-lock failed')
+        if (fail === 'update' || (cleanup_fail === 'update' && cleaning)) {
+          throw new Error('update-in-lock failed')
+        }
         const state = stored.get(id)
         if (state === undefined) throw new Error(`missing ${id}`)
         state.tags = [...next_tags]
@@ -393,6 +413,7 @@ describe('v3 migration execution', () => {
         calls.push('unlock')
         if (!locked) throw new Error('repository is not locked')
         locked = false
+        if (cleanup_fail === 'unlock' && cleaning) throw new Error('cleanup unlock failed')
       },
     }
     return { target, calls, payloads, stored, is_locked: () => locked }
@@ -442,12 +463,26 @@ describe('v3 migration execution', () => {
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
 
-    expect(fake.calls[0]).toBe('verify')
-    expect(fake.calls.slice(1, 4)).toEqual(['tag:type/manga', 'tag:color/red', 'tag:v3_migrated'])
-    expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
-    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:page', 'add:chapter', 'add:notes', 'add:root'])
-    expect(fake.calls.filter(call => call === 'tag:type/manga')).toHaveLength(1)
-    expect(fake.calls.slice(10)).toEqual([
+    expect(fake.calls).toEqual([
+      'verify',
+      'tag:type/manga',
+      'tag:color/red',
+      'tag:v3_migrated',
+      'tag:sys/migrating',
+      'upload:4.jpg',
+      'add:page',
+      'add:chapter',
+      'upload:3.txt',
+      'add:notes',
+      'add:root',
+      'lock',
+      'get:900,901,902,903',
+      'mark:900:703,702',
+      'mark:901:700,703,702',
+      'mark:902:701,703,702',
+      'mark:903:700,703,702',
+      'get:900,901,902,903',
+      'unlock',
       'lock',
       'get:900,901,902,903',
       'mark:900:702',
@@ -457,17 +492,21 @@ describe('v3 migration execution', () => {
       'get:900,901,902,903',
       'unlock',
     ])
+    expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:page', 'add:chapter', 'add:notes', 'add:root'])
+    expect(fake.calls.filter(call => call === 'tag:type/manga')).toHaveLength(1)
+    expect(fake.calls.indexOf('tag:sys/migrating')).toBeLessThan(fake.calls.indexOf('add:page'))
     expect(fake.calls.includes('updateItem')).toBe(false)
 
     expect(fake.payloads).toEqual([
-      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [], ...target_dates(PAGE_DATES) },
+      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [703], ...target_dates(PAGE_DATES) },
       {
-        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700], children: [900],
+        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 703], children: [900],
         ...target_dates(CHAPTER_DATES),
       },
-      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701], ...target_dates(NOTES_DATES) },
+      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 703], ...target_dates(NOTES_DATES) },
       {
-        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700], children: [901, 902],
+        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 703], children: [901, 902],
         ...target_dates(ROOT_DATES),
       },
     ])
@@ -494,27 +533,64 @@ describe('v3 migration execution', () => {
         { source_id: 1, target_id: 903, title: 'root' },
       ],
     })
+    expect(report.migrating_cleanup_warning).toBeUndefined()
     expect(rows[0].attributes.book_texture).toEqual({ mode: 'x' })
   })
 
+  test('reuses an existing sys/migrating tag instead of creating another one', async () => {
+    const fake = make_target({ existing_migrating_tag_id: 650 })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+
+    expect(fake.calls.filter(call => call === 'tag:sys/migrating')).toHaveLength(1)
+    expect(fake.payloads.every(payload => payload.tags.includes(650))).toBe(true)
+    expect(fake.payloads.every(payload => !payload.tags.includes(703))).toBe(true)
+    expect([...fake.stored.values()].every(row => !row.tags.includes(650))).toBe(true)
+    expect(report.migrating_cleanup_warning).toBeUndefined()
+  })
+
+  test('removes sys/migrating only from target Items created in this run', async () => {
+    const existing_update_date = '2020-01-01T00:00:00.000Z'
+    const fake = make_target({
+      existing_migrating_tag_id: 650,
+      initial_items: [{ id: 850, tags: [650, 42], update_date: existing_update_date }],
+    })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+
+    expect(fake.stored.get(850)).toEqual({ tags: [650, 42], update_date: existing_update_date })
+    expect(fake.calls.some(call => call.startsWith('get:850') || call.startsWith('mark:850'))).toBe(false)
+    expect(report.created_items.every(row => row.target_id !== 850)).toBe(true)
+    expect(fake.payloads.every(payload => payload.tags.includes(650))).toBe(true)
+    expect([...fake.stored.entries()]
+      .filter(([id]) => id !== 850)
+      .every(([, state]) => !state.tags.includes(650))).toBe(true)
+  })
+
   test('a failed lock is reported and never falls back to updateItem', async () => {
-    const fake = make_target('lock')
+    const fake = make_target({ fail: 'lock' })
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
-      .rejects.toThrow(/无法锁定 v3 repository/)
+      .rejects.toThrow(/无法锁定 v3 repository.*sys\/migrating/s)
     expect(fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(0)
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
     expect(fake.calls.includes('unlock')).toBe(false)
     expect(fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
   })
 
   test('unlocks even when updateInLock fails, and does not report success', async () => {
-    const fake = make_target('update')
+    const fake = make_target({ fail: 'update' })
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
-      .rejects.toThrow(/添加 v3_migrated 标签失败/)
-    expect(fake.calls.filter(call => call === 'mark:900:702')).toHaveLength(1)
+      .rejects.toThrow(/添加 v3_migrated 标签失败.*sys\/migrating/s)
+    expect(fake.calls.filter(call => call === 'mark:900:703,702')).toHaveLength(1)
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
     expect(fake.calls.at(-1)).toBe('unlock')
     expect(fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
   })
 
   test('a source tag already named v3_migrated is reused without adding it twice', async () => {
@@ -531,9 +607,50 @@ describe('v3 migration execution', () => {
     const report = await execute_v3_migration(plan, source_from(source_rows, files, source_tags), fake.target)
     expect(report.migrated_tag_id).toBe(701)
     expect(fake.calls.filter(call => call.startsWith('tag:v3_migrated'))).toHaveLength(1)
+    expect(fake.calls.filter(call => call.startsWith('tag:sys/migrating'))).toHaveLength(1)
     expect(report.tagged_count).toBe(2)
-    expect(fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(1)
+    expect(fake.calls.filter(call => call.startsWith('mark:'))).toEqual([
+      'mark:900:700,702,701',
+      'mark:900:700,701',
+      'mark:901:701',
+    ])
     expect([...fake.stored.values()].map(state => state.tags)).toEqual([[700, 701], [701]])
+  })
+
+  test('rejects a v2 source tag reserved as sys/migrating before writing target Items', async () => {
+    for (const reserved_name of ['sys/migrating', 'SYS/Migrating']) {
+      const reserved_rows = [item(1, fileid('4.jpg'), { title: 'page', tags: [12] })]
+      const reserved_tags = new Map<number, Tag>([
+        [12, { id: tagID(12), name: reserved_name, attributes: {} }],
+      ])
+      const read_source = source_from(reserved_rows, files, reserved_tags)
+      const plan = await build_migration_plan([itemID(1)], read_source)
+      const fake = make_target()
+
+      await expect(execute_v3_migration(plan, read_source, fake.target))
+        .rejects.toThrow(/迁移保留标签.*sys\/migrating/)
+      expect(fake.calls).toEqual(['verify'])
+      expect(fake.payloads).toEqual([])
+    }
+  })
+
+  test('fails before uploading or creating Items when sys/migrating cannot be obtained', async () => {
+    const fake = make_target()
+    const target: V3MigrationTarget = {
+      ...fake.target,
+      async get_or_create_tag(name) {
+        if (name === 'sys/migrating') throw new Error('tag create failed')
+        return fake.target.get_or_create_tag(name)
+      },
+    }
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    await expect(execute_v3_migration(plan, source_from(rows, files, tags), target))
+      .rejects.toThrow(/无法在 v3 创建或获取迁移标记标签 sys\/migrating.*tag create failed/)
+    expect(fake.payloads).toEqual([])
+    expect(fake.calls.some(call => (
+      call.startsWith('upload:') || call.startsWith('add:') || call === 'lock'
+    ))).toBe(false)
   })
 
   test('a failed handshake makes no tag, blob or item write calls', async () => {
@@ -560,14 +677,31 @@ describe('v3 migration execution', () => {
     const source = { ...read_source, ...v2fake.marker }
     const plan = await build_migration_plan([itemID(1)], source)
     const before = new Map([...v2fake.stored].map(([id, row]) => [id, row.update_date.getTime()]))
+    const source_calls_when_cleanup_locks: string[][] = []
+    const target: V3MigrationTarget = {
+      ...fake.target,
+      async lock() {
+        if (fake.calls.filter(call => call === 'lock').length === 1) {
+          source_calls_when_cleanup_locks.push([...v2fake.calls])
+        }
+        return fake.target.lock()
+      },
+    }
+    const cleanup_progress: string[] = []
 
-    const report = await execute_v2_to_v3_migration(plan, source, fake.target)
+    const report = await execute_v2_to_v3_migration(plan, source, target, progress => {
+      if (progress.phase === 'cleanup') {
+        cleanup_progress.push(`${progress.done}/${progress.total}`)
+      }
+    })
 
     expect(report).toMatchObject({ item_count: 4, tagged_count: 4, source_tagged_count: 4 })
+    expect(report.migrating_cleanup_warning).toBeUndefined()
     expect([...v2fake.stored.values()].every(row => row.tags.includes(77))).toBe(true)
     expect([...v2fake.stored.values()].map(row => row.tags)).toEqual([
       [10, 77], [10, 77], [11, 77], [77],
     ])
+    expect([...v2fake.stored.values()].every(row => !row.tags.includes(703))).toBe(true)
     expect([...v2fake.stored].every(([id, row]) => row.update_date.getTime() === before.get(id))).toBe(true)
     expect(v2fake.calls).toEqual([
       'tag:v3_migrated',
@@ -580,9 +714,84 @@ describe('v3 migration execution', () => {
       'get:4,2,3,1',
       'unlock',
     ])
+    // The target-side cleanup must start only after v2 marking has verified and unlocked.
+    expect(source_calls_when_cleanup_locks).toEqual([v2fake.calls])
     expect(v2fake.is_locked()).toBe(false)
     expect(fake.is_locked()).toBe(false)
     expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
+    expect([...fake.stored.values()].some(row => row.tags.includes(703))).toBe(false)
+    expect([...fake.stored.values()].map(row => row.tags)).toEqual([
+      [702], [700, 702], [701, 702], [700, 702],
+    ])
+    expect(cleanup_progress).toEqual(['1/4', '2/4', '3/4', '4/4'])
+  })
+
+  test('a cleanup failure still reports completion and leaves target markers for manual cleanup', async () => {
+    const fake = make_target({ cleanup_fail: 'update' })
+    const v2fake = make_v2_marker(rows)
+    const source = { ...source_from(rows, files, tags), ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+
+    const report = await execute_v2_to_v3_migration(plan, source, fake.target)
+
+    expect(report).toMatchObject({
+      item_count: 4,
+      tagged_count: 4,
+      source_tagged_count: 4,
+      migrating_cleanup_warning: expect.stringMatching(/sys\/migrating.*请勿重复迁移/s),
+    })
+    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*update-in-lock failed/)
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(2)
+    expect(fake.calls.at(-1)).toBe('unlock')
+    expect(fake.is_locked()).toBe(false)
+    expect([...v2fake.stored.values()].every(row => row.tags.includes(77))).toBe(true)
+    expect([...v2fake.stored.values()].every(row => !row.tags.includes(703))).toBe(true)
+    expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
+    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
+  })
+
+  test('a cleanup lock failure is returned as a warning with target markers intact', async () => {
+    const fake = make_target({ cleanup_fail: 'lock' })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+
+    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*cleanup lock failed/)
+    expect(report.migrating_cleanup_warning).toMatch(/请勿重复迁移.*sys\/migrating/)
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(2)
+    expect(fake.calls.at(-1)).toBe('lock')
+    expect(fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
+  })
+
+  test('a cleanup unlock failure still returns the completion report with a warning', async () => {
+    const fake = make_target({ cleanup_fail: 'unlock' })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+
+    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*解除 v3 repository 锁失败/)
+    expect(report.migrating_cleanup_warning).toMatch(/请勿重复迁移/)
+    expect([...fake.stored.values()].some(row => row.tags.includes(703))).toBe(false)
+    expect(fake.calls.at(-1)).toBe('unlock')
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('keeps target markers when v2 marking fails after the v3 side succeeded', async () => {
+    const fake = make_target()
+    const v2fake = make_v2_marker(rows, 'update')
+    const source = { ...source_from(rows, files, tags), ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+
+    await expect(execute_v2_to_v3_migration(plan, source, fake.target))
+      .rejects.toThrow(/v2 原 Item 添加 v3_migrated 标签失败.*sys\/migrating/s)
+
+    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
+    expect(fake.is_locked()).toBe(false)
+    expect(v2fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
+    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
+    expect([...v2fake.stored.values()].every(row => !row.tags.includes(77))).toBe(true)
   })
 
   test('v2 source marking: lock failure writes no tags; update failure still unlocks', async () => {
@@ -725,7 +934,7 @@ describe('v3 migration execution', () => {
     }
 
     await expect(execute_v3_migration(plan, source, target, undefined, { file_concurrency: 2 }))
-      .rejects.toThrow(/leaf-a failed/)
+      .rejects.toThrow(/leaf-a failed.*sys\/migrating/s)
     expect([...add_started].sort()).toEqual(['leaf-a', 'leaf-b'])
     expect(add_started).not.toContain('leaf-c')
     expect(add_started).not.toContain('root')
@@ -733,6 +942,9 @@ describe('v3 migration execution', () => {
     expect(fake.payloads.map(payload => payload.title)).toEqual(['leaf-b'])
     expect(fake.calls.filter(call => call === 'lock')).toHaveLength(0)
     expect(fake.is_locked()).toBe(false)
+    expect([...fake.stored.values()]).toHaveLength(1)
+    expect([...fake.stored.values()].every(row => row.tags.includes(701))).toBe(true)
+    expect(fake.payloads[0]?.tags).toEqual([701])
   })
 
   test('rejects invalid file concurrency before verifying or writing', async () => {
@@ -770,12 +982,13 @@ describe('v3 migration execution', () => {
       kind: 'author',
       title: 'remu',
       attributes: { rank: '⭐⭐' },
-      tags: [700, 701],
+      tags: [700, 701, 703],
       create_date: '2020-01-02T03:04:05.006Z',
       update_date: '2025-02-03T04:05:06.007Z',
       release_date: '2024-06-07T08:09:10.111Z',
     }])
     expect(report.created_items).toEqual([{ source_id: 1812052, target_id: 900, title: 'remu' }])
+    expect([...fake.stored.values()].map(state => state.tags)).toEqual([[700, 701, 702]])
   })
 
   test('creates gallery only when every direct child becomes an image Item', async () => {

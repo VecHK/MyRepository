@@ -5,6 +5,7 @@ import {
   build_migration_plan,
   DEFAULT_V3_MIGRATION_FILE_CONCURRENCY,
   execute_v2_to_v3_migration,
+  MIGRATING_TAG_NAME,
   V3_MIGRATION_FILE_CONCURRENCY_TICKS,
   type CompleteMigrationReport,
   type MigrationPlan,
@@ -41,6 +42,7 @@ function progress_text(progress: MigrationProgress): string {
   if (progress.phase === 'tags') return `正在处理标签 ${progress.done} / ${progress.total}…`
   if (progress.phase === 'marking') return `正在为 v3 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   if (progress.phase === 'source_marking') return `正在为 v2 原 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
+  if (progress.phase === 'cleanup') return `正在从 v3 Item 移除 ${MIGRATING_TAG_NAME} 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   return `正在迁移 Item ${progress.done} / ${progress.total}：${progress.title}`
 }
 
@@ -120,7 +122,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         </header>
 
         <p className="v3-migration-hint">
-          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。
+          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。新 v3 Item 从创建时就带临时标签 {MIGRATING_TAG_NAME}，只有整次迁移（含 v2 回标）成功后才从这些新 Item 移除；v2 原 Item 不加 {MIGRATING_TAG_NAME}。
         </p>
 
         <label className="v3-migration-url">
@@ -160,13 +162,27 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
               </p>}
 
         {running && <p className="v3-migration-status" aria-live="polite">{progress === null ? '准备中…' : progress_text(progress)}</p>}
-        {error !== '' && <p className="v3-migration-error" role="alert">{error}</p>}
+        {error !== '' && (
+          <>
+            <p className="v3-migration-error" role="alert">{error}</p>
+            <p className="v3-migration-note">
+              如果迁移在中途失败，已写入目标库的本轮 Item 会保留 {MIGRATING_TAG_NAME} 标签，不会自动清理；请先在目标库按该标签筛选并处理，再决定是否重试。
+            </p>
+          </>
+        )}
 
         {report !== null && (
           <div className="v3-migration-report" role="status">
             <strong>迁移完成</strong>
             <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
             <p>已在 v3 中为 {report.tagged_count} 个新 Item、在 v2 中为 {report.source_tagged_count} 个原 Item 添加 v3_migrated 标签；两边都在锁内使用 updateInLock，均未修改 update_date。</p>
+            {report.migrating_cleanup_warning === undefined
+              ? <p>已从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME} 标签；v2 未使用该标签。</p>
+              : (
+                <p className="v3-migration-warning" role="alert">
+                  {report.migrating_cleanup_warning}
+                </p>
+              )}
             <p>新的 Item ID 与旧 v2 ID 不同；attributes 中原有的旧 ItemID / TagID 引用按原样保留，不会改写。</p>
           </div>
         )}

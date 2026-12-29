@@ -52,7 +52,18 @@ npm run typecheck
 1. v3：用 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 v3 Item 追加 `v3_migrated`；
 2. v2：用同样的 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加同名 `v3_migrated`。
 
-新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，之后两边打标使用的 `updateInLock` 都不再刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。
+新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，之后两边打标使用的 `updateInLock` 都不再刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。数据写入和两边 `v3_migrated` 校验均完成后，`sys/migrating` 的收尾清理是例外：清理失败仍返回完成报告并附带警告。
+
+### 迁移期间的 `sys/migrating` 标记
+
+目标 v3 仓库为本轮新建的内容 Item 使用临时标签 `sys/migrating`，便于中断后筛选和清理残留：
+
+- 在 `target.verify()` 之后、创建任何目标 Item 之前，先在目标库查找或创建 `sys/migrating`（已有则复用）。随后每个新建的 `entity` / `image` / `file` Item 在 `addItemWithDates` 的 `tags` 中就带有该标签；迁移新建的 Tag Item 本身不带标签。源 v2 仓库不创建、不附加、不移除 `sys/migrating`。
+- 标签从 Item 创建起，贯穿目标库与源库的全部 `v3_migrated` 打标和校验。任一阶段失败都会保留，已写入的目标 Item 可按 `sys/migrating` 筛选后处理。界面会提示清理后再重试。
+- 只有 `execute_v2_to_v3_migration` 整个流程成功（包括源库回标校验）后，才在目标锁内按本轮 `created_items` 的 `target_id` 精确移除该标签，并复核；其他标签的顺序和 `update_date` 不变。本轮之前已带该标签的目标 Item 不会被清理，目标库中的 `sys/migrating` Tag 本身也保留，供后续迁移复用。直接调用 `execute_v3_migration` 时，在该函数的 v3 步骤成功后清理。
+- 若移除标签本身失败，数据迁移和两边 `v3_migrated` 均已完成，不会被当作可重跑失败处理：函数返回完成报告并附带 `migrating_cleanup_warning`，界面显示警告且不重新开放「开始迁移」。此时仍可能有目标 Item 保留 `sys/migrating`，请勿重复迁移，可在目标库按该标签筛选并手动处理。
+- `sys/migrating` 是迁移保留名。若本轮 v2 源 Item 使用了同名标签（大小写不敏感），迁移会在写入任何目标 Item 前报错并拒绝执行，避免把用户标签当作迁移标记清理。
+- 该标签不区分迁移批次。成功后的自动清理只处理本轮创建的目标 ID，但人工按标签批量删除前必须确认没有另一轮迁移正在运行，否则可能影响另一轮尚未收尾的 Item。
 
 ## 批量删除与 FileID 清理
 
