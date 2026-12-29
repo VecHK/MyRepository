@@ -28,7 +28,7 @@ const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
-export const V3_MIGRATION_ITEM_BATCH_SIZE = 32
+export const V3_MIGRATION_ITEM_BATCH_SIZE = 8
 const V2_MIGRATION_TAG_LOAD_CONCURRENCY = 16
 
 export type MigrationExecutionOptions = {
