@@ -85,7 +85,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`add-item-with-dates-batching.test.ts`、`item-batching.test.ts`、`file-id2blob.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、批量创建与本地直读的并发上限和逐项结果、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
-| 批量步骤与 JS 表达式 | `test/web/bulk-transform.test.ts`、`bulk-transform-steps.test.ts`、`bulk-step-editor.test.ts`、`bulk-transform-scan.test.ts`、`import-option-data.test.ts` | 有序字段/标签步骤、`$item` 克隆、同步与返回值校验、表达式错误定位、客户端计划与导入选项格式。 |
+| 批量步骤、表达式与导入并发 | `test/web/bulk-transform.test.ts`、`bulk-transform-steps.test.ts`、`bulk-step-editor.test.ts`、`bulk-transform-scan.test.ts`、`import-option-data.test.ts`、`import-upload.test.ts` | 有序字段/标签步骤、`$item` 克隆、同步与返回值校验、表达式错误定位、客户端计划、导入选项格式与上传并发/失败清理。 |
 | 图片 worker、队列与并发 | `test/server/image-processing/*.test.ts`、`test/server/v3/image-worker.integration.test.ts`、`image-errors-api.test.ts` | 独立子进程握手与崩溃重启、Conveyor 溢出与单次重试、`C` 升降冷却策略、每管线 Sharp 计数、`429`/`503` 映射与落库一致性。 |
 | 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
 | 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |

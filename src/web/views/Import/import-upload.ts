@@ -1,6 +1,7 @@
 import type { BlobMeta, Item, ItemAddInput, ItemID } from '../../../shared/item'
 import { item_role_of_file_mime } from '../../../shared/item'
 import type { TagID } from '../../../shared/tag'
+import { Executor } from 'vait'
 import { requestAction } from 'web/api/action'
 import { baseURL } from 'web/utils/request'
 
@@ -15,6 +16,8 @@ export type ImportCreatedItems = {
   root_item: Item
 }
 
+export type ImportUploadExecutor = <R>(task: () => Promise<R>) => Promise<R>
+
 export type UploadImportSourceOptions = {
   /** Final tags for each file, in the same order as source.files. */
   file_tags: readonly (readonly TagID[])[]
@@ -24,6 +27,8 @@ export type UploadImportSourceOptions = {
   top_level_attributes?: Item['attributes']
   /** Apply further option steps after all Items exist. Returning an Item replaces the root. */
   after_create?: (created: ImportCreatedItems) => Promise<Item | void> | Item | void
+  /** Shared per-file upload limiter. Omitted callers get a serial executor. */
+  execute?: ImportUploadExecutor
 }
 
 async function upload_blob(file: File): Promise<BlobMeta> {
@@ -93,6 +98,7 @@ export async function upload_import_source(
   on_progress: (progress: ImportUploadProgress) => void = () => undefined,
 ): Promise<{ item_ids: ItemID[]; root_item: Item }> {
   const { file_tags, top_level_tags, top_level_attributes = {} } = options
+  const execute = options.execute ?? Executor({ capacity: 1 })
   if (source.files.length === 0) {
     throw new Error('这个文件夹里没有可导入的文件')
   }
@@ -107,10 +113,12 @@ export async function upload_import_source(
 
   try {
     if (source.kind === 'file') {
-      const saved = await save_file_as_item(
-        source.files[0].file,
-        top_level_tags,
-        top_level_attributes,
+      const saved = await execute(
+        () => save_file_as_item(
+          source.files[0].file,
+          top_level_tags,
+          top_level_attributes,
+        ),
       )
       created_item_ids.push(saved.item.id)
       on_progress({ done: 1, total })
@@ -121,16 +129,48 @@ export async function upload_import_source(
       return { item_ids: created_item_ids, root_item }
     }
 
+    let completed = 0
+    let failed = false
+    let first_error: unknown
+    const settled = await Promise.allSettled(
+      source.files.map((entry, index) => execute(async () => {
+        if (failed) {
+          return null
+        }
+        try {
+          const saved = await save_file_as_item(
+            entry.file,
+            file_tags[index],
+            {},
+          )
+          created_item_ids.push(saved.item.id)
+          completed += 1
+          on_progress({ done: completed, total })
+          return saved
+        } catch (error) {
+          if (!failed) {
+            failed = true
+            first_error = error
+          }
+          return null
+        }
+      })),
+    )
+    for (const result of settled) {
+      if (result.status === 'rejected' && !failed) {
+        failed = true
+        first_error = result.reason
+      }
+    }
+    if (failed) {
+      throw first_error
+    }
     const saved_files: SavedFile[] = []
-    for (let index = 0; index < source.files.length; index += 1) {
-      const saved = await save_file_as_item(
-        source.files[index].file,
-        file_tags[index],
-        {},
-      )
-      saved_files.push(saved)
-      created_item_ids.push(saved.item.id)
-      on_progress({ done: index + 1, total })
+    for (const result of settled) {
+      if (result.status !== 'fulfilled' || result.value === null) {
+        throw new Error('文件上传任务没有返回结果')
+      }
+      saved_files.push(result.value)
     }
 
     const parent = await requestAction('addItem', {

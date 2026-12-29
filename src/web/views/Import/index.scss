@@ -57,6 +57,20 @@
   gap: 8px;
 }
 
+.import-upload-concurrency {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: #4b6071;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.import-upload-concurrency .skeuo-slider-wrapper {
+  flex: 0 0 auto;
+}
+
 .import-selection-count {
   color: #4b6071;
   font-size: 13px;

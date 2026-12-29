@@ -13,6 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Executor } from 'vait'
 
 import { item_tag_ids } from '../../../shared/item'
 import { viewedAt } from '../../../shared/attributes'
@@ -28,6 +29,7 @@ import {
 import { blobUrl, requestAction } from 'web/api/action'
 import { appAlert, appConfirm } from 'web/components/AppDialog'
 import { useAppDialogStore } from 'web/components/AppDialog/store'
+import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import {
   MARQUEE_DRAG_THRESHOLD_PX,
   buildMarqueeBox,
@@ -105,6 +107,9 @@ const OPTION_NODE_WIDTH_PX = 224
 const NODE_EDGE_PADDING_PX = 12
 const DROP_CASCADE_PX = 22
 const DRAG_MOVE_THRESHOLD_PX = 4
+const IMPORT_UPLOAD_CONCURRENCY_TICKS = [1, 2, 4, 8, 16] as const
+const DEFAULT_IMPORT_UPLOAD_CONCURRENCY = 1
+const IMPORT_UPLOAD_CONCURRENCY_TRACK_WIDTH_PX = 120
 
 type LocalUploadNode = {
   id: string
@@ -1223,6 +1228,12 @@ export default function ImportView({
   >
 }) {
   const [local_nodes, setLocalNodes] = useState<LocalUploadNode[]>([])
+  const [upload_concurrency, setUploadConcurrency] = useState<number>(
+    DEFAULT_IMPORT_UPLOAD_CONCURRENCY,
+  )
+  const [upload_executor] = useState<ReturnType<typeof Executor>>(
+    () => Executor({ capacity: DEFAULT_IMPORT_UPLOAD_CONCURRENCY }),
+  )
   const [drag_view, setDragView] = useState<DragView | null>(null)
   const [selected_item_ids, setSelectedItemIds] = useState<ItemID[]>([])
   const [marquee_box, setMarqueeBox] = useState<MarqueeBox | null>(null)
@@ -1676,6 +1687,11 @@ export default function ImportView({
     return applied.next_item
   }
 
+  function change_upload_concurrency(value: number) {
+    setUploadConcurrency(value)
+    upload_executor.setCapacity(value)
+  }
+
   async function start_upload(
     node: LocalUploadNode,
     option: ImportUploadOption | null,
@@ -1730,6 +1746,7 @@ export default function ImportView({
           file_tags,
           top_level_tags,
           top_level_attributes: withImportWhiteboardPosition({}, position),
+          execute: upload_executor,
         }, on_progress)
         const saved_position = parseImportWhiteboardPosition(
           result.root_item.attributes,
@@ -1760,6 +1777,7 @@ export default function ImportView({
           await upload_import_source(node.source, {
             file_tags: media_tags_by_file.map(tags => [...tags]),
             top_level_tags: node.source.kind === 'file' ? [...root_media_tags] : [],
+            execute: upload_executor,
             after_create: async ({ file_items, root_item }) => {
               if (node.source.kind === 'folder' && child_option_steps !== null) {
                 for (const file_item of file_items) {
@@ -1773,6 +1791,7 @@ export default function ImportView({
           await upload_import_source(node.source, {
             file_tags,
             top_level_tags: root_tags,
+            execute: upload_executor,
           }, on_progress)
         }
         setLocalNodes(current => current.map(item => item.id === node.id
@@ -2535,6 +2554,19 @@ export default function ImportView({
                 >批量删除</button>
               </>
             )}
+            <label
+              className="import-upload-concurrency"
+              title="拖入文件时同时上传的文件数"
+            >
+              <span>上传并发：</span>
+              <TicksSlider
+                ticks={IMPORT_UPLOAD_CONCURRENCY_TICKS}
+                value={upload_concurrency}
+                onChange={change_upload_concurrency}
+                ariaLabel="上传并发"
+                trackWidth={IMPORT_UPLOAD_CONCURRENCY_TRACK_WIDTH_PX}
+              />
+            </label>
             <button
               type="button"
               className="import-options-open"
