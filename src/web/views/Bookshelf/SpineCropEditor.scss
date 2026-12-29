@@ -20,7 +20,8 @@
   }
   header, footer { grid-column: 1 / -1; }
   header { font-size: 17px; justify-content: space-between; }
-  header button { padding: 0; width: 32px; border: none; font-size: 23px; }
+  .spine-crop-head-actions { display: flex; align-items: center; gap: 8px; }
+  .spine-crop-close { padding: 0; width: 32px; border: none; font-size: 23px; }
   button {
     color: inherit;
     font: inherit;

@@ -6,7 +6,7 @@ import {
   defaultSpine, imageLayer, layerBox, moveLayer, scaleLayer, SPINE_HEADER, SPINE_CONTENT_BOTTOM,
 } from '../../src/web/views/Bookshelf/spine-layout'
 import {
-  CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation,
+  centeredMaxCrop, CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation,
   resizeFrame, rotatedCropAspect, rotatedCropBounds, sourceCrop, squareFrame, transformImage,
 } from '../../src/web/views/Bookshelf/spine-crop'
 
@@ -173,6 +173,60 @@ test('rotation applies to the cropped result without changing crop geometry', ()
   expect(rotatedCropAspect(source, square, 90)).toBeCloseTo(1)
   const resized = resizeFrame(square, 'e', { x: 0.02, y: 0 }, source, true)
   expect(resized.width * source.width).toBeCloseTo(resized.height * source.height)
+})
+
+test('centered max crops fit the requested aspect inside the new image', () => {
+  const cases = [
+    {
+      aspect: 1,
+      image: { width: 300, height: 1200 },
+      expected: { x: 0, y: 0.375, width: 1, height: 0.25 },
+    },
+    {
+      aspect: 3 / 4,
+      image: { width: 1600, height: 900 },
+      expected: { x: 0.2890625, y: 0, width: 0.421875, height: 1 },
+    },
+    {
+      aspect: 3 / 4,
+      image: { width: 900, height: 1600 },
+      expected: { x: 0, y: 0.125, width: 1, height: 0.75 },
+    },
+    {
+      aspect: 2,
+      image: { width: 1000, height: 1000 },
+      expected: { x: 0, y: 0.25, width: 1, height: 0.5 },
+    },
+    {
+      aspect: 16 / 9,
+      image: { width: 1920, height: 1080 },
+      expected: { x: 0, y: 0, width: 1, height: 1 },
+    },
+  ]
+  for (const { aspect, image, expected } of cases) {
+    const crop = centeredMaxCrop(aspect, image)
+    expectCrop(crop, expected)
+    expect(crop.x).toBeCloseTo((1 - crop.width) / 2)
+    expect(crop.y).toBeCloseTo((1 - crop.height) / 2)
+    expect(Math.max(crop.width, crop.height)).toBeCloseTo(1)
+    expect((crop.width * image.width) / (crop.height * image.height)).toBeCloseTo(aspect)
+  }
+})
+
+test('centered max crops preserve the displayed aspect for every rotation', () => {
+  const crop = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 }
+  const replacement: TextureSource = {
+    file_id: 'replacement.png' as TextureSource['file_id'],
+    width: 1200,
+    height: 700,
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+  }
+  const aspect = rotatedCropAspect(source, crop, 0)
+  const next_crop = centeredMaxCrop(aspect, replacement)
+  for (const rotation of [0, 90, 180, 270] as const) {
+    expect(rotatedCropAspect(replacement, next_crop, rotation))
+      .toBeCloseTo(rotatedCropAspect(source, crop, rotation))
+  }
 })
 
 test('free rectangle edges resize their own side without moving the others', () => {

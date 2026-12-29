@@ -44,6 +44,7 @@ import './index.scss'
 type DialogStep = 'source' | 'crop'
 type DialogMode = 'complete' | 'spine-no-back' | 'custom-spine' | 'no-spine'
 type PickerSide = 'left' | 'right' | 'spine'
+type PickerTarget = PickerSide | 'spine-replace'
 
 function isCoverOnlyMode(mode: DialogMode): mode is 'custom-spine' | 'no-spine' {
   return mode === 'custom-spine' || mode === 'no-spine'
@@ -467,6 +468,10 @@ function SourcePicker({
   related_error,
   uploading,
   upload_error,
+  title = '选择图片',
+  single = false,
+  overCrop = false,
+  autoFocus = false,
   onPick,
   onUploadFiles,
   onClose,
@@ -476,28 +481,51 @@ function SourcePicker({
   related_error: string | null
   uploading: boolean
   upload_error: string | null
+  title?: string
+  single?: boolean
+  overCrop?: boolean
+  autoFocus?: boolean
   onPick: (option: SourceOption) => void
   onUploadFiles: (files: File[]) => void
   onClose: () => void
 }) {
   const has_options = groups.some(group => group.options.length > 0)
+  const dialog_ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (autoFocus) dialog_ref.current?.focus()
+  }, [autoFocus])
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  }, [onClose])
+
   return (
-    <div className="book-texture-picker-backdrop" onClick={onClose}>
+    <div className={`book-texture-picker-backdrop${overCrop ? ' is-over-crop' : ''}`} onClick={onClose}>
       <div
+        ref={dialog_ref}
         className="book-texture-picker"
         role="dialog"
         aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
         onClick={event => event.stopPropagation()}
       >
         <div className="book-texture-picker-head">
-          <strong>选择图片</strong>
+          <strong>{title}</strong>
           <div className="book-texture-picker-head-actions">
             <label className="book-texture-picker-upload">
               {uploading ? '读取中…' : '选择本地图片'}
               <input
                 type="file"
                 accept="image/*"
-                multiple
+                multiple={!single}
                 disabled={uploading}
                 onChange={event => {
                   const files = Array.from(event.currentTarget.files ?? [])
@@ -658,7 +686,8 @@ export default function BookTextureDialog({
   const [center_x, setCenterX] = useState(DEFAULT_SPINE_CENTER)
   const [spine_width, setSpineWidth] = useState(DEFAULT_SPINE_WIDTH)
   const [face_width, setFaceWidth] = useState(DEFAULT_FACE_WIDTH)
-  const [picker_side, setPickerSide] = useState<PickerSide | null>(null)
+  const [picker_target, setPickerTarget] = useState<PickerTarget | null>(null)
+  const spineCropPickerResolve = useRef<((source: TextureSource | null) => void) | null>(null)
   const [crop_draft, setCropDraft] = useState<CropDraft | null>(null)
   const [crop_drag_cursor, setCropDragCursor] = useState<
     'grabbing' | 'ew-resize' | null
@@ -776,13 +805,21 @@ export default function BookTextureDialog({
 
   useEffect(() => () => {
     pickerSession.current++
+    settleSpineCropPicker(null)
     draftFiles.dispose()
   }, [draftFiles])
+
+  function settleSpineCropPicker(source: TextureSource | null) {
+    const resolve = spineCropPickerResolve.current
+    spineCropPickerResolve.current = null
+    resolve?.(source)
+  }
 
   function closePicker() {
     pickerSession.current++
     setUploading(false)
-    setPickerSide(null)
+    setPickerTarget(null)
+    settleSpineCropPicker(null)
   }
 
   function insertSources(sources: SelectedSource[], side: PickerSide) {
@@ -804,8 +841,41 @@ export default function BookTextureDialog({
   }
 
   async function selectLocalFiles(files: File[]) {
-    if (!picker_side || uploading) return
-    if (picker_side !== 'spine' && isCoverOnlyMode(mode) && selected.length + files.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
+    if (!picker_target || uploading) return
+    const target = picker_target
+    if (target === 'spine-replace') {
+      if (files.length !== 1) {
+        setUploadError('重新选图时只能选择一张图片')
+        return
+      }
+      const session = pickerSession.current
+      setUploading(true)
+      setUploadError(null)
+      const file = files[0]!
+      const url = draftFiles.add(file)
+      try {
+        const size = await load_image_size(url)
+        if (session !== pickerSession.current) {
+          draftFiles.release(url)
+          return
+        }
+        settleSpineCropPicker({
+          file_id: url as TextureSource['file_id'],
+          width: size.width,
+          height: size.height,
+          crop: FULL_CROP,
+        })
+        closePicker()
+      } catch {
+        draftFiles.release(url)
+        if (session === pickerSession.current) {
+          setUploadError(`无法读取图片：${file.name}`)
+          setUploading(false)
+        }
+      }
+      return
+    }
+    if (target !== 'spine' && isCoverOnlyMode(mode) && selected.length + files.length > BOOK_TEXTURE_SPREAD_SOURCE_COUNT) {
       setUploadError(`${MODE_LABELS[mode]}时最多只能选择两张封面图片`)
       return
     }
@@ -829,7 +899,7 @@ export default function BookTextureDialog({
         return
       }
     }
-    insertSources(sources, picker_side)
+    insertSources(sources, target)
     closePicker()
   }
 
@@ -962,12 +1032,28 @@ export default function BookTextureDialog({
 
   function openSourcePicker(side: PickerSide) {
     setUploadError(null)
-    setPickerSide(side)
+    setPickerTarget(side)
     void loadRelatedGroups()
   }
 
-  function addSource(option: SourceOption, side: PickerSide) {
-    if (uploading || (side !== 'spine' && isCoverOnlyMode(mode) && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT)) {
+  function openSpineCropPicker(): Promise<TextureSource | null> {
+    if (picker_target !== null) return Promise.resolve(null)
+    settleSpineCropPicker(null)
+    setUploadError(null)
+    setPickerTarget('spine-replace')
+    void loadRelatedGroups()
+    return new Promise(resolve => { spineCropPickerResolve.current = resolve })
+  }
+
+  function addSource(option: SourceOption, target: PickerTarget) {
+    if (uploading) return
+    if (target === 'spine-replace' && spineCropPickerResolve.current === null) return
+    if (
+      target !== 'spine'
+      && target !== 'spine-replace'
+      && isCoverOnlyMode(mode)
+      && selected.length >= BOOK_TEXTURE_SPREAD_SOURCE_COUNT
+    ) {
       return
     }
     const session = pickerSession.current
@@ -984,6 +1070,17 @@ export default function BookTextureDialog({
           return
         }
       }
+      if (session !== pickerSession.current) return
+      if (target === 'spine-replace') {
+        settleSpineCropPicker({
+          file_id: option.file_id as TextureSource['file_id'],
+          width,
+          height,
+          crop: FULL_CROP,
+        })
+        closePicker()
+        return
+      }
       const source: SelectedSource = {
         key: nextSourceKey(),
         file_id: option.file_id,
@@ -992,8 +1089,7 @@ export default function BookTextureDialog({
         height,
         crop: FULL_CROP,
       }
-      if (session !== pickerSession.current) return
-      insertSources([source], side)
+      insertSources([source], target)
       closePicker()
     })()
   }
@@ -1168,7 +1264,7 @@ export default function BookTextureDialog({
   }
 
   async function save() {
-    if (processing || picker_side || spineCrop || crop_draft) return
+    if (processing || picker_target || spineCrop || crop_draft) return
     if (selected.length === 0) {
       setError(new Error('请至少选择一张图片'))
       return
@@ -1311,7 +1407,7 @@ export default function BookTextureDialog({
         role="dialog" aria-modal="true" aria-busy={processing}
         ref={element => {
           if (element) {
-            element.inert = processing || picker_side !== null || crop_draft !== null ||
+            element.inert = processing || picker_target !== null || crop_draft !== null ||
               !!spineCrop || spine_library_open
           }
         }}
@@ -1589,14 +1685,18 @@ export default function BookTextureDialog({
         )}
       </div>
 
-      {picker_side !== null && (
+      {picker_target !== null && (
         <SourcePicker
           groups={picker_groups}
           related_loading={related_loading}
           related_error={related_error}
           uploading={uploading}
           upload_error={upload_error}
-          onPick={option => addSource(option, picker_side)}
+          title={picker_target === 'spine-replace' ? '重新选择图片' : '选择图片'}
+          single={picker_target === 'spine-replace'}
+          overCrop={picker_target === 'spine-replace'}
+          autoFocus={picker_target === 'spine-replace'}
+          onPick={option => addSource(option, picker_target)}
           onUploadFiles={files => { void selectLocalFiles(files) }}
           onClose={closePicker}
         />
@@ -1605,13 +1705,22 @@ export default function BookTextureDialog({
         <SpineCropEditor
           layer={spineCrop.layer}
           background={spine.design.background}
+          blocked={picker_target === 'spine-replace'}
+          onPickSource={openSpineCropPicker}
+          onReleaseDraftFile={file_id => draftFiles.release(file_id)}
           onCancel={() => {
             if (spineCrop.index === null) draftFiles.release(spineCrop.layer.source.file_id)
             setSpineCrop(null)
           }}
           onConfirm={layer => {
-            if (spineCrop.index === null) spine.append([layer])
-            else spine.replace(spineCrop.index, layer)
+            if (spineCrop.index === null) {
+              if (layer.source.file_id !== spineCrop.layer.source.file_id) {
+                draftFiles.release(spineCrop.layer.source.file_id)
+              }
+              spine.append([layer])
+            } else {
+              spine.replace(spineCrop.index, layer)
+            }
             setSpineCrop(null)
           }}
         />

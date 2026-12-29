@@ -52,6 +52,25 @@ export function nextClockwiseRotation(rotation: SpineImageRotation): SpineImageR
   return ((rotation + 90) % 360) as SpineImageRotation
 }
 
+/**
+ * Largest centered crop with the requested pixel aspect ratio in an image.
+ * The aspect is width/height in the source's original orientation.
+ */
+export function centeredMaxCrop(aspect: number, image: Size): NormalizedCrop {
+  const image_aspect = image.width / image.height
+  if (!(aspect > 0) || !Number.isFinite(aspect) || !(image_aspect > 0) || !Number.isFinite(image_aspect)) {
+    return { x: 0, y: 0, width: 1, height: 1 }
+  }
+  const width = image_aspect > aspect ? aspect / image_aspect : 1
+  const height = image_aspect < aspect ? image_aspect / aspect : 1
+  return {
+    x: (1 - width) / 2,
+    y: (1 - height) / 2,
+    width,
+    height,
+  }
+}
+
 /** Bounds in original image coordinates after rotating the cropped result around its centre. */
 export function rotatedCropBounds(crop: NormalizedCrop, rotation: SpineImageRotation): NormalizedCrop {
   if (rotation !== 90 && rotation !== 270) return crop
