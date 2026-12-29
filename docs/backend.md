@@ -23,15 +23,16 @@
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：组装 `ItemView`、事务写入与删除、标签接口、进程内锁与缩略图触发。 |
 | [repo/documents.ts](../src/server/repo/documents.ts) | 文档树延迟建根（`sys/document/root`）、`VISIBLE_ITEM_SQL`、目录移动与正文乐观锁读写。 |
 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) | `FilterGroup` / `FilterRule` 参数化 SQL 编译器、FTS5 全文检索与递归 CTE 批量转换谓词。 |
-| [blobs.ts](../src/server/blobs.ts) / [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256 计算、MIME/EXIF 尺寸探测、按 `(image_id, size)` 去重的缩略图懒生成。 |
-| [utils/generate-image.ts](../src/server/utils/generate-image.ts) / [utils/generate-book-texture.ts](../src/server/utils/generate-book-texture.ts) | 图像缩放与图书封面/书脊贴图裁切生成工具。 |
+| [blobs.ts](../src/server/blobs.ts) / [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256 计算、MIME/EXIF 尺寸探测；主进程按 `(image_id, size)` 去重缩略图请求，并把 worker 返回的 AVIF 写入 Blob 与 `item_thumbnails`。 |
+| [image-processing/](../src/server/image-processing) | 主进程图片队列、Conveyor 重试、Sharp 并发控制、独立 Node worker 子进程、IPC 协议与本地/显式注入实现。 |
+| [utils/generate-image.ts](../src/server/utils/generate-image.ts) / [utils/generate-book-texture.ts](../src/server/utils/generate-book-texture.ts) | 图像缩放与图书封面/书脊贴图裁切生成工具；由图片 worker（测试中由显式本地实现）复用，在线 server 不直接调用。 |
 | [archive/](../src/server/archive) / [storage-migration.ts](../src/server/storage-migration.ts) / [commands/](../src/server/commands) | `.repo.tar` 解析校验与原子导入、旧 v2 导出、Storage `v3 → v4` Blob 布局迁移及对应 CLI。 |
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 调用 `programStart()`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 5`）→ 准备默认存储目录、恢复清理日志、刷新 Blob 扫描汇总并调度每日扫描。
-2. `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。
-3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server 与 SQLite 连接。
+1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 5`）→ 准备默认存储目录、恢复清理日志、刷新 Blob 扫描汇总并调度每日扫描。仓库通过构造参数显式接收图片服务。
+2. 启动图片 worker（完成配置握手），随后启动 GC，再由 `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。首次 worker 启动失败会中止服务启动，不回退到主进程 Sharp。
+3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server、GC 与图片服务，最后关闭 SQLite 连接。
 
 ## 3. HTTP 协议
 
@@ -43,6 +44,9 @@
 - **`400 Bad Request`**：请求体非合法 JSON 对象、缺失或未知 `action`、Zod 校验失败（格式化首条问题为 `<path>: <message>`）以及常规仓库领域校验错误，返回 `{ "message": "…" }`。
 - **`409 Conflict`**：携带 `status = 409` 的并发冲突错误（例如 `updateItemText` 的 `revision` 与数据库当前版本不一致且正文不同），返回 `{ "message": "文档已在其他窗口修改" }`。
 - **`423 Locked`**：当 `repo.is_locked()` 为真且请求不在白名单（仅放行 `updateInLock`、`unlock`、`getItems`）时，直接返回 `{ "message": "repository is locked" }`。
+- **`429 Too Many Requests`**：读取型图片 Action（如会懒生成缩略图的 `getItem` / 列表）或尚无数据库写入的 `generateBookTexture` 遇到图片队列 waiting 已满（`IMAGE_QUEUE_MAX_WAITING = 1024`）时，返回 `{ "message": "…" }` 与 `Retry-After: 1`。等待上限不随 Sharp 并发或 `capacity` 改变。
+- **`503 Service Unavailable`**：上述读取型图片 Action 或 `generateBookTexture` 在 worker 一次处理中退出、自动重启后同一任务再次因 worker 退出而失败，或图片服务不可用时返回 `{ "message": "…" }`。普通 Sharp 解码/编码错误与输入校验错误保持既有错误语义，不转为 503。
+- **写操作提交后的缩略图降级**：`addItem`、`addItemWithDates`、`setItemViewed` 等写操作会先提交事务再组装返回视图。若此时缩略图因 `429`/`503` 无法生成，Action 仍返回 `200`，但对应 `cover` 为 `null`；后续读取会重新懒生成。这样可重试的图片服务错误只会出现在无数据库副作用的请求上，避免客户端重试造成重复写入。
 - **`500 Internal Server Error`**：路由外未捕获的服务端异常由 `app.onError` 记录错误日志并返回 `{ "message": "…" }`。
 
 ### 3.2 Action 目录与可见性规则
@@ -155,14 +159,42 @@
 
 `listingItemAdvancedIds` 携带 `steps: BulkTagStep[]` 时，`compile_bulk_transform_would_change_sql` 生成一条关联递归 CTE：先把当前 Item 的有序标签数组聚合为 JSON 数组，再按步骤顺序逐步模拟 `remove`、`append` 与 `replace`（含 `when_source_missing: 'append_target' | 'do_nothing'` 及 `from === to` 无操作边界），最终仅筛出模拟结果与原数组不同的 Item ID，语义与共享纯函数 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.ts) 完全一致。
 
-## 5. 写入事务、缩略图与离线入口
+## 5. 图片处理 worker、主进程队列与并发
+
+### 5.1 进程边界与职责
+
+- 在线 v3 服务使用一个长期存活的独立 Node 子进程执行缩略图转换与书封重建，不采用 `worker_threads`。父进程在启动子进程前读取 `os.availableParallelism()`，只把它写入子进程环境变量 `UV_THREADPOOL_SIZE`；主进程自己的线程池不改变，也没有额外 YAML 配置项。
+- 主进程负责请求校验、源 Blob 路径解析与 pin、缩略图去重、Conveyor 队列、失败重试、Sharp 并发 `C` 控制、worker 生命周期、Blob 写入和 SQLite 事务。worker 不持有队列、不访问数据库或 Blob、不监听网络；它只接收源文件路径与小参数，执行现有 Sharp 管线，在内存中收集结果并返回压缩后的 AVIF 字节和宽高。
+- 迁移范围只有缩略图与 `generateBookTexture` 的重型转换。上传/导入时的图片头信息探测（`image_blob_metadata`）、文件散列、SQLite、API 结构与图片质量参数不变；主进程处理元数据的 Sharp 保持 `sharp.cache(false)`。主进程不在运行时导入生成函数，测试与离线入口使用显式注入的本地实现或假实现，server 不静默回退到本地 Sharp。
+- 传给 worker 的是路径和小参数，不传原始图片 Buffer；返回的是压缩后产物，不返回解码像素。IPC 使用支持 Buffer 的高级序列化。父进程用 worker 返回的 MIME 宽高直接持久化生成物，不再用 Sharp 二次探测。源 Blob 的 pin 从提交前保持到该次转换最终成功或失败；排队与重试期间不释放，转换成功后由主进程继续落库。
+
+### 5.2 主进程 Conveyor 与失败恢复
+
+- 一个长期存活的 `Conveyor` 位于主进程，每个任务代表一次完整缩略图或书封转换。`capacity` 为启动时计算出的 `availableParallelism()`；waiting 上限固定为具名常量 `IMAGE_QUEUE_MAX_WAITING = 1024`，仅统计 waiting，不包含 processing。队列上限与并发 `C` 相互独立。
+- 队列溢出由主进程直接映射为 `429`。worker 崩溃时，Conveyor 中尚未派发的 waiting 任务自然保留；Conveyor 不会自动把 processing 任务重新排入 waiting，因此 processor 捕获传输层的 worker 退出后，等待新 worker 就绪并在同一个 processing 槽位内重试该任务，最多一次。重试期间源 Blob 继续 pin，普通 Sharp/任务错误不重试。一次重试后仍因 worker 退出失败则转为 `503`。
+- worker 侧监督器（`ImageWorkerClient`）先完成 `ready → configure → configured` 握手再派发任务；运行中退出会拒绝在途传输请求，按 `100/250/500/1000/2000/5000ms` 退避重启，并让后续请求等待新 worker 就绪。初始启动失败直接使启动失败，不自动重启。关闭时拒绝等待者与在途任务、取消重启计时器并终止子进程。旧进程的消息按子进程身份忽略。worker 没有数据库或 Blob 写副作用，所以整任务重试是安全的。
+- 服务关闭时先停止接受 HTTP 请求并关闭图片服务（退役队列、拒绝在途/等待任务并终止 worker），再等待已有响应结束，避免大量积压图片拖住进程退出。
+
+### 5.3 Sharp 并发 `C` 控制
+
+- 控制状态、计时器、当前 `C` 与冷却时间都在主进程；worker 只执行主进程下发的 `configure` 并调用 `sharp.concurrency(C)`。初始 `C = 4`，范围 `1..4`。每个底层 Sharp 管线调用分别计数：开始前加一，成功或异常都在 `finally` 中减一，并上报当前活跃操作数 `Q`；一个书封任务内并发的多个管线会分别形成活跃数变化。
+- **快路径**：`Q` 从 `<= 1` 上升到 `>= 2`，且距上次实际 `C` 调整已满 10 秒、当前 `C > 1` 时，立即执行 `C - 1` 并通知 worker。尚无调整记录时允许首次调整。冷却期内的上升沿直接忽略、不排队；持续高并发不重复触发，必须先回落到 `<= 1` 再上升才形成新的边沿。只有数值实际改变才刷新“上次调整”并重设下一次检查。
+- **周期路径**：从控制器启动起每 10 秒检查一次；每次实际调整 `C` 后，下一次检查重设为调整后的 10 秒。使用 Conveyor 快照：有 processing 且有 waiting 时 `C - 1`；没有 waiting 时 `C + 1`（即使仍有 processing，空闲时也逐步恢复到 4）；有 waiting 但没有 processing 时保持不变。结果限制在 `1..4`；到达边界等无变化情况不刷新冷却，但仍安排下一次检查。
+- worker 退出只重置 `Q = 0`，保留 `C`、冷却与计时器；控制器在 worker 离线期间仍按 Conveyor 状态运行，新 worker 在握手时先同步当前 `C`。旧 worker 的活跃数事件会被忽略。`C` 只影响每个 libvips 操作的并发，不改变 Conveyor 的 `capacity` 与 waiting 上限。
+
+### 5.4 边界
+
+- 当前不提供单任务硬超时、任务取消优先级，也不把图片队列持久化到磁盘以支持主进程重启后的恢复；这些故障下客户端可依据 `429`/`503` 重试请求。离线 CLI 与 v2 旧服务不迁移到该 worker。
+- 主进程仍保留上传/导入所需的 Sharp 元数据读取；只有重型图片转换迁出。worker 使用与现有运行命令相同的 TypeScript 加载方式，随 server 自动启停。
+
+## 6. 写入事务、缩略图与离线入口
 
 - **事务隔离**：所有写操作均包裹在 `with_v3_transaction`（`BEGIN IMMEDIATE`）内，失败自动 `ROLLBACK`。
 - **子项重排防冲突**：由于 `items_sibling_order(parent_id, order_index)` 唯一索引按单条语句即时检查，`write_item_children` 会先把该父项下原有直接子项全部置为 `parent_id = NULL, order_index = NULL`，校验无环后再按新数组顺序赋 `0..n-1`。
-- **缩略图懒生成与并发去重**：`build_item_views` 为 `image` 或含图片后代的 `entity` 调用 `ensure_image_thumbnail(db, blob_store, image_id, 384)`。同一进程内对相同 `(image_id, size)` 共享同一个进行中的 Promise，避免列表并发请求时重复调用 `sharp` 解码；生成结果按 `purpose='thumbnail'` 写入 `BlobStore` 并缓存至 `item_thumbnails`。
+- **缩略图懒生成与并发去重**：`build_item_views` 为 `image` 或含图片后代的 `entity` 调用 `ensure_image_thumbnail(db, blob_store, image_service, image_id, 384)`。同一进程内对相同 `(image_id, size)` 共享同一个进行中的 Promise，避免列表并发请求重复提交转换；主进程把任务交给图片服务，再把返回的 AVIF 按 `purpose='thumbnail'` 写入 `BlobStore`、登记 Blob 缓存至 `item_thumbnails`。worker 崩溃重试期间这个 in-flight Promise 保持不变。
 - **离线归档与迁移入口**：[src/server/commands/](../src/server/commands) 提供 `import-repo.ts`（`v3:import`）、`export-legacy-v2.ts`（`v3:export-legacy`）与 `migrate-blob-layout.ts`（`v3:migrate-blob-layout`）三个 CLI。导入器在目标存储同级建立临时 staging 目录完成去重落盘、TagID 结构化重写与 `foreign_key_check` / `integrity_check` 校验后才原子切换目录。完整归档规范与迁移步骤见 [migration-and-archive.md](./migration-and-archive.md)。
 
-## 6. 源码阅读入口
+## 7. 源码阅读入口
 
 | 关注主题 | 推荐打开文件 |
 |---|---|
@@ -171,4 +203,5 @@
 | 仓库读写模型、树校验与锁 | [repo/repository.ts](../src/server/repo/repository.ts)、[repo/documents.ts](../src/server/repo/documents.ts) |
 | 过滤、FTS5 与递归 CTE 编译 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) |
 | 多位置 Blob 与 Range 流式响应 | [blob-store.ts](../src/server/blob-store.ts)、[api-blob-routes.ts](../src/server/api-blob-routes.ts)、[blob-range.ts](../src/server/blob-range.ts)、[thumbnails.ts](../src/server/thumbnails.ts) |
+| 图片 worker、Conveyor 重试与 Sharp 并发控制 | [image-queue.ts](../src/server/image-processing/image-queue.ts)、[worker-client.ts](../src/server/image-processing/worker-client.ts)、[worker-entry.ts](../src/server/image-processing/worker-entry.ts)、[concurrency-controller.ts](../src/server/image-processing/concurrency-controller.ts) |
 | 归档导入导出与布局迁移 | [archive/import-repo.ts](../src/server/archive/import-repo.ts)、[archive/export-legacy-v2.ts](../src/server/archive/export-legacy-v2.ts)、[storage-migration.ts](../src/server/storage-migration.ts) |

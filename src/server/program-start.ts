@@ -9,12 +9,16 @@ import {
   prepare_blob_storage,
 } from './blob-store'
 import { open_v3_repository, type V3Repository } from './repo/repository'
+import type { ImageService } from './image-processing/types'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 export type { V3ServerConfig }
 
-export default async function programStart(config_path?: string): Promise<{
+export default async function programStart(
+  config_path: string | undefined,
+  image_service: ImageService,
+): Promise<{
   repo: V3Repository
   config: V3ServerConfig
 }> {
@@ -33,7 +37,7 @@ export default async function programStart(config_path?: string): Promise<{
   // directory look non-empty to open_v3_storage().
   assert_no_blob_location_conflicts(config)
   await assert_blob_storage_locations_available(config)
-  const repo = await open_v3_repository(config.storage_path, config)
+  const repo = await open_v3_repository(config.storage_path, config, image_service)
   await prepare_blob_storage(config)
   return { repo, config }
 }

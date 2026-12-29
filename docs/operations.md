@@ -8,6 +8,8 @@
 
 运行时要求 **Node.js `>= 26.13.1`**（使用内置 `node:sqlite`，需包含 FTS5 `trigram` 与 `contentless_delete` 支持）以及 `sharp` 原生图像处理依赖。
 
+在线服务会自动启动并托管一个长期存活的图片 worker 子进程，不需要额外配置或单独启动；主进程根据 `os.availableParallelism()` 自动设置该子进程的 `UV_THREADPOOL_SIZE`。worker 首次启动握手失败会使整个服务启动失败，运行中退出则由主进程自动重启。队列、重试与并发策略见 [backend.md](./backend.md) 第 5 节。
+
 ```bash
 npm install
 npm run dev-server       # 开发模式：单端口 Hono + Vite HMR，默认监听 44998
@@ -100,6 +102,8 @@ blob_storage_locations:
    - `user_version == 0` 且无用户表：建表并设为 `5`；若有未知表或未知版本号则拒绝打开。
 3. **打印诊断信息**：启动成功后输出 `storage path`、`storage format: v3 family (storage version 4; SQLite + blobs)` 以及当前 `Items` / `Tags` 数量，开始监听 HTTP 端口。
 
+存储检查通过后、开始监听前，服务还会启动图片 worker 并等待它以当前并发配置完成握手；首次启动失败会清理资源并退出，不会回退到主进程执行图片转换。
+
 各版本升级的内部细节与 `.repo.tar` 导入导出流程统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 5. 备份、排障与维护边界
@@ -120,7 +124,8 @@ blob_storage_locations:
 3. 若报 Blob 目录冲突：核实 `<blob_storage_path>/<purpose>` 与自定义 `location` 的文件归属，合并到目标位置并移除多余目录后再启动。
 4. 若报存储版本为 `3`：确认 YAML 的 `blob_storage_path` 已指向期望位置后运行 `npm run v3:migrate-blob-layout`。
 5. 若运行期上传或封面生成报目录不存在/权限错误：检查 `blob_storage_locations` 对应的外接盘是否已挂载且可写。
-6. 使用首页「Blob 存储」卡片进入 `/blobs-clean` 页面核对引用和清理文件。手工修改版本、触发器和分片目录可能造成索引失效或文件丢失。
+6. 若启动日志报图片 worker 退出或接口持续返回 `503`：确认运行用户可创建子进程，且仓库依赖与 TypeScript 加载环境完整；worker 运行中崩溃会按退避自动重启，单个正在处理的任务最多自动重试一次。`429` 表示图片等待队列已满（1024 个），可按响应头 `Retry-After` 稍后重试。两类错误均不表示数据库或 Blob 已被部分写入。
+7. 使用首页「Blob 存储」卡片进入 `/blobs-clean` 页面核对引用和清理文件。手工修改版本、触发器和分片目录可能造成索引失效或文件丢失。
 
 ### 5.3 运维与安全边界
 

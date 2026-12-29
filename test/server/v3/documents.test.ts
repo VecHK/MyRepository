@@ -7,6 +7,7 @@ import { GC_SQL } from '../../../src/server/gc/schema'
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 
 let db: DatabaseSync
 let repo: V3Repository
@@ -14,7 +15,7 @@ let app: ReturnType<typeof createApi>
 
 beforeEach(() => {
   db = new DatabaseSync(':memory:')
-  repo = new V3Repository(db, '.', test_blob_storage('.'))
+  repo = new V3Repository(db, '.', test_blob_storage('.'), create_test_image_service())
   app = createApi(repo)
 })
 afterEach(() => db.close())

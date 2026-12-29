@@ -19,6 +19,7 @@ import { DEFAULT_RUNTIME_CONFIG_PATH, load_v3_config, parse_v3_config } from '..
 import { open_v3_repository } from '../../../src/server/repo/repository'
 import { create_v3_storage } from '../../../src/server/storage'
 import { hono_request } from './hono-test-client'
+import { create_test_image_service } from './image-service-fixture'
 
 let tmpdir: string
 
@@ -305,7 +306,7 @@ describe('HTTP blob purpose handling', () => {
     const config = configWithLocations({ thumbnail: custom_root })
     await prepare_blob_storage(config)
     const storage_path = path.join(tmpdir, 'meta')
-    const repo = await open_v3_repository(storage_path, config)
+    const repo = await open_v3_repository(storage_path, config, create_test_image_service())
     const app = createApi(repo)
     try {
       const bytes = Buffer.from('purpose-upload', 'utf8')
@@ -355,7 +356,7 @@ describe('HTTP blob purpose handling', () => {
     await fs.mkdir(derived_root, { recursive: true })
     const config = configWithLocations({ thumbnail: thumbnail_root, derived: derived_root })
     await prepare_blob_storage(config)
-    const repo = await open_v3_repository(path.join(tmpdir, 'meta'), config)
+    const repo = await open_v3_repository(path.join(tmpdir, 'meta'), config, create_test_image_service())
     const app = createApi(repo)
     try {
       const png = await sharp({

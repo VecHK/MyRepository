@@ -17,10 +17,12 @@ import type {
   RepoTag,
   TagID,
 } from '../shared/item'
+import type { GenerateBookTextureResult } from './utils/generate-book-texture'
 import {
-  generateBookTextureAssets,
-  type GenerateBookTextureResult,
-} from './utils/generate-book-texture'
+  ImageQueueFullError,
+  ImageWorkerUnavailableError,
+} from './image-processing/errors'
+import type { BookTextureRenderSource } from './image-processing/types'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
@@ -309,40 +311,41 @@ async function render_book_texture(
     }
   }
 
-  const uploaded_file_ids = new Map<string, string>()
-  let next_file_number = 0
-  const store = {
-    async getFilePath(file_id: FileID): Promise<string> {
-      const file_path = await repo.resolve_blob_path(String(file_id))
-      if (file_path === null) throw new Error(`blob file not found: ${String(file_id)}`)
-      return file_path
-    },
-    async requestFileNumber(): Promise<number> {
-      next_file_number += 1
-      return next_file_number
-    },
-    async saveFile(file_id: FileID, buffer: Buffer): Promise<void> {
-      const meta = await repo.upload_blob({
-        bytes: buffer,
-        filename: String(file_id),
+  const releases = parsed.sources.map(source => repo.blob_store.pin(parseBlobId(source.file_id)!))
+  try {
+    const sources: BookTextureRenderSource[] = []
+    for (const source of parsed.sources) {
+      const file_path = await repo.resolve_blob_path(source.file_id)
+      if (file_path === null) throw new Error(`blob file not found: ${source.file_id}`)
+      sources.push({
+        file_id: source.file_id as FileID,
+        source_path: file_path,
+        crop: source.crop,
+      })
+    }
+    const rendered = await repo.image_service.render_book_texture({
+      mode: parsed.mode,
+      direction: parsed.direction,
+      sources,
+      ...(parsed.crop === undefined ? {} : { crop: parsed.crop }),
+    })
+    const uploaded_file_ids = new Map<string, string>()
+    for (const file of rendered.files) {
+      const meta = await repo.upload_generated_image({
+        bytes: file.data,
+        mime: 'image/avif',
+        width: file.width,
+        height: file.height,
         purpose: 'derived',
       })
-      uploaded_file_ids.set(String(file_id), meta.id)
-    },
+      uploaded_file_ids.set(file.file_id, meta.id)
+    }
+    return publicTextureIds(
+      rewrite_book_texture_file_ids(rendered.result, uploaded_file_ids),
+    ) as GenerateBookTextureResult
+  } finally {
+    releases.forEach(release => release())
   }
-
-  const releases = parsed.sources.map(source => repo.blob_store.pin(parseBlobId(source.file_id)!))
-  const result = await generateBookTextureAssets(store, {
-    mode: parsed.mode,
-    direction: parsed.direction,
-    sources: parsed.sources.map(source => ({
-      file_id: source.file_id as FileID,
-      crop: source.crop,
-    })),
-    ...(parsed.crop === undefined ? {} : { crop: parsed.crop }),
-  }).finally(() => releases.forEach(release => release()))
-
-  return publicTextureIds(rewrite_book_texture_file_ids(result, uploaded_file_ids)) as GenerateBookTextureResult
 }
 
 function publicActionResult(result: unknown): unknown {
@@ -610,6 +613,16 @@ export function createApi(repo: V3Repository): ApiApp {
     } catch (error) {
       if (error instanceof ZodError) {
         return c.json({ message: format_zod_error(error) }, 400)
+      }
+      if (error instanceof ImageQueueFullError) {
+        return c.json(
+          { message: error_message(error) },
+          429,
+          { 'Retry-After': String(error.retryAfterSeconds) },
+        )
+      }
+      if (error instanceof ImageWorkerUnavailableError) {
+        return c.json({ message: error_message(error) }, 503)
       }
       return c.json({ message: error_message(error) }, error_status(error) === 409 ? 409 : 400)
     }

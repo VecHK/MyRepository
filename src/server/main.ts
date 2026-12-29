@@ -11,6 +11,7 @@ import { type V3Repository } from './repo/repository'
 import { createApi, isV3ApiLikePath } from './api'
 import { createClientStatic } from './client-static'
 import diagnosis from './diagnosis'
+import { ImageConversionQueue } from './image-processing/image-queue'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const client_dir = path.join(project_root, 'build')
@@ -21,14 +22,29 @@ serverStart().catch((err) => {
 })
 
 async function serverStart() {
-  const { repo, config } = await programStart()
-  await repo.gc.start()
+  const image_service = new ImageConversionQueue()
+  let repo: V3Repository | null = null
+  let gc_started = false
+  try {
+    const started = await programStart(undefined, image_service)
+    repo = started.repo
+    await image_service.start()
+    await repo.gc.start()
+    gc_started = true
 
-  await diagnosis(repo, async () => {
-    console.log('server api creating')
-    await createServerApi(config, repo)
-    console.log('server api created')
-  })
+    await diagnosis(repo, async () => {
+      console.log('server api creating')
+      await createServerApi(started.config, repo!, image_service)
+      console.log('server api created')
+    })
+  } catch (error) {
+    await image_service.close().catch(() => undefined)
+    if (repo !== null) {
+      if (gc_started) await repo.gc.stop().catch(() => undefined)
+      repo.close()
+    }
+    throw error
+  }
 }
 
 function sendInternalError(res: ServerResponse, err: unknown) {
@@ -42,7 +58,11 @@ function sendInternalError(res: ServerResponse, err: unknown) {
   res.end('Internal Server Error')
 }
 
-async function createServerApi(config: V3ServerConfig, repo: V3Repository) {
+async function createServerApi(
+  config: V3ServerConfig,
+  repo: V3Repository,
+  image_service: ImageConversionQueue,
+) {
   const is_dev = process.env.NODE_ENV !== 'production'
 
   if (!is_dev && !fs.existsSync(path.join(client_dir, 'index.html'))) {
@@ -127,7 +147,12 @@ async function createServerApi(config: V3ServerConfig, repo: V3Repository) {
       await vite.close()
       vite = undefined
     }
-    await new Promise<void>((resolve) => http_server.close(() => resolve()))
+    // Stop accepting requests, then retire queued image work before waiting for
+    // open responses. Otherwise a large image backlog can delay shutdown until
+    // every queued conversion finishes.
+    const http_server_closed = new Promise<void>((resolve) => http_server.close(() => resolve()))
+    await image_service.close()
+    await http_server_closed
     await repo.gc.stop()
     repo.close()
   }

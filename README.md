@@ -17,6 +17,7 @@ MyRepository 是一个面向本地单用户的泛用资料库：用一棵统一�
 
 - **Node.js**：`>= 26.13.1`（直接使用内置 `node:sqlite`，需支持 FTS5 `trigram` 与 `contentless_delete`）
 - **npm**：`>= 10.0.0`
+- 服务端自动启动并托管一个独立的图片 worker 子进程，无需额外配置；缩略图与书封转换不占用主进程的 Sharp 执行。
 
 ```bash
 # 安装依赖

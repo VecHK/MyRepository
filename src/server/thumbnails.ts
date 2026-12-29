@@ -1,8 +1,7 @@
-import sharp from 'sharp'
-import { getThumbTargetSize } from './utils/generate-image'
 import type { BlobStore } from './blob-store'
 import { with_v3_transaction, type V3Database } from './db'
 import type { ItemCover } from '../shared/item'
+import type { ImageService } from './image-processing/types'
 
 export const V3_THUMBNAIL_SIZES = [96, 384, 800, 1440] as const
 export type V3ThumbnailSize = typeof V3_THUMBNAIL_SIZES[number]
@@ -47,6 +46,7 @@ function ensure_blob_row(
 export async function ensure_image_thumbnail(
   db: V3Database,
   blob_store: BlobStore,
+  image_service: ImageService,
   image_id: number,
   size: V3ThumbnailSize = 384,
 ): Promise<ItemCover | null> {
@@ -55,7 +55,7 @@ export async function ensure_image_thumbnail(
   if (existing_promise !== undefined) {
     return existing_promise
   }
-  const promise = generate_if_missing(db, blob_store, image_id, size)
+  const promise = generate_if_missing(db, blob_store, image_service, image_id, size)
   in_flight.set(key, promise)
   try {
     return await promise
@@ -67,6 +67,7 @@ export async function ensure_image_thumbnail(
 async function generate_if_missing(
   db: V3Database,
   blob_store: BlobStore,
+  image_service: ImageService,
   image_id: number,
   size: V3ThumbnailSize,
 ): Promise<ItemCover | null> {
@@ -87,35 +88,47 @@ async function generate_if_missing(
     }
   }
 
-  const target = getThumbTargetSize(image.width, image.height, size)
   const release = blob_store.pin(image.id)
-  let data: Buffer
+  let rendered: { data: Buffer; width: number; height: number }
   try {
     const source_path = await blob_store.resolve_path(image.id)
     if (source_path === null) throw new Error(`blob file not found: ${image.id}`)
-    data = await sharp(source_path)
-      .rotate()
-      .flatten({ background: '#FFFFFF' })
-      .resize(target.width, target.height)
-      .avif({ quality: 40, effort: 8 })
-      .toBuffer()
+    rendered = await image_service.render_thumbnail({
+      source_path,
+      source_width: image.width,
+      source_height: image.height,
+      size,
+    })
   } finally {
     release()
   }
-  const meta = await blob_store.write_bytes(data, {
+  if (
+    !Number.isInteger(rendered.width)
+    || rendered.width <= 0
+    || !Number.isInteger(rendered.height)
+    || rendered.height <= 0
+  ) {
+    throw new Error('缩略图尺寸无效')
+  }
+  const meta = await blob_store.write_bytes(rendered.data, {
     mime: 'image/avif',
-    width: target.width,
-    height: target.height,
+    width: rendered.width,
+    height: rendered.height,
   }, 'thumbnail')
   with_v3_transaction(db, () => {
     ensure_blob_row(db, meta)
     db.prepare(`
       INSERT OR IGNORE INTO item_thumbnails(image_id, size, blob_id, width, height, create_date)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run(image_id, size, meta.id, target.width, target.height, Date.now())
+    `).run(image_id, size, meta.id, rendered.width, rendered.height, Date.now())
   })
 
-  return { image_id: image_id as ItemCover['image_id'], blob_id: meta.id, width: target.width, height: target.height }
+  return {
+    image_id: image_id as ItemCover['image_id'],
+    blob_id: meta.id,
+    width: rendered.width,
+    height: rendered.height,
+  }
 }
 
 export function delete_thumbnail_inflight_cache_for_tests(): void {

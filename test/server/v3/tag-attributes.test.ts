@@ -8,6 +8,7 @@ import { createApi } from '../../../src/server/api'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import type { RepoTag } from '../../../src/shared/item'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 import { hono_request } from './hono-test-client'
 
 let tmpdir: string
@@ -26,7 +27,7 @@ afterAll(async () => {
 beforeEach(async () => {
   repo_counter += 1
   const storage_path = path.join(tmpdir, `storage-${repo_counter}`)
-  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path))
+  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path), create_test_image_service())
   app = createApi(repo)
 })
 

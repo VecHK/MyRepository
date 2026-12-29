@@ -15,6 +15,7 @@ import { recoverCleanup } from '../../../src/server/gc/cleanup'
 import { listCandidates, references } from '../../../src/server/gc/inventory'
 import { gcPolicy, setGcPolicy } from '../../../src/server/gc/policy'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
+import { create_test_image_service } from './image-service-fixture'
 
 let tmp: string
 let repo: V3Repository
@@ -29,9 +30,13 @@ beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-gc-'))
   ssd = path.join(tmp, 'ssd')
   await fs.mkdir(ssd)
-  repo = await open_v3_repository(path.join(tmp, 'storage'), {
-    blob_storage_path: path.join(tmp, 'blobs'), blob_storage_locations: { derived: ssd },
-  })
+  repo = await open_v3_repository(
+    path.join(tmp, 'storage'),
+    {
+      blob_storage_path: path.join(tmp, 'blobs'), blob_storage_locations: { derived: ssd },
+    },
+    create_test_image_service(),
+  )
   await fs.mkdir(repo.blob_store.write_root('source'), { recursive: true })
 })
 

@@ -3,6 +3,9 @@ import path from 'node:path'
 import sharp from 'sharp'
 import type { BlobMeta } from '../shared/item'
 
+// Keep metadata reads in the main process from retaining decoded image data.
+sharp.cache(false)
+
 const SHA256_RE = /^[0-9a-f]{64}$/
 
 export function is_blob_id(value: string): boolean {

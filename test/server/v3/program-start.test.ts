@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest'
 
 import { parse_v3_config } from '../../../src/server/config'
 import programStart from '../../../src/server/program-start'
+import { create_test_image_service } from './image-service-fixture'
 
 describe('v3 program-start config', () => {
   test('resolves storage paths relative to the config file directory', () => {
@@ -40,7 +41,8 @@ test('programStart rejects a missing custom blob location before touching storag
       'blob_storage_locations:',
       `  thumbnail: ${JSON.stringify(path.join(tmpdir, 'missing-thumbnails'))}`,
     ].join('\n'))
-    await expect(programStart(config_path)).rejects.toThrow(/blob 存储位置不存在.*thumbnail|thumbnail.*blob 存储位置不存在/)
+    await expect(programStart(config_path, create_test_image_service()))
+      .rejects.toThrow(/blob 存储位置不存在.*thumbnail|thumbnail.*blob 存储位置不存在/)
     await expect(fs.stat(storage_path)).rejects.toThrow()
     await expect(fs.stat(blob_storage_path)).rejects.toThrow()
   } finally {
@@ -57,7 +59,7 @@ test('programStart can initialize a fresh storage whose blob base is inside it',
       'storage_path: ./storage',
       'blob_storage_path: ./storage/blobs',
     ].join('\n'))
-    const { repo, config } = await programStart(config_path)
+    const { repo, config } = await programStart(config_path, create_test_image_service())
     try {
       expect(config.blob_storage_path).toBe(path.join(tmpdir, 'storage', 'blobs'))
       expect(JSON.parse(await fs.readFile(path.join(config.storage_path, 'version.json'), 'utf8'))).toBe(4)

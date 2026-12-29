@@ -14,6 +14,7 @@ import {
 } from '../../../src/server/storage'
 import { migrate_v3_blob_layout } from '../../../src/server/storage-migration'
 import { test_blob_path, test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 
 let tmpdir: string
 
@@ -71,7 +72,7 @@ describe('storage v3 -> v4 blob layout migration', () => {
     }
 
     // New code can open the migrated storage and still resolve the blobs.
-    const repo = await open_v3_repository(storage_path, blob_storage)
+    const repo = await open_v3_repository(storage_path, blob_storage, create_test_image_service())
     try {
       expect(await repo.resolve_blob_path(ids[0]!)).toBe(test_blob_path(storage_path, ids[0]!))
       expect(repo.get_blob_meta(ids[0]!)).not.toBeNull()

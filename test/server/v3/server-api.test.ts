@@ -10,6 +10,7 @@ import { open_v3_repository, type V3Repository } from '../../../src/server/repo/
 import type { BlobMeta, ItemID, RepoTag } from '../../../src/shared/item'
 import type { FilterGroup } from '../../../src/shared/filter'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 import { hono_request } from './hono-test-client'
 
 let tmpdir: string
@@ -22,7 +23,7 @@ let txt_meta: BlobMeta
 beforeAll(async () => {
   tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-api-'))
   const storage_path = path.join(tmpdir, 'storage')
-  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path))
+  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path), create_test_image_service())
   app = createApi(repo)
 })
 

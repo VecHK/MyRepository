@@ -13,6 +13,7 @@ import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 
 describe('blob summary statistics', () => {
   let tmp: string
@@ -20,7 +21,11 @@ describe('blob summary statistics', () => {
 
   beforeEach(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-blob-stats-'))
-    repo = await open_v3_repository(path.join(tmp, 'storage'), test_blob_storage(path.join(tmp, 'storage')))
+    repo = await open_v3_repository(
+      path.join(tmp, 'storage'),
+      test_blob_storage(path.join(tmp, 'storage')),
+      create_test_image_service(),
+    )
     await fs.mkdir(repo.blob_store.write_root('source'), { recursive: true })
   })
 

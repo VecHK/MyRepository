@@ -9,6 +9,7 @@ import type { Item, ItemID } from '../../../src/shared/item'
 import { buildWantReadFilters } from '../../../src/web/views/Home/home-filters'
 import { buildViewedMagazineFilters, buildViewedSpineFilters } from '../../../src/web/views/Viewed/viewed-filters'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 
 let repo: V3Repository
 let api: ReturnType<typeof createApi>
@@ -16,7 +17,7 @@ let api: ReturnType<typeof createApi>
 beforeEach(() => {
   const db = new DatabaseSync(':memory:')
   initialize_v3_database(db)
-  repo = new V3Repository(db, '.', test_blob_storage('.'))
+  repo = new V3Repository(db, '.', test_blob_storage('.'), create_test_image_service())
   api = createApi(repo)
 })
 

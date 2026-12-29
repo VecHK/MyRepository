@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createApi } from '../../../src/server/api'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import { test_blob_storage } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
 import { hono_request } from './hono-test-client'
 
 let tmpdir: string
@@ -25,7 +26,7 @@ function binary_parser(res: NodeJS.ReadableStream, callback: (err: Error | null,
 beforeAll(async () => {
   tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-blob-range-'))
   const storage_path = path.join(tmpdir, 'storage')
-  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path))
+  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path), create_test_image_service())
   app = createApi(repo)
   const response = await hono_request(app)
     .post('/blobs')

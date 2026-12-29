@@ -23,7 +23,7 @@ src/server/                 服务端运行时与离线数据命令
   diagnosis.ts              输出存储路径与 Item/Tag 计数
   config.ts                 myrepository.local.yaml 解析与严格 Zod 校验
   blob-store.ts             BlobStore：purpose 写入路由、候选目录读取遍历、冲突检测
-  api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/500 映射
+  api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/429/500/503 映射
   api-blob-routes.ts        POST /blobs 上传、GET/HEAD /blobs/:id 与 Range 流式响应
   blob-range.ts             单段 Range 解析与强 ETag 生成
   client-static.ts          生产模式静态资源服务与 SPA fallback
@@ -36,10 +36,11 @@ src/server/                 服务端运行时与离线数据命令
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
   repo/documents.ts         文档树延迟建根、VISIBLE_ITEM_SQL、节点移动与正文乐观锁更新
   repo/filter-sql.ts        筛选器、FTS5 全文检索与批量转换递归 CTE 编译器
-  blobs.ts / thumbnails.ts  SHA-256、图像尺寸探测与并发去重的缩略图懒生成
+  blobs.ts / thumbnails.ts  SHA-256、图像尺寸探测与并发去重的缩略图任务、Blob/数据库落库
+  image-processing/         主进程 Conveyor/并发控制、独立图片 worker、IPC 与本地实现
   archive/                  archive v2 tar 安全读取、图校验、staging 原子导入、旧 v2 导出
   commands/                 import-repo.ts、export-legacy-v2.ts、migrate-blob-layout.ts
-  utils/                    generate-image.ts 与 generate-book-texture.ts
+  utils/                    generate-image.ts 与 generate-book-texture.ts（由图片 worker 复用）
   legacy/                   仅供旧 v2 导出器、过滤 oracle 测试及旧单测复用的历史代码（不进在线运行时）
 
 src/web/                    React SPA 前端
@@ -84,6 +85,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
+| 图片 worker、队列与并发 | `test/server/image-processing/*.test.ts`、`test/server/v3/image-worker.integration.test.ts`、`image-errors-api.test.ts` | 独立子进程握手与崩溃重启、Conveyor 溢出与单次重试、`C` 升降冷却策略、每管线 Sharp 计数、`429`/`503` 映射与落库一致性。 |
 | 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
 | 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |
 | 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`spine-library.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`app-dialog.test.ts` | 网格/白板框选几何、自定义书脊复制与装订判定、卷曲翻页布局、模态对话框队列与菜单交互。 |
