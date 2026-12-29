@@ -25,6 +25,7 @@ type UploadedFile = {
   originalFilename: string | null
   mimetype: string | null
   size: number
+  hash: string
 }
 
 function json_response(body: unknown, status: number = 200): Response {
@@ -59,11 +60,15 @@ function detect_single_file(files: unknown): UploadedFile {
   if (typeof file.filepath !== 'string' || file.filepath.length === 0) {
     throw new Error('upload failure, missing temporary file path')
   }
+  if (typeof file.hash !== 'string' || !/^[0-9a-f]{64}$/.test(file.hash)) {
+    throw new Error('upload failure, missing SHA-256')
+  }
   return {
     filepath: file.filepath,
     originalFilename: typeof file.originalFilename === 'string' ? file.originalFilename : null,
     mimetype: typeof file.mimetype === 'string' ? file.mimetype : null,
     size: typeof file.size === 'number' ? file.size : 0,
+    hash: file.hash,
   }
 }
 
@@ -90,6 +95,7 @@ async function parse_upload(req: HttpBindings['incoming']): Promise<UploadedRequ
     maxFields: 1,
     allowEmptyFiles: false,
     keepExtensions: true,
+    hashAlgorithm: 'sha256',
     filter: part => part.name === 'file' || part.name === 'purpose',
   })
   const [fields, files] = await new Promise<[Record<string, unknown>, Record<string, unknown>]>((resolve, reject) => {
@@ -149,9 +155,9 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
       return json_response({ message: `upload failure: ${error_message(error)}` }, 400)
     }
     try {
-      const bytes = await fsp.readFile(parsed.file.filepath)
-      const meta = await repo.upload_blob({
-        bytes,
+      const meta = await repo.upload_staged_blob({
+        file_path: parsed.file.filepath,
+        hash: parsed.file.hash,
         filename: parsed.file.originalFilename ?? '',
         ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
       })

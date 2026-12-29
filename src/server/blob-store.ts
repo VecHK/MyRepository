@@ -263,6 +263,63 @@ export class BlobStore {
       height: metadata.height,
     }
   }
+
+  /**
+   * Publish a staged upload whose SHA-256 was computed while its bytes were
+   * received. Prefer a hard link so no second copy is needed when the temp
+   * volume and destination share a filesystem; otherwise stream-copy the file.
+   */
+  async write_staged_file(
+    source_path: string,
+    id: string,
+    metadata: Pick<BlobMeta, 'mime' | 'width' | 'height'>,
+    purpose: string = SOURCE_PURPOSE,
+  ): Promise<BlobMeta> {
+    assert_valid_purpose(purpose)
+    if (!is_blob_id(id)) throw new Error(`非法 blob id: ${id}`)
+    const stat = await fsp.stat(source_path)
+    if (!stat.isFile()) throw new Error(`上传临时文件不是普通文件: ${source_path}`)
+    if (stat.size === 0) throw new Error('不能上传空文件')
+
+    const root = await this.ensure_write_root(purpose)
+    const target = this.path_for_blob(root, id)
+    const release = this.pin(id)
+    try {
+      await fsp.mkdir(path.dirname(target), { recursive: true })
+      try {
+        await fsp.link(source_path, target)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'EEXIST') {
+          if (!(await fsp.stat(target)).isFile()) throw error
+        } else if (
+          code === 'EXDEV'
+          || code === 'EPERM'
+          || code === 'EACCES'
+          || code === 'ENOTSUP'
+          || code === 'EOPNOTSUPP'
+        ) {
+          try {
+            await fsp.copyFile(source_path, target, fs.constants.COPYFILE_EXCL)
+          } catch (copy_error) {
+            if ((copy_error as NodeJS.ErrnoException).code !== 'EEXIST') throw copy_error
+            if (!(await fsp.stat(target)).isFile()) throw copy_error
+          }
+        } else {
+          throw error
+        }
+      }
+    } finally {
+      release()
+    }
+    return {
+      id,
+      size: stat.size,
+      mime: metadata.mime,
+      width: metadata.width,
+      height: metadata.height,
+    }
+  }
 }
 
 export function create_blob_store(config: BlobStorageConfig): BlobStore {

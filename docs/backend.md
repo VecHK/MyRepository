@@ -108,7 +108,7 @@
 
 ### 3.3 `/blobs` 上传与断点续传
 
-- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝）。上传字节先落入 `os.tmpdir()` 临时文件（`finally` 确保清理），计算 SHA-256 与图像元数据后经 `BlobStore` 写入对应 `purpose` 目录，并在 `blobs` 表执行 `INSERT OR IGNORE`，返回 `BlobMeta`。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录。
+- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝）。formidable 在接收文件数据流时按分片更新 SHA-256，并写入 `os.tmpdir()` 临时文件（`finally` 确保清理）；完整落盘后直接使用该哈希作为 Blob ID，从临时文件路径读取图片元数据，再以硬链接优先（临时目录与目标不在同一文件系统时退回 `copyFile` 流式复制）发布到对应 `purpose` 目录。HTTP 上传路径不会把整个文件读入 JS 内存。随后在 `blobs` 表执行 `INSERT OR IGNORE`，返回 `BlobMeta`。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录。
 - **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。按所有非 `source` 候选目录、`source` 的顺序查找文件。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
 
 - **单段 `Range` 支持**：支持 `bytes=start-end`、`bytes=start-`、`bytes=-suffix`。合法范围通过 `fs.createReadStream` 切片流式返回 `206 Partial Content` 与 `Content-Range: bytes start-end/size`；范围越界返回 `416 Range Not Satisfiable` 与 `Content-Range: bytes */size`；多段或语法非法的 `Range` 以及不匹配的 `If-Range` 退化为完整 `200 OK`。

@@ -35,7 +35,7 @@ import {
 } from '../tag-attributes'
 import type { V3Database } from '../db'
 import { check_v3_database, with_v3_transaction } from '../db'
-import { blob_metadata_for_file } from '../blobs'
+import { blob_metadata_for_file, blob_metadata_for_path } from '../blobs'
 import { BlobStore, type BlobStorageConfig, SOURCE_PURPOSE } from '../blob-store'
 import { open_v3_storage } from '../storage'
 import { ensure_image_thumbnail, V3_THUMBNAIL_SIZES, type V3ThumbnailSize } from '../thumbnails'
@@ -905,6 +905,28 @@ export class V3Repository {
     if (input.bytes.byteLength === 0) throw new Error('不能上传空文件')
     const meta = await blob_metadata_for_file(input.bytes, input.filename)
     const blob = await this.blob_store.write_bytes(input.bytes, meta, input.purpose ?? SOURCE_PURPOSE)
+    this.record_blob(blob)
+    return blob
+  }
+
+  /**
+   * Persist an HTTP upload staged into a temporary file. The multipart parser
+   * hashes the file chunks as they arrive; this path never loads the whole file
+   * into memory and the blob store publishes the staged file directly.
+   */
+  async upload_staged_blob(input: {
+    file_path: string
+    hash: string
+    filename: string
+    purpose?: string
+  }): Promise<BlobMeta> {
+    const meta = await blob_metadata_for_path(input.file_path, input.filename)
+    const blob = await this.blob_store.write_staged_file(
+      input.file_path,
+      input.hash,
+      meta,
+      input.purpose ?? SOURCE_PURPOSE,
+    )
     this.record_blob(blob)
     return blob
   }

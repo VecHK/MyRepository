@@ -67,8 +67,10 @@ export function mime_from_filename(filename: string): string {
   return MIME_BY_EXTENSION[path.extname(filename).toLowerCase()] ?? 'application/octet-stream'
 }
 
-export async function image_blob_metadata(bytes: Uint8Array): Promise<{ mime: string, width: number, height: number }> {
-  const meta = await sharp(bytes, { failOn: 'error' }).metadata()
+async function image_blob_metadata_from(
+  source: Uint8Array | string,
+): Promise<{ mime: string, width: number, height: number }> {
+  const meta = await sharp(source, { failOn: 'error' }).metadata()
   // libvips reports AVIF as HEIF containers; `compression: 'av1'` distinguishes
   // AVIF from HEIC so the served Content-Type is image/avif.
   const is_avif = meta.format === 'heif' && meta.compression === 'av1'
@@ -89,18 +91,36 @@ export async function image_blob_metadata(bytes: Uint8Array): Promise<{ mime: st
   return { mime: format, width, height }
 }
 
-export async function blob_metadata_for_file(
-  bytes: Uint8Array,
+export async function image_blob_metadata(bytes: Uint8Array): Promise<{ mime: string, width: number, height: number }> {
+  return image_blob_metadata_from(bytes)
+}
+
+async function blob_metadata_for_source(
+  source: Uint8Array | string,
   filename: string,
 ): Promise<Pick<BlobMeta, 'mime' | 'width' | 'height'>> {
   const guessed = mime_from_filename(filename)
   if (guessed.startsWith('image/')) {
     try {
-      return await image_blob_metadata(bytes)
+      return await image_blob_metadata_from(source)
     } catch {
       // Fall through to extension-based MIME for unknown/broken images; an
       // archive role 'image' will fail its own image validation later.
     }
   }
   return { mime: guessed, width: null, height: null }
+}
+
+export async function blob_metadata_for_file(
+  bytes: Uint8Array,
+  filename: string,
+): Promise<Pick<BlobMeta, 'mime' | 'width' | 'height'>> {
+  return blob_metadata_for_source(bytes, filename)
+}
+
+export async function blob_metadata_for_path(
+  file_path: string,
+  filename: string,
+): Promise<Pick<BlobMeta, 'mime' | 'width' | 'height'>> {
+  return blob_metadata_for_source(file_path, filename)
 }

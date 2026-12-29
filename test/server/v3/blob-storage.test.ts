@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import sharp from 'sharp'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createApi } from '../../../src/server/api'
 import {
@@ -186,6 +187,59 @@ describe('BlobStore purpose locations', () => {
     await expect(fs.stat(shardPath(custom_root, source.id))).resolves.toBeDefined()
   })
 
+  test('a staged upload is published by its precomputed hash without consuming the temp file', async () => {
+    const custom_root = path.join(tmpdir, 'ssd-thumbnails')
+    await fs.mkdir(custom_root, { recursive: true })
+    const store = new BlobStore(configWithLocations({ thumbnail: custom_root }))
+    const staged = path.join(tmpdir, 'staged-upload.tmp')
+    const bytes = Buffer.from('streamed upload bytes')
+    await fs.writeFile(staged, bytes)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const metadata = { mime: 'text/plain', width: null, height: null }
+
+    const written = await store.write_staged_file(staged, hash, metadata, 'thumbnail')
+    const target = shardPath(custom_root, hash)
+    expect(written).toEqual({
+      id: hash,
+      size: bytes.length,
+      mime: 'text/plain',
+      width: null,
+      height: null,
+    })
+    expect(await fs.readFile(target)).toEqual(bytes)
+    expect(await fs.readFile(staged)).toEqual(bytes)
+
+    const duplicate = await store.write_staged_file(staged, hash, metadata, 'thumbnail')
+    expect(duplicate).toEqual(written)
+    await fs.rm(staged)
+    expect(await fs.readFile(target)).toEqual(bytes)
+  })
+
+  test('a staged upload falls back to copy when hard links are unavailable', async () => {
+    const custom_root = path.join(tmpdir, 'ssd-upload-fallback')
+    await fs.mkdir(custom_root, { recursive: true })
+    const store = new BlobStore(configWithLocations({ thumbnail: custom_root }))
+    const staged = path.join(tmpdir, 'staged-cross-device.tmp')
+    const bytes = Buffer.from('copy fallback bytes')
+    await fs.writeFile(staged, bytes)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const link = vi.spyOn(fs, 'link').mockRejectedValueOnce(
+      Object.assign(new Error('cross-device link'), { code: 'EXDEV' }),
+    )
+    try {
+      const written = await store.write_staged_file(
+        staged,
+        hash,
+        { mime: 'text/plain', width: null, height: null },
+        'thumbnail',
+      )
+      expect(written.id).toBe(hash)
+      expect(await fs.readFile(shardPath(custom_root, hash))).toEqual(bytes)
+    } finally {
+      link.mockRestore()
+    }
+  })
+
   test('read roots are other purposes first, source last; resolution falls back when a copy is missing', async () => {
     const custom_root = path.join(tmpdir, 'ssd-thumbnails')
     await fs.mkdir(custom_root, { recursive: true })
@@ -344,6 +398,34 @@ describe('HTTP blob purpose handling', () => {
         .field('purpose', '')
         .attach('file', Buffer.from('empty-purpose'), 'empty.txt')
       expect(empty.status).toBe(400)
+    } finally {
+      repo.close()
+    }
+  })
+
+  test('POST /blobs hashes a multi-chunk upload incrementally and stores the exact bytes', async () => {
+    const storage_path = path.join(tmpdir, 'meta-streamed')
+    const config = configWithLocations({})
+    await prepare_blob_storage(config)
+    const repo = await open_v3_repository(storage_path, config, create_test_image_service())
+    const app = createApi(repo)
+    try {
+      const bytes = Buffer.alloc(1024 * 1024 + 123)
+      for (let index = 0; index < bytes.length; index += 1) {
+        bytes[index] = (index * 31 + 7) & 0xff
+      }
+      const expected_hash = createHash('sha256').update(bytes).digest('hex')
+      const response = await hono_request(app)
+        .post('/blobs')
+        .attach('file', bytes, 'streamed.bin')
+      expect(response.status, response.text).toBe(200)
+      expect(response.body).toMatchObject({
+        id: `$blob_${expected_hash}`,
+        size: bytes.length,
+        mime: 'application/octet-stream',
+      })
+      const target = shardPath(path.join(config.blob_storage_path, 'source'), expected_hash)
+      expect((await fs.readFile(target)).equals(bytes)).toBe(true)
     } finally {
       repo.close()
     }
