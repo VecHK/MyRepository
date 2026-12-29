@@ -687,96 +687,141 @@ async function execute_v3_migration_steps(
   if (add_batch !== undefined) {
     if (file_leaf_indexes.length > 0) {
       if (lookup_paths !== undefined && import_local_blobs !== undefined) {
+        const lookup_source_paths = lookup_paths
+        const import_source_blobs = import_local_blobs
+        const create_items_batch = add_batch
+        const chunks: number[][] = []
         for (
           let offset = 0;
           offset < file_leaf_indexes.length;
           offset += item_batch_size
         ) {
-          const chunk_indexes = file_leaf_indexes.slice(offset, offset + item_batch_size)
-          const chunk_nodes = chunk_indexes.map(node_index => plan.nodes[node_index]!)
-          const file_ids = chunk_nodes.map(node => node.item.original as FileID)
-
-          let path_results: V2FileID2PathResult[]
-          try {
-            path_results = await lookup_paths(file_ids)
-          } catch (error) {
-            throw item_failure(
-              chunk_nodes[0]!.item,
-              new Error(`fileid2path 请求失败: ${error_text(error)}`),
-            )
-          }
-          if (!Array.isArray(path_results) || path_results.length !== chunk_nodes.length) {
-            throw item_failure(
-              chunk_nodes[0]!.item,
-              new Error(
-                `fileid2path 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
-                `${Array.isArray(path_results) ? path_results.length : '非数组'}）`,
-              ),
-            )
-          }
-          // Any missing path stops the whole migration before any Blob import.
-          const source_paths: string[] = []
-          for (let index = 0; index < chunk_nodes.length; index += 1) {
-            const node = chunk_nodes[index]!
-            const result = path_results[index]
-            if (result === undefined || result.result !== 'done') {
-              const cause = result?.result === 'failure' ? result.cause : '无效响应'
-              throw item_failure(node.item, new Error(`fileid2path 失败: ${cause}`))
-            }
-            if (
-              result.file_id !== file_ids[index]
-              || typeof result.path !== 'string'
-              || result.path.length === 0
-            ) {
-              throw item_failure(node.item, new Error('fileid2path 返回了不匹配的 FileID 或空路径'))
-            }
-            source_paths.push(result.path)
-          }
-
-          const import_inputs: V3FileID2BlobInput[] = chunk_nodes.map((_, index) => ({
-            file_id: file_ids[index]!,
-            path: source_paths[index]!,
-          }))
-          let blob_results: V3FileID2BlobResult[]
-          try {
-            blob_results = await import_local_blobs(import_inputs)
-          } catch (error) {
-            throw new Error(
-              `FileID2Blob 请求失败 (FileID=${file_ids.join(', ')}): ${error_text(error)}；` +
-              `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
-              '请先在目标库按该标签筛选处理后再重试',
-            )
-          }
-          if (!Array.isArray(blob_results) || blob_results.length !== chunk_nodes.length) {
-            throw new Error(
-              `FileID2Blob 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
-              `${Array.isArray(blob_results) ? blob_results.length : '非数组'}）`,
-            )
-          }
-
-          const prepared: PreparedFileLeaf[] = []
-          let first_failure: Error | undefined
-          for (let index = 0; index < chunk_nodes.length; index += 1) {
-            const node = chunk_nodes[index]!
-            const result = blob_results[index]
-            if (result === undefined || result.result !== 'done') {
-              const cause = result?.result === 'failure' ? result.cause : '无效响应'
-              first_failure ??= item_failure(node.item, new Error(`FileID2Blob 失败: ${cause}`))
-              continue
-            }
-            try {
-              const leaf = file_leaf_payload_from_meta(node, result.blob)
-              prepared.push({ node_index: chunk_indexes[index]!, node, ...leaf })
-            } catch (error) {
-              first_failure ??= item_failure(node.item, error)
-            }
-          }
-          if (first_failure !== undefined) throw first_failure
-          if (prepared.length !== chunk_nodes.length) {
-            throw new Error('本地 Blob 导入结果不完整')
-          }
-          await create_file_leaf_batch(prepared, add_batch)
+          chunks.push(file_leaf_indexes.slice(offset, offset + item_batch_size))
         }
+
+        const stop: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
+        function throw_if_stopped(): void {
+          if (stop.stopped) throw stop.error
+        }
+
+        async function migrate_direct_file_batch(chunk_indexes: number[]): Promise<void> {
+          try {
+            throw_if_stopped()
+            const chunk_nodes = chunk_indexes.map(node_index => plan.nodes[node_index]!)
+            const file_ids = chunk_nodes.map(node => node.item.original as FileID)
+
+            let path_results: V2FileID2PathResult[]
+            try {
+              path_results = await lookup_source_paths(file_ids)
+            } catch (error) {
+              throw item_failure(
+                chunk_nodes[0]!.item,
+                new Error(`fileid2path 请求失败: ${error_text(error)}`),
+              )
+            }
+            throw_if_stopped()
+            if (!Array.isArray(path_results) || path_results.length !== chunk_nodes.length) {
+              throw item_failure(
+                chunk_nodes[0]!.item,
+                new Error(
+                  `fileid2path 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
+                  `${Array.isArray(path_results) ? path_results.length : '非数组'}）`,
+                ),
+              )
+            }
+            // Any missing path stops this migration and other in-flight batches
+            // before they can start their Blob-import stage.
+            const source_paths: string[] = []
+            for (let index = 0; index < chunk_nodes.length; index += 1) {
+              const node = chunk_nodes[index]!
+              const result = path_results[index]
+              if (result === undefined || result.result !== 'done') {
+                const cause = result?.result === 'failure' ? result.cause : '无效响应'
+                throw item_failure(node.item, new Error(`fileid2path 失败: ${cause}`))
+              }
+              if (
+                result.file_id !== file_ids[index]
+                || typeof result.path !== 'string'
+                || result.path.length === 0
+              ) {
+                throw item_failure(node.item, new Error('fileid2path 返回了不匹配的 FileID 或空路径'))
+              }
+              source_paths.push(result.path)
+            }
+            throw_if_stopped()
+
+            const import_inputs: V3FileID2BlobInput[] = chunk_nodes.map((_, index) => ({
+              file_id: file_ids[index]!,
+              path: source_paths[index]!,
+            }))
+            let blob_results: V3FileID2BlobResult[]
+            try {
+              blob_results = await import_source_blobs(import_inputs)
+            } catch (error) {
+              throw new Error(
+                `FileID2Blob 请求失败 (FileID=${file_ids.join(', ')}): ${error_text(error)}；` +
+                `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
+                '请先在目标库按该标签筛选处理后再重试',
+              )
+            }
+            throw_if_stopped()
+            if (!Array.isArray(blob_results) || blob_results.length !== chunk_nodes.length) {
+              throw new Error(
+                `FileID2Blob 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
+                `${Array.isArray(blob_results) ? blob_results.length : '非数组'}）`,
+              )
+            }
+
+            const prepared: PreparedFileLeaf[] = []
+            let first_failure: Error | undefined
+            for (let index = 0; index < chunk_nodes.length; index += 1) {
+              const node = chunk_nodes[index]!
+              const result = blob_results[index]
+              if (result === undefined || result.result !== 'done') {
+                const cause = result?.result === 'failure' ? result.cause : '无效响应'
+                first_failure ??= item_failure(node.item, new Error(`FileID2Blob 失败: ${cause}`))
+                continue
+              }
+              try {
+                const leaf = file_leaf_payload_from_meta(node, result.blob)
+                prepared.push({ node_index: chunk_indexes[index]!, node, ...leaf })
+              } catch (error) {
+                first_failure ??= item_failure(node.item, error)
+              }
+            }
+            if (first_failure !== undefined) throw first_failure
+            if (prepared.length !== chunk_nodes.length) {
+              throw new Error('本地 Blob 导入结果不完整')
+            }
+            throw_if_stopped()
+            await create_file_leaf_batch(prepared, create_items_batch)
+            throw_if_stopped()
+          } catch (error) {
+            if (!stop.stopped) {
+              stop.stopped = true
+              stop.error = error
+            }
+            throw error
+          }
+        }
+
+        let next_chunk = 0
+        async function worker(): Promise<void> {
+          while (!stop.stopped) {
+            const cursor = next_chunk
+            next_chunk += 1
+            if (cursor >= chunks.length) return
+            try {
+              await migrate_direct_file_batch(chunks[cursor]!)
+            } catch {
+              return
+            }
+          }
+        }
+        await Promise.all(
+          Array.from({ length: Math.min(file_concurrency, chunks.length) }, () => worker()),
+        )
+        if (stop.stopped) throw stop.error
       } else {
         const uploads = Executor({ capacity: file_concurrency })
         for (

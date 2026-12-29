@@ -153,22 +153,22 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           />
         </label>
         <p className="v3-migration-note">
-          每批可选 8、16、24、32、64 条，默认 8 条；每批依次执行一次 fileid2path、一次 FileID2Blob 和一次 addItemWithDatesBatching。任一路径或导入失败都会立即停止整次迁移；批次越大，单批并发和失败时的影响范围也越大。迁移期间不可修改。
+          每批可选 8、16、24、32、64 条，默认 8 条；批次越大，单批并发和失败时的影响范围也越大。迁移期间不可修改。
         </p>
 
         <label className="v3-migration-concurrency">
-          <span>旧上传兼容并发：</span>
+          <span>文件叶子并发：</span>
           <TicksSlider
             ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
             value={file_concurrency}
             onChange={set_file_concurrency}
             disabled={running || report !== null}
-            ariaLabel="旧上传兼容并发"
+            ariaLabel="文件叶子并发"
             trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
           />
         </label>
         <p className="v3-migration-note">
-          当前优先使用 v2 fileid2path + v3 FileID2Blob 直接读取本地文件并导入 Blob；只有目标不支持直读时才回退到浏览器上传，此时才使用上面的并发设置。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间并发数不可修改。
+          默认 3。直读模式下最多同时运行这么多条 fileid2path → FileID2Blob → addItemWithDatesBatching 流水线，各流水线并行推进；任一路径或导入失败后停止派发新流水线，并使整次迁移失败，已经在途的请求会收尾。旧上传兼容模式下，此值控制同时上传的文件叶子数。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间不可修改。
         </p>
 
         {plan_error !== ''

@@ -763,6 +763,92 @@ describe('v3 migration execution', () => {
     expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
   })
 
+  test('overlaps multiple fileid2path to FileID2Blob batch pipelines', async () => {
+    const count = 16
+    const batch_rows = Array.from({ length: count }, (_, index) => (
+      item(index + 1, fileid(`${index + 1}.jpg`), { title: `parallel-${index + 1}` })
+    ))
+    const batch_files = new Map<string, Blob>(
+      batch_rows.map(row => [`${row.id}.jpg`, new Blob([`image-${row.id}`])]),
+    )
+    const source = source_from(batch_rows, batch_files)
+    const fake = make_target({ batching: true, local_file_import: true })
+    let active = 0
+    let max_active = 0
+    let mark_two_active!: () => void
+    const two_active = new Promise<void>(resolve => {
+      mark_two_active = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const original_import = fake.target.fileid2blob!
+    fake.target.fileid2blob = async files => {
+      active += 1
+      max_active = Math.max(max_active, active)
+      if (active === 2) mark_two_active()
+      await gate
+      try {
+        return await original_import(files)
+      } finally {
+        active -= 1
+      }
+    }
+
+    const plan = await build_migration_plan(batch_rows.map(row => row.id), source)
+    const migration = execute_v3_migration(plan, source, fake.target, undefined, {
+      file_concurrency: 2,
+      item_batch_size: 8,
+    })
+    let wait_error: unknown
+    try {
+      await wait_with_timeout(two_active, '并行 fileid2path → FileID2Blob 流水线')
+      expect(max_active).toBe(2)
+    } catch (error) {
+      wait_error = error
+    } finally {
+      release()
+    }
+    const report = await migration
+    if (wait_error !== undefined) throw wait_error
+    expect(report.created_items).toHaveLength(count)
+    expect(fake.calls.filter(call => call.startsWith('fileid2blob:'))).toHaveLength(2)
+    expect(fake.calls.filter(call => call.startsWith('add-batch:'))).toHaveLength(2)
+  })
+
+  test('a parallel batch failure stops dispatching additional pipelines', async () => {
+    const count = 24
+    const batch_rows = Array.from({ length: count }, (_, index) => (
+      item(index + 1, fileid(`${index + 1}.jpg`), { title: `stop-parallel-${index + 1}` })
+    ))
+    const batch_files = new Map<string, Blob>(
+      batch_rows.map(row => [`${row.id}.jpg`, new Blob([`image-${row.id}`])]),
+    )
+    const source = source_from(batch_rows, batch_files)
+    const original_lookup = source.fileid2path!
+    source.fileid2path = async file_ids => {
+      const results = await original_lookup(file_ids)
+      if (file_ids.some(file_id => String(file_id) === '1.jpg')) {
+        return [
+          { result: 'failure' as const, cause: 'path 1.jpg is unavailable' },
+          ...results.slice(1),
+        ]
+      }
+      return results
+    }
+    const fake = make_target({ batching: true, local_file_import: true })
+    const plan = await build_migration_plan(batch_rows.map(row => row.id), source)
+
+    await expect(execute_v3_migration(plan, source, fake.target, undefined, {
+      file_concurrency: 2,
+      item_batch_size: 8,
+    })).rejects.toThrow(/fileid2path 失败: path 1\.jpg is unavailable/)
+    expect(fake.calls.filter(call => call.startsWith('fileid2blob:'))).toEqual([])
+    expect(fake.calls.filter(call => call.startsWith('add-batch:'))).toEqual([])
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
+  })
+
   test('reuses an existing sys/migrating tag instead of creating another one', async () => {
     const fake = make_target({ existing_migrating_tag_id: 650 })
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
