@@ -16,7 +16,7 @@ test('open at the far right, keep the first route and give duplicate documents s
   const next = openPage(three, three.active, '/tags/9')
   expect(next.panes.map(p => p.path)).toEqual(['/query/12', '/document/7', '/tags/9'])
   expect(openPage(next, 'main', '/home').panes[1]).toBe(next.panes[1])
-  const four = openPage(next, 'd', '/viewed', true)
+  const four = openPage(next, 'd', '/manga-corner', true)
   expect(openPage(four, 'e', '/home', true)).toBe(four)
   expect(activate(four, 'missing')).toBe(four)
 })

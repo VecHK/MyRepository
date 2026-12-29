@@ -14,7 +14,7 @@ import {
 } from '../../src/web/app-routes'
 
 test('parses base routes', () => {
-  expect(parseAppRoute('/viewed', '')).toEqual({
+  expect(parseAppRoute('/manga-corner', '')).toEqual({
     kind: 'route',
     route: { base: { kind: 'viewed' }, manga_item_id: null, related_item_id: null },
   })
@@ -89,7 +89,7 @@ test('parses nested manga viewer routes', () => {
       related_item_id: null,
     },
   })
-  expect(parseAppRoute('/viewed/manga-viewer/867', '')).toEqual({
+  expect(parseAppRoute('/manga-corner/manga-viewer/867', '')).toEqual({
     kind: 'route',
     route: {
       base: { kind: 'viewed' },
@@ -131,8 +131,9 @@ test('handles root, query index, trailing slash and invalid routes', () => {
     route: { base: { kind: 'home' } },
   })
   expect(parseAppRoute('/unknown', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/viewed', '')).toEqual({ kind: 'invalid' })
   expect(parseAppRoute('/query/not-a-number', '')).toEqual({ kind: 'invalid' })
-  expect(parseAppRoute('/viewed/manga-viewer/oops', '')).toEqual({
+  expect(parseAppRoute('/manga-corner/manga-viewer/oops', '')).toEqual({
     kind: 'invalid-manga',
     base: { kind: 'viewed' },
   })
@@ -162,6 +163,7 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildBasePath({ kind: 'bulk_transform' })).toBe('/bulk-transform')
   expect(buildBasePath({ kind: 'import' })).toBe('/import')
   expect(buildBasePath({ kind: 'blobs_clean' })).toBe('/blobs-clean')
+  expect(buildBasePath({ kind: 'viewed' })).toBe('/manga-corner')
   expect(buildBlobCleanPath()).toBe('/blobs-clean')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
@@ -182,7 +184,7 @@ test('parses related-items overlay routes under every base', () => {
       related_item_id: itemID(867),
     },
   })
-  expect(parseAppRoute('/viewed/related-items/867', '')).toEqual({
+  expect(parseAppRoute('/manga-corner/related-items/867', '')).toEqual({
     kind: 'route',
     route: {
       base: { kind: 'viewed' },

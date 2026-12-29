@@ -1473,7 +1473,7 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
           gallery_item_id !== null
         ) {
           flushViewSave()
-          navigate('/viewed')
+          navigate('/manga-corner')
         }
       }}
       on_select_rank={() => {
