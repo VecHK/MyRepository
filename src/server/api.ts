@@ -23,6 +23,11 @@ import {
   ImageWorkerUnavailableError,
 } from './image-processing/errors'
 import type { BookTextureRenderSource } from './image-processing/types'
+import {
+  ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE,
+  add_items_with_dates_batching,
+  type AddItemWithDatesBatchingResult,
+} from './item-batching'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
@@ -134,6 +139,10 @@ const item_add_with_dates_input_schema = z.discriminatedUnion('role', [
   file_add_input_schema.extend(migration_dates_schema),
   tag_add_input_schema.extend(migration_dates_schema),
 ])
+
+const item_add_with_dates_batching_input_schema = z.array(item_add_with_dates_input_schema)
+  .min(1)
+  .max(ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE)
 
 const item_patch_schema = z.strictObject({
   title: z.string().optional(),
@@ -379,6 +388,13 @@ function ActionRoute(repo: V3Repository) {
     async addItemWithDates(payload: ItemAddWithDatesInput): Promise<ItemView> {
       const input = item_add_with_dates_input_schema.parse(payload) as unknown as ItemAddWithDatesInput
       return repo.add_item_with_dates(input)
+    },
+
+    async addItemWithDatesBatching(
+      payload: ItemAddWithDatesInput[],
+    ): Promise<AddItemWithDatesBatchingResult[]> {
+      const inputs = item_add_with_dates_batching_input_schema.parse(payload) as unknown as ItemAddWithDatesInput[]
+      return add_items_with_dates_batching(repo, inputs)
     },
 
     async getDocumentTree(payload?: Record<string, never>) {
