@@ -21,6 +21,25 @@ function fromAttributes(json: string): Set<string> {
   return ids
 }
 
+/**
+ * SQL predicate for "no structured or text reference points at this blob".
+ * Keep each source as a direct indexed EXISTS; wrapping them in the blob_uses
+ * UNION ALL view makes SQLite scan both item_thumbnails and blob_references on
+ * every call instead of using their blob_id indexes.
+ */
+export function unreferenced_blob_predicate(blob_id_sql: string): string {
+  return [
+    `NOT EXISTS (SELECT 1 FROM items i WHERE i.blob_id=${blob_id_sql})`,
+    `NOT EXISTS (SELECT 1 FROM item_thumbnails t WHERE t.blob_id=${blob_id_sql})`,
+    `NOT EXISTS (SELECT 1 FROM blob_references r WHERE r.blob_id=${blob_id_sql})`,
+  ].join(' AND ')
+}
+
+export const BLOB_UNREFERENCED_FLUSH_SQL = `
+  INSERT OR IGNORE INTO blob_unreferenced(blob_id,since)
+  SELECT c.blob_id, ? FROM blob_changed c
+  WHERE ${unreferenced_blob_predicate('c.blob_id')}`
+
 /** Call inside the same transaction as the originating changes. */
 export function flushBlobReferences(db: DatabaseSync) {
   if (db.prepare('SELECT 1 FROM blob_dirty LIMIT 1').get()) {
@@ -51,9 +70,7 @@ export function flushBlobReferences(db: DatabaseSync) {
     }
   }
   if (db.prepare('SELECT 1 FROM blob_changed LIMIT 1').get()) {
-    db.prepare(`INSERT OR IGNORE INTO blob_unreferenced(blob_id,since)
-      SELECT c.blob_id, ? FROM blob_changed c
-      WHERE NOT EXISTS (SELECT 1 FROM blob_uses u WHERE u.blob_id=c.blob_id)`).run(Date.now())
+    db.prepare(BLOB_UNREFERENCED_FLUSH_SQL).run(Date.now())
     db.exec('DELETE FROM blob_changed')
   }
 }
@@ -67,10 +84,12 @@ export function rebuildBlobReferences(db: DatabaseSync) {
 }
 
 export function reconcileOrphans(db: DatabaseSync) {
-  db.exec(`DELETE FROM blob_unreferenced WHERE EXISTS
-    (SELECT 1 FROM blob_uses u WHERE u.blob_id=blob_unreferenced.blob_id)`)
+  db.exec(`DELETE FROM blob_unreferenced WHERE
+    EXISTS (SELECT 1 FROM items i WHERE i.blob_id=blob_unreferenced.blob_id)
+    OR EXISTS (SELECT 1 FROM item_thumbnails t WHERE t.blob_id=blob_unreferenced.blob_id)
+    OR EXISTS (SELECT 1 FROM blob_references r WHERE r.blob_id=blob_unreferenced.blob_id)`)
   db.prepare(`INSERT OR IGNORE INTO blob_unreferenced(blob_id,since)
-    SELECT b.id, ? FROM blobs b WHERE NOT EXISTS (SELECT 1 FROM blob_uses u WHERE u.blob_id=b.id)`).run(Date.now())
+    SELECT b.id, ? FROM blobs b WHERE ${unreferenced_blob_predicate('b.id')}`).run(Date.now())
 }
 
 export function renewBlob(db: DatabaseSync, hash: string) {

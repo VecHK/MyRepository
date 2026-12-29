@@ -9,7 +9,7 @@ import {
 } from './files'
 import { matchingFiles, state } from './inventory'
 import { gcPolicy } from './policy'
-import { flushBlobReferences } from './references'
+import { flushBlobReferences, unreferenced_blob_predicate } from './references'
 import { refresh_blob_gc_stats } from './stats'
 
 type Candidate = DiskFile & { candidate: string; since: number }
@@ -79,7 +79,7 @@ function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: num
     committed = with_v3_transaction(db, () => {
       flushBlobReferences(db)
       const current = db.prepare(`SELECT 1 FROM blob_gc_files f JOIN blob_unreferenced o USING(blob_id)
-        WHERE f.candidate=? AND o.since=? AND NOT EXISTS(SELECT 1 FROM blob_uses WHERE blob_id=f.blob_id)
+        WHERE f.candidate=? AND o.since=? AND ${unreferenced_blob_predicate('f.blob_id')}
         AND (SELECT ready FROM blob_gc_state)=1`).get(candidate, file.since)
       if (!current || !allowed(repo, file, automatic)) return false
       fs.renameSync(unchangedShard(blob_store, file), staged)

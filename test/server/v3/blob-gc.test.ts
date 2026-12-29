@@ -14,6 +14,7 @@ import { inventoryRoots, stagedPath } from '../../../src/server/gc/files'
 import { recoverCleanup } from '../../../src/server/gc/cleanup'
 import { listCandidates, references } from '../../../src/server/gc/inventory'
 import { gcPolicy, setGcPolicy } from '../../../src/server/gc/policy'
+import { BLOB_UNREFERENCED_FLUSH_SQL } from '../../../src/server/gc/references'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import { create_test_image_service } from './image-service-fixture'
 
@@ -61,6 +62,17 @@ test('prefixed IDs, raw hashes, serialized textures and repeated references', ()
   expect(extractBlobReferences(`${id} /blobs/${publicId} ${'b'.repeat(65)}`)).toEqual(new Set([id]))
   expect(publicTextureIds(JSON.stringify({ source_file_ids: [id], label: id })))
     .toBe(JSON.stringify({ source_file_ids: [publicId], label: id }))
+})
+
+test('GC reference flushing uses every blob_id index instead of scanning usage tables', () => {
+  const plan = repo.db.prepare(`EXPLAIN QUERY PLAN ${BLOB_UNREFERENCED_FLUSH_SQL}`)
+    .all(Date.now()) as Array<{ detail: string }>
+  const details = plan.map(row => row.detail)
+  expect(details.some(detail => /^SEARCH i USING/.test(detail))).toBe(true)
+  expect(details.some(detail => /^SEARCH t USING/.test(detail))).toBe(true)
+  expect(details.some(detail => /^SEARCH r USING/.test(detail))).toBe(true)
+  expect(details).not.toContain('SCAN item_thumbnails')
+  expect(details).not.toContain('SCAN blob_references')
 })
 
 test('referrers include shared files, attributes, and text; rollback and rebuild preserve protection', async () => {

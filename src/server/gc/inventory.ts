@@ -5,7 +5,11 @@ import { GC_DAY, type GcFilter, type GcHistory } from '../../shared/blob-gc'
 import { with_v3_transaction, type V3Database } from '../db'
 import type { V3Repository } from '../repo/repository'
 import { checkRoots, hashMatches, inventoryRoots, shards, type Root } from './files'
-import { flushBlobReferences, reconcileOrphans } from './references'
+import {
+  flushBlobReferences,
+  reconcileOrphans,
+  unreferenced_blob_predicate,
+} from './references'
 import { refresh_blob_gc_stats } from './stats'
 
 export type ScanState = { scan: string; scanned_at: number | null; roots: string; error: string | null; ready: number }
@@ -59,8 +63,8 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
           AND NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=blob_unreferenced.blob_id));`)
       reconcileOrphans(db)
       db.prepare(`INSERT OR IGNORE INTO blob_unreferenced
-        SELECT s.blob_id, ? FROM gc_scan s WHERE NOT EXISTS
-        (SELECT 1 FROM blob_uses u WHERE u.blob_id=s.blob_id)`).run(now)
+        SELECT s.blob_id, ? FROM gc_scan s
+        WHERE ${unreferenced_blob_predicate('s.blob_id')}`).run(now)
       db.exec(`DELETE FROM blob_gc_files;
         INSERT INTO blob_gc_files(root,purpose,blob_id,signature,size,issue,candidate)
         SELECT s.root,s.purpose,s.blob_id,s.signature,s.size,
