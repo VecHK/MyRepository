@@ -12,6 +12,9 @@ const AUTHOR_ITEM_TAG_NAME = 'type/author'
 const TYPE_TAG_PREFIX = 'type/'
 const GALLERY_TAG_NAME = 'media/gallery'
 const HITOMI_SOURCE_TAG_NAME = 'source/hitomi'
+const VIEWED_TAG_NAME = 'status/viewed'
+const VIEWED_AT_ATTRIBUTE = 'viewed_at'
+const MAX_MIGRATION_DATE_MS = 8_640_000_000_000_000
 const RUNTIME_CONFIG_ATTRIBUTES = ['queries', 'listing', 'steps', 'import_whiteboard'] as const
 const V3_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
 const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
@@ -90,11 +93,65 @@ function migrating_retained_note(created_count: number): string {
     '如要重试，请先在目标库按该标签筛选并清理'
 }
 
-/** Copy attributes for v3 without the legacy book-texture payload. */
-export function attributes_for_v3(attributes: Attributes): Attributes {
+/**
+ * Copy attributes for v3 without the legacy book-texture payload. A derived
+ * viewed timestamp replaces any source value only on the target copy.
+ */
+export function attributes_for_v3(attributes: Attributes, viewed_at?: number): Attributes {
   const next: Attributes = { ...attributes }
   delete next.book_texture
+  if (viewed_at !== undefined) next[VIEWED_AT_ATTRIBUTE] = viewed_at
   return next
+}
+
+function migration_date_timestamp(value: unknown): number | null {
+  if (!(value instanceof Date)) return null
+  const timestamp = value.getTime()
+  return Number.isSafeInteger(timestamp) && Math.abs(timestamp) <= MAX_MIGRATION_DATE_MS
+    ? timestamp
+    : null
+}
+
+function assert_valid_migration_dates(items: readonly Item[]): void {
+  const invalid = items.flatMap(item => {
+    const fields: string[] = []
+    if (migration_date_timestamp(item.create_date) === null) fields.push('create_date')
+    if (migration_date_timestamp(item.update_date) === null) fields.push('update_date')
+    if (item.release_date !== null && migration_date_timestamp(item.release_date) === null) {
+      fields.push('release_date')
+    }
+    return fields.length === 0 ? [] : [{ item, fields }]
+  }).sort((left, right) => Number(left.item.id) - Number(right.item.id))
+
+  if (invalid.length === 0) return
+  throw new Error(
+    '迁移已停止：以下源 Item 的日期无效，未向目标仓库写入任何数据：' +
+    invalid.map(({ item, fields }) => (
+      `Item(id=${item.id}, title=${JSON.stringify(item.title)}) 的 ${fields.join('、')}`
+    )).join('；') +
+    '。请修正源日期后再迁移',
+  )
+}
+
+function viewed_at_for_migration(
+  item: Item,
+  tag_name_by_id: ReadonlyMap<number, string>,
+): number | undefined {
+  if (!Array.isArray(item.original) || item.original.length === 0) return undefined
+  let has_gallery_tag = false
+  let has_viewed_tag = false
+  for (const tag_id of item.tags ?? []) {
+    const name = tag_name_by_id.get(Number(tag_id))?.toLowerCase()
+    if (name === GALLERY_TAG_NAME) has_gallery_tag = true
+    if (name === VIEWED_TAG_NAME) has_viewed_tag = true
+  }
+  if (!has_gallery_tag || !has_viewed_tag) return undefined
+
+  const viewed_at = migration_date_timestamp(item.update_date)
+  if (viewed_at === null) {
+    throw new Error(`Item(id=${item.id}) 的 update_date 无效，无法生成 ${VIEWED_AT_ATTRIBUTE}`)
+  }
+  return viewed_at
 }
 
 function should_sort_gallery_children(
@@ -142,7 +199,8 @@ function explicit_item_dates(item: Item) {
 
 /**
  * Load the selected roots and every descendant, validate the v2 `original`
- * tree, and return a children-before-parent creation order.
+ * tree and all target-bound dates, and return a children-before-parent
+ * creation order.
  */
 export async function build_migration_plan(
   requested_root_ids: readonly ItemID[],
@@ -214,6 +272,8 @@ export async function build_migration_plan(
   if (order.length !== loaded.size) {
     throw new Error('v2 Item 树存在循环或孤立子项，无法确定迁移顺序')
   }
+
+  assert_valid_migration_dates(order)
 
   for (const item of order) {
     const attributes = item.attributes ?? {}
@@ -306,6 +366,10 @@ async function execute_v3_migration_steps(
     throw new Error('文件叶子并发数必须是正整数')
   }
 
+  // Direct callers can supply a plan without using build_migration_plan, so
+  // repeat the date preflight before even the read-only target handshake.
+  assert_valid_migration_dates(plan.nodes.map(node => node.item))
+
   await target.verify()
   on_progress?.({ phase: 'verify' })
 
@@ -382,7 +446,10 @@ async function execute_v3_migration_steps(
     const item = node.item
     let outcome: { new_item: { id: number }; uploaded: boolean; role: 'entity' | 'image' | 'file' }
     try {
-      const attributes = attributes_for_v3(item.attributes ?? {})
+      const attributes = attributes_for_v3(
+        item.attributes ?? {},
+        viewed_at_for_migration(item, tag_name_by_id),
+      )
       const tags = [...new Set([
         ...(item.tags ?? []).map(old_tag_id => {
           const name = tag_name_by_id.get(Number(old_tag_id))

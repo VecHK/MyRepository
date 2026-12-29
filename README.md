@@ -49,6 +49,10 @@ npm run typecheck
 
 旧 `collect.ts` 导入的 gallery 可能保留了文件系统读取顺序。迁移时，如果源父 Item 有非空子项、自身带有 `media/gallery` 标签且不带有 `source/hitomi` 标签（标签名精确匹配，不区分大小写），则其直接子项会在写入 v3 前重新排序：按子项 `title`（collect 保存的原始文件 basename）使用 `sortFiles` 相同的 `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` 自然排序，数字按数值比较、忽略大小写，比较相等的标题保持原有相对顺序。这里只复用比较器，不照搬 `sortFiles` 的隐藏文件过滤，所有子项都会保留，包括以 `.` 开头的项。判断只使用源父 Item 自身的标签，与 v3 根据图片子项推导出的 `kind: gallery` 无关；嵌套的匹配父项各自排序自己的直接子项。排序只改变目标的 `children` 数组，不修改源 `original`，也不改变迁移规划、并发派发、报告中的创建顺序、标签或日期；已经迁移到 v3 的旧 Item 不会被追溯修改。
 
+迁移还会按独立的已读规则生成 v3 的 `viewed_at`：如果源 Item 自身有非空直接子项，并且同时带有 `media/gallery` 和 `status/Viewed` 标签（标签名精确匹配，不区分大小写），则在创建目标 Item 时把源 `update_date` 的 Unix 毫秒数写入目标 `attributes.viewed_at`。该规则不检查 `source/hitomi`，也不会改变上述排序；判断只使用源 Item 自身的标签，不向祖先或子项传播，嵌套子树中每个匹配的 Item 各自处理。写入只发生在目标 Item 的 attributes 副本上，源 Item 的 attributes 和 `update_date` 都不变；命中时覆盖源 attributes 原有的 `viewed_at`，未命中时保留原有的 attributes 复制行为（包括已有的 `viewed_at`）。`status/Viewed` 仍按普通标签照常迁移，`attributes.viewed_at` 与 tags、日期一起在创建请求中写入；已经迁移到 v3 的旧 Item 不会被追溯修改。设置该属性不会改变 v3 已读书架现有的其他筛选条件。
+
+所有待迁移 Item 的 `create_date`、`update_date` 和非空 `release_date` 都必须能转换为 v3 接受范围内的有效时间。规划阶段会校验整棵树，执行入口在 `target.verify()` 和任何目标写入前再次校验；任一项无效时，迁移会在创建标签、上传 Blob 或创建 Item 之前报错停止并列出所有有问题的 Item 和字段，不会跳过该 Item 继续执行。迁移窗口会直接显示该规划错误，此时不能开始迁移。
+
 迁移全部 Item 创建成功之后，会依次在 v3 和 v2 两边打标：
 
 1. v3：用 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 v3 Item 追加 `v3_migrated`；

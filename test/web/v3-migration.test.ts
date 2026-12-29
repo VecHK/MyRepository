@@ -10,6 +10,7 @@ import {
   execute_v2_to_v3_migration,
   execute_v3_migration,
   mark_v2_items_migrated,
+  type MigrationPlan,
   type V2MigrationMarker,
   type V2MigrationSource,
 } from '../../src/web/views/RepositoryMigration/migration'
@@ -101,6 +102,37 @@ describe('v2 → v3 field mapping', () => {
     expect(result).toEqual({ page_direction: 'rtl', nested: { book_texture: 'kept' } })
     expect('book_texture' in result).toBe(false)
     expect('book_texture' in original).toBe(true)
+  })
+
+  test('sets a numeric viewed_at on the v3 copy when supplied, including zero', () => {
+    const original: Attributes = {
+      page_direction: 'rtl',
+      nested: { book_texture: 'kept', viewed_at: 'nested-value' },
+      viewed_at: 'source-value',
+      book_texture: { version: 2, mode: 'complete' },
+    }
+    const expected_without_viewed = {
+      page_direction: 'rtl',
+      nested: { book_texture: 'kept', viewed_at: 'nested-value' },
+      viewed_at: 'source-value',
+    }
+
+    expect(attributes_for_v3(original, 0)).toEqual({
+      page_direction: 'rtl',
+      nested: { book_texture: 'kept', viewed_at: 'nested-value' },
+      viewed_at: 0,
+    })
+    const timestamp = new Date('2024-07-08T09:10:11.333Z').getTime()
+    expect(attributes_for_v3(original, timestamp)).toEqual({
+      page_direction: 'rtl',
+      nested: { book_texture: 'kept', viewed_at: 'nested-value' },
+      viewed_at: timestamp,
+    })
+    expect(attributes_for_v3(original)).toEqual(expected_without_viewed)
+    expect(original).toEqual({
+      ...expected_without_viewed,
+      book_texture: { version: 2, mode: 'complete' },
+    })
   })
 
 })
@@ -1139,6 +1171,218 @@ describe('v3 migration execution', () => {
       kind: 'default',
       children: [],
     })
+  })
+
+  test('writes target viewed_at from update_date for a gallery Item that is viewed and has children', async () => {
+    const gallery_tag_id = 30
+    const viewed_tag_id = 31
+    const source_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'Media/Gallery', attributes: {} }],
+      [viewed_tag_id, { id: tagID(viewed_tag_id), name: 'Status/Viewed', attributes: {} }],
+    ])
+    const update_date = new Date('2024-07-08T09:10:11.333Z')
+    const source_attributes: Attributes = {
+      viewed_at: 'legacy',
+      nested: { viewed_at: 'keep' },
+      book_texture: { version: 2, mode: 'complete' },
+    }
+    const source_rows = [
+      item(10, [11, 12] as unknown as Item['original'], {
+        title: 'viewed-gallery',
+        tags: [gallery_tag_id, viewed_tag_id],
+        attributes: source_attributes,
+        update_date,
+      }),
+      item(11, fileid('2.jpg'), { title: '2.jpg' }),
+      item(12, fileid('1.jpg'), { title: '1.jpg' }),
+    ]
+    const source_files = new Map<string, Blob>([
+      ['2.jpg', new Blob(['2'])],
+      ['1.jpg', new Blob(['1'])],
+    ])
+    const source = source_from(source_rows, source_files, source_tags)
+    const plan = await build_migration_plan([itemID(10)], source)
+    const fake = make_target()
+
+    await execute_v3_migration(plan, source, fake.target)
+
+    const parent_payload = fake.payloads.find(payload => payload.title === 'viewed-gallery')
+    if (parent_payload === undefined) throw new Error('viewed gallery payload missing')
+    expect(parent_payload).toMatchObject({
+      attributes: {
+        viewed_at: update_date.getTime(),
+        nested: { viewed_at: 'keep' },
+      },
+      update_date: update_date.toISOString(),
+      tags: [700, 701, 703],
+    })
+    expect('book_texture' in parent_payload.attributes).toBe(false)
+    expect(source_rows[0]!.attributes).toBe(source_attributes)
+    expect(source_attributes).toEqual({
+      viewed_at: 'legacy',
+      nested: { viewed_at: 'keep' },
+      book_texture: { version: 2, mode: 'complete' },
+    })
+    expect(source_rows[0]!.update_date).toBe(update_date)
+    expect(source_rows[0]!.tags).toEqual([gallery_tag_id, viewed_tag_id])
+  })
+
+  test('applies the viewed rule per Item and ignores missing gallery, status or direct children', async () => {
+    const gallery_tag_id = 30
+    const viewed_tag_id = 31
+    const source_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'media/gallery', attributes: {} }],
+      [viewed_tag_id, { id: tagID(viewed_tag_id), name: 'status/Viewed', attributes: {} }],
+    ])
+    const inner_update_date = new Date('2023-02-03T04:05:06.700Z')
+    const source_rows = [
+      item(20, [21] as unknown as Item['original'], {
+        title: 'viewed-without-gallery',
+        tags: [viewed_tag_id],
+        attributes: { viewed_at: 'keep-20' },
+      }),
+      item(21, fileid('a.jpg'), { title: 'a.jpg' }),
+      item(30, [31] as unknown as Item['original'], {
+        title: 'gallery-without-status',
+        tags: [gallery_tag_id],
+        attributes: { viewed_at: 'keep-30' },
+      }),
+      item(31, fileid('b.jpg'), { title: 'b.jpg', tags: [viewed_tag_id] }),
+      item(40, [] as unknown as Item['original'], {
+        title: 'empty-gallery',
+        tags: [gallery_tag_id, viewed_tag_id],
+        attributes: { viewed_at: 'keep-40' },
+      }),
+      item(60, [61] as unknown as Item['original'], {
+        title: 'outer-not-gallery',
+        tags: [viewed_tag_id],
+        attributes: { viewed_at: 'keep-60' },
+      }),
+      item(61, [62] as unknown as Item['original'], {
+        title: 'inner-viewed-gallery',
+        tags: [gallery_tag_id, viewed_tag_id],
+        attributes: { viewed_at: 'old-inner' },
+        update_date: inner_update_date,
+      }),
+      item(62, fileid('d.jpg'), { title: 'd.jpg' }),
+      item(70, [71] as unknown as Item['original'], {
+        title: 'epoch-gallery',
+        tags: [gallery_tag_id, viewed_tag_id],
+        attributes: {},
+      }),
+      item(71, fileid('e.jpg'), { title: 'e.jpg' }),
+    ]
+    const source_files = new Map<string, Blob>(
+      ['a.jpg', 'b.jpg', 'd.jpg', 'e.jpg'].map(name => [name, new Blob([name])]),
+    )
+    const source = source_from(source_rows, source_files, source_tags)
+    const plan = await build_migration_plan(
+      [itemID(20), itemID(30), itemID(40), itemID(60), itemID(70)],
+      source,
+    )
+    const fake = make_target()
+
+    await execute_v3_migration(plan, source, fake.target)
+
+    const attributes_of = (title: string) => {
+      const payload = fake.payloads.find(candidate => candidate.title === title)
+      if (payload === undefined) throw new Error(`${title} payload missing`)
+      return payload.attributes
+    }
+    expect(attributes_of('viewed-without-gallery')).toEqual({ viewed_at: 'keep-20' })
+    expect(attributes_of('gallery-without-status')).toEqual({ viewed_at: 'keep-30' })
+    expect(attributes_of('empty-gallery')).toEqual({ viewed_at: 'keep-40' })
+    expect(attributes_of('outer-not-gallery')).toEqual({ viewed_at: 'keep-60' })
+    expect(attributes_of('inner-viewed-gallery')).toEqual({
+      viewed_at: inner_update_date.getTime(),
+    })
+    expect(attributes_of('epoch-gallery')).toEqual({ viewed_at: 0 })
+    expect(attributes_of('a.jpg')).toEqual({})
+    expect(attributes_of('b.jpg')).toEqual({})
+    expect(attributes_of('d.jpg')).toEqual({})
+    expect(attributes_of('e.jpg')).toEqual({})
+  })
+
+  test('writes viewed_at independently of the source/hitomi gallery sorting decision', async () => {
+    const gallery_tag_id = 30
+    const hitomi_tag_id = 31
+    const viewed_tag_id = 32
+    const source_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'media/gallery', attributes: {} }],
+      [hitomi_tag_id, { id: tagID(hitomi_tag_id), name: 'source/hitomi', attributes: {} }],
+      [viewed_tag_id, { id: tagID(viewed_tag_id), name: 'status/Viewed', attributes: {} }],
+    ])
+    const update_date = new Date('2022-03-04T05:06:07.890Z')
+    const source_rows = [
+      item(10, [100, 102, 101] as unknown as Item['original'], {
+        title: 'hitomi-viewed-gallery',
+        tags: [gallery_tag_id, hitomi_tag_id, viewed_tag_id],
+        update_date,
+      }),
+      item(100, fileid('10.jpg'), { title: '10.jpg' }),
+      item(101, fileid('2.jpg'), { title: '2.jpg' }),
+      item(102, fileid('1.jpg'), { title: '1.jpg' }),
+    ]
+    const source_files = new Map<string, Blob>([
+      ['10.jpg', new Blob(['10'])],
+      ['2.jpg', new Blob(['2'])],
+      ['1.jpg', new Blob(['1'])],
+    ])
+    const source = source_from(source_rows, source_files, source_tags)
+    const plan = await build_migration_plan([itemID(10)], source)
+    const fake = make_target()
+
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    const target_id_by_source = new Map(report.created_items.map(row => [row.source_id, row.target_id]))
+    const parent_payload = fake.payloads.find(payload => payload.title === 'hitomi-viewed-gallery')
+    expect(parent_payload).toMatchObject({
+      attributes: { viewed_at: update_date.getTime() },
+      update_date: update_date.toISOString(),
+      children: [100, 102, 101].map(source_id => target_id_by_source.get(source_id)),
+    })
+    expect(source_rows[0]!.original).toEqual([100, 102, 101])
+  })
+
+  test('rejects every invalid target-bound date during planning', async () => {
+    const source_rows = [
+      item(1, null, { title: 'bad-create', create_date: new Date(Number.NaN) }),
+      item(2, null, { title: 'bad-update', update_date: 'not-a-date' as unknown as Date }),
+      item(3, null, { title: 'bad-release', release_date: new Date(Number.NaN) }),
+    ]
+
+    await expect(build_migration_plan(
+      [itemID(1), itemID(2), itemID(3)],
+      source_from(source_rows),
+    )).rejects.toThrow(
+      '迁移已停止：以下源 Item 的日期无效，未向目标仓库写入任何数据：' +
+      'Item(id=1, title="bad-create") 的 create_date；' +
+      'Item(id=2, title="bad-update") 的 update_date；' +
+      'Item(id=3, title="bad-release") 的 release_date。请修正源日期后再迁移',
+    )
+  })
+
+  test('direct execution validates dates before target verification or any write', async () => {
+    const invalid_item = item(90, null, {
+      title: 'direct-invalid',
+      update_date: new Date(Number.NaN),
+    })
+    const plan: MigrationPlan = {
+      root_ids: [invalid_item.id],
+      nodes: [{
+        item: invalid_item,
+        entity_kind: 'default',
+        kind_from_children: false,
+      }],
+      tag_ids: [],
+    }
+    const fake = make_target()
+
+    await expect(execute_v3_migration(plan, source_from([invalid_item]), fake.target)).rejects.toThrow(
+      '迁移已停止：以下源 Item 的日期无效，未向目标仓库写入任何数据：' +
+      'Item(id=90, title="direct-invalid") 的 update_date。请修正源日期后再迁移',
+    )
+    expect(fake.calls).toEqual([])
   })
 
   test('creates gallery only when every direct child becomes an image Item', async () => {
