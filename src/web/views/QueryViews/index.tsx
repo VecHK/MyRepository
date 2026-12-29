@@ -179,7 +179,7 @@ export default function QueryViews({
           on_select={on_select_home}
         />
         <QueryViewRow
-          name="待读&已读"
+          name="漫画角"
           path="/viewed"
           active={active_query.kind === 'viewed'}
           deletable={false}
