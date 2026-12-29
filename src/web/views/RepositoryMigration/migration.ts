@@ -10,8 +10,14 @@ export const MIGRATED_TAG_NAME = 'v3_migrated'
 export const MIGRATING_TAG_NAME = 'sys/migrating'
 const AUTHOR_ITEM_TAG_NAME = 'type/author'
 const TYPE_TAG_PREFIX = 'type/'
+const GALLERY_TAG_NAME = 'media/gallery'
+const HITOMI_SOURCE_TAG_NAME = 'source/hitomi'
 const RUNTIME_CONFIG_ATTRIBUTES = ['queries', 'listing', 'steps', 'import_whiteboard'] as const
 const V3_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
+const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
@@ -89,6 +95,41 @@ export function attributes_for_v3(attributes: Attributes): Attributes {
   const next: Attributes = { ...attributes }
   delete next.book_texture
   return next
+}
+
+function should_sort_gallery_children(
+  item: Item,
+  tag_name_by_id: ReadonlyMap<number, string>,
+): boolean {
+  if (!Array.isArray(item.original) || item.original.length === 0) return false
+  let has_gallery_tag = false
+  let has_hitomi_source_tag = false
+  for (const tag_id of item.tags ?? []) {
+    const name = tag_name_by_id.get(Number(tag_id))?.toLowerCase()
+    if (name === GALLERY_TAG_NAME) has_gallery_tag = true
+    if (name === HITOMI_SOURCE_TAG_NAME) has_hitomi_source_tag = true
+  }
+  return has_gallery_tag && !has_hitomi_source_tag
+}
+
+function order_migration_children(
+  item: Item,
+  title_by_source_id: ReadonlyMap<number, string>,
+  tag_name_by_id: ReadonlyMap<number, string>,
+): number[] {
+  const children = item.original
+  if (!Array.isArray(children)) throw new Error(`Item(id=${item.id}) 的 original 不是子项数组`)
+  if (!should_sort_gallery_children(item, tag_name_by_id)) return children
+  // sortFiles used by collect.ts sorted by basename with this collator and
+  // filtered hidden files. Migration only reuses the comparator: existing
+  // children must all stay attached, including names that start with a dot.
+  return [...children].sort((left_id, right_id) => {
+    const left_title = title_by_source_id.get(Number(left_id))
+    const right_title = title_by_source_id.get(Number(right_id))
+    if (left_title === undefined) throw new Error(`无法读取子项 Item(id=${left_id}) 的标题`)
+    if (right_title === undefined) throw new Error(`无法读取子项 Item(id=${right_id}) 的标题`)
+    return GALLERY_CHILD_COLLATOR.compare(left_title, right_title)
+  })
 }
 
 function explicit_item_dates(item: Item) {
@@ -248,9 +289,10 @@ type PendingV3Migration = {
 /**
  * Run the target-side migration steps. The target is verified before any tag
  * or item is written. Children are created before their parents and attached
- * with the new target IDs, preserving v2's `original` order. The migrating
- * marker stays on the target Items so the caller can remove it only after the
- * whole migration has succeeded.
+ * with the new target IDs. Normal parents keep v2's `original` order; galleries
+ * tagged media/gallery without source/hitomi sort their direct children by
+ * title. The migrating marker stays on the target Items so the caller can
+ * remove it only after the whole migration has succeeded.
  */
 async function execute_v3_migration_steps(
   plan: MigrationPlan,
@@ -329,6 +371,9 @@ async function execute_v3_migration_steps(
 
   const target_id_by_source = new Map<number, number>()
   const target_role_by_source = new Map<number, 'entity' | 'image' | 'file'>()
+  const source_title_by_id = new Map<number, string>(
+    plan.nodes.map(node => [Number(node.item.id), node.item.title] as const),
+  )
   const created_slots: Array<MigrationReport['created_items'][number] | undefined> = Array(plan.nodes.length)
   let uploaded_count = 0
   let completed_count = 0
@@ -369,7 +414,8 @@ async function execute_v3_migration_steps(
           ...dates,
         })
       } else if (Array.isArray(item.original)) {
-        const children = item.original.map(child_id => {
+        const ordered_child_ids = order_migration_children(item, source_title_by_id, tag_name_by_id)
+        const children = ordered_child_ids.map(child_id => {
           const target_id = target_id_by_source.get(Number(child_id))
           if (target_id === undefined) {
             throw new Error(`子项 Item(id=${child_id}) 尚未创建，无法挂到父项 Item(id=${item.id})`)
@@ -378,14 +424,14 @@ async function execute_v3_migration_steps(
         })
         let kind = node.entity_kind
         if (node.kind_from_children) {
-          const child_roles = item.original.map(child_id => target_role_by_source.get(Number(child_id)))
+          const child_roles = ordered_child_ids.map(child_id => target_role_by_source.get(Number(child_id)))
           if (child_roles.some(child_role => child_role === undefined)) {
-            const missing_child_id = item.original.find(child_id => (
+            const missing_child_id = ordered_child_ids.find(child_id => (
               target_role_by_source.get(Number(child_id)) === undefined
             ))
             throw new Error(`子项 Item(id=${missing_child_id}) 的 v3 role 尚未记录，无法决定 gallery/default`)
           }
-          kind = item.original.length > 0 && child_roles.every(child_role => child_role === 'image')
+          kind = ordered_child_ids.length > 0 && child_roles.every(child_role => child_role === 'image')
             ? 'gallery'
             : 'default'
         }
@@ -619,8 +665,10 @@ function report_with_cleanup_warning<T extends MigrationReport>(
 /**
  * Run a prepared v3-only migration. The target is verified before any tag or
  * item is written. Children are created before their parents and attached
- * with the new target IDs, preserving v2's `original` order. The temporary
- * migrating marker is removed after the v3 side has been fully marked.
+ * with the new target IDs. Normal parents keep v2's `original` order; galleries
+ * tagged media/gallery without source/hitomi sort their direct children by
+ * title. The temporary migrating marker is removed after the v3 side has been
+ * fully marked.
  */
 export async function execute_v3_migration(
   plan: MigrationPlan,

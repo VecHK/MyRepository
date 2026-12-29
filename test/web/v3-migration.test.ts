@@ -991,6 +991,156 @@ describe('v3 migration execution', () => {
     expect([...fake.stored.values()].map(state => state.tags)).toEqual([[700, 701, 702]])
   })
 
+  test('naturally sorts direct children for media/gallery Items while keeping every child', async () => {
+    const gallery_tag_id = 30
+    const gallery_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'Media/Gallery', attributes: {} }],
+    ])
+    const source_titles = [
+      '10.jpg', '2.jpg', '.hidden10.jpg', '1.jpg',
+      'b.jpg', '.hidden2.jpg', 'B.jpg', 'a.jpg',
+    ]
+    const child_ids = source_titles.map((_, index) => 100 + index)
+    const source_rows = [
+      item(10, child_ids as unknown as Item['original'], { title: 'gallery', tags: [gallery_tag_id] }),
+      ...source_titles.map((title, index) => item(child_ids[index]!, fileid(title), { title })),
+    ]
+    const gallery_files = new Map<string, Blob>(
+      source_titles.map(title => [title, new Blob([title])]),
+    )
+    const source = source_from(source_rows, gallery_files, gallery_tags)
+    const parent = source_rows[0]!
+    const plan = await build_migration_plan([parent.id], source)
+    const fake = make_target()
+
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    const expected_titles = [
+      '.hidden2.jpg', '.hidden10.jpg', '1.jpg', '2.jpg',
+      '10.jpg', 'a.jpg', 'b.jpg', 'B.jpg',
+    ]
+    const sorted_source_ids = expected_titles.map(title => child_ids[source_titles.indexOf(title)]!)
+    const target_id_by_source = new Map(report.created_items.map(row => [row.source_id, row.target_id]))
+    const parent_payload = fake.payloads.find(payload => payload.title === 'gallery')
+    expect(parent_payload).toMatchObject({
+      role: 'entity',
+      kind: 'gallery',
+      children: sorted_source_ids.map(source_id => target_id_by_source.get(source_id)),
+    })
+    if (parent_payload === undefined || !('children' in parent_payload)) {
+      throw new Error('gallery payload missing children')
+    }
+    expect(parent_payload.children).toHaveLength(source_titles.length)
+    expect(parent.original).toEqual(child_ids)
+    expect(report.created_items.map(row => row.title)).toEqual([...source_titles, 'gallery'])
+  })
+
+  test('keeps original child order for galleries that also have source/hitomi', async () => {
+    const gallery_tag_id = 30
+    const hitomi_tag_id = 31
+    const source_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'media/gallery', attributes: {} }],
+      [hitomi_tag_id, { id: tagID(hitomi_tag_id), name: 'Source/Hitomi', attributes: {} }],
+    ])
+    const source_rows = [
+      item(10, [100, 102, 101] as unknown as Item['original'], {
+        title: 'hitomi-gallery',
+        tags: [gallery_tag_id, hitomi_tag_id],
+      }),
+      item(100, fileid('10.jpg'), { title: '10.jpg' }),
+      item(101, fileid('2.jpg'), { title: '2.jpg' }),
+      item(102, fileid('1.jpg'), { title: '1.jpg' }),
+    ]
+    const source_files = new Map<string, Blob>([
+      ['10.jpg', new Blob(['10'])],
+      ['2.jpg', new Blob(['2'])],
+      ['1.jpg', new Blob(['1'])],
+    ])
+    const source = source_from(source_rows, source_files, source_tags)
+    const parent = source_rows[0]!
+    const plan = await build_migration_plan([parent.id], source)
+    const fake = make_target()
+
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    const target_id_by_source = new Map(report.created_items.map(row => [row.source_id, row.target_id]))
+    const parent_payload = fake.payloads.find(payload => payload.title === 'hitomi-gallery')
+    expect(parent_payload).toMatchObject({
+      role: 'entity',
+      kind: 'gallery',
+      children: [100, 102, 101].map(source_id => target_id_by_source.get(source_id)),
+    })
+    expect(parent.original).toEqual([100, 102, 101])
+  })
+
+  test('sorts each matching nested gallery independently', async () => {
+    const gallery_tag_id = 30
+    const gallery_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'media/gallery', attributes: {} }],
+    ])
+    const page_files = new Map<string, Blob>([
+      ['p20.jpg', new Blob(['p20'])],
+      ['p21.jpg', new Blob(['p21'])],
+      ['p22.jpg', new Blob(['p22'])],
+      ['p23.jpg', new Blob(['p23'])],
+    ])
+    const source_rows = [
+      item(1, [2, 3] as unknown as Item['original'], { title: 'outer', tags: [gallery_tag_id] }),
+      item(2, [20, 21] as unknown as Item['original'], { title: '2', tags: [gallery_tag_id] }),
+      item(3, [22, 23] as unknown as Item['original'], { title: '1', tags: [gallery_tag_id] }),
+      item(20, fileid('p20.jpg'), { title: '10.jpg' }),
+      item(21, fileid('p21.jpg'), { title: '2.jpg' }),
+      item(22, fileid('p22.jpg'), { title: '10.jpg' }),
+      item(23, fileid('p23.jpg'), { title: '2.jpg' }),
+    ]
+    const source = source_from(source_rows, page_files, gallery_tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    const fake = make_target()
+
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    const target_id_by_source = new Map(report.created_items.map(row => [row.source_id, row.target_id]))
+    const children_of = (title: string) => {
+      const payload = fake.payloads.find(candidate => candidate.title === title)
+      if (payload === undefined || !('children' in payload)) {
+        throw new Error(`${title} payload missing children`)
+      }
+      return payload.children
+    }
+    expect(children_of('2')).toEqual([21, 20].map(source_id => target_id_by_source.get(source_id)))
+    expect(children_of('1')).toEqual([23, 22].map(source_id => target_id_by_source.get(source_id)))
+    expect(children_of('outer')).toEqual([3, 2].map(source_id => target_id_by_source.get(source_id)))
+    expect(fake.payloads.find(payload => payload.title === '2')).toMatchObject({ kind: 'gallery' })
+    expect(fake.payloads.find(payload => payload.title === '1')).toMatchObject({ kind: 'gallery' })
+    expect(fake.payloads.find(payload => payload.title === 'outer')).toMatchObject({ kind: 'default' })
+  })
+
+  test('does not reorder when a media/gallery Item has no children', async () => {
+    const gallery_tag_id = 30
+    const gallery_tags = new Map<number, Tag>([
+      [gallery_tag_id, { id: tagID(gallery_tag_id), name: 'media/gallery', attributes: {} }],
+    ])
+    const source_rows = [
+      item(1, [] as unknown as Item['original'], {
+        title: 'empty-gallery',
+        tags: [gallery_tag_id],
+      }),
+    ]
+    const source = source_from(source_rows, new Map(), gallery_tags)
+    const parent = source_rows[0]!
+    const plan = await build_migration_plan([parent.id], source)
+    const fake = make_target()
+
+    await execute_v3_migration(plan, source, fake.target)
+
+    expect(parent.original).toEqual([])
+    expect(fake.payloads[0]).toMatchObject({
+      role: 'entity',
+      kind: 'default',
+      children: [],
+    })
+  })
+
   test('creates gallery only when every direct child becomes an image Item', async () => {
     const image_files = new Map<string, Blob>([
       ...files,
@@ -998,9 +1148,11 @@ describe('v3 migration execution', () => {
     ])
     const source_rows = [
       item(1, [2, 3] as unknown as Item['original'], { title: 'image-gallery' }),
-      item(2, fileid('4.jpg')),
-      item(3, fileid('5.jpg')),
+      item(2, fileid('4.jpg'), { title: '10.jpg' }),
+      item(3, fileid('5.jpg'), { title: '2.jpg' }),
     ]
+    // The v3 gallery kind is derived from image children, not from a source
+    // media/gallery tag, so these deliberately unsorted titles keep source order.
     const source = source_from(source_rows, image_files)
     const plan = await build_migration_plan([itemID(1)], source)
     const fake = make_target()

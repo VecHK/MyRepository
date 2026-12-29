@@ -31,7 +31,7 @@ npm run typecheck
 `v2_legacy` 分支从 `v2_storage` 派生。列表进入多选后，在「批量删除」旁有「批量迁移至v3 repository」：
 
 1. 首次点击会弹出迁移窗口，填写当前 `master` 分支启动的 MyRepository v3 API 地址（例如 `http://localhost:45000`）；握手成功后地址会保存在本浏览器。也可以用 `VITE_V3_REPOSITORY_URL` 预填。
-2. 迁移会以选中的项目为根，递归迁移整棵子树并用 v3 的 `addItemWithDates.children` 保持原来的子项顺序。
+2. 迁移会以选中的项目为根，递归迁移整棵子树，并用 v3 的 `addItemWithDates.children` 写入子项顺序。普通父项保持源 `original` 顺序；满足下述标签条件的 gallery 会对直接子项重新自然排序。
 3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
 5. Entity 的 `kind` 按以下顺序确定：
@@ -45,7 +45,9 @@ npm run typecheck
 
 打开迁移窗口后的规划阶段会读取选中树中 Entity 引用到的标签名称以推断 kind。这些 `getTag` 请求通过 vait 的 `Executor` 限制为最多同时 16 个，避免选中大量项目时瞬时并发过高。点击开始后的执行阶段仍按标签顺序逐个读取并创建 v3 标签。
 
-弹窗中的“文件叶子并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`。只有 `original` 为文件 ID 的叶子会以“读取源文件 → 上传 Blob → 创建 Item（图片此时生成缩略图）”整段并发执行；其余 Item 会在所有文件叶子完成后再按原顺序创建。并发数为 `1` 时保持原来的完全串行顺序。任一叶子失败后不再派发新的文件叶子，先等待已经在途的叶子结束再报告错误；已创建的数据仍不回滚，并发时目标 Item 的新 ID 与完成顺序可能不同，但父子顺序和迁移报告中的源到目标顺序保持不变。
+弹窗中的“文件叶子并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`。只有 `original` 为文件 ID 的叶子会以“读取源文件 → 上传 Blob → 创建 Item（图片此时生成缩略图）”整段并发执行；其余 Item 会在所有文件叶子完成后再按原顺序创建。并发数为 `1` 时保持原来的完全串行顺序。任一叶子失败后不再派发新的文件叶子，先等待已经在途的叶子结束再报告错误；已创建的数据仍不回滚，并发时目标 Item 的新 ID 与完成顺序可能不同，但父子归属关系和迁移报告中的源到目标顺序保持不变；需要修正的目标子项顺序仅按下述 gallery 排序规则调整。
+
+旧 `collect.ts` 导入的 gallery 可能保留了文件系统读取顺序。迁移时，如果源父 Item 有非空子项、自身带有 `media/gallery` 标签且不带有 `source/hitomi` 标签（标签名精确匹配，不区分大小写），则其直接子项会在写入 v3 前重新排序：按子项 `title`（collect 保存的原始文件 basename）使用 `sortFiles` 相同的 `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` 自然排序，数字按数值比较、忽略大小写，比较相等的标题保持原有相对顺序。这里只复用比较器，不照搬 `sortFiles` 的隐藏文件过滤，所有子项都会保留，包括以 `.` 开头的项。判断只使用源父 Item 自身的标签，与 v3 根据图片子项推导出的 `kind: gallery` 无关；嵌套的匹配父项各自排序自己的直接子项。排序只改变目标的 `children` 数组，不修改源 `original`，也不改变迁移规划、并发派发、报告中的创建顺序、标签或日期；已经迁移到 v3 的旧 Item 不会被追溯修改。
 
 迁移全部 Item 创建成功之后，会依次在 v3 和 v2 两边打标：
 

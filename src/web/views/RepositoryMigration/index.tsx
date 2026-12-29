@@ -122,7 +122,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         </header>
 
         <p className="v3-migration-hint">
-          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。新 v3 Item 从创建时就带临时标签 {MIGRATING_TAG_NAME}，只有整次迁移（含 v2 回标）成功后才从这些新 Item 移除；v2 原 Item 不加 {MIGRATING_TAG_NAME}。
+          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。新 v3 Item 从创建时就带临时标签 {MIGRATING_TAG_NAME}，只有整次迁移（含 v2 回标）成功后才从这些新 Item 移除；v2 原 Item 不加 {MIGRATING_TAG_NAME}。对带 media/gallery 标签且不带 source/hitomi 标签的父项，写入目标前会按子项标题自然排序直接子项，并保留全部子项（包括以 . 开头的项）；源仓库的 original 顺序不变。
         </p>
 
         <label className="v3-migration-url">
