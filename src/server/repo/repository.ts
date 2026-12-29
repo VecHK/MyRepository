@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import fsp from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import { parseBlobId } from '../../shared/blob-id'
 import { renewBlob } from '../gc/references'
 import { BlobGc } from '../gc/controller'
@@ -35,7 +38,7 @@ import {
 } from '../tag-attributes'
 import type { V3Database } from '../db'
 import { check_v3_database, with_v3_transaction } from '../db'
-import { blob_metadata_for_file, blob_metadata_for_path } from '../blobs'
+import { blob_metadata_for_file, blob_metadata_for_path, sha256_stream } from '../blobs'
 import { BlobStore, type BlobStorageConfig, SOURCE_PURPOSE } from '../blob-store'
 import { open_v3_storage } from '../storage'
 import { ensure_image_thumbnail, V3_THUMBNAIL_SIZES, type V3ThumbnailSize } from '../thumbnails'
@@ -928,6 +931,46 @@ export class V3Repository {
       meta,
       input.purpose ?? SOURCE_PURPOSE,
       input.size,
+    )
+    this.record_blob(blob)
+    return blob
+  }
+
+  /**
+   * Import a file already present on this machine. The source remains owned by
+   * its original repository; this process only reads it and publishes a
+   * content-addressed Blob (hard-linking when the volumes match).
+   */
+  async import_local_blob(input: {
+    file_path: string
+    filename: string
+    purpose?: string
+  }): Promise<BlobMeta> {
+    if (!isAbsolute(input.file_path)) throw new Error('本地文件路径必须是绝对路径')
+    const source_path = await fsp.realpath(input.file_path)
+    const before = await fsp.stat(source_path, { bigint: true })
+    if (!before.isFile()) throw new Error(`本地路径不是普通文件: ${input.file_path}`)
+    if (before.size === 0n) throw new Error('不能上传空文件')
+
+    const hash = await sha256_stream(createReadStream(source_path))
+    const meta = await blob_metadata_for_path(source_path, input.filename)
+    const after = await fsp.stat(source_path, { bigint: true })
+    if (
+      !after.isFile()
+      || after.size !== before.size
+      || after.mtimeNs !== before.mtimeNs
+      || after.ino !== before.ino
+      || after.dev !== before.dev
+    ) {
+      throw new Error(`源文件在读取期间发生变化: ${input.file_path}`)
+    }
+
+    const blob = await this.blob_store.write_staged_file(
+      source_path,
+      hash,
+      meta,
+      input.purpose ?? SOURCE_PURPOSE,
+      Number(before.size),
     )
     this.record_blob(blob)
     return blob

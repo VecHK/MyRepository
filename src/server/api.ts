@@ -28,6 +28,12 @@ import {
   add_items_with_dates_batching,
   type AddItemWithDatesBatchingResult,
 } from './item-batching'
+import {
+  FILE_ID2BLOB_BATCH_MAX_SIZE,
+  file_id2blob,
+  type FileID2BlobInput,
+  type FileID2BlobResult,
+} from './file-id2blob'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
@@ -143,6 +149,13 @@ const item_add_with_dates_input_schema = z.discriminatedUnion('role', [
 const item_add_with_dates_batching_input_schema = z.array(item_add_with_dates_input_schema)
   .min(1)
   .max(ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE)
+
+const file_id2blob_input_schema = z.array(z.strictObject({
+  file_id: z.string().min(1),
+  path: z.string().min(1),
+}))
+  .min(1)
+  .max(FILE_ID2BLOB_BATCH_MAX_SIZE)
 
 const item_patch_schema = z.strictObject({
   title: z.string().optional(),
@@ -395,6 +408,11 @@ function ActionRoute(repo: V3Repository) {
     ): Promise<AddItemWithDatesBatchingResult[]> {
       const inputs = item_add_with_dates_batching_input_schema.parse(payload) as unknown as ItemAddWithDatesInput[]
       return add_items_with_dates_batching(repo, inputs)
+    },
+
+    async FileID2Blob(payload: FileID2BlobInput[]): Promise<FileID2BlobResult[]> {
+      const inputs = file_id2blob_input_schema.parse(payload)
+      return file_id2blob(repo, inputs)
     },
 
     async getDocumentTree(payload?: Record<string, never>) {
