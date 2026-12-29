@@ -222,7 +222,7 @@ test('opening schema 3 upgrades once and protects pre-existing attribute and tex
     db.prepare('INSERT INTO item_texts VALUES(2,?,?)').run(formatBlobId(id), 'revision')
     initialize_v3_database(db)
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(5)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(6)
     expect(db.prepare('SELECT count(*) AS n FROM blob_uses WHERE blob_id=?').get(id)?.n).toBe(2)
     db.exec(`UPDATE items SET attributes='{}' WHERE id=2`)
     with_v3_transaction(db, () => undefined)

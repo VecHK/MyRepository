@@ -5,9 +5,10 @@ import { ZodError, z } from 'zod'
 import { isAttributeName, MAX_DATE_MS } from '../shared/attributes'
 import type { FileID } from '../shared/file-id'
 import type { BookCropParams, BookDirection } from '../shared/book-texture'
-import type { BulkTagStep } from '../shared/bulk-transform-steps'
+import type { BulkStep } from '../shared/bulk-transform-steps'
 import type { TagAttributesPatch, TagUserAttributes } from '../shared/quick-tags'
 import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
+import { ITEM_KIND_PATTERN } from '../shared/item'
 import type {
   ItemAddInput,
   ItemAddWithDatesInput,
@@ -90,6 +91,10 @@ const migration_dates_schema = {
   update_date: required_item_date_schema,
 }
 const viewed_at_schema = z.number().int().min(-MAX_DATE_MS).max(MAX_DATE_MS)
+const item_kind_schema = z.string().regex(
+  ITEM_KIND_PATTERN,
+  'kind 必须是小写 slug（1–64 个字符）',
+)
 
 const entity_add_input_schema = z.strictObject({
   role: z.literal('entity'),
@@ -159,6 +164,7 @@ const file_id2blob_input_schema = z.array(z.strictObject({
 
 const item_patch_schema = z.strictObject({
   title: z.string().optional(),
+  kind: item_kind_schema.optional(),
   attributes: attributes_schema.optional(),
   tags: tag_ids_schema.optional(),
   release_date: release_date_schema,
@@ -485,7 +491,7 @@ function ActionRoute(repo: V3Repository) {
       const parsed = listing_advanced_ids_payload_schema.parse(payload)
       const items = await repo.listing_item_advanced_ids({
         ...(parsed as unknown as ListingAdvancedIdsPayload),
-        steps: parsed.steps as BulkTagStep[] | undefined,
+        steps: parsed.steps as BulkStep[] | undefined,
       })
       return items.map(item => item.id)
     },

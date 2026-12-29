@@ -35,6 +35,7 @@ type SeedTag = { id: number; name: string }
 type SeedItem = {
   id: number
   title: string
+  kind?: string
   attributes?: Record<string, unknown>
   release_date?: number | null
   create_date?: number
@@ -71,11 +72,12 @@ function seed_db(tags: SeedTag[], items: SeedItem[]): DatabaseSync {
     INSERT INTO items
       (id, role, kind, title, attributes, parent_id, order_index, blob_id,
        release_date, create_date, update_date)
-    VALUES (?, 'entity', 'test', ?, ?, NULL, NULL, NULL, ?, ?, ?)
+    VALUES (?, 'entity', ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
   `)
   for (const item of items) {
     insert_item.run(
       item.id,
+      item.kind ?? 'test',
       item.title,
       JSON.stringify(item.attributes ?? {}),
       item.release_date ?? null,
@@ -577,6 +579,34 @@ describe('rule semantics', () => {
     expect(run_rule(db, R('attribute_exists', ''))).toEqual([1])
     expect(run_rule(db, R('attribute_exists', 'sp ace'))).toEqual([1])
     expect(run_rule(db, R('attribute_exists', 'quote"attr'))).toEqual([1])
+  })
+
+  test('kind_equal and empty_attributes filter on item fields', () => {
+    db = seed_db([], [
+      { id: 1, kind: 'author', title: 'author-empty', attributes: {} },
+      { id: 2, kind: 'author', title: 'author-filled', attributes: { x: 1 } },
+      { id: 3, kind: 'manga', title: 'manga-empty', attributes: {} },
+    ])
+    expect(run_rule(db, R('kind_equal', 'author'))).toEqual([1, 2])
+    expect(run_rule(db, R('kind_equal', 'manga'))).toEqual([3])
+    expect(run_rule(db, R('kind_equal', 'Author'))).toEqual([])
+    expect(run_rule(db, R('kind_equal', 'author', { invert: true }))).toEqual([3])
+    expect(run_rule(db, R('empty_attributes', null))).toEqual([1, 3])
+    expect(run_rule(db, R('empty_attributes', null, { invert: true }))).toEqual([2])
+
+    // The predicate compares canonical JSON, not the exact stored text.
+    db.prepare("UPDATE items SET attributes = ' { } ' WHERE id = 2").run()
+    expect(run_rule(db, R('empty_attributes', null))).toEqual([1, 2, 3])
+  })
+
+  test('kind_equal uses the partial kind index', () => {
+    db = open_test_db()
+    const compiled = compile_filter_rule_sql(R('kind_equal', 'author'))
+    const plan = db.prepare(`
+      EXPLAIN QUERY PLAN SELECT items.id FROM items
+      WHERE items.role <> 'tag' AND (${compiled.sql})
+    `).all(...compiled.params as never[]) as Array<{ detail: string }>
+    expect(plan.some(row => row.detail.includes('items_kind'))).toBe(true)
   })
 
   test('attribute_equal distinguishes strings, numbers, booleans and null', () => {

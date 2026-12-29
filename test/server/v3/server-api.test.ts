@@ -426,15 +426,34 @@ describe('v3 server API', () => {
 
     await action('updateInLock', {
       id: target.id,
-      data: { title: 'Locked title', tags: [alpha.id] },
+      data: {
+        title: 'Locked title',
+        tags: [alpha.id],
+        kind: 'author',
+        attributes: { custom: 1 },
+        release_date: '2026-05-06T07:08:09.000Z',
+      },
     })
     const while_locked = await action('getItems', [target.id])
-    expect(while_locked[0]).toMatchObject({ title: 'Locked title', tags: [alpha.id] })
+    expect(while_locked[0]).toMatchObject({
+      title: 'Locked title',
+      tags: [alpha.id],
+      kind: 'author',
+      attributes: { custom: 1 },
+    })
+    expect(new Date(while_locked[0].release_date).toISOString())
+      .toBe('2026-05-06T07:08:09.000Z')
     expect(while_locked[0].update_date).toBe(before.update_date)
 
     expect(await action('unlock')).toEqual({ message: 'done' })
     const after = await action('getItem', { item_id: target.id })
-    expect(after).toMatchObject({ title: 'Locked title', tags: [alpha.id] })
+    expect(after).toMatchObject({
+      title: 'Locked title',
+      tags: [alpha.id],
+      kind: 'author',
+      attributes: { custom: 1 },
+    })
+    expect(new Date(after.release_date).toISOString()).toBe('2026-05-06T07:08:09.000Z')
     expect(after.update_date).toBe(before.update_date)
 
     const unlock_again = await action_error('unlock')
@@ -448,6 +467,27 @@ describe('v3 server API', () => {
     // Clean up so later tests see a small, predictable listing.
     const deleted = await action('deleteItemRecursive', target.id)
     expect(deleted.deleted_ids).toEqual([target.id])
+  })
+
+  test('updateItem accepts kind only for entity Items and validates the slug', async () => {
+    const entity = await action('addItem', {
+      role: 'entity',
+      kind: 'manga',
+      title: 'Kind target',
+    })
+    const file = await action('addItem', {
+      role: 'file',
+      blob_id: txt_meta.id,
+      title: 'Kind file',
+    })
+
+    await action('updateItem', { id: entity.id, data: { kind: 'author' } })
+    expect((await action('getItem', { item_id: entity.id })).kind).toBe('author')
+    await action_error('updateItem', { id: entity.id, data: { kind: 'Author' } }, 400)
+    await action_error('updateItem', { id: file.id, data: { kind: 'author' } }, 400)
+
+    await action('deleteItemRecursive', entity.id)
+    await action('deleteItemRecursive', file.id)
   })
 
   test('deleteItemRecursive returns the deleted subtree and removes items', async () => {

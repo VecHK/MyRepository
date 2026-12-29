@@ -11,6 +11,13 @@ export type DocumentRole = 'dir' | 'doc'
 export type ItemRole = 'entity' | 'image' | 'file' | 'tag' | DocumentRole
 export type ContentItemRole = Exclude<ItemRole, 'tag'>
 
+/** Mirrors the v3 SQLite `kind` CHECK and archive kind validation. */
+export const ITEM_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
+
+export function isItemKind(value: unknown): value is string {
+  return typeof value === 'string' && ITEM_KIND_PATTERN.test(value)
+}
+
 export function isDocumentRole(role: ItemRole): role is DocumentRole {
   return role === 'dir' || role === 'doc'
 }
@@ -149,6 +156,7 @@ export type ItemAddWithDatesInput = WithRequiredItemDates<ItemAddInput>
 
 export type ContentItemPatch = {
   title?: string
+  kind?: string
   attributes?: Attributes
   tags?: TagID[]
   release_date?: string | null

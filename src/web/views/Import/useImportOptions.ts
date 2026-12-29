@@ -4,7 +4,7 @@ import { parseRawItem, parseRawItems } from '../../../shared/item'
 import type { Item, Item_raw } from '../../../shared/item'
 import { requestAction } from 'web/api/action'
 
-import { type BulkTagStep } from '../../../shared/bulk-transform-steps'
+import type { BulkStep } from '../../../shared/bulk-transform-steps'
 import {
   IMPORT_OPTIONS_TAG_NAME,
   isCurrentImportOptionSchema,
@@ -105,7 +105,7 @@ export function useImportOptions() {
 
   const createOption = useCallback(async (
     name: string,
-    steps: BulkTagStep[],
+    steps: BulkStep[],
     position: ImportWhiteboardPosition,
     rule: ImportOptionRuleSettings,
   ): Promise<ImportUploadOption> => {
@@ -132,7 +132,7 @@ export function useImportOptions() {
   const updateOption = useCallback(async (
     option: ImportUploadOption,
     name: string,
-    steps: BulkTagStep[],
+    steps: BulkStep[],
     rule: ImportOptionRuleSettings,
   ): Promise<ImportUploadOption> => {
     await requestAction('updateItem', {

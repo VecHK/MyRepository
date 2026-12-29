@@ -729,3 +729,43 @@ test('id runner honors unlock_every across chunk boundaries', async () => {
   expect(result.relocks).toBe(2)
   expect(result.updated).toBe(5)
 })
+
+test('runner sends complete field patches from item steps', async () => {
+  const item = makeItemView({
+    id: itemID(1),
+    kind: 'manga',
+    attributes: {},
+    tags: [],
+  })
+  const updates: unknown[] = []
+  const result = await run_bulk_transform({
+    items: [item],
+    steps: [
+      { id: 1, kind: 'set_kind', value: 'author' },
+      { id: 2, kind: 'set_attributes', source: 'literal', value: '{"x":1}' },
+      {
+        id: 3,
+        kind: 'set_release_date',
+        source: 'expression',
+        value: 'new Date("2026-01-02T03:04:05.000Z")',
+      },
+    ],
+    request: async (action, payload) => {
+      if (action === 'updateInLock') {
+        updates.push(payload)
+      }
+    },
+    wait: async () => undefined,
+    should_stop: () => false,
+  })
+
+  expect(updates).toEqual([{
+    id: 1,
+    data: {
+      kind: 'author',
+      attributes: { x: 1 },
+      release_date: '2026-01-02T03:04:05.000Z',
+    },
+  }])
+  expect(result.updated).toBe(1)
+})

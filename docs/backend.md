@@ -18,7 +18,7 @@
 | [api-blob-routes.ts](../src/server/api-blob-routes.ts) / [blob-range.ts](../src/server/blob-range.ts) | `POST /blobs` 上传、`GET/HEAD /blobs/:id` 下载、单段 `Range` 解析（`206`/`416`）与强 `ETag`。 |
 | [client-static.ts](../src/server/client-static.ts) | 生产模式静态资源托管、路径穿越防护、缓存头与 `build/index.html` SPA 回退。 |
 | [db.ts](../src/server/db.ts) / [storage.ts](../src/server/storage.ts) / [schema.ts](../src/server/schema.ts) | 打开 `DatabaseSync`、配置 PRAGMA、校验 `version.json`、初始化或升级 Schema、封装事务与完整性检查。 |
-| [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) / [migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts) | 打开旧库时自动将 SQLite `user_version` 从 `1` 或 `2` 原地迁移至 `3`。 |
+| [migrations/](../src/server/migrations) | 打开旧库时按 `user_version` 逐级原地迁移至当前 Schema 版本（含 v1/v2 旧结构重建、GC 引用、Blob 汇总和 `items_kind` 索引）。 |
 | [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 收集并结构化重写 `listing`、`queries[*].listing` 与 `steps` 中内嵌的 TagID 及快照字段。 |
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：组装 `ItemView`、事务写入与删除、标签接口、进程内锁与缩略图触发。 |
 | [repo/documents.ts](../src/server/repo/documents.ts) | 文档树延迟建根（`sys/document/root`）、`VISIBLE_ITEM_SQL`、目录移动与正文乐观锁读写。 |
@@ -30,7 +30,7 @@
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 5`）→ 准备默认存储目录、恢复清理日志、刷新 Blob 扫描汇总并调度每日扫描。仓库通过构造参数显式接收图片服务。
+1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 6`）→ 准备默认存储目录、恢复清理日志、刷新 Blob 扫描汇总并调度每日扫描。仓库通过构造参数显式接收图片服务。
 2. 启动图片 worker（完成配置握手），随后启动 GC，再由 `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。首次 worker 启动失败会中止服务启动，不回退到主进程 Sharp。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server、GC 与图片服务，最后关闭 SQLite 连接。
 
@@ -67,14 +67,14 @@
 | `getItems` | `ItemID[]` → `ItemView[]` | 按请求数组顺序（含重复 ID）返回；持锁期间仍允许调用。 |
 | `filterList` | `{ ids, filter_groups }` → `ItemView[]` | 用同一套 SQL 编译器过滤给定 `ids`，排除隐藏文档根，保留原顺序与重复项。 |
 | `listingItemAdvanced` | `{ sort_by?, after_id?, desc?, limit, filter_groups }` → `ItemView[]` | 主列表查询；排除 `tag` 与隐藏文档根；keyset 分页，`limit = 0` 表示不限条数。 |
-| `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。 |
+| `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入纯标签 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。含字段修改或 JS 表达式的步骤由浏览器计算，服务端会拒绝这类 `steps`。 |
 | `addItem` | `ItemAddInput` → `ItemView` | 按 `role` 分支严格校验并在事务内创建（详见 [data-model.md](./data-model.md)）。 |
 | `addItemWithDates` | `ItemAddWithDatesInput` → `ItemView` | 迁移专用创建：与 `addItem` 相同的 role 校验，但必填 `create_date`、`update_date` 和可空的 `release_date`（带时区的 ISO 8601）；三个时间按毫秒原值写入，不校正先后顺序。挂载子项或创建文档时不改写已有子项/父目录的 `update_date`；普通 `addItem` 仍自动写入当前时间。 |
 | `addItemWithDatesBatching` | `ItemAddWithDatesInput[]` → `Array<{ ok: true, id } \| { ok: false, status, message }>` | 一次提交 1–64 条互相独立的 dated Item 创建；数组先整体做 Schema 校验，再以最多 `min(项数, availableParallelism)` 的并发调用与单条接口相同的创建流程。结果与输入下标一一对应，但执行顺序不保证；某项领域错误不影响其他项。 |
 | `FileID2Blob` | `Array<{ file_id, path }>` → `Array<{ result: 'done', file_id, path, blob } \| { result: 'failure', cause }>` | 一次性本地迁移入口：读取 1–64 个调用方给出的本机绝对路径，流式计算 SHA-256、读取图片元数据并导入 Blob 池，结果与输入顺序一致，成功项的 `blob` 与 `/blobs` 响应结构一致。路径读取失败只影响对应结果槽；该接口会读取本机任意可读路径，只应在受信任的本地网络迁移期间启用并在迁移后关闭。 |
-| `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。Tag 的 `attributes` 不能经此接口修改，必须使用 `updateTag`。 |
+| `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段（含 `kind`，但只能设置合法小写 slug 且仅限 `entity`）并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。Tag 的 `attributes` 不能经此接口修改，必须使用 `updateTag`。 |
 | `setItemViewed` | `{ item_id, viewed: boolean, viewed_at?: number }` → `ItemView` | `true` 为任意 `entity` 写入 `attributes.viewed_at`：显式 `viewed_at` 必须是合法的毫秒整数，省略则使用服务器当前时间；`false` 移除该属性。不再要求 entity 有子项。事务内同时刷新 `update_date`；`false` 不接受 `viewed_at`。 |
-| `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem` 但**不刷新 `update_date`**。 |
+| `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem`（含 `kind` 限制）但**不刷新 `update_date`**。 |
 | `deleteItem` | `ItemID` → `{ message: 'done' }` | 仅可删除无父且无子的内容 Item，或删除非保留 Tag。 |
 | `deleteItemRecursive` | `ItemID` → `{ message: 'done', deleted_ids }` | 自底向上递归删除顶层内容树或任意非根文档子树；对 Tag 返回 `[id]`。 |
 | `lock` / `unlock` | 无 → `{ message: 'done' }` | 进程内内存布尔锁；重复 `lock` 或未锁时 `unlock` 均返回 400。 |
@@ -145,6 +145,8 @@
 | `empty_tag` | `null` | 该 Item 没有任何 `item_tags` 行。 |
 | `tag_match_count` | `{ tags: TagID[], mode }` | 对去重后的选中标签统计命中数，`mode` 支持 `'all'`、`'none'`、`'exactly_one'`、`'any'`。 |
 | `empty_release_date` | `null` | `items.release_date IS NULL`。 |
+| `kind_equal` | `string` | `items.kind = ?`，只接受合法的小写 slug；可走 `items_kind` 部分索引。 |
+| `empty_attributes` | `null` | `json(items.attributes) = '{}'`，匹配没有记录任何字段的对象（忽略 JSON 空白差异）。 |
 | `attribute_equal` | `{ name, value }` | 基于 JSON1 `json_type` + `json_extract` 做严格类型等值比较（支持标量与一维标量数组）。 |
 | `attribute_exists` | `string` | `json_type(items.attributes, ?) IS NOT NULL`（值为 JSON `null` 也算存在）。 |
 | `attribute_number_compare` | `{ name, operator, value }` | 仅比较 JSON 数字，支持 `=`、`<`、`<=`、`>`、`>=`；字符串和布尔值按各自类型处理。 |
@@ -163,7 +165,7 @@
 
 ### 4.3 批量转换预览谓词（递归 CTE）
 
-`listingItemAdvancedIds` 携带 `steps: BulkTagStep[]` 时，`compile_bulk_transform_would_change_sql` 生成一条关联递归 CTE：先把当前 Item 的有序标签数组聚合为 JSON 数组，再按步骤顺序逐步模拟 `remove`、`append` 与 `replace`（含 `when_source_missing: 'append_target' | 'do_nothing'` 及 `from === to` 无操作边界），最终仅筛出模拟结果与原数组不同的 Item ID，语义与共享纯函数 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.ts) 完全一致。
+`listingItemAdvancedIds` 携带纯标签 `steps: BulkTagStep[]` 时，`compile_bulk_transform_would_change_sql` 生成一条关联递归 CTE：先把当前 Item 的有序标签数组聚合为 JSON 数组，再按步骤顺序逐步模拟 `remove`、`append` 与 `replace`（含 `when_source_missing: 'append_target' | 'do_nothing'` 及 `from === to` 无操作边界），最终仅筛出模拟结果与原数组不同的 Item ID，语义与共享纯函数 [src/shared/bulk-transform-steps.ts](../src/shared/bulk-transform-steps.ts) 完全一致。含 `set_kind`、`set_attributes`、`set_release_date` 或 JS 表达式的步骤不能进入该 SQL 路径：批量转换由浏览器求值后计算计划，服务端只接收计算后的 `ItemPatch`，不执行表达式。
 
 ## 5. 图片处理 worker、主进程队列与并发
 

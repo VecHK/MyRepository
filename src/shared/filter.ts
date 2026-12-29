@@ -64,6 +64,8 @@ export type FilterRule =
   DefineFilterRule<'empty_tag', null> |
   DefineFilterRule<'tag_match_count', TagMatchCountFilterInput> |
   DefineFilterRule<'empty_release_date', null> |
+  DefineFilterRule<'kind_equal', string> |
+  DefineFilterRule<'empty_attributes', null> |
   DefineFilterRule<'attribute_equal', { name: string, value: AttributeValueType }> |
   DefineFilterRule<'attribute_exists', string> |
   DefineFilterRule<'attribute_number_compare', AttributeNumberInput> |

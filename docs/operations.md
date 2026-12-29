@@ -63,7 +63,7 @@ blob_storage_locations:
 ```text
 <storage_path>/
   version.json               # 存储格式版本，当前固定为 4
-  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 5）
+  myrepository.db            # SQLite 主数据库（PRAGMA user_version = 6）
   myrepository.db-wal        # WAL 预写日志（运行期存在）
   myrepository.db-shm        # WAL 共享内存索引（运行期存在）
 
@@ -92,14 +92,14 @@ blob_storage_locations:
 调用 `programStart()` / `open_v3_storage()` 打开存储目录时按以下顺序检查：
 
 1. **检查 `version.json`（存储目录布局版本）**
-   - 目录不存在或为空目录：自动初始化新库，创建 Storage v4 与 SQLite Schema v5，并写入 `version.json = 4`。
+   - 目录不存在或为空目录：自动初始化新库，创建 Storage v4 与 SQLite Schema v6，并写入 `version.json = 4`。
    - `version.json == 4`：校验通过，继续打开 SQLite。
    - `version.json == 3`：拒绝启动，提示先执行 `npm run v3:migrate-blob-layout` 将旧 `<storage_path>/blobs/` 分片迁移至 `<blob_storage_path>/source/`。
    - 目录非空但缺少 `version.json`，或为其他未知版本号：直接报错中止（不支持直接打开旧版 v2 的 `item-pool` 目录）。
 2. **检查 SQLite `PRAGMA user_version`（数据库表结构版本）**
-   - `user_version == 5`：校验核心表、全文索引、Blob GC 表和汇总触发器，处理遗留的引用变更。
-   - `user_version == 1 / 2 / 3 / 4`：按版本自动迁移至 v5；低版本会首次构建属性、正文和文件的引用索引，v4 会回填 Blob 统计汇总。旧库的无引用时间从首次识别时算起。
-   - `user_version == 0` 且无用户表：建表并设为 `5`；若有未知表或未知版本号则拒绝打开。
+   - `user_version == 6`：校验核心表、全文索引、Blob GC 表和汇总触发器，处理遗留的引用变更。
+   - `user_version == 1 / 2 / 3 / 4 / 5`：按版本自动迁移至 v6；低版本会首次构建属性、正文和文件的引用索引，v4 会回填 Blob 统计汇总，v5 会补建 `items_kind` 部分索引。旧库的无引用时间从首次识别时算起。
+   - `user_version == 0` 且无用户表：建表并设为 `6`；若有未知表或未知版本号则拒绝打开。
 3. **打印诊断信息**：启动成功后输出 `storage path`、`storage format: v3 family (storage version 4; SQLite + blobs)` 以及当前 `Items` / `Tags` 数量，开始监听 HTTP 端口。
 
 存储检查通过后、开始监听前，服务还会启动图片 worker 并等待它以当前并发配置完成握手；首次启动失败会清理资源并退出，不会回退到主进程执行图片转换。

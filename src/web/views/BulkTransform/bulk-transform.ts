@@ -1,22 +1,60 @@
 import type { Item, ItemID } from '../../../shared/item'
-import type { TagID } from '../../../shared/tag'
 import { Executor } from 'vait'
 import {
-  apply_bulk_tag_steps,
-  plan_bulk_transform,
-  validate_bulk_steps,
-  type BulkTagStep,
+  plan_bulk_transform as plan_bulk_steps,
+  validate_bulk_steps as validate_bulk_steps_base,
+  type BulkItemPatch,
+  type BulkStep,
+  type BulkStepEvaluator,
+  type PlannedBulkItem,
 } from '../../../shared/bulk-transform-steps'
+import { evaluate_bulk_expression, validate_bulk_expression } from './expression'
 
 export {
   apply_bulk_tag_steps,
+  apply_bulk_steps,
   describe_bulk_step,
   format_bulk_replace_missing_source_behavior,
-  plan_bulk_transform,
-  validate_bulk_steps,
+  is_bulk_tag_step,
+  steps_are_tag_only,
   type BulkReplaceMissingSourceBehavior,
+  type BulkItemPatch,
+  type BulkSetAttributesStep,
+  type BulkSetKindStep,
+  type BulkSetReleaseDateStep,
+  type BulkStep,
+  type BulkStepEvaluator,
+  type BulkStepSource,
   type BulkTagStep,
+  type PlannedBulkItem,
 } from '../../../shared/bulk-transform-steps'
+
+export function plan_bulk_transform(
+  items: readonly Item[],
+  steps: readonly BulkStep[],
+  evaluate: BulkStepEvaluator = evaluate_bulk_expression,
+): PlannedBulkItem[] {
+  return plan_bulk_steps(items, steps, evaluate)
+}
+
+export function validate_bulk_steps(steps: readonly BulkStep[]): string | null {
+  const base_error = validate_bulk_steps_base(steps)
+  if (base_error !== null) {
+    return base_error
+  }
+  for (const step of steps) {
+    if (
+      (step.kind === 'set_attributes' || step.kind === 'set_release_date')
+      && step.source === 'expression'
+    ) {
+      const error = validate_bulk_expression(step.value)
+      if (error !== null) {
+        return `步骤 ${step.id}：${error}`
+      }
+    }
+  }
+  return null
+}
 
 export type BulkTransformProgress = {
   phase: 'updating' | 'waiting'
@@ -44,7 +82,7 @@ export type BulkTransformResult = {
 
 export type BulkTransformRequest = (
   action: 'lock' | 'unlock' | 'updateInLock',
-  payload?: { id: ItemID; data: { tags: TagID[] } },
+  payload?: { id: ItemID; data: BulkItemPatch },
 ) => Promise<unknown>
 
 export const BULK_TRANSFORM_UNLOCK_EVERY = 20000
@@ -55,7 +93,7 @@ const BULK_TRANSFORM_DEFAULT_CHUNK_SIZE = 1000
 
 type BulkTransformUpdatePlan = {
   item: Item
-  next_tags: TagID[]
+  patch: BulkItemPatch
 }
 
 async function run_bulk_update_window({
@@ -71,7 +109,7 @@ async function run_bulk_update_window({
   should_stop: () => boolean
   on_settled: (item_id: ItemID, updated: boolean) => void
 }): Promise<void> {
-  await Promise.all(plans.map(({ item, next_tags }) => execute(async () => {
+  await Promise.all(plans.map(({ item, patch }) => execute(async () => {
     if (should_stop()) {
       return
     }
@@ -79,7 +117,7 @@ async function run_bulk_update_window({
     try {
       await request('updateInLock', {
         id: item.id,
-        data: { tags: next_tags },
+        data: patch,
       })
       was_updated = true
     } catch (error) {
@@ -111,7 +149,7 @@ export async function run_bulk_transform({
   concurrency = 1,
 }: {
   items: readonly Item[]
-  steps: readonly BulkTagStep[]
+  steps: readonly BulkStep[]
   request: BulkTransformRequest
   wait: (ms: number) => Promise<void>
   should_stop: () => boolean
@@ -281,7 +319,7 @@ export async function run_bulk_transform_ids({
 }: {
   ids: readonly ItemID[]
   total: number
-  steps: readonly BulkTagStep[]
+  steps: readonly BulkStep[]
   load_items: (ids: readonly ItemID[]) => Promise<readonly Item[]>
   request: BulkTransformRequest
   wait: (ms: number) => Promise<void>

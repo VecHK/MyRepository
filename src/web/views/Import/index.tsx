@@ -18,7 +18,13 @@ import { item_tag_ids } from '../../../shared/item'
 import { viewedAt } from '../../../shared/attributes'
 import type { ContentItemView, Item, ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
-import { apply_bulk_tag_steps, type BulkTagStep } from '../../../shared/bulk-transform-steps'
+import {
+  apply_bulk_steps,
+  apply_bulk_tag_steps,
+  steps_are_tag_only,
+  type BulkItemPatch,
+  type BulkStep,
+} from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
 import { appAlert, appConfirm } from 'web/components/AppDialog'
 import { useAppDialogStore } from 'web/components/AppDialog/store'
@@ -36,6 +42,7 @@ import {
   type PositionedItemBox,
 } from 'web/utils/marquee-selection'
 import { describe_bulk_step } from '../BulkTransform/bulk-transform'
+import { evaluate_bulk_expression } from '../BulkTransform/expression'
 import { computeDeleteConfirmPosition } from '../Library/shared/delete-confirm-position'
 import { useConfirmActionArm } from '../Library/shared/confirm-action-arm'
 import ItemMenu from '../Library/ItemMenu'
@@ -56,6 +63,7 @@ import {
   create_step_draft,
   get_step_drafts_error,
   to_complete_steps,
+  to_step_draft,
   type BulkStepDraft,
 } from '../BulkTransform/BulkStepEditor'
 import type { ImportDropPayload, ImportDropSource } from './import-drop'
@@ -78,6 +86,7 @@ import {
 import { upload_import_source, type ImportUploadProgress } from './import-upload'
 import {
   IMPORTED_IN_WHITEBOARD_TAG_NAME,
+  IMPORT_WHITEBOARD_ATTRIBUTE,
   defaultImportWhiteboardPosition,
   parseImportWhiteboardPosition,
   withImportWhiteboardPosition,
@@ -707,7 +716,7 @@ function UploadOptionNodeView({
         <span className="import-option-node-kicker">上传选项</span>
         <strong>{option.name}</strong>
         <span className="import-option-node-steps">
-          {option_summary(option) || '不配置标签步骤'}
+          {option_summary(option) || '不配置步骤'}
         </span>
         <span className="import-option-node-hint">拖文件到这里</span>
       </div>
@@ -791,9 +800,12 @@ function ImportOptionsPanel({
   function open_edit(option: ImportUploadOption) {
     // Step IDs are only React keys. Re-number them on load so options saved
     // before the ID collision fix still edit one step at a time.
-    const steps = option.steps.map((step, index) => ({ ...step, id: index + 1 }))
+    const steps = option.steps.map((step, index) => ({
+      ...to_step_draft(step),
+      id: index + 1,
+    }))
     const child_steps = option.child_steps.map((step, index) => ({
-      ...step,
+      ...to_step_draft(step),
       id: steps.length + index + 1,
     }))
     next_step_id_ref.current = steps.length + child_steps.length + 1
@@ -922,11 +934,11 @@ function ImportOptionsPanel({
       setSaveError('接收规则的层级必须是正整数')
       return
     }
-    let child_steps: BulkTagStep[] = []
+    let child_steps: BulkStep[] = []
     if (editor.child_mode === 'different') {
       const child_steps_error = get_step_drafts_error(editor.child_steps)
       if (child_steps_error !== null) {
-        setSaveError(`子项目标签步骤：${child_steps_error}`)
+        setSaveError(`子项目步骤：${child_steps_error}`)
         return
       }
       child_steps = to_complete_steps(editor.child_steps)
@@ -986,7 +998,7 @@ function ImportOptionsPanel({
             ? (
               <>
                 <p className="import-options-help">
-                  上传选项由 MyRepository 中带 <code>sys/repository_import_options</code> 标签的 Item 保存。
+                  上传选项由 MyRepository 中带 <code>sys/repository_import_options</code> 标签的 Item 保存。步骤中的 JS 表达式在当前浏览器执行，只应填写可信内容。
                 </p>
                 {error !== null && (
                   <div className="import-options-error">
@@ -1010,7 +1022,7 @@ function ImportOptionsPanel({
                           <li key={option.id} className="import-options-item">
                             <div className="import-options-item-main">
                               <strong>{option.name}</strong>
-                              <span>{option_summary(option) || '未配置标签步骤'}</span>
+                              <span>{option_summary(option) || '未配置步骤'}</span>
                             </div>
                             <button type="button" className="import-options-edit" onClick={() => open_edit(option)}>编辑</button>
                             <button type="button" className="import-options-delete" onClick={() => { void remove_option(option) }}>删除</button>
@@ -1075,7 +1087,7 @@ function ImportOptionsPanel({
                     </div>
                   )}
                 </label>
-                <div className="import-option-steps-head">标签步骤</div>
+                <div className="import-option-steps-head">处理步骤</div>
                 {editor.steps.length > 0 && (
                   <ol className="bulk-transform-steps import-option-steps">
                     {editor.steps.map((step, index) => (
@@ -1100,9 +1112,9 @@ function ImportOptionsPanel({
                 >添加步骤</button>
                 <div className="import-option-child-policy">
                   <label className="import-option-child-mode-field">
-                    <span>子项目标签</span>
+                    <span>子项目步骤</span>
                     <select
-                      aria-label="子项目标签规则"
+                      aria-label="子项目步骤规则"
                       value={editor.child_mode}
                       disabled={saving}
                       onChange={event => setEditor(current => current === null
@@ -1138,7 +1150,7 @@ function ImportOptionsPanel({
                       </label>
                       {editor.child_mode === 'different' && (
                         <div className="import-option-child-steps">
-                          <div className="import-option-steps-head">子项目标签步骤</div>
+                          <div className="import-option-steps-head">子项目处理步骤</div>
                           {editor.child_steps.length > 0 && (
                             <ol className="bulk-transform-steps import-option-steps">
                               {editor.child_steps.map((step, index) => (
@@ -1650,6 +1662,20 @@ export default function ImportView({
     return promise
   }
 
+  async function apply_steps_to_import_item(
+    item: Item,
+    steps: readonly BulkStep[],
+  ): Promise<Item> {
+    const applied = apply_bulk_steps(item, steps, evaluate_bulk_expression)
+    if (Object.keys(applied.patch).length > 0) {
+      await requestAction('updateItem', {
+        id: item.id,
+        data: applied.patch,
+      }, item)
+    }
+    return applied.next_item
+  }
+
   async function start_upload(
     node: LocalUploadNode,
     option: ImportUploadOption | null,
@@ -1721,10 +1747,34 @@ export default function ImportView({
         ))
         setLocalNodes(current => current.filter(item => item.id !== node.id))
       } else {
-        await upload_import_source(node.source, {
-          file_tags,
-          top_level_tags: root_tags,
-        }, on_progress)
+        const needs_post_apply = node.source.kind === 'file'
+          ? !steps_are_tag_only(option.steps)
+          : (
+            !steps_are_tag_only(option.steps)
+            || (
+              child_option_steps !== null
+              && !steps_are_tag_only(child_option_steps)
+            )
+          )
+        if (needs_post_apply) {
+          await upload_import_source(node.source, {
+            file_tags: media_tags_by_file.map(tags => [...tags]),
+            top_level_tags: node.source.kind === 'file' ? [...root_media_tags] : [],
+            after_create: async ({ file_items, root_item }) => {
+              if (node.source.kind === 'folder' && child_option_steps !== null) {
+                for (const file_item of file_items) {
+                  await apply_steps_to_import_item(file_item, child_option_steps)
+                }
+              }
+              return await apply_steps_to_import_item(root_item, option.steps)
+            },
+          }, on_progress)
+        } else {
+          await upload_import_source(node.source, {
+            file_tags,
+            top_level_tags: root_tags,
+          }, on_progress)
+        }
         setLocalNodes(current => current.map(item => item.id === node.id
           ? {
               ...item,
@@ -1795,11 +1845,6 @@ export default function ImportView({
     let applied_count = 0
     try {
       const whiteboard_tag_id = await get_whiteboard_tag_id()
-      const next_tags = (tags: readonly TagID[], steps: readonly BulkTagStep[]) => (
-        apply_bulk_tag_steps(tags, steps).filter(tag_id => (
-          tag_id !== whiteboard_tag_id
-        ))
-      )
       const applied_ids = new Set<ItemID>()
       const visited_child_ids = new Set<ItemID>()
       for (const entry of actionable) {
@@ -1817,22 +1862,49 @@ export default function ImportView({
               continue
             }
             visited_child_ids.add(child.id)
-            await requestAction('updateItem', {
-              id: child.id,
-              data: { tags: next_tags(item_tag_ids(child), child_steps) },
-            }, child)
+            const applied = apply_bulk_steps(
+              child,
+              child_steps,
+              evaluate_bulk_expression,
+            )
+            if (Object.keys(applied.patch).length > 0) {
+              await requestAction('updateItem', {
+                id: child.id,
+                data: applied.patch,
+              }, child)
+            }
             next_frontier.push(...child.children)
           }
           frontier = next_frontier
           child_depth += 1
         }
-        await requestAction('updateItem', {
-          id: entry.item.id,
-          data: {
-            tags: next_tags(item_tag_ids(entry.item), option.steps),
-            attributes: withoutImportWhiteboardPosition(entry.item.attributes),
-          },
-        }, entry.item)
+        const applied = apply_bulk_steps(
+          entry.item,
+          option.steps,
+          evaluate_bulk_expression,
+        )
+        const patch: BulkItemPatch = { ...applied.patch }
+        const next_tags = applied.next_item.tags.filter(
+          tag_id => tag_id !== whiteboard_tag_id,
+        )
+        const tags_changed = (
+          next_tags.length !== entry.item.tags.length
+          || next_tags.some((tag_id, index) => tag_id !== entry.item.tags[index])
+        )
+        if (tags_changed) {
+          patch.tags = next_tags
+        }
+        if (patch.attributes !== undefined) {
+          patch.attributes = withoutImportWhiteboardPosition(patch.attributes)
+        } else if (IMPORT_WHITEBOARD_ATTRIBUTE in entry.item.attributes) {
+          patch.attributes = withoutImportWhiteboardPosition(entry.item.attributes)
+        }
+        if (Object.keys(patch).length > 0) {
+          await requestAction('updateItem', {
+            id: entry.item.id,
+            data: patch,
+          }, entry.item)
+        }
         applied_ids.add(entry.item.id)
         applied_count += 1
       }

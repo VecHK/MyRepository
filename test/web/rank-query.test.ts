@@ -24,10 +24,14 @@ test('rank author filters use the selected exact rank', () => {
   const rules = groups[0].rules
 
   expect(rules[0]).toMatchObject({
+    name: 'kind_equal',
+    input: 'author',
+  })
+  expect(rules[1]).toMatchObject({
     name: 'has_tag',
     input: 12,
   })
-  expect(rules[1]).toMatchObject({
+  expect(rules[2]).toMatchObject({
     name: 'attribute_equal',
     input: { name: 'rank', value: '💘💘' },
   })

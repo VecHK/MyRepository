@@ -82,6 +82,8 @@ export type ClientFilterRule =
   DefineClientFilterRule<'full_text', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
+  DefineClientFilterRule<'kind_equal', string> |
+  DefineClientFilterRule<'empty_attributes', null> |
   DefineClientFilterRule<'tagname_contains', string> |
   DefineClientFilterRule<'attribute_equal', ComparisonInput> |
   DefineClientFilterRule<'attribute_compare', ComparisonInput> |
@@ -458,6 +460,19 @@ export function buildServerFilterGroups(
     }
     if (rule.type === 'empty_release_date') {
       return { type: 'simple', rules: [{ ...value, name: 'empty_release_date' }] }
+    }
+    if (rule.type === 'kind_equal') {
+      const kind = value.input.trim()
+      if (kind === '') {
+        return { type: 'simple', rules: [] }
+      }
+      return {
+        type: 'simple',
+        rules: [{ ...value, name: 'kind_equal', input: kind }],
+      }
+    }
+    if (rule.type === 'empty_attributes') {
+      return { type: 'simple', rules: [{ ...value, name: 'empty_attributes' }] }
     }
     if (rule.type === 'tagname_contains') {
       return { type: 'simple', rules: [{ ...value, name: '__tagname_contains' }] }

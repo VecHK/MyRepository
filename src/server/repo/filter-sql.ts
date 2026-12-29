@@ -1,5 +1,6 @@
 import { isAttributeName, MAX_DATE_MS, type AttributeValueType } from '../../shared/attributes'
 import { NUMBER_OPERATORS } from '../../shared/filter'
+import { isItemKind } from '../../shared/item'
 import type {
   AttributeDateInput,
   AttributeNumberInput,
@@ -458,6 +459,16 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
       return { sql: `items.release_date IS NULL`, params: [] }
     }
 
+    case 'kind_equal': {
+      return isItemKind(rule.input)
+        ? { sql: `items.kind = ?`, params: [rule.input] }
+        : literal(false)
+    }
+
+    case 'empty_attributes': {
+      return { sql: `json(items.attributes) = '{}'`, params: [] }
+    }
+
     case 'attribute_equal': {
       return compile_attribute_equal(rule.input)
     }
@@ -597,7 +608,7 @@ export function compile_filter_groups_sql(filter_groups: FilterGroup[]): SqlFilt
  * tag ids as a JSON array and compares the final array with the initial one.
  * All step values are bound; only the (trusted) step count is embedded.
  */
-export function compile_bulk_transform_would_change_sql(steps: BulkTagStep[]): SqlFilter {
+export function compile_bulk_transform_would_change_sql(steps: readonly BulkTagStep[]): SqlFilter {
   if (steps.length === 0) {
     return literal(false)
   }

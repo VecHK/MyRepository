@@ -142,6 +142,31 @@ test('buildServerFilterGroups maps attribute_exists and skips empty names', () =
   })
 })
 
+test('kind filters trim values and empty-attributes filters map directly', () => {
+  const kind_rule: ClientFilterRule = {
+    id: 1,
+    type: 'kind_equal',
+    init_value: { input: '', logic: 'and', invert: false },
+  }
+  expect(buildServerFilterGroups({}, [kind_rule])[0].rules).toEqual([])
+  expect(buildServerFilterGroups({
+    1: { input: ' author ', logic: 'and', invert: true },
+  }, [kind_rule])[0].rules).toEqual([
+    { name: 'kind_equal', input: 'author', logic: 'and', invert: true },
+  ])
+
+  const empty_rule: ClientFilterRule = {
+    id: 2,
+    type: 'empty_attributes',
+    init_value: { input: null, logic: 'and', invert: false },
+  }
+  expect(buildServerFilterGroups({
+    2: { input: null, logic: 'and', invert: true },
+  }, [empty_rule])[0].rules).toEqual([
+    { name: 'empty_attributes', input: null, logic: 'and', invert: true },
+  ])
+})
+
 const has_tag_rule: ClientFilterRule = {
   id: 1,
   type: 'has_tag',

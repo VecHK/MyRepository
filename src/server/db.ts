@@ -6,6 +6,7 @@ import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
 import { migrate_v4_to_v5 } from './migrations/v4-to-v5'
+import { migrate_v5_to_v6 } from './migrations/v5-to-v6'
 import { register_search_functions } from './search-fold'
 
 export type V3Database = DatabaseSync
@@ -39,6 +40,9 @@ export function initialize_v3_database(db: V3Database): void {
     })
     if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 4) {
       migrate_v4_to_v5(db)
+    }
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 5) {
+      migrate_v5_to_v6(db)
     }
     ensure_schema_objects(db)
     return

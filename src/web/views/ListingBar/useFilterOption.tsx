@@ -75,6 +75,15 @@ export default function useFilterOption(init: {
         ignore_case: true,
       }
     }) },
+    { text: 'kind', init: () => ({
+      id: Date.now(),
+      type: 'kind_equal',
+      init_value: {
+        input: '',
+        logic: 'and',
+        invert: false,
+      }
+    }) },
     { text: '标签', init: () => ({
       id: Date.now(),
       type: 'has_tag',
@@ -158,6 +167,17 @@ export default function useFilterOption(init: {
         invert: false,
       }
     }) },
+    {
+      text: 'attributes 为空', init: () => ({
+        id: Date.now(),
+        type: 'empty_attributes',
+        init_value: {
+          input: null,
+          logic: 'and',
+          invert: false,
+        }
+      })
+    },
     { text: '是最上层项目', init: () => ({
       id: Date.now(),
       type: 'top_parent',
@@ -248,6 +268,32 @@ export default function useFilterOption(init: {
           />
         ))
       )
+    } else if (rule.type === 'kind_equal') {
+      const { input, invert } = getClientFilterValue(value_table, rule)
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`kind${invert ? '不' : ''}等于：${input}`}
+          renderModal={() => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={removeRule}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <div>
+                  kind
+                  <TitleFilterInput
+                    input={input}
+                    placeholder="例如 author"
+                    onInputChange={(input) => {
+                      updateValue(rule, { input })
+                    }}
+                  />
+                </div>
+              }
+            />
+          )}
+        />
+      ))
     } else if (rule.type === 'has_tag') {
       const value = getClientFilterValue(value_table, rule)
       return optionNode(rule.id, (
@@ -292,6 +338,23 @@ export default function useFilterOption(init: {
               onInvertChange={invert => updateValue(rule, { invert })}
               node={
                 <>筛选未设置发布时间(release_date字段)的项目</>
+              }
+            />
+          )}
+        />
+      ))
+    } else if (rule.type === 'empty_attributes') {
+      const { invert } = getClientFilterValue(value_table, rule)
+      return optionNode(rule.id, (
+        <ListingOptionModal
+          children={`attributes ${invert ? '不为空' : '为空（{}）'}`}
+          renderModal={() => (
+            <FilterRuleModal
+              invert={invert}
+              onClickRemove={removeRule}
+              onInvertChange={invert => updateValue(rule, { invert })}
+              node={
+                <>筛选 attributes 为 <code>{'{}'}</code>（没有任何记录字段）的项目</>
               }
             />
           )}

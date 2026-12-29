@@ -366,6 +366,44 @@
   width: 100%;
 }
 
+.bulk-transform-step-input,
+.bulk-transform-step-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #ccd5dd;
+  border-radius: 7px;
+  background: #fff;
+  color: #304152;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.bulk-transform-step-textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.bulk-transform-step-input:focus,
+.bulk-transform-step-textarea:focus {
+  outline: 2px solid rgba(47, 108, 157, 0.2);
+  border-color: #7ea7c7;
+}
+
+.bulk-transform-step-input:disabled,
+.bulk-transform-step-textarea:disabled {
+  color: #66717d;
+  background: #f4f6f8;
+}
+
+.bulk-transform-step-hint {
+  color: #8a979f;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .bulk-transform-step-behavior {
   display: flex;
   flex-direction: column;

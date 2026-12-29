@@ -2,7 +2,7 @@ import { GC_SQL } from './gc/schema'
 import { BLOB_STATS_SQL } from './gc/stats'
 
 export const V3_STORAGE_VERSION = 4 as const
-export const V3_SCHEMA_VERSION = 5 as const
+export const V3_SCHEMA_VERSION = 6 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
@@ -60,6 +60,7 @@ CREATE TABLE items (
 
 CREATE INDEX items_parent_order ON items(parent_id, order_index, id);
 CREATE UNIQUE INDEX items_sibling_order ON items(parent_id, order_index) WHERE parent_id IS NOT NULL;
+CREATE INDEX items_kind ON items(kind) WHERE kind IS NOT NULL;
 
 CREATE UNIQUE INDEX items_tag_name_key ON items(name_key) WHERE role = 'tag';
 CREATE UNIQUE INDEX items_document_root ON items(role) WHERE role = 'dir' AND parent_id IS NULL;

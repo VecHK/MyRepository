@@ -123,6 +123,10 @@ test('want-read filters can be restricted by type', () => {
 test('featured author filters include every rank', () => {
   const groups = buildFeaturedAuthorFilters(tagID(12))
   expect(groups[0].rules[0]).toMatchObject({
+    name: 'kind_equal',
+    input: 'author',
+  })
+  expect(groups[0].rules[1]).toMatchObject({
     name: 'has_tag',
     input: 12,
   })

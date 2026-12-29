@@ -1,5 +1,10 @@
 import { requestAction } from '../../src/web/api/action'
-import { scan_bulk_transform_ids } from '../../src/web/views/BulkTransform/bulk-transform-scan'
+import { itemID } from '../../src/shared/item'
+import {
+  scan_bulk_transform_ids,
+  scan_bulk_transform_planned_ids,
+} from '../../src/web/views/BulkTransform/bulk-transform-scan'
+import { makeItemView } from './item-view-fixtures'
 
 vi.mock('../../src/web/api/action', () => ({
   requestAction: vi.fn(),
@@ -73,4 +78,30 @@ test('forwards steps unchanged to the ID endpoint', async () => {
 
   expect(mocked_request.mock.calls[0][0]).toBe('listingItemAdvancedIds')
   expect(mocked_request.mock.calls[0][1]).toMatchObject({ steps })
+})
+
+test('plans field steps client-side by loading matching Items', async () => {
+  const items = [
+    makeItemView({ id: itemID(1), kind: 'author', attributes: {} }),
+    makeItemView({ id: itemID(2), kind: 'manga', attributes: {} }),
+  ]
+  mocked_request.mockImplementation((async (action: string, payload?: unknown) => {
+    if (action !== 'getItems') {
+      throw new Error(`unexpected action ${action}`)
+    }
+    const ids = payload as number[]
+    return items.filter(item => ids.includes(Number(item.id)))
+  }) as never)
+  const progress: number[] = []
+  const planned = await scan_bulk_transform_planned_ids({
+    ids: [itemID(1), itemID(2)],
+    steps: [{ id: 1, kind: 'set_kind', value: 'author' }],
+    is_cancelled: () => false,
+    on_progress: count => progress.push(count),
+  })
+
+  expect(planned).toEqual([itemID(2)])
+  expect(progress).toEqual([1])
+  expect(mocked_request).toHaveBeenCalledTimes(1)
+  expect(mocked_request.mock.calls[0][0]).toBe('getItems')
 })

@@ -59,6 +59,11 @@ export function buildRankAuthorFilters(
     invert: false,
     logic: 'and',
     rules: [{
+      input: 'author',
+      logic: 'and',
+      invert: false,
+      name: 'kind_equal',
+    }, {
       input: author_tag_id,
       logic: 'and',
       invert: false,

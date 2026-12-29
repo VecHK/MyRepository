@@ -2,8 +2,10 @@ import type { Item, ItemID } from '../../../shared/item'
 import type { TagSnapshot, TagID } from '../../../shared/tag'
 import {
   apply_bulk_tag_steps,
-  type BulkTagStep,
+  is_bulk_tag_step,
+  type BulkStep,
 } from '../../../shared/bulk-transform-steps'
+import { validate_bulk_steps } from '../BulkTransform/bulk-transform'
 import {
   IMPORT_WHITEBOARD_ATTRIBUTE,
   parseImportWhiteboardPosition,
@@ -11,7 +13,7 @@ import {
 } from './import-whiteboard-data'
 
 export const IMPORT_OPTIONS_TAG_NAME = 'sys/repository_import_options'
-export const IMPORT_OPTION_SCHEMA_VERSION = 4
+export const IMPORT_OPTION_SCHEMA_VERSION = 5
 const IMPORT_OPTION_STEPS_ATTRIBUTE = 'steps'
 const IMPORT_OPTION_CHILD_MODE_ATTRIBUTE = 'child_mode'
 const IMPORT_OPTION_CHILD_DEPTH_ATTRIBUTE = 'child_depth'
@@ -27,11 +29,11 @@ export type ImportOptionAcceptMode = (typeof IMPORT_OPTION_ACCEPT_MODES)[number]
 export type ImportUploadOption = {
   id: ItemID
   name: string
-  steps: BulkTagStep[]
+  steps: BulkStep[]
   position: ImportWhiteboardPosition | null
   child_mode: ImportOptionChildMode
   child_depth: number
-  child_steps: BulkTagStep[]
+  child_steps: BulkStep[]
   accept_mode: ImportOptionAcceptMode
   accept_depth: number
 }
@@ -79,11 +81,11 @@ function parseStoredTag(value: unknown): TagSnapshot | null {
   }
 }
 
-export function serializeImportOptionSteps(steps: readonly BulkTagStep[]): string {
+export function serializeImportOptionSteps(steps: readonly BulkStep[]): string {
   return JSON.stringify(steps)
 }
 
-export function parseImportOptionSteps(value: unknown): BulkTagStep[] | null {
+export function parseImportOptionSteps(value: unknown): BulkStep[] | null {
   let parsed = value
   if (typeof parsed === 'string') {
     try {
@@ -96,17 +98,18 @@ export function parseImportOptionSteps(value: unknown): BulkTagStep[] | null {
     return null
   }
 
-  const steps: BulkTagStep[] = []
+  const steps: BulkStep[] = []
   for (const candidate of parsed) {
     if (!isRecord(candidate) || typeof candidate.id !== 'number') {
       return null
     }
+    let step: BulkStep
     if (candidate.kind === 'remove' || candidate.kind === 'append') {
       const tag = parseStoredTag(candidate.tag)
       if (tag === null) {
         return null
       }
-      steps.push({ id: candidate.id, kind: candidate.kind, tag })
+      step = { id: candidate.id, kind: candidate.kind, tag }
     } else if (candidate.kind === 'replace') {
       const from = parseStoredTag(candidate.from)
       const to = parseStoredTag(candidate.to)
@@ -118,16 +121,65 @@ export function parseImportOptionSteps(value: unknown): BulkTagStep[] | null {
       ) {
         return null
       }
-      steps.push({
+      step = {
         id: candidate.id,
         kind: 'replace',
         from,
         to,
         when_source_missing,
-      })
+      }
+    } else if (candidate.kind === 'set_kind') {
+      if (typeof candidate.value !== 'string') {
+        return null
+      }
+      step = { id: candidate.id, kind: 'set_kind', value: candidate.value }
+    } else if (candidate.kind === 'set_attributes') {
+      if (
+        (candidate.source !== 'literal' && candidate.source !== 'expression')
+        || typeof candidate.value !== 'string'
+      ) {
+        return null
+      }
+      step = {
+        id: candidate.id,
+        kind: 'set_attributes',
+        source: candidate.source,
+        value: candidate.value,
+      }
+    } else if (candidate.kind === 'set_release_date') {
+      if (candidate.source !== 'literal' && candidate.source !== 'expression') {
+        return null
+      }
+      if (candidate.source === 'literal') {
+        if (typeof candidate.value !== 'string' && candidate.value !== null) {
+          return null
+        }
+        step = {
+          id: candidate.id,
+          kind: 'set_release_date',
+          source: 'literal',
+          value: candidate.value,
+        }
+      } else {
+        if (typeof candidate.value !== 'string') {
+          return null
+        }
+        step = {
+          id: candidate.id,
+          kind: 'set_release_date',
+          source: 'expression',
+          value: candidate.value,
+        }
+      }
     } else {
       return null
     }
+    if (!is_bulk_tag_step(step)) {
+      if (validate_bulk_steps([step]) !== null) {
+        return null
+      }
+    }
+    steps.push(step)
   }
   return steps
 }
@@ -164,7 +216,12 @@ export function parseImportUploadOption(item: Item): ImportUploadOption | null {
       accept_depth: 1,
     }
   }
-  if (version !== 2 && version !== 3 && version !== IMPORT_OPTION_SCHEMA_VERSION) {
+  if (
+    version !== 2
+    && version !== 3
+    && version !== 4
+    && version !== IMPORT_OPTION_SCHEMA_VERSION
+  ) {
     return null
   }
   const child_mode = parseChildMode(item.attributes[IMPORT_OPTION_CHILD_MODE_ATTRIBUTE])
@@ -189,7 +246,7 @@ export function parseImportUploadOption(item: Item): ImportUploadOption | null {
   if (version === 3 && accept_mode === 'max_depth') {
     return null
   }
-  const accept_depth = version === IMPORT_OPTION_SCHEMA_VERSION
+  const accept_depth = version === 4 || version === IMPORT_OPTION_SCHEMA_VERSION
     ? item.attributes[IMPORT_OPTION_ACCEPT_DEPTH_ATTRIBUTE]
     : 1
   if (
@@ -240,7 +297,7 @@ export function isCurrentImportOptionSchema(attributes: Item['attributes']): boo
 export function getImportOptionChildSteps(
   option: ImportUploadOption,
   child_depth: number,
-): readonly BulkTagStep[] | null {
+): readonly BulkStep[] | null {
   if (
     !Number.isSafeInteger(child_depth)
     || child_depth < 1

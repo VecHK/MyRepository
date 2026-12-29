@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 import { parseBlobId } from '../../shared/blob-id'
 import { renewBlob } from '../gc/references'
 import { BlobGc } from '../gc/controller'
-import { isDocumentRole, type DocumentTree, type ItemText } from '../../shared/item'
+import { isDocumentRole, isItemKind, type DocumentTree, type ItemText } from '../../shared/item'
 import {
   ROOT_TAG, VISIBLE_ITEM_SQL, document_slot, get_document_tree,
   move_document_node, get_item_text, update_item_text,
@@ -30,7 +30,10 @@ import {
   type TagAttributesPatch,
   type TagUserAttributes,
 } from '../../shared/quick-tags'
-import type { BulkTagStep } from '../../shared/bulk-transform-steps'
+import {
+  steps_are_tag_only,
+  type BulkStep,
+} from '../../shared/bulk-transform-steps'
 import {
   apply_tag_attributes_patch,
   parse_tag_attributes_patch,
@@ -80,6 +83,7 @@ type ItemRow = {
 
 type InternalItemPatch = {
   title?: string
+  kind?: string
   attributes?: Attributes | TagAttributesPatch
   tags?: TagID[]
   release_date?: string | null
@@ -96,7 +100,7 @@ export type ListingAdvancedPayload = {
 }
 
 export type ListingAdvancedIdsPayload = ListingAdvancedPayload & {
-  steps?: BulkTagStep[]
+  steps?: BulkStep[]
 }
 
 export type UploadBlobInput = {
@@ -409,6 +413,9 @@ export class V3Repository {
     if (payload.steps === undefined) {
       return this.listing_item_advanced(payload)
     }
+    if (!steps_are_tag_only(payload.steps)) {
+      throw new Error('含字段修改或 JS 表达式的步骤只能在浏览器计算，不能由服务端筛选')
+    }
     const step_cond = compile_bulk_transform_would_change_sql(payload.steps)
     const { steps: _steps, ...base_payload } = payload
     const ids = this.row_ids_for_listing(base_payload, { sql: step_cond.sql, params: step_cond.params })
@@ -623,12 +630,18 @@ export class V3Repository {
   ): void {
     const before = this.db.prepare('SELECT * FROM items WHERE id = ?').get(id as number) as ItemRow | undefined
     if (before === undefined) throw new Error(`updateItem: Item(id=${id}) not found`)
-    const allowed = new Set(['title', 'attributes', 'tags', 'release_date', 'children'])
+    const allowed = new Set(['title', 'kind', 'attributes', 'tags', 'release_date', 'children'])
     for (const key of Object.keys(patch)) {
       if (!allowed.has(key)) throw new Error(`updateItem: 不支持修改字段 ${key}`)
     }
     const is_tag = before.role === 'tag'
     if (before.role === 'dir' && before.parent_id === null) throw new Error('无法修改文档根目录')
+    if (patch.kind !== undefined) {
+      if (before.role !== 'entity') throw new Error('只有 entity 可以设置 kind')
+      if (!isItemKind(patch.kind)) {
+        throw new Error('kind 必须是小写 slug（1–64 个字符，仅 a-z、0-9、.、_、-）')
+      }
+    }
     if (isDocumentRole(before.role) && patch.title?.trim() === '') throw new Error('文档或目录标题不能为空')
     if (is_tag && patch.title !== undefined && patch.title !== before.title &&
         (normalize_tag_name_key(before.title) === ROOT_TAG || normalize_tag_name_key(patch.title) === ROOT_TAG)) {
@@ -673,6 +686,9 @@ export class V3Repository {
         }
       }
       sets.push('attributes = ?'); params.push(JSON.stringify(next_attributes))
+    }
+    if (patch.kind !== undefined) {
+      sets.push('kind = ?'); params.push(patch.kind)
     }
     if (patch.release_date !== undefined) {
       let release_ms: number | null = null

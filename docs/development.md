@@ -12,7 +12,7 @@ src/shared/                 前后端共享的纯类型与确定性领域逻辑�
   tag.ts                    Tag = TagItemView、TagSnapshot、to_tag_snapshot
   attributes.ts             Attributes / TagAttributes
   filter.ts                 FilterGroup / FilterRule 输入类型
-  bulk-transform-steps.ts   apply_bulk_tag_steps、bulk_transform_would_change
+  bulk-transform-steps.ts   批量步骤类型/校验/执行计划、标签步骤与 would-change 辅助
   book-texture.ts           v1/v2 四种图书贴图模式解析、书脊图层类型与文件 ID 收集
   quick-tags.ts             快捷标签过滤与排序规则
   repo-export.ts            archive v2 的共享常量与线格式类型
@@ -30,7 +30,7 @@ src/server/                 服务端运行时与离线数据命令
   db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
   schema.ts                 数据表、虚表、约束、索引与触发器定义
   gc/                       Blob 增量引用索引、存储盘点、策略、清理和恢复
-  migrations/               历史库升级；db.ts 接续升级至 user_version = 5
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 6
   storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
   tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
@@ -80,11 +80,12 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 | 测试层 | 代表测试文件 | 主要守卫的契约 |
 |---|---|---|
-| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4 → v5` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
+| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4/v5 → v6` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
 | 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
 | Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`add-item-with-dates-batching.test.ts`、`item-batching.test.ts`、`file-id2blob.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、批量创建与本地直读的并发上限和逐项结果、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
+| 批量步骤与 JS 表达式 | `test/web/bulk-transform.test.ts`、`bulk-transform-steps.test.ts`、`bulk-step-editor.test.ts`、`bulk-transform-scan.test.ts`、`import-option-data.test.ts` | 有序字段/标签步骤、`$item` 克隆、同步与返回值校验、表达式错误定位、客户端计划与导入选项格式。 |
 | 图片 worker、队列与并发 | `test/server/image-processing/*.test.ts`、`test/server/v3/image-worker.integration.test.ts`、`image-errors-api.test.ts` | 独立子进程握手与崩溃重启、Conveyor 溢出与单次重试、`C` 升降冷却策略、每管线 Sharp 计数、`429`/`503` 映射与落库一致性。 |
 | 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
 | 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |

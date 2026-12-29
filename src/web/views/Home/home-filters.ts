@@ -135,6 +135,11 @@ export function buildFeaturedAuthorFilters(
       invert: false,
       logic: 'and',
       rules: [{
+        name: 'kind_equal',
+        input: 'author',
+        logic: 'and',
+        invert: false,
+      }, {
         name: 'has_tag',
         input: author_tag_id,
         logic: 'and',

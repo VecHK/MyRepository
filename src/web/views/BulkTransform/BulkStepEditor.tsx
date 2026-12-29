@@ -1,11 +1,14 @@
 import { to_tag_snapshot, type Tag, type TagSnapshot } from '../../../shared/tag'
 import MenuSelect from '../../components/Menu/MenuSelect'
 
+import { dateTimeLocalToIso, isoToDateTimeLocal } from '../ListingBar/date-time-local'
 import BulkTagPicker from './BulkTagPicker'
 import {
   format_bulk_replace_missing_source_behavior,
   type BulkReplaceMissingSourceBehavior,
-  type BulkTagStep,
+  type BulkStep,
+  type BulkStepSource,
+  validate_bulk_steps,
 } from './bulk-transform'
 
 export type BulkStepDraft =
@@ -19,6 +22,9 @@ export type BulkStepDraft =
     to: TagSnapshot | null
     when_source_missing: BulkReplaceMissingSourceBehavior
   }
+  | { id: number; kind: 'set_kind'; value: string }
+  | { id: number; kind: 'set_attributes'; source: BulkStepSource; value: string }
+  | { id: number; kind: 'set_release_date'; source: BulkStepSource; value: string }
 
 export type BulkStepKind = Exclude<BulkStepDraft['kind'], null>
 
@@ -29,6 +35,9 @@ export const BULK_STEP_KIND_OPTIONS: ReadonlyArray<{
   { value: 'remove', label: '移除标签' },
   { value: 'append', label: '追加标签' },
   { value: 'replace', label: '替换标签' },
+  { value: 'set_kind', label: '设置 kind' },
+  { value: 'set_attributes', label: '设置 attributes' },
+  { value: 'set_release_date', label: '设置 release_date' },
 ]
 
 export const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<BulkReplaceMissingSourceBehavior> = [
@@ -36,11 +45,28 @@ export const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<BulkReplaceMissi
   'do_nothing',
 ]
 
+const BULK_STEP_SOURCE_OPTIONS: ReadonlyArray<{
+  value: BulkStepSource
+  label: string
+}> = [
+  { value: 'literal', label: '直接输入' },
+  { value: 'expression', label: 'JS 表达式' },
+]
+
 export function create_step_draft(id: number, kind: BulkStepKind): BulkStepDraft {
   if (kind === 'replace') {
     return { id, kind, from: null, to: null, when_source_missing: 'do_nothing' }
   }
-  return { id, kind, tag: null }
+  if (kind === 'remove' || kind === 'append') {
+    return { id, kind, tag: null }
+  }
+  if (kind === 'set_kind') {
+    return { id, kind, value: '' }
+  }
+  if (kind === 'set_attributes') {
+    return { id, kind, source: 'literal', value: '' }
+  }
+  return { id, kind, source: 'literal', value: '' }
 }
 
 export function get_step_drafts_error(steps: readonly BulkStepDraft[]): string | null {
@@ -64,11 +90,25 @@ export function get_step_drafts_error(steps: readonly BulkStepDraft[]): string |
   ))) {
     return '替换步骤的前后标签不能相同'
   }
-  return null
+  const error = validate_bulk_steps(to_complete_steps(steps))
+  if (error === null) {
+    return null
+  }
+  return error.replace(/^步骤 (\d+)：/, (whole, raw_id: string) => {
+    const index = steps.findIndex(step => step.id === Number(raw_id))
+    return index === -1 ? whole : `步骤 ${index + 1}：`
+  })
 }
 
-export function to_complete_steps(steps: readonly BulkStepDraft[]): BulkTagStep[] {
-  return steps.map<BulkTagStep>(step => {
+export function to_step_draft(step: BulkStep): BulkStepDraft {
+  if (step.kind === 'set_release_date' && step.source === 'literal') {
+    return { ...step, value: step.value ?? '' }
+  }
+  return step
+}
+
+export function to_complete_steps(steps: readonly BulkStepDraft[]): BulkStep[] {
+  return steps.map<BulkStep>(step => {
     if (step.kind === null) {
       throw new Error('步骤种类未选择')
     }
@@ -81,7 +121,37 @@ export function to_complete_steps(steps: readonly BulkStepDraft[]): BulkTagStep[
         when_source_missing: step.when_source_missing,
       }
     }
-    return { id: step.id, kind: step.kind, tag: step.tag as TagSnapshot }
+    if (step.kind === 'remove') {
+      return { id: step.id, kind: 'remove', tag: step.tag as TagSnapshot }
+    }
+    if (step.kind === 'append') {
+      return { id: step.id, kind: 'append', tag: step.tag as TagSnapshot }
+    }
+    if (step.kind === 'set_kind') {
+      return { id: step.id, kind: 'set_kind', value: step.value.trim() }
+    }
+    if (step.kind === 'set_attributes') {
+      return {
+        id: step.id,
+        kind: 'set_attributes',
+        source: step.source,
+        value: step.value,
+      }
+    }
+    if (step.source === 'literal') {
+      return {
+        id: step.id,
+        kind: 'set_release_date',
+        source: 'literal',
+        value: step.value === '' ? null : step.value,
+      }
+    }
+    return {
+      id: step.id,
+      kind: 'set_release_date',
+      source: 'expression',
+      value: step.value,
+    }
   })
 }
 
@@ -188,7 +258,8 @@ export function BulkStepRow({
                 </div>
               </>
             )
-            : (
+            : step.kind === 'remove' || step.kind === 'append'
+              ? (
               <div className="bulk-transform-step-field">
                 <span className="bulk-transform-step-field-label">
                   {step.kind === 'remove' ? '要移除的标签' : '要追加的标签'}
@@ -202,7 +273,123 @@ export function BulkStepRow({
                   on_pick={tag => on_change({ ...step, tag: to_tag_snapshot(tag) })}
                 />
               </div>
-            )}
+              )
+              : step.kind === 'set_kind'
+                ? (
+                  <div className="bulk-transform-step-field">
+                    <span className="bulk-transform-step-field-label">kind 值</span>
+                    <input
+                      className="bulk-transform-step-input"
+                      value={step.value}
+                      placeholder="例如 author"
+                      disabled={disabled}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      onChange={event => on_change({
+                        ...step,
+                        value: event.currentTarget.value,
+                      })}
+                    />
+                    <span className="bulk-transform-step-hint">
+                      仅对 entity 生效；使用小写 slug（1–64 个字符，仅 a-z、0-9、.、_、-）。
+                    </span>
+                  </div>
+                )
+                : step.kind === 'set_attributes'
+                  ? (
+                    <>
+                      <div className="bulk-transform-step-field">
+                        <span className="bulk-transform-step-field-label">值来源</span>
+                        <MenuSelect
+                          label={`步骤 ${index + 1} attributes 的值来源`}
+                          value={step.source}
+                          options={BULK_STEP_SOURCE_OPTIONS}
+                          disabled={disabled}
+                          onChange={source => on_change({ ...step, source, value: '' })}
+                        />
+                      </div>
+                      <label className="bulk-transform-step-field">
+                        <span className="bulk-transform-step-field-label">
+                          {step.source === 'literal'
+                            ? 'attributes（JSON 对象）'
+                            : 'attributes JS 表达式'}
+                        </span>
+                        <textarea
+                          className="bulk-transform-step-textarea"
+                          rows={3}
+                          value={step.value}
+                          placeholder={step.source === 'literal'
+                            ? '{"foo": "bar"}'
+                            : "({ ...$item.attributes, foo: 'bar' })"}
+                          disabled={disabled}
+                          spellCheck={false}
+                          onChange={event => on_change({
+                            ...step,
+                            value: event.currentTarget.value,
+                          })}
+                        />
+                        <span className="bulk-transform-step-hint">
+                          {step.source === 'literal'
+                            ? '会整体替换 attributes，而不是合并。输入必须是 JSON 对象。'
+                            : '可用 $item（当前 Item 的克隆，修改它不会影响原 Item）；需同步返回 JSON 对象。表达式在当前页面执行，只应填写可信内容。'}
+                        </span>
+                      </label>
+                    </>
+                  )
+                  : step.kind === 'set_release_date'
+                    ? (
+                      <>
+                        <div className="bulk-transform-step-field">
+                          <span className="bulk-transform-step-field-label">值来源</span>
+                          <MenuSelect
+                            label={`步骤 ${index + 1} release_date 的值来源`}
+                            value={step.source}
+                            options={BULK_STEP_SOURCE_OPTIONS}
+                            disabled={disabled}
+                            onChange={source => on_change({ ...step, source, value: '' })}
+                          />
+                        </div>
+                        {step.source === 'literal'
+                          ? (
+                            <label className="bulk-transform-step-field">
+                              <span className="bulk-transform-step-field-label">release_date</span>
+                              <input
+                                className="bulk-transform-step-input"
+                                type="datetime-local"
+                                value={isoToDateTimeLocal(step.value)}
+                                disabled={disabled}
+                                onChange={event => on_change({
+                                  ...step,
+                                  value: dateTimeLocalToIso(event.currentTarget.value),
+                                })}
+                              />
+                              <span className="bulk-transform-step-hint">留空表示清空 release_date。</span>
+                            </label>
+                          )
+                          : (
+                            <label className="bulk-transform-step-field">
+                              <span className="bulk-transform-step-field-label">release_date JS 表达式</span>
+                              <textarea
+                                className="bulk-transform-step-textarea"
+                                rows={2}
+                                value={step.value}
+                                placeholder="new Date() 或 null"
+                                disabled={disabled}
+                                spellCheck={false}
+                                onChange={event => on_change({
+                                  ...step,
+                                  value: event.currentTarget.value,
+                                })}
+                              />
+                              <span className="bulk-transform-step-hint">
+                                可用 $item；返回 Date、ISO 时间字符串、毫秒时间戳或 null（清空），必须同步。只应填写可信内容。
+                              </span>
+                            </label>
+                          )}
+                      </>
+                    )
+                    : null}
         </div>
       )}
       {step.kind === 'replace' && step.from !== null && (

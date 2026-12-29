@@ -69,6 +69,34 @@ test('import option steps survive repository attribute serialization', () => {
   }).steps)).toEqual(steps)
 })
 
+test('import options preserve item-field and JS-expression steps', () => {
+  const steps: ImportUploadOption['steps'] = [
+    { id: 1, kind: 'set_kind', value: 'author' },
+    { id: 2, kind: 'set_attributes', source: 'literal', value: '{"score": 8}' },
+    {
+      id: 3,
+      kind: 'set_attributes',
+      source: 'expression',
+      value: '({ ...$item.attributes, next: 1 })',
+    },
+    {
+      id: 4,
+      kind: 'set_release_date',
+      source: 'literal',
+      value: '2026-01-02T03:04:05.000Z',
+    },
+    {
+      id: 5,
+      kind: 'set_release_date',
+      source: 'expression',
+      value: 'null',
+    },
+  ]
+  expect(parseImportOptionSteps(serializeImportOptionSteps(steps))).toEqual(steps)
+  expect(parseImportUploadOption(option_item(steps))?.steps).toEqual(steps)
+  expect(IMPORT_OPTION_SCHEMA_VERSION).toBe(5)
+})
+
 test('parses an upload-option item from its title and attributes', () => {
   const steps: ImportUploadOption['steps'] = [
     { id: 1, kind: 'append', tag: manga_tag },
@@ -140,7 +168,7 @@ test('legacy upload options default to no child rule and can be upgraded', () =>
   expect(parseImportUploadOption({ ...legacy, attributes: upgraded })).toEqual(parsed)
 })
 
-test('version 2 child-only options default accept settings and upgrade to v4', () => {
+test('version 2 child-only options default accept settings and upgrade to the current schema', () => {
   const valid = option_item([])
   const v2_attrs = { ...valid.attributes, version: 2 }
   delete v2_attrs.accept_mode
@@ -160,7 +188,7 @@ test('version 2 child-only options default accept settings and upgrade to v4', (
   expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
 })
 
-test('version 3 options without accept_depth upgrade to v4', () => {
+test('version 3 options without accept_depth upgrade to the current schema', () => {
   const valid = option_item([], null, { accept_mode: 'leaf_only' })
   const v3_attrs = { ...valid.attributes, version: 3 }
   delete v3_attrs.accept_depth
@@ -172,6 +200,22 @@ test('version 3 options without accept_depth upgrade to v4', () => {
   expect(upgraded.version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
   expect(upgraded.accept_depth).toBe(1)
   expect(isCurrentImportOptionSchema(upgraded)).toBe(true)
+})
+
+test('version 4 options with accept_depth still load and upgrade to v5', () => {
+  const valid = option_item([], { x: 1, y: 2 }, { accept_mode: 'leaf_only', accept_depth: 2 })
+  const v4 = {
+    ...valid,
+    attributes: { ...valid.attributes, version: 4 },
+  }
+  expect(isCurrentImportOptionSchema(v4.attributes)).toBe(false)
+  const parsed = parseImportUploadOption(v4)
+  expect(parsed).not.toBeNull()
+  expect(parsed).toMatchObject({
+    accept_mode: 'leaf_only',
+    accept_depth: 2,
+  })
+  expect(serializeImportOptionAttributes(parsed!).version).toBe(IMPORT_OPTION_SCHEMA_VERSION)
 })
 
 test('acceptance rules gate both whiteboard Items and direct folder uploads', () => {
@@ -197,6 +241,25 @@ test('invalid option data is rejected instead of poisoning the list', () => {
   expect(parseImportOptionSteps('{oops')).toBeNull()
   expect(parseImportOptionSteps([{ id: 1, kind: 'append' }])).toBeNull()
   expect(parseImportOptionSteps([{ id: 1, kind: 'replace', from: manga_tag }])).toBeNull()
+  expect(parseImportOptionSteps([{ id: 1, kind: 'set_kind', value: 'Author' }])).toBeNull()
+  expect(parseImportOptionSteps([{
+    id: 1,
+    kind: 'set_attributes',
+    source: 'literal',
+    value: '[]',
+  }])).toBeNull()
+  expect(parseImportOptionSteps([{
+    id: 1,
+    kind: 'set_attributes',
+    source: 'expression',
+    value: 'foo(',
+  }])).toBeNull()
+  expect(parseImportOptionSteps([{
+    id: 1,
+    kind: 'set_release_date',
+    source: 'literal',
+    value: 'not a date',
+  }])).toBeNull()
   expect(parseImportUploadOption({ ...option_item([]), title: '   ' })).toBeNull()
   expect(parseImportUploadOption({
     ...option_item([]),

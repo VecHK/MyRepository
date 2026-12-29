@@ -6,7 +6,7 @@ import { changes } from '../../api/item-store'
 import { parseRawItems } from '../../../shared/item'
 import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
-import type { Tag, TagID } from '../../../shared/tag'
+import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { appAlert, appConfirm } from 'web/components/AppDialog'
 import TabularNumber from 'web/components/TabularNumber'
@@ -37,8 +37,9 @@ import {
   describe_bulk_step,
   get_bulk_transform_status_label,
   run_bulk_transform_ids,
+  steps_are_tag_only,
   validate_bulk_steps,
-  type BulkTagStep,
+  type BulkItemPatch,
   type BulkTransformProgress,
   type BulkTransformResult,
 } from './bulk-transform'
@@ -46,6 +47,7 @@ import {
   BULK_TRANSFORM_PREVIEW_LIMIT,
   load_bulk_transform_items_by_ids,
   scan_bulk_transform_ids,
+  scan_bulk_transform_planned_ids,
 } from './bulk-transform-scan'
 import './index.scss'
 
@@ -246,16 +248,28 @@ export default function BulkTransformView({
     set_plan_loading(true)
     set_plan_error(null)
     const timer = window.setTimeout(() => {
-      void scan_bulk_transform_ids({
-        filter_groups: candidate_filter_groups,
-        steps: complete_steps,
-        is_cancelled: () => cancelled,
-        on_progress: (count) => {
-          if (!cancelled) {
-            set_planned_count(count)
-          }
-        },
-      }).then(ids => {
+      const scan = steps_are_tag_only(complete_steps)
+        ? scan_bulk_transform_ids({
+            filter_groups: candidate_filter_groups,
+            steps: complete_steps,
+            is_cancelled: () => cancelled,
+            on_progress: (count) => {
+              if (!cancelled) {
+                set_planned_count(count)
+              }
+            },
+          })
+        : scan_bulk_transform_planned_ids({
+            ids: matched_ids_ref.current,
+            steps: complete_steps,
+            is_cancelled: () => cancelled,
+            on_progress: (count) => {
+              if (!cancelled) {
+                set_planned_count(count)
+              }
+            },
+          })
+      void scan.then(ids => {
         if (cancelled) {
           return
         }
@@ -354,7 +368,7 @@ export default function BulkTransformView({
 
   async function request_bulk_action(
     action: 'lock' | 'unlock' | 'updateInLock',
-    payload?: { id: Item['id']; data: { tags: TagID[] } },
+    payload?: { id: Item['id']; data: BulkItemPatch },
   ) {
     if (action === 'lock') {
       await requestAction('lock')
@@ -630,7 +644,7 @@ export default function BulkTransformView({
             <section className="bulk-transform-panel bulk-transform-operations-panel">
             <div className="bulk-transform-operations-title">批量操作</div>
             <p className="bulk-transform-help">
-              步骤按从上到下的顺序依次应用到每个匹配 item 的标签上。
+              步骤按从上到下的顺序依次应用到每个匹配 item 上。JS 表达式在当前浏览器执行，可访问页面环境；$item 是当前 Item 的克隆，表达式必须同步返回。只应填写可信内容，并避免死循环。
             </p>
 
             <label className="bulk-transform-concurrency">

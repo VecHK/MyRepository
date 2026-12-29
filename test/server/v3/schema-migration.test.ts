@@ -10,7 +10,7 @@ import {
   initialize_v3_database,
   open_v3_database,
 } from '../../../src/server/db'
-import { V3_SCHEMA_VERSION } from '../../../src/server/schema'
+import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { V1_SCHEMA_SQL } from './v1-schema-fixture'
 import { test_blob_storage } from './blob-storage-fixture'
@@ -202,4 +202,25 @@ describe('v1 → v2 Tag Item schema migration', () => {
       db.close()
     }
   })
+})
+
+test('v5 databases gain the partial kind index', () => {
+  const db_file = path.join(tmpdir, 'kind-index.db')
+  const db = open_v3_database(db_file)
+  try {
+    db.exec(V3_SCHEMA_SQL)
+    db.exec('DROP INDEX items_kind')
+    db.exec('PRAGMA user_version = 5')
+
+    initialize_v3_database(db)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(V3_SCHEMA_VERSION)
+    expect(db.prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name = 'items_kind'",
+    ).get()).toEqual({
+      name: 'items_kind',
+      sql: 'CREATE INDEX items_kind ON items(kind) WHERE kind IS NOT NULL',
+    })
+  } finally {
+    db.close()
+  }
 })

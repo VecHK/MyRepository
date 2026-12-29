@@ -147,6 +147,7 @@ CREATE VIRTUAL TABLE item_fts USING fts5(
 | 约束 / 对象 | 数据库落点 | 作用 |
 |---|---|---|
 | 同父顺序与查询索引 | `items_parent_order` + 部分唯一索引 `items_sibling_order` | 加速子项按 `(parent_id, order_index, id)` 读取，禁止同父重号。 |
+| kind 过滤 | 部分索引 `items_kind(kind) WHERE kind IS NOT NULL` | 支持 `kind_equal` 精确筛选；精选书架与 Rank 作者查询附带 `kind=author` 时走此索引。 |
 | Tag 名称唯一 | 部分唯一索引 `items_tag_name_key(name_key) WHERE role = 'tag'` | 保证 Tag 名称在 JS `toLowerCase()` 语义下全局唯一。 |
 | 唯一顶层文档根 | 部分唯一索引 `items_document_root(role) WHERE role = 'dir' AND parent_id IS NULL` | 数据库层保证顶层 `dir` 最多只有一个。 |
 | 文档根标签排他保护 | `document_root_tag_only` BEFORE INSERT trigger | 禁止将 `sys/document/root` 标签贴到非顶层 `dir` 的任何 Item 上。 |
@@ -246,11 +247,11 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `document_editor`: `{ font_size: 10 | 12 | 16 | 20 | 24 }`（默认 `16`）。
    - `blob_gc`: `{ auto_cleanup_days: 7 | 30 | 365 | null, policy_changed_at: number | null }`，默认两个字段均为 `null`。服务端通过 `setBlobGcPolicy` 单独写入；常规查询和侧栏配置保存会保留当前策略。
 2. **上传选项与白板坐标（`kind='import-option'` 及白板节点，代码见 [import-option-data.ts](../src/web/views/Import/import-option-data.ts)）**
-   - `version`: 当前上传选项结构版本为 `4`；旧结构会在前端加载时自动补默认值并写回（不会改 `steps` 和坐标）。
-   - `steps`: JSON 字符串形式的 `BulkTagStep[]`（支持 `remove` / `append` / `replace`，内嵌 `TagSnapshot`），始终作用于根项目。
+   - `version`: 当前上传选项结构版本为 `5`；旧结构（v2/v3/v4）会在前端加载时自动补默认值并写回（不会改 `steps` 和坐标）。
+   - `steps`: JSON 字符串形式的 `BulkStep[]`，支持标签 `remove` / `append` / `replace`（内嵌 `TagSnapshot`），以及 `set_kind`、`set_attributes`、`set_release_date`（字面值或 JS 表达式），始终作用于根项目。
    - `child_mode`: `'none' | 'same' | 'different'`。`none` 不动子项；`same` 子项使用主 `steps`；`different` 子项使用独立 `child_steps`。
    - `child_depth`: 非负整数，默认 `0` 表示所有层级；`N` 表示包含第 1 层到第 N 层的子项（直接子项为第 1 层，根不计入）。
-   - `child_steps`: JSON 字符串形式的子项 `BulkTagStep[]`，仅在 `child_mode='different'` 时生效。
+   - `child_steps`: JSON 字符串形式的子项 `BulkStep[]`，仅在 `child_mode='different'` 时生效。
    - `accept_mode`: `'any' | 'leaf_only' | 'max_depth'`，默认 `any`；`leaf_only` 只接受无子项 Item，`max_depth` 按 `accept_depth` 限制子树最大深度。
    - `accept_depth`: 默认 `1`；`max_depth` 时必须为正整数。根按第 0 层计，`1` 接受根和直接子项，`2` 再包含孙项；超过限制的拖拽/上传在写入前拒绝。
    - `import_whiteboard`: `{ x: number, y: number }`，记录上传选项卡片或已导入节点在白板上的画布坐标。
@@ -270,7 +271,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 - **ID 稳定性**：`ItemID` 会被 `last_read_position` 等属性直接引用，导入与升级时始终原样保留内容 Item 的 ID；旧 `TagID` 若发生冲突则分配新 ID，并由 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 精确重写 `attributes.listing`、`attributes.queries[*].listing` 与 `attributes.steps` 中的标签 ID。
 - **时间表示**：`create_date`、`update_date` 非空，`release_date` 可空；数据库存 epoch 毫秒整数，HTTP JSON 传 ISO 8601 字符串，客户端在响应边界还原为 `Date`。
-- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 5`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
+- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 6`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 8. 规则执行落点
 

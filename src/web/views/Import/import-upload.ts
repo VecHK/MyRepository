@@ -10,6 +10,11 @@ type SavedFile = {
   item: Item
 }
 
+export type ImportCreatedItems = {
+  file_items: Item[]
+  root_item: Item
+}
+
 export type UploadImportSourceOptions = {
   /** Final tags for each file, in the same order as source.files. */
   file_tags: readonly (readonly TagID[])[]
@@ -17,6 +22,8 @@ export type UploadImportSourceOptions = {
   top_level_tags: readonly TagID[]
   /** Attributes applied only to the top-level item. */
   top_level_attributes?: Item['attributes']
+  /** Apply further option steps after all Items exist. Returning an Item replaces the root. */
+  after_create?: (created: ImportCreatedItems) => Promise<Item | void> | Item | void
 }
 
 async function upload_blob(file: File): Promise<BlobMeta> {
@@ -107,7 +114,11 @@ export async function upload_import_source(
       )
       created_item_ids.push(saved.item.id)
       on_progress({ done: 1, total })
-      return { item_ids: created_item_ids, root_item: saved.item }
+      const root_item = await options.after_create?.({
+        file_items: [saved.item],
+        root_item: saved.item,
+      }) ?? saved.item
+      return { item_ids: created_item_ids, root_item }
     }
 
     const saved_files: SavedFile[] = []
@@ -132,7 +143,11 @@ export async function upload_import_source(
       release_date: null,
     })
     created_item_ids.push(parent.id)
-    return { item_ids: created_item_ids, root_item: parent }
+    const root_item = await options.after_create?.({
+      file_items: saved_files.map(saved => saved.item),
+      root_item: parent,
+    }) ?? parent
+    return { item_ids: created_item_ids, root_item }
   } catch (error) {
     await cleanup_partial_import(created_item_ids)
     throw error
