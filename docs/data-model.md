@@ -257,6 +257,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 3. **图书贴图（`book_texture`，代码见 [src/shared/book-texture.ts](../src/shared/book-texture.ts)）**
    - 当前为 `version: 2`，按 `mode` 区分四种并列模式：`complete`（完整展开封皮：左封、书脊、右封）、`spine-no-back`（含正面与书脊、缺失背面）、`custom-spine`（1–2 张封面源图 + 必填 `spine_design` 自定义书脊厚度、底色与文字/图片图层）、`no-spine`（1–2 张平铺封面源图，无自定义书脊设计）。
    - `spine_design.layers` 的图片图层可带可选 `rotation`（`0 | 90 | 180 | 270`，顺时针角度，缺省按 `0`）；`source.crop` 的坐标始终基于原图方向，`rotation` 在裁剪之后作用于裁剪结果。旋转不修改原 Blob，裁剪预览、书脊排版和渲染按旋转后的裁剪结果宽高比计算。
+   - `spine_design` 可带可选布尔字段 `hide_mr_logo`（隐藏顶部 MR 标志）和 `hide_item_id`（隐藏底部 ItemID），缺省均为 `false`，即旧设计与新设计默认显示。隐藏标志会把图层内容区的对应边界从 44 释放到 0，隐藏 ItemID 会把下边界从 444 释放到 480；书脊本身的边界和水平范围仍保留，图片/文字图层的拖动、缩放和自动适配都使用当前内容区。开关不会删除 `mark_color` 或图层，也不会自动改写已保存的 `x/y`；重新显示时仅通过显示限位夹取越界图层，交互后再写回坐标。
    - 历史 `{ version: 2, mode: 'no-spine', spine_design }` 数据以及 `version: 1` 贴图在 `parseBookTexture` 读取时自动兼容归一（带合法 `spine_design` 的旧 `no-spine` 归一为 `custom-spine`）。
    - 结构内的 `file_id` 字段沿用历史命名，接口输出 `$blob_<hash>`，读取兼容裸哈希。
 4. **阅读器与标签展示属性**

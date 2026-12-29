@@ -3,7 +3,7 @@ import { SPINE_DESIGN_MAX_WIDTH, SPINE_DESIGN_MIN_WIDTH, type SpineLayer } from 
 import { BOOK_REFERENCE_HEIGHT } from './book-geometry'
 import {
   DEFAULT_MARK_COLOR, layerBox, moveLayer, scaleLayer,
-  SPINE_CONTENT_BOTTOM, SPINE_HEADER, SPINE_MAX_FONT, SPINE_MIN_FONT,
+  SPINE_MAX_FONT, SPINE_MIN_FONT, spineContentBounds,
 } from './spine-layout'
 import SpineRenderer from './SpineRenderer'
 import type { useSpineDraft } from './useSpineDraft'
@@ -27,11 +27,12 @@ function SpineCanvas({ draft, onCrop, onCopySpine }: {
 }) {
   const { selected, design } = draft
   const { thickness, layers } = design
+  const bounds = spineContentBounds(design)
   const [zoom, setZoom] = useState(1)
   const drag = useRef<Drag | null>(null)
   const [preview, setPreview] = useState<SpineLayer | null>(null)
   const layer = preview ?? layers[selected]
-  const box = layer && layerBox(layer, thickness)
+  const box = layer && layerBox(layer, thickness, bounds)
 
   function start(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !event.isPrimary || drag.current) return
@@ -56,8 +57,8 @@ function SpineCanvas({ draft, onCrop, onCopySpine }: {
     const dx = (event.clientX - gesture.x) * gesture.units
     const dy = (event.clientY - gesture.y) * gesture.units
     return gesture.resize
-      ? scaleLayer(gesture.layer, thickness, dx, dy)
-      : moveLayer(gesture.layer, thickness, dx, dy, true)
+      ? scaleLayer(gesture.layer, thickness, dx, dy, bounds)
+      : moveLayer(gesture.layer, thickness, dx, dy, bounds, true)
   }
 
   function cancel(event: PointerEvent<HTMLDivElement>) {
@@ -87,7 +88,7 @@ function SpineCanvas({ draft, onCrop, onCopySpine }: {
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       draft.remove()
     } else if (layer && delta[event.key]) {
-      draft.replace(selected, moveLayer(layer, thickness, ...delta[event.key]))
+      draft.replace(selected, moveLayer(layer, thickness, ...delta[event.key], bounds))
     } else {
       return
     }
@@ -126,7 +127,7 @@ function SpineCanvas({ draft, onCrop, onCopySpine }: {
           <SpineRenderer design={visible} itemId={draft.itemId}>
             {box && <>
               {preview && box.cx === thickness / 2 && (
-                <line x1={box.cx} x2={box.cx} y1={SPINE_HEADER} y2={SPINE_CONTENT_BOTTOM}
+                <line x1={box.cx} x2={box.cx} y1={bounds.top} y2={bounds.bottom}
                   stroke="#e13883" strokeDasharray="3 2" pointerEvents="none" />
               )}
               <rect x={box.x} y={box.y} width={box.width} height={box.height}
@@ -214,6 +215,30 @@ export default function SpineEditor({ draft, onInsert, onCrop, onCopySpine }: {
         </header>
         <ColorPalette draft={draft} field="background" />
         <ColorPalette draft={draft} field="mark_color" />
+        <div className="spine-marks" role="group" aria-label="书脊标记显示">
+          <label>
+            <input
+              type="checkbox"
+              checked={design.hide_mr_logo === true}
+              onChange={event => draft.change({
+                ...design,
+                hide_mr_logo: event.currentTarget.checked,
+              }, selected)}
+            />
+            隐藏 MR 标志
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={design.hide_item_id === true}
+              onChange={event => draft.change({
+                ...design,
+                hide_item_id: event.currentTarget.checked,
+              }, selected)}
+            />
+            隐藏 ItemID
+          </label>
+        </div>
         <SizeControl label="厚度" min={SPINE_DESIGN_MIN_WIDTH} max={SPINE_DESIGN_MAX_WIDTH} value={design.thickness}
           change={thickness => draft.change({ ...design, thickness }, selected, 'thickness')} />
         <div className="spine-add">

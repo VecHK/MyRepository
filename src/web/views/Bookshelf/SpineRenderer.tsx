@@ -3,27 +3,46 @@ import { blobUrl } from 'web/api/action'
 import type { ItemID } from '../../../shared/item'
 import type { SpineDesign, SpineImageLayer, SpineLayer } from './book-texture'
 import { BOOK_REFERENCE_HEIGHT } from './book-geometry'
-import { DEFAULT_MARK_COLOR, layerBox, SPINE_CONTENT_BOTTOM, SPINE_FONT, SPINE_HEADER } from './spine-layout'
+import {
+  DEFAULT_MARK_COLOR, layerBox, SPINE_CONTENT_BOTTOM, SPINE_FONT, SPINE_HEADER,
+  spineContentBounds, type SpineContentBounds,
+} from './spine-layout'
 import { rotatedCropBounds } from './spine-crop'
 
-function RepositoryMark({ thickness, color, itemId }: { thickness: number; color: string; itemId: ItemID }) {
+function RepositoryMark({
+  thickness,
+  color,
+  itemId,
+  showLogo,
+  showItemId,
+}: {
+  thickness: number
+  color: string
+  itemId: ItemID
+  showLogo: boolean
+  showItemId: boolean
+}) {
   const size = Math.min(thickness * 0.8, 34)
   const center = thickness / 2
   const textWidth = thickness * 0.82
   const numberSize = Math.min(13, textWidth / (String(itemId).length * 0.7))
   return (
     <g fill={color} pointerEvents="none">
-      <svg x={(thickness - size) / 2} y={(SPINE_HEADER - size) / 2} width={size} height={size} viewBox="0 0 40 40">
-        <title>MyRepository</title>
-        {/* The letter contours punch through the book to the spine colour. */}
-        <path fillRule="evenodd" d="M3 7Q12 4 19 9V33Q12 28 3 30Z M6 25V13H8L11 18L14 13H16V25H14V17L11 22L8 17V25Z" />
-        <path fillRule="evenodd" d="M21 9Q29 4 37 7V30Q28 28 21 33Z M24 25V13H30A4 4 0 0 1 31 21L34 25H31L28 21H26V25Z M26 15V19H30A2 2 0 0 0 30 15Z" />
-      </svg>
-      <g textAnchor="middle" dominantBaseline="central">
-        <text x={center} y={SPINE_CONTENT_BOTTOM + 10} fontSize={Math.min(9, textWidth / 3.3)} fontWeight={500}>ItemID</text>
-        <text x={center} y={SPINE_CONTENT_BOTTOM + 23} fontSize={numberSize} fontWeight={700}
-          style={{ fontVariantNumeric: 'tabular-nums' }}>{itemId}</text>
-      </g>
+      {showLogo && (
+        <svg x={(thickness - size) / 2} y={(SPINE_HEADER - size) / 2} width={size} height={size} viewBox="0 0 40 40">
+          <title>MyRepository</title>
+          {/* The letter contours punch through the book to the spine colour. */}
+          <path fillRule="evenodd" d="M3 7Q12 4 19 9V33Q12 28 3 30Z M6 25V13H8L11 18L14 13H16V25H14V17L11 22L8 17V25Z" />
+          <path fillRule="evenodd" d="M21 9Q29 4 37 7V30Q28 28 21 33Z M24 25V13H30A4 4 0 0 1 31 21L34 25H31L28 21H26V25Z M26 15V19H30A2 2 0 0 0 30 15Z" />
+        </svg>
+      )}
+      {showItemId && (
+        <g textAnchor="middle" dominantBaseline="central">
+          <text x={center} y={SPINE_CONTENT_BOTTOM + 10} fontSize={Math.min(9, textWidth / 3.3)} fontWeight={500}>ItemID</text>
+          <text x={center} y={SPINE_CONTENT_BOTTOM + 23} fontSize={numberSize} fontWeight={700}
+            style={{ fontVariantNumeric: 'tabular-nums' }}>{itemId}</text>
+        </g>
+      )}
     </g>
   )
 }
@@ -66,8 +85,18 @@ export function SpineArtwork({ layer, bounds }: { layer: SpineImageLayer; bounds
   )
 }
 
-function Layer({ layer, thickness, index }: { layer: SpineLayer; thickness: number; index: number }) {
-  const box = layerBox(layer, thickness)
+function Layer({
+  layer,
+  thickness,
+  index,
+  bounds,
+}: {
+  layer: SpineLayer
+  thickness: number
+  index: number
+  bounds: SpineContentBounds
+}) {
+  const box = layerBox(layer, thickness, bounds)
   const { x, y, cx, cy, width, height, scale } = box
   return (
     <g data-layer={index}>
@@ -91,6 +120,9 @@ export default function SpineRenderer({ design, itemId, children }: {
   itemId: ItemID
   children?: ReactNode
 }) {
+  const bounds = spineContentBounds(design)
+  const showLogo = design.hide_mr_logo !== true
+  const showItemId = design.hide_item_id !== true
   return (
     <svg
       className="book-designed-spine" width="100%" height="100%"
@@ -99,9 +131,17 @@ export default function SpineRenderer({ design, itemId, children }: {
     >
       <rect width={design.thickness} height={BOOK_REFERENCE_HEIGHT} fill={design.background} />
       {design.layers.map((layer, index) => (
-        <Layer key={index} layer={layer} index={index} thickness={design.thickness} />
+        <Layer key={index} layer={layer} index={index} thickness={design.thickness} bounds={bounds} />
       ))}
-      <RepositoryMark thickness={design.thickness} color={design.mark_color ?? DEFAULT_MARK_COLOR} itemId={itemId} />
+      {(showLogo || showItemId) && (
+        <RepositoryMark
+          thickness={design.thickness}
+          color={design.mark_color ?? DEFAULT_MARK_COLOR}
+          itemId={itemId}
+          showLogo={showLogo}
+          showItemId={showItemId}
+        />
+      )}
       {children}
     </svg>
   )

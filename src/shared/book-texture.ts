@@ -102,6 +102,10 @@ export type SpineDesign = {
   thickness: number
   background: string
   mark_color?: string
+  /** Omit the MR mark from the top reserved area and release that area to layers. */
+  hide_mr_logo?: boolean
+  /** Omit the ItemID from the bottom reserved area and release that area to layers. */
+  hide_item_id?: boolean
   layers: SpineLayer[]
 }
 
@@ -248,6 +252,8 @@ function isSpineLayer(value: unknown): value is SpineLayer {
 function isSpineDesign(value: unknown): value is SpineDesign {
   return isRecord(value) && isSpineColor(value.background) &&
     (value.mark_color === undefined || isSpineColor(value.mark_color)) &&
+    (value.hide_mr_logo === undefined || typeof value.hide_mr_logo === 'boolean') &&
+    (value.hide_item_id === undefined || typeof value.hide_item_id === 'boolean') &&
     isPositiveNumber(value.thickness) && value.thickness >= SPINE_DESIGN_MIN_WIDTH &&
     value.thickness <= SPINE_DESIGN_MAX_WIDTH && Array.isArray(value.layers) &&
     value.layers.every(isSpineLayer)

@@ -271,6 +271,8 @@ describe('spine library candidates', () => {
     const design: SpineDesign = {
       thickness: 52,
       background: '#ffffff',
+      hide_mr_logo: true,
+      hide_item_id: false,
       layers: [{
         kind: 'image',
         source: {
@@ -285,6 +287,7 @@ describe('spine library candidates', () => {
       }],
     }
     const copied = clone_spine_design(design)
+    expect(copied).toMatchObject({ hide_mr_logo: true, hide_item_id: false })
     const source_layer = design.layers[0]!
     const copied_layer = copied.layers[0]!
     if (source_layer.kind !== 'image' || copied_layer.kind !== 'image') {
@@ -292,10 +295,13 @@ describe('spine library candidates', () => {
     }
 
     copied.thickness = 80
+    copied.hide_mr_logo = false
     copied_layer.x = 0.9
     copied_layer.source.crop.x = 0.7
 
     expect(design.thickness).toBe(52)
+    expect(design.hide_mr_logo).toBe(true)
+    expect(copied.hide_item_id).toBe(false)
     expect(source_layer.x).toBe(0.5)
     expect(source_layer.source.crop.x).toBe(0.1)
   })

@@ -4,6 +4,7 @@ import {
 import { bookThickness, getSpineDesign } from '../../src/web/views/Bookshelf/book-geometry'
 import {
   defaultSpine, imageLayer, layerBox, moveLayer, scaleLayer, SPINE_HEADER, SPINE_CONTENT_BOTTOM,
+  spineContentBounds,
 } from '../../src/web/views/Bookshelf/spine-layout'
 import {
   centeredMaxCrop, CROP_EDGES, fitView, frameCenter, initialCrop, moveFrame, nextClockwiseRotation,
@@ -18,6 +19,7 @@ const cover = { ...source, file_id: 'cover.png' }
 const design = defaultSpine('银河书店')
 design.thickness = 30
 design.layers.push(imageLayer(source, 0))
+const default_bounds = spineContentBounds({})
 
 function expectCrop(actual: NormalizedCrop, expected: NormalizedCrop) {
   for (const key of ['x', 'y', 'width', 'height'] as const) {
@@ -56,18 +58,52 @@ test.each(['single', 'spread'])('keeps editable %s spines in custom-spine and no
   expect(parseBookTexture({ ...custom_config, spine_design: { ...design, layers: [{ kind: 'image' }] } })).toBeNull()
 })
 
+test('spine mark visibility flags are optional booleans for existing designs', () => {
+  const mark_config = (patch: Record<string, unknown> = {}) => ({
+    version: 2,
+    mode: 'custom-spine',
+    spine_design: {
+      thickness: 30,
+      background: '#ffffff',
+      layers: [],
+      ...patch,
+    },
+    sources: [cover],
+    assets: { kind: 'single', faces: { front: cover }, thumbs: { front: cover } },
+  })
+
+  const legacy = parseBookTexture(JSON.stringify(mark_config()))
+  expect(legacy).not.toBeNull()
+  expect(getSpineDesign(legacy)).not.toHaveProperty('hide_mr_logo')
+  expect(getSpineDesign(legacy)).not.toHaveProperty('hide_item_id')
+
+  const hidden = parseBookTexture(JSON.stringify(mark_config({ hide_mr_logo: true, hide_item_id: true })))
+  expect(hidden).not.toBeNull()
+  expect(getSpineDesign(hidden)).toMatchObject({ hide_mr_logo: true, hide_item_id: true })
+
+  const shown = parseBookTexture(JSON.stringify(mark_config({ hide_mr_logo: false, hide_item_id: true })))
+  expect(shown).not.toBeNull()
+  expect(getSpineDesign(shown)).toMatchObject({ hide_mr_logo: false, hide_item_id: true })
+
+  for (const field of ['hide_mr_logo', 'hide_item_id']) {
+    for (const invalid of [1, 0, 'true', null, {}, []]) {
+      expect(parseBookTexture(mark_config({ [field]: invalid }))).toBeNull()
+    }
+  }
+})
+
 test('text stays below the logo and fits long titles at minimum thickness', () => {
   const title = defaultSpine('星空书店'.repeat(14)).layers[0]
-  const box = layerBox(moveLayer(title, 24, -500, -500), 24)
+  const box = layerBox(moveLayer(title, 24, -500, -500, default_bounds), 24, default_bounds)
   expect(box.y).toBeCloseTo(SPINE_HEADER)
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.y + box.height).toBeLessThanOrEqual(SPINE_CONTENT_BOTTOM)
-  expect(moveLayer(title, 24, 1, 0, true).x).toBe(0.5)
-  expect(moveLayer(title, 24, 1, 0).x).toBeGreaterThan(0.5)
+  expect(moveLayer(title, 24, 1, 0, default_bounds, true).x).toBe(0.5)
+  expect(moveLayer(title, 24, 1, 0, default_bounds).x).toBeGreaterThan(0.5)
 })
 
 test('vertical English uses the width of the word alongside upright Chinese characters', () => {
-  const height = (text: string) => layerBox(defaultSpine(text).layers[0], 52).height
+  const height = (text: string) => layerBox(defaultSpine(text).layers[0], 52, default_bounds).height
   expect(height('测试Test')).toBeCloseTo(height('测试') + height('Test'))
   expect(height('测试Test')).toBeLessThan(height('测试书脊排版'))
   expect(height('测试')).toBeCloseTo(2 * 24 * 1.06)
@@ -75,9 +111,9 @@ test('vertical English uses the width of the word alongside upright Chinese char
 
 test('resizing preserves the cropped aspect ratio and dragging respects both edges', () => {
   const image = imageLayer(source, 1)
-  const scaled = scaleLayer(image, 60, 10, 10)
-  const box = layerBox(moveLayer(scaled, 60, 500, 500), 60)
-  expect(box.width).toBeGreaterThan(layerBox(image, 60).width)
+  const scaled = scaleLayer(image, 60, 10, 10, default_bounds)
+  const box = layerBox(moveLayer(scaled, 60, 500, 500, default_bounds), 60, default_bounds)
+  expect(box.width).toBeGreaterThan(layerBox(image, 60, default_bounds).width)
   expect(box.width / box.height).toBeCloseTo(300 / 720)
   expect(box.x + box.width).toBeCloseTo(60)
   expect(box.y + box.height).toBeCloseTo(SPINE_CONTENT_BOTTOM)
@@ -86,10 +122,57 @@ test('resizing preserves the cropped aspect ratio and dragging respects both edg
 test('old layers clear the item number without modifying stored positions', () => {
   const layer = { ...imageLayer(source, 0), y: 0.99 }
   for (const width of [24, 52, 80]) {
-    const box = layerBox(layer, width)
+    const box = layerBox(layer, width, default_bounds)
     expect(box.y + box.height).toBeCloseTo(444)
     expect(layer.y).toBe(0.99)
   }
+})
+
+test('mark visibility controls only the matching reserved area', () => {
+  expect(spineContentBounds({})).toEqual({ top: SPINE_HEADER, bottom: SPINE_CONTENT_BOTTOM })
+  expect(spineContentBounds({ hide_mr_logo: true })).toEqual({ top: 0, bottom: SPINE_CONTENT_BOTTOM })
+  expect(spineContentBounds({ hide_item_id: true })).toEqual({ top: SPINE_HEADER, bottom: 480 })
+  expect(spineContentBounds({ hide_mr_logo: true, hide_item_id: true })).toEqual({ top: 0, bottom: 480 })
+
+  const layer = { ...imageLayer(source, 0), y: 0.99 }
+  const shown = layerBox(layer, 60, default_bounds)
+  const no_item_id = layerBox(layer, 60, spineContentBounds({ hide_item_id: true }))
+  expect(shown.y + shown.height).toBeCloseTo(SPINE_CONTENT_BOTTOM)
+  expect(no_item_id.y + no_item_id.height).toBeCloseTo(480)
+  expect(no_item_id.x).toBeCloseTo(shown.x)
+  expect(layer.y).toBe(0.99)
+
+  const top_image = { ...imageLayer(source, 0), y: 0 }
+  const top_text = { ...defaultSpine('顶部文字').layers[0]!, y: 0 }
+  expect(layerBox(top_image, 60, default_bounds).y).toBeCloseTo(SPINE_HEADER)
+  expect(layerBox(top_image, 60, spineContentBounds({ hide_mr_logo: true })).y).toBeCloseTo(0)
+  expect(layerBox(top_text, 52, default_bounds).y).toBeCloseTo(SPINE_HEADER)
+  expect(layerBox(top_text, 52, spineContentBounds({ hide_mr_logo: true })).y).toBeCloseTo(0)
+})
+
+test('hidden marks expand dragging and fitting without rewriting stored coordinates', () => {
+  const full_bounds = spineContentBounds({ hide_mr_logo: true, hide_item_id: true })
+  const layer = { ...imageLayer(source, 0), y: 0.99 }
+  const moved = moveLayer(layer, 60, 0, 1000, full_bounds)
+  const moved_box = layerBox(moved, 60, full_bounds)
+  expect(moved_box.y + moved_box.height).toBeCloseTo(480)
+  const stored_y = moved.y
+  const shown_box = layerBox(moved, 60, default_bounds)
+  expect(shown_box.y + shown_box.height).toBeCloseTo(SPINE_CONTENT_BOTTOM)
+  expect(moved.y).toBe(stored_y)
+
+  const tall_source: TextureSource = {
+    ...source,
+    width: 600,
+    height: 2000,
+    crop: { x: 0.4, y: 0, width: 0.2, height: 1 },
+  }
+  const tall = { ...imageLayer(tall_source, 0), width: 0.8, y: 0.99 }
+  const fitted = layerBox(tall, 60, default_bounds)
+  const fitted_without_marks = layerBox(tall, 60, full_bounds)
+  expect(fitted.height).toBeCloseTo(400)
+  expect(fitted_without_marks.height).toBeCloseTo(480)
+  expect(fitted_without_marks.height).toBeGreaterThan(fitted.height)
 })
 
 test.each([[600, 1200], [1500, 800]])('round and square frames stay square in %i × %i original pixels', (width, height) => {
@@ -150,8 +233,8 @@ test('image layer rotation is validated, preserved and reflected in layout aspec
     expect(parseBookTexture(make_config(rotation))).toBeNull()
   }
 
-  const normal = layerBox(layer, 60)
-  const rotated = layerBox({ ...layer, rotation: 90 }, 60)
+  const normal = layerBox(layer, 60, default_bounds)
+  const rotated = layerBox({ ...layer, rotation: 90 }, 60, default_bounds)
   expect(normal.width / normal.height).toBeCloseTo(300 / 720)
   expect(rotated.width / rotated.height).toBeCloseTo(720 / 300)
 })
