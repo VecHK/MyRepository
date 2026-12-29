@@ -4,7 +4,11 @@ import type { Attributes } from '../../../server/core/Attributes'
 import type { FileID } from '../../../server/core/File'
 import type { Item, ItemID } from '../../../server/core/Item'
 import type { Tag, TagID } from '../../../server/core/Tag'
-import type { V3MigrationTarget } from './v3-client'
+import type {
+  V3AddItemBatchingResult,
+  V3AddItemInput,
+  V3MigrationTarget,
+} from './v3-client'
 
 export const MIGRATED_TAG_NAME = 'v3_migrated'
 export const MIGRATING_TAG_NAME = 'sys/migrating'
@@ -24,10 +28,11 @@ const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
+export const V3_MIGRATION_ITEM_BATCH_SIZE = 32
 const V2_MIGRATION_TAG_LOAD_CONCURRENCY = 16
 
 export type MigrationExecutionOptions = {
-  /** Maximum number of file leaves migrated at the same time. Defaults to 1. */
+  /** Maximum number of file-leaf uploads in flight at the same time. Defaults to 1. */
   file_concurrency?: number
 }
 
@@ -442,44 +447,144 @@ async function execute_v3_migration_steps(
   let uploaded_count = 0
   let completed_count = 0
 
+  type MigrationOutcome = {
+    new_item: { id: number }
+    uploaded: boolean
+    role: 'entity' | 'image' | 'file'
+  }
+  type PreparedFileLeaf = {
+    node_index: number
+    node: MigrationNode
+    payload: V3AddItemInput
+    role: 'image' | 'file'
+  }
+
+  function item_failure(item: Item, error: unknown): Error {
+    return new Error(
+      `迁移 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 失败: ${error_text(error)}；` +
+      `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
+      '请先在目标库按该标签筛选处理后再重试',
+    )
+  }
+
+  function item_fields(item: Item) {
+    const attributes = attributes_for_v3(
+      item.attributes ?? {},
+      viewed_at_for_migration(item, tag_name_by_id),
+    )
+    const tags = [...new Set([
+      ...(item.tags ?? []).map(old_tag_id => {
+        const name = tag_name_by_id.get(Number(old_tag_id))
+        if (name === undefined) throw new Error(`Item(id=${item.id}) 引用了未知的 v2 TagID: ${String(old_tag_id)}`)
+        const target_id = target_tag_by_name.get(name)
+        if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
+        return target_id
+      }),
+      migrating_tag_id,
+    ])]
+    const dates = explicit_item_dates(item)
+    return { attributes, tags, dates }
+  }
+
+  function record_created(node_index: number, item: Item, outcome: MigrationOutcome): void {
+    target_id_by_source.set(Number(item.id), outcome.new_item.id)
+    target_role_by_source.set(Number(item.id), outcome.role)
+    created_slots[node_index] = {
+      source_id: Number(item.id),
+      target_id: outcome.new_item.id,
+      title: item.title,
+    }
+    if (outcome.uploaded) uploaded_count += 1
+    completed_count += 1
+    on_progress?.({
+      phase: 'items',
+      done: completed_count,
+      total: plan.nodes.length,
+      title: item.title,
+    })
+  }
+
+  async function prepare_file_leaf(node: MigrationNode): Promise<{
+    payload: V3AddItemInput
+    role: 'image' | 'file'
+  }> {
+    const item = node.item
+    if (typeof item.original !== 'string') throw new Error('不是文件叶子')
+    const { attributes, tags, dates } = item_fields(item)
+    const file = await source.load_file(item.original)
+    const meta = await target.upload_blob(file, item.original)
+    const is_image = meta.mime.startsWith('image/') &&
+      typeof meta.width === 'number' && meta.width > 0 &&
+      typeof meta.height === 'number' && meta.height > 0
+    const role = is_image ? 'image' : 'file'
+    return {
+      role,
+      payload: {
+        role,
+        blob_id: meta.id,
+        title: item.title,
+        attributes,
+        tags,
+        ...dates,
+      },
+    }
+  }
+
+  async function create_file_leaf_batch(
+    prepared: readonly PreparedFileLeaf[],
+    add_batch: NonNullable<V3MigrationTarget['add_items_batching']>,
+  ): Promise<void> {
+    let results: V3AddItemBatchingResult[]
+    try {
+      results = await add_batch(prepared.map(entry => entry.payload))
+    } catch (error) {
+      throw new Error(
+        `批量创建 ${prepared.length} 个 Item 失败: ${error_text(error)}；` +
+        `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
+        '请先在目标库按该标签筛选处理后再重试',
+      )
+    }
+    if (!Array.isArray(results) || results.length !== prepared.length) {
+      throw new Error(
+        `addItemWithDatesBatching 响应数量与请求不一致: 请求 ${prepared.length}，` +
+        `返回 ${Array.isArray(results) ? results.length : '非数组'}`,
+      )
+    }
+
+    let first_failure: Error | undefined
+    for (let index = 0; index < prepared.length; index += 1) {
+      const entry = prepared[index]!
+      const result = results[index]
+      if (result === undefined || typeof result !== 'object') {
+        first_failure ??= item_failure(entry.node.item, new Error('批量创建返回无效结果'))
+        continue
+      }
+      if (result.ok) {
+        record_created(entry.node_index, entry.node.item, {
+          new_item: { id: result.id },
+          uploaded: true,
+          role: entry.role,
+        })
+      } else {
+        first_failure ??= item_failure(entry.node.item, new Error(result.message))
+      }
+    }
+    if (first_failure !== undefined) throw first_failure
+  }
+
   async function migrate_node(node_index: number, node: MigrationNode): Promise<void> {
     const item = node.item
-    let outcome: { new_item: { id: number }; uploaded: boolean; role: 'entity' | 'image' | 'file' }
+    let outcome: MigrationOutcome
     try {
-      const attributes = attributes_for_v3(
-        item.attributes ?? {},
-        viewed_at_for_migration(item, tag_name_by_id),
-      )
-      const tags = [...new Set([
-        ...(item.tags ?? []).map(old_tag_id => {
-          const name = tag_name_by_id.get(Number(old_tag_id))
-          if (name === undefined) throw new Error(`Item(id=${item.id}) 引用了未知的 v2 TagID: ${String(old_tag_id)}`)
-          const target_id = target_tag_by_name.get(name)
-          if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
-          return target_id
-        }),
-        migrating_tag_id,
-      ])]
-      const dates = explicit_item_dates(item)
+      const { attributes, tags, dates } = item_fields(item)
       let new_item: { id: number }
       let uploaded = false
       let role: 'entity' | 'image' | 'file' = 'entity'
       if (typeof item.original === 'string') {
-        const file = await source.load_file(item.original)
-        const meta = await target.upload_blob(file, item.original)
+        const leaf = await prepare_file_leaf(node)
         uploaded = true
-        const is_image = meta.mime.startsWith('image/') &&
-          typeof meta.width === 'number' && meta.width > 0 &&
-          typeof meta.height === 'number' && meta.height > 0
-        role = is_image ? 'image' : 'file'
-        new_item = await target.add_item({
-          role,
-          blob_id: meta.id,
-          title: item.title,
-          attributes,
-          tags,
-          ...dates,
-        })
+        role = leaf.role
+        new_item = await target.add_item(leaf.payload)
       } else if (Array.isArray(item.original)) {
         const ordered_child_ids = order_migration_children(item, source_title_by_id, tag_name_by_id)
         const children = ordered_child_ids.map(child_id => {
@@ -529,42 +634,63 @@ async function execute_v3_migration_steps(
       }
       outcome = { new_item, uploaded, role }
     } catch (error) {
-      throw new Error(
-        `迁移 Item(id=${item.id}, title=${JSON.stringify(item.title)}) 失败: ${error_text(error)}；` +
-        `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
-        '请先在目标库按该标签筛选处理后再重试',
-      )
+      throw item_failure(item, error)
     }
 
-    target_id_by_source.set(Number(item.id), outcome.new_item.id)
-    target_role_by_source.set(Number(item.id), outcome.role)
-    created_slots[node_index] = {
-      source_id: Number(item.id),
-      target_id: outcome.new_item.id,
-      title: item.title,
-    }
-    if (outcome.uploaded) uploaded_count += 1
-    completed_count += 1
-    on_progress?.({
-      phase: 'items',
-      done: completed_count,
-      total: plan.nodes.length,
-      title: item.title,
-    })
+    record_created(node_index, item, outcome)
   }
 
-  if (file_concurrency === 1) {
+  const file_leaf_indexes: number[] = []
+  const other_indexes: number[] = []
+  plan.nodes.forEach((node, index) => {
+    if (typeof node.item.original === 'string') file_leaf_indexes.push(index)
+    else other_indexes.push(index)
+  })
+
+  const add_batch = target.add_items_batching === undefined
+    ? undefined
+    : target.add_items_batching.bind(target)
+  if (add_batch !== undefined) {
+    if (file_leaf_indexes.length > 0) {
+      const uploads = Executor({ capacity: file_concurrency })
+      for (
+        let offset = 0;
+        offset < file_leaf_indexes.length;
+        offset += V3_MIGRATION_ITEM_BATCH_SIZE
+      ) {
+        const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
+        const prepared: Array<PreparedFileLeaf | undefined> = new Array(chunk_indexes.length)
+        const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
+        await Promise.all(chunk_indexes.map(async (node_index, position) => {
+          if (failure.stopped) return
+          const node = plan.nodes[node_index]!
+          try {
+            const leaf = await uploads(() => prepare_file_leaf(node))
+            prepared[position] = { node_index, node, ...leaf }
+          } catch (error) {
+            if (!failure.stopped) {
+              failure.stopped = true
+              failure.error = item_failure(node.item, error)
+            }
+          }
+        }))
+        if (failure.stopped) throw failure.error
+        const entries = prepared.filter((entry): entry is PreparedFileLeaf => entry !== undefined)
+        if (entries.length !== chunk_indexes.length) {
+          throw new Error('文件叶子上传结果不完整')
+        }
+        await create_file_leaf_batch(entries, add_batch)
+      }
+    }
+
+    for (const node_index of other_indexes) {
+      await migrate_node(node_index, plan.nodes[node_index]!)
+    }
+  } else if (file_concurrency === 1) {
     for (let index = 0; index < plan.nodes.length; index += 1) {
       await migrate_node(index, plan.nodes[index]!)
     }
   } else {
-    const file_leaf_indexes: number[] = []
-    const other_indexes: number[] = []
-    plan.nodes.forEach((node, index) => {
-      if (typeof node.item.original === 'string') file_leaf_indexes.push(index)
-      else other_indexes.push(index)
-    })
-
     const execute = Executor({ capacity: file_concurrency })
     const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
     let next_index = 0

@@ -41,11 +41,16 @@ export type V3AddItemInput =
     tags: number[]
   })
 
+export type V3AddItemBatchingResult =
+  | { ok: true; id: number }
+  | { ok: false; status: number; message: string }
+
 export type V3MigrationTarget = {
   verify(): Promise<void>
   get_or_create_tag(name: string): Promise<V3Tag>
   upload_blob(file: Blob, filename: string): Promise<V3BlobMeta>
   add_item(payload: V3AddItemInput): Promise<{ id: number }>
+  add_items_batching?(payloads: V3AddItemInput[]): Promise<V3AddItemBatchingResult[]>
   lock(): Promise<void>
   get_items(ids: number[]): Promise<V3ItemTags[]>
   update_in_lock(id: number, tags: number[]): Promise<void>
@@ -189,6 +194,29 @@ export class V3MigrationClient implements V3MigrationTarget {
       throw new Error('v3 API addItemWithDates 响应缺少 id')
     }
     return result as { id: number }
+  }
+
+  async add_items_batching(payloads: V3AddItemInput[]): Promise<V3AddItemBatchingResult[]> {
+    const result = await this.request_json('addItemWithDatesBatching', payloads)
+    if (!Array.isArray(result) || result.length !== payloads.length) {
+      throw new Error('v3 API addItemWithDatesBatching 响应数量与请求不一致')
+    }
+    return result.map((entry, index) => {
+      if (entry === null || typeof entry !== 'object' || typeof (entry as { ok?: unknown }).ok !== 'boolean') {
+        throw new Error(`v3 API addItemWithDatesBatching 第 ${index} 项响应无效`)
+      }
+      const value = entry as { ok: boolean; id?: unknown; status?: unknown; message?: unknown }
+      if (value.ok) {
+        if (typeof value.id !== 'number') {
+          throw new Error(`v3 API addItemWithDatesBatching 第 ${index} 项成功响应缺少 id`)
+        }
+        return { ok: true, id: value.id }
+      }
+      if (typeof value.status !== 'number' || typeof value.message !== 'string') {
+        throw new Error(`v3 API addItemWithDatesBatching 第 ${index} 项错误响应无效`)
+      }
+      return { ok: false, status: value.status, message: value.message }
+    })
   }
 
   async lock(): Promise<void> {

@@ -41,11 +41,11 @@ npm run typecheck
    - 文件叶子仍根据上传后的 Blob 判定为 `image` 或 `file`，`kind` 为 `null`。
    - 不再用 `attributes.queries`、`attributes.listing`、`attributes.steps`、`attributes.import_whiteboard` 推断 kind。任何待迁移 Item 只要含有这四个属性之一，规划阶段直接报错并拒绝迁移，避免把程序运行配置写入 v3。
 
-迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须支持 `addItemWithDates`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
+迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`、`addItemWithDatesBatching`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须同时支持 `addItemWithDates` 与 `addItemWithDatesBatching`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
 打开迁移窗口后的规划阶段会读取选中树中 Entity 引用到的标签名称以推断 kind。这些 `getTag` 请求通过 vait 的 `Executor` 限制为最多同时 16 个，避免选中大量项目时瞬时并发过高。点击开始后的执行阶段仍按标签顺序逐个读取并创建 v3 标签。
 
-弹窗中的“文件叶子并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`。只有 `original` 为文件 ID 的叶子会以“读取源文件 → 上传 Blob → 创建 Item（图片此时生成缩略图）”整段并发执行；其余 Item 会在所有文件叶子完成后再按原顺序创建。并发数为 `1` 时保持原来的完全串行顺序。任一叶子失败后不再派发新的文件叶子，先等待已经在途的叶子结束再报告错误；已创建的数据仍不回滚，并发时目标 Item 的新 ID 与完成顺序可能不同，但父子归属关系和迁移报告中的源到目标顺序保持不变；需要修正的目标子项顺序仅按下述 gallery 排序规则调整。
+弹窗中的“文件叶子并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`，控制同时读取源文件并上传 Blob 的文件叶子数。文件叶子按规划顺序切成每批最多 32 个：先并发上传该批 Blob，再通过一次 `addItemWithDatesBatching` 请求创建整批 Item（图片仍在服务端创建时生成缩略图，服务端按自身可用并行度并发处理）；当前批返回后才继续下一批。其余 Item 会在所有文件叶子创建完成后按原顺序创建。并发数为 `1` 仅表示文件上传串行，批量创建仍由服务端并发执行。批量结果按输入顺序返回；任一项创建失败时，同批成功项仍保留并记录，迁移会停止，不再创建后续批次或父项。任一文件上传失败后不再派发新的文件叶子，先等待已经在途的上传结束再报告错误。已创建的数据仍不回滚；并发和批量时目标 Item 的新 ID 与完成顺序可能不同，但父子归属关系和迁移报告中的源到目标顺序保持不变；需要修正的目标子项顺序仅按下述 gallery 排序规则调整。
 
 旧 `collect.ts` 导入的 gallery 可能保留了文件系统读取顺序。迁移时，如果源父 Item 有非空子项、自身带有 `media/gallery` 标签且不带有 `source/hitomi` 标签（标签名精确匹配，不区分大小写），则其直接子项会在写入 v3 前重新排序：按子项 `title`（collect 保存的原始文件 basename）使用 `sortFiles` 相同的 `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` 自然排序，数字按数值比较、忽略大小写，比较相等的标题保持原有相对顺序。这里只复用比较器，不照搬 `sortFiles` 的隐藏文件过滤，所有子项都会保留，包括以 `.` 开头的项。判断只使用源父 Item 自身的标签，与 v3 根据图片子项推导出的 `kind: gallery` 无关；嵌套的匹配父项各自排序自己的直接子项。排序只改变目标的 `children` 数组，不修改源 `original`，也不改变迁移规划、并发派发、报告中的创建顺序、标签或日期；已经迁移到 v3 的旧 Item 不会被追溯修改。
 

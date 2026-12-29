@@ -10,6 +10,7 @@ import {
   execute_v2_to_v3_migration,
   execute_v3_migration,
   mark_v2_items_migrated,
+  V3_MIGRATION_ITEM_BATCH_SIZE,
   type MigrationPlan,
   type V2MigrationMarker,
   type V2MigrationSource,
@@ -17,6 +18,7 @@ import {
 import {
   normalize_v3_repository_url,
   V3MigrationClient,
+  type V3AddItemBatchingResult,
   type FetchLike,
   type V3AddItemInput,
   type V3MigrationTarget,
@@ -366,6 +368,8 @@ describe('v3 migration execution', () => {
     cleanup_fail?: 'lock' | 'update' | 'unlock'
     existing_migrating_tag_id?: number
     initial_items?: Array<{ id: number; tags: number[]; update_date: string }>
+    batching?: boolean
+    batch_fail_title?: string
   } = {}) {
     const calls: string[] = []
     const payloads: V3AddItemInput[] = []
@@ -413,6 +417,20 @@ describe('v3 migration execution', () => {
         stored.set(id, { tags: [...payload.tags], update_date: payload.update_date })
         return { id }
       },
+      ...(options.batching ? {
+        async add_items_batching(batch: V3AddItemInput[]): Promise<V3AddItemBatchingResult[]> {
+          calls.push(`add-batch:${batch.map(payload => payload.title).join(',')}`)
+          return batch.map(payload => {
+            if (options.batch_fail_title === payload.title) {
+              return { ok: false as const, status: 400, message: `batch failed: ${payload.title}` }
+            }
+            payloads.push(payload)
+            const id = next_item++
+            stored.set(id, { tags: [...payload.tags], update_date: payload.update_date })
+            return { ok: true as const, id }
+          })
+        },
+      } : {}),
       async lock() {
         calls.push('lock')
         if (fail === 'lock' || locked) throw new Error('repository is already locked')
@@ -567,6 +585,69 @@ describe('v3 migration execution', () => {
     })
     expect(report.migrating_cleanup_warning).toBeUndefined()
     expect(rows[0].attributes.book_texture).toEqual({ mode: 'x' })
+  })
+
+  test('creates file leaves through addItemWithDatesBatching before their parents', async () => {
+    const fake = make_target({ batching: true })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+
+    expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
+    expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toHaveLength(1)
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:chapter', 'add:root'])
+    const batch_index = fake.calls.indexOf('add-batch:page,notes')
+    expect(fake.calls.indexOf('upload:3.txt')).toBeLessThan(batch_index)
+    expect(batch_index).toBeLessThan(fake.calls.indexOf('add:chapter'))
+    expect(fake.payloads).toEqual([
+      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [703], ...target_dates(PAGE_DATES) },
+      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 703], ...target_dates(NOTES_DATES) },
+      {
+        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 703], children: [900],
+        ...target_dates(CHAPTER_DATES),
+      },
+      {
+        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 703], children: [902, 901],
+        ...target_dates(ROOT_DATES),
+      },
+    ])
+    expect(report.created_items).toEqual([
+      { source_id: 4, target_id: 900, title: 'page' },
+      { source_id: 2, target_id: 902, title: 'chapter' },
+      { source_id: 3, target_id: 901, title: 'notes' },
+      { source_id: 1, target_id: 903, title: 'root' },
+    ])
+  })
+
+  test('a failed batch item stops parent creation while successful batch items remain recorded', async () => {
+    const fake = make_target({ batching: true, batch_fail_title: 'page' })
+    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
+
+    await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
+      .rejects.toThrow(/迁移 Item\(id=4, title="page"\) 失败: batch failed: page/)
+    expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toHaveLength(1)
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
+    expect([...fake.stored.keys()]).toEqual([900])
+    expect(fake.is_locked()).toBe(false)
+  })
+
+  test('splits file leaves into bounded addItemWithDatesBatching requests', async () => {
+    const count = V3_MIGRATION_ITEM_BATCH_SIZE + 1
+    const batch_rows = Array.from({ length: count }, (_, index) => (
+      item(index + 1, fileid(`${index + 1}.jpg`), { title: `batch-${index + 1}` })
+    ))
+    const batch_files = new Map<string, Blob>(
+      batch_rows.map(row => [`${row.id}.jpg`, new Blob([`image-${row.id}`])]),
+    )
+    const source = source_from(batch_rows, batch_files)
+    const plan = await build_migration_plan(batch_rows.map(row => row.id), source)
+    const fake = make_target({ batching: true })
+
+    await execute_v3_migration(plan, source, fake.target, undefined, { file_concurrency: 4 })
+
+    expect(fake.calls
+      .filter(call => call.startsWith('add-batch:'))
+      .map(call => call.slice('add-batch:'.length).split(',').length))
+      .toEqual([V3_MIGRATION_ITEM_BATCH_SIZE, 1])
   })
 
   test('reuses an existing sys/migrating tag instead of creating another one', async () => {
@@ -1544,6 +1625,45 @@ describe('v3 API client', () => {
       action: 'updateInLock', payload: { id: 33, data: { tags: [7, 9] } },
     })
     expect(JSON.parse(String(requests[7].init?.body))).toEqual({ action: 'unlock' })
+  })
+
+  test('sends addItemWithDatesBatching as one action and validates per-item results', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    const item_dates = {
+      create_date: '2011-01-02T03:04:05.678Z',
+      update_date: '2012-02-03T04:05:06.789Z',
+      release_date: null,
+    }
+    const inputs: V3AddItemInput[] = [
+      { role: 'image', blob_id: '$blob_a', title: 'first', attributes: {}, tags: [7], ...item_dates },
+      { role: 'entity', kind: 'manga', title: 'second', attributes: {}, tags: [7], ...item_dates },
+    ]
+    const fetcher: FetchLike = async (input, init) => {
+      requests.push({ url: String(input), init })
+      return new Response(JSON.stringify([
+        { ok: true, id: 41 },
+        { ok: false, status: 400, message: 'second failed' },
+      ]))
+    }
+    const client = new V3MigrationClient('http://localhost:45000', fetcher)
+
+    await expect(client.add_items_batching(inputs)).resolves.toEqual([
+      { ok: true, id: 41 },
+      { ok: false, status: 400, message: 'second failed' },
+    ])
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.url).toBe('http://localhost:45000/action')
+    expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({
+      action: 'addItemWithDatesBatching',
+      payload: inputs,
+    })
+
+    const malformed = new V3MigrationClient(
+      'http://localhost:45000',
+      async () => new Response(JSON.stringify([{ ok: true }])),
+    )
+    await expect(malformed.add_items_batching([inputs[0]!]))
+      .rejects.toThrow(/addItemWithDatesBatching 第 0 项成功响应缺少 id/)
   })
 
   test('fails instead of falling back to addItem when addItemWithDates is unavailable', async () => {

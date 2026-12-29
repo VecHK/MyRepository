@@ -150,7 +150,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           />
         </label>
         <p className="v3-migration-note">
-          只并发文件叶子（读取源文件、上传 Blob、创建 Item；图片会在创建时同步生成缩略图）；其余 Item 等叶子全部完成后按顺序创建。迁移期间并发数不可修改。
+          只并发文件叶子的读取与 Blob 上传；文件叶子按批次调用 addItemWithDatesBatching 创建（图片仍会在创建时同步生成缩略图），其余 Item 等叶子全部完成后按顺序创建。迁移期间并发数不可修改。
         </p>
 
         {plan_error !== ''
