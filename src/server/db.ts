@@ -6,6 +6,7 @@ import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
 import { migrate_v4_to_v5 } from './migrations/v4-to-v5'
+import { register_search_functions } from './search-fold'
 
 export type V3Database = DatabaseSync
 
@@ -13,6 +14,7 @@ export function configure_database(db: V3Database): void {
   db.exec('PRAGMA foreign_keys = ON')
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA busy_timeout = 5000')
+  register_search_functions(db)
 }
 
 export function open_v3_database(db_path: string): V3Database {

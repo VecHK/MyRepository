@@ -12,6 +12,7 @@ import type {
   TagMatchCountFilterInput,
 } from '../../shared/filter'
 import type { BulkTagStep } from '../../shared/bulk-transform-steps'
+import { SEARCH_FOLD_FUNCTION } from '../search-fold'
 
 /**
  * A parameterized SQLite boolean expression.
@@ -398,9 +399,16 @@ function compile_rule_predicate(rule: FilterRule): Fragment {
   switch (rule.name) {
     case 'full_text': return compile_full_text(rule.input)
     case 'title': {
+      const input = String(rule.input)
+      if (rule.ignore_case !== false) {
+        return {
+          sql: `instr(${SEARCH_FOLD_FUNCTION}(items.title), ${SEARCH_FOLD_FUNCTION}(?)) > 0`,
+          params: [input],
+        }
+      }
       return {
         sql: `instr(items.title, ?) > 0`,
-        params: [String(rule.input)],
+        params: [input],
       }
     }
 

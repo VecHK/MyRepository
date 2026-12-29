@@ -83,7 +83,7 @@ function has_children_group(): FilterGroup {
   }
 }
 
-function title_group(title: string): FilterGroup {
+function title_group(title: string, ignore_case?: boolean): FilterGroup {
   return {
     logic: 'and',
     invert: false,
@@ -92,6 +92,7 @@ function title_group(title: string): FilterGroup {
       input: title,
       logic: 'and',
       invert: false,
+      ...(ignore_case === undefined ? {} : { ignore_case }),
     }],
   }
 }
@@ -322,6 +323,36 @@ describe('v3 server API', () => {
       filter_groups: [title_group('Book')],
     })
     expect(by_title.map((item: { id: number }) => item.id)).toEqual(filtered.map((item: { id: number }) => item.id))
+    const by_title_ignore_case = await action('listingItemAdvanced', {
+      sort_by: 'id',
+      desc: false,
+      limit: 10,
+      filter_groups: [title_group('bOOK')],
+    })
+    expect(by_title_ignore_case.map((item: { id: number }) => item.id))
+      .toEqual(by_title.map((item: { id: number }) => item.id))
+    const by_title_case_sensitive = await action('listingItemAdvanced', {
+      sort_by: 'id',
+      desc: false,
+      limit: 10,
+      filter_groups: [title_group('bOOK', false)],
+    })
+    expect(by_title_case_sensitive).toEqual([])
+    await action_error('listingItemAdvanced', {
+      sort_by: 'id',
+      desc: false,
+      limit: 10,
+      filter_groups: [{
+        logic: 'and',
+        invert: false,
+        rules: [{
+          name: 'title',
+          input: 'Book',
+          logic: 'and',
+          ignore_case: 'yes',
+        }],
+      }],
+    })
 
     const page = await action('listingItemAdvanced', {
       sort_by: 'id',

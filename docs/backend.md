@@ -122,11 +122,11 @@
 
 ### 4.1 `FilterGroup` / `FilterRule` 编译语义
 
-`compile_filter_groups_sql`（见 [repo/filter-sql.ts](../src/server/repo/filter-sql.ts)）精确复刻原前端筛选器的**从左到右短路折叠状态机**：当前项 `logic === 'and'` 失败时立即判假，非 `'and'`（即 `'or'`）成功时立即判真，末尾根据路径上是否悬而未决决定默认真值；`rule.invert` 与 `group.invert` 均通过 `CASE WHEN (...) THEN 0/1 ELSE 1/0 END` 收敛为严格的二值谓词，避免 SQLite `NOT NULL` 三值逻辑污染结果。所有用户输入均作为 `?` 绑定参数传入。
+`compile_filter_groups_sql`（见 [repo/filter-sql.ts](../src/server/repo/filter-sql.ts)）沿用原前端筛选器的**从左到右短路折叠状态机**：当前项 `logic === 'and'` 失败时立即判假，非 `'and'`（即 `'or'`）成功时立即判真，末尾根据路径上是否悬而未决决定默认真值；`rule.invert` 与 `group.invert` 均通过 `CASE WHEN (...) THEN 0/1 ELSE 1/0 END` 收敛为严格的二值谓词，避免 SQLite `NOT NULL` 三值逻辑污染结果。所有用户输入均作为 `?` 绑定参数传入。
 
 | 规则 `name` | `input` 类型 | SQL 语义 |
 |---|---|---|
-| `title` | `string` | `instr(items.title, ?) > 0`（大小写敏感子串）。 |
+| `title` | `string` | 字面子串。规则的可选字段 `ignore_case` 缺省或为 `true` 时使用 `instr(mr_fold_text(items.title), mr_fold_text(?)) > 0` 忽略字母大小写；显式为 `false` 时使用 `instr(items.title, ?) > 0` 区分大小写。折叠函数采用 Unicode NFC + `toLowerCase()`，在数据库连接初始化时注册；它不是完整 Unicode case folding，不忽略重音，也不把 `ß`/`SS` 等特殊语言规则视为等价。 |
 | `full_text` | `string` | 空白分词后去重，所有词均须命中标题或 `item_texts.content`（空白输入自动跳过）：长度 `>= 3` 字符的词转义为双引号短语合并执行 `item_fts MATCH ?`（FTS5 `trigram`），`1–2` 字符短词回退标题与正文的 `instr(lower(...))`。 |
 | `has_children` | `null` | 存在 `parent_id = items.id` 的直接子项。 |
 | `is_child_item` | `null` | `items.parent_id IS NOT NULL`。 |

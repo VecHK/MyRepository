@@ -16,6 +16,36 @@ import {
   type TagFilterQuantifier,
 } from '../../src/web/views/ListingBar/filter-data'
 
+test('title filters default to ignore_case and pass an explicit opt-out to the server', () => {
+  const rule: ClientFilterRule = {
+    id: 1,
+    type: 'title',
+    init_value: { input: 'MUj', logic: 'and', invert: false },
+  }
+  expect(buildServerFilterGroups({}, [rule])[0].rules).toEqual([
+    { name: 'title', input: 'MUj', logic: 'and', invert: false, ignore_case: true },
+  ])
+  expect(buildServerFilterGroups({
+    1: { input: 'MUj', logic: 'and', invert: false, ignore_case: false },
+  }, [rule])[0].rules).toEqual([
+    { name: 'title', input: 'MUj', logic: 'and', invert: false, ignore_case: false },
+  ])
+  expect(buildServerFilterGroups({
+    1: { input: 'MUj', logic: 'and', invert: false, ignore_case: true },
+  }, [rule])[0].rules).toEqual([
+    { name: 'title', input: 'MUj', logic: 'and', invert: false, ignore_case: true },
+  ])
+
+  const full_text: ClientFilterRule = {
+    id: 2,
+    type: 'full_text',
+    init_value: { input: 'MUj', logic: 'and', invert: false },
+  }
+  expect(buildServerFilterGroups({}, [full_text])[0].rules).toEqual([
+    { name: 'full_text', input: 'MUj', logic: 'and', invert: false },
+  ])
+})
+
 test('attribute comparisons preserve scalar types, numeric operators and legacy string equality', () => {
   const common = { logic: 'and', invert: false } as const
   const rules: ClientFilterRule[] = [

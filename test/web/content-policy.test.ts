@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { tagID } from '../../src/shared/item'
 import type { FilterGroup } from '../../src/shared/filter'
+import { register_search_functions } from '../../src/server/search-fold'
 import { compile_filter_groups_sql } from '../../src/server/repo/filter-sql'
 import {
   CONTENT_POLICY_DESCRIPTIONS,
@@ -33,6 +34,7 @@ function matches_filters(
 ): boolean {
   const db = new DatabaseSync(':memory:')
   try {
+    register_search_functions(db)
     db.exec(`
       CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
       CREATE TABLE item_tags (item_id INTEGER NOT NULL, tag_id INTEGER NOT NULL);

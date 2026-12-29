@@ -78,7 +78,7 @@ export function comparisonDraft(input: ComparisonInput): AttributeComparison {
 
 export type ClientFilterRule =
   DefineClientFilterRule<'has_tag', TagOption[], TagFilterExtras> |
-  DefineClientFilterRule<'title', string> |
+  DefineClientFilterRule<'title', string, { ignore_case?: boolean }> |
   DefineClientFilterRule<'full_text', string> |
   DefineClientFilterRule<'top_parent', null> |
   DefineClientFilterRule<'empty_release_date', null> |
@@ -366,11 +366,20 @@ export function buildServerFilterGroups(
         : (rule as { init_value: unknown }).init_value
     ) as any
 
-    if (rule.type === 'title' || rule.type === 'full_text') {
-      if (value.input.length === 0 || (rule.type === 'full_text' && !value.input.trim())) {
+    if (rule.type === 'title') {
+      if (value.input.length === 0) {
         return { type: 'simple', rules: [] }
       }
-      return { type: 'simple', rules: [{ ...value, name: rule.type }] }
+      return {
+        type: 'simple',
+        rules: [{ ...value, name: 'title', ignore_case: value.ignore_case !== false }],
+      }
+    }
+    if (rule.type === 'full_text') {
+      if (value.input.length === 0 || !value.input.trim()) {
+        return { type: 'simple', rules: [] }
+      }
+      return { type: 'simple', rules: [{ ...value, name: 'full_text' }] }
     }
     if (rule.type === 'has_tag') {
       if (isTagFilterMeaning(value.meaning)) {

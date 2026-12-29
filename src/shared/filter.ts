@@ -15,13 +15,13 @@ export function isItemSortField(value: unknown): value is ItemSortField {
 
 export type FilterRuleLogic = Readonly<'and'> | Readonly<'or'>
 
-type DefineFilterRule<R = FilterRuleName, I = never> = {
+type DefineFilterRule<R = FilterRuleName, I = never, Extra extends object = {}> = {
   name: R
   input: I
   logic: FilterRuleLogic
   use_regexp?: boolean
   invert?: boolean
-}
+} & Extra
 
 type FilterRuleName = 'tag_contains' | 'has_tag' | 'search'
 
@@ -55,7 +55,7 @@ export type AttributeObjectMatchInput = {
 }
 
 export type FilterRule =
-  DefineFilterRule<'title', string> |
+  DefineFilterRule<'title', string, { ignore_case?: boolean }> |
   DefineFilterRule<'full_text', string> |
   DefineFilterRule<'has_children', null> |
   DefineFilterRule<'is_child_item', null> |

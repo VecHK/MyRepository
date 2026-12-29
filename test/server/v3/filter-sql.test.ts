@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { V3_SCHEMA_SQL } from '../../../src/server/schema'
+import { register_search_functions } from '../../../src/server/search-fold'
 import {
   compile_bulk_transform_would_change_sql,
   compile_filter_group_sql,
@@ -57,6 +58,7 @@ afterEach(() => {
 
 function open_test_db(): DatabaseSync {
   const database = new DatabaseSync(':memory:')
+  register_search_functions(database)
   database.exec('PRAGMA foreign_keys = ON')
   database.exec(V3_SCHEMA_SQL)
   return database
@@ -157,13 +159,14 @@ function map_test_tag_input(name: FilterRule['name'], input: unknown): unknown {
 function R(
   name: FilterRule['name'],
   input: unknown,
-  extra: { logic?: 'and' | 'or'; invert?: boolean } = {},
+  extra: { logic?: 'and' | 'or'; invert?: boolean; ignore_case?: boolean } = {},
 ): FilterRule {
   return {
     name,
     input: map_test_tag_input(name, input),
     logic: extra.logic ?? 'and',
     invert: extra.invert ?? false,
+    ...(extra.ignore_case === undefined ? {} : { ignore_case: extra.ignore_case }),
   } as unknown as FilterRule
 }
 
@@ -403,16 +406,44 @@ const ALL_IDS = [1, 2, 3, 4, 5, 6, 7]
 // ---------------------------------------------------------------------------
 
 describe('rule semantics', () => {
-  test('title is a case-sensitive literal substring match, not LIKE', () => {
-    db = seed_fixture()
-    expect(run_rule(db, R('title', 'Alpha'))).toEqual([1])
-    expect(run_rule(db, R('title', 'alpha'))).toEqual([])
-    expect(run_rule(db, R('title', 'manga'))).toEqual([1, 2])
-    expect(run_rule(db, R('title', '100%'))).toEqual([3])
-    expect(run_rule(db, R('title', '%'))).toEqual([3])
-    expect(run_rule(db, R('title', '_'))).toEqual([3])
-    expect(run_rule(db, R('title', ''))).toEqual(ALL_IDS)
+  test('title defaults to a Unicode case-insensitive literal substring match', () => {
+    db = seed_db([], [
+      { id: 1, title: 'MUj 漫画' },
+      { id: 2, title: 'muj 漫画' },
+      { id: 3, title: 'Muj 漫画' },
+      { id: 4, title: 'Éclair 甜点' },
+      { id: 5, title: 'Кино' },
+      { id: 6, title: '100%_done' },
+      { id: 7, title: 'Σίσυφος' },
+    ])
+    expect(run_rule(db, R('title', 'MUJ'))).toEqual([1, 2, 3])
+    expect(run_rule(db, R('title', 'muj'))).toEqual([1, 2, 3])
+    expect(run_rule(db, R('title', 'Muj'))).toEqual([1, 2, 3])
+    expect(run_rule(db, R('title', 'MUJ 漫画'))).toEqual([1, 2, 3])
+    expect(run_rule(db, R('title', 'éCLAIR'))).toEqual([4])
+    expect(run_rule(db, R('title', 'КИНО'))).toEqual([5])
+    expect(run_rule(db, R('title', 'ΣΊΣΥΦΟΣ'))).toEqual([7])
+    expect(run_rule(db, R('title', 'eclair'))).toEqual([])
+    expect(run_rule(db, R('title', '100%'))).toEqual([6])
+    expect(run_rule(db, R('title', '%'))).toEqual([6])
+    expect(run_rule(db, R('title', '_'))).toEqual([6])
+    expect(run_rule(db, R('title', ''))).toEqual([1, 2, 3, 4, 5, 6, 7])
     expect(run_rule(db, R('title', 'zzz'))).toEqual([])
+    expect(run_rule(db, R('title', 'Muj', { ignore_case: true }))).toEqual([1, 2, 3])
+    expect(run_rule(db, R('title', 'muj', { ignore_case: false }))).toEqual([2])
+    expect(run_rule(db, R('title', 'MUj', { ignore_case: false }))).toEqual([1])
+    expect(run_rule(db, R('title', 'Muj', { ignore_case: false }))).toEqual([3])
+    expect(run_rule(db, R('title', 'MUJ', { ignore_case: false }))).toEqual([])
+    expect(run_rule(db, R('title', 'éCLAIR', { ignore_case: false }))).toEqual([])
+  })
+
+  test('title folding applies NFC normalization to both sides', () => {
+    db = seed_db([], [
+      { id: 1, title: 'E\u0301clair' },
+      { id: 2, title: 'Éclair' },
+    ])
+    expect(run_rule(db, R('title', 'éCLAIR'))).toEqual([1, 2])
+    expect(run_rule(db, R('title', 'E\u0301clair', { ignore_case: false }))).toEqual([1])
   })
 
   test('title treats quotes and SQL syntax as data', () => {

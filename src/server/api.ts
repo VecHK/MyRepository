@@ -149,6 +149,7 @@ const filter_rule_schema = z.looseObject({
   logic: z.enum(['and', 'or']),
   invert: z.boolean().optional(),
   use_regexp: z.boolean().optional(),
+  ignore_case: z.boolean().optional(),
 })
 
 const filter_group_schema = z.looseObject({

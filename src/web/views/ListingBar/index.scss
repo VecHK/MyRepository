@@ -40,7 +40,8 @@
   width: 100%;
 }
 
-.filter-rule-invert {
+.filter-rule-invert,
+.filter-rule-check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -51,7 +52,8 @@
   user-select: none;
 }
 
-.filter-rule-invert input {
+.filter-rule-invert input,
+.filter-rule-check input {
   width: 16px;
   height: 16px;
   margin: 0;

@@ -72,6 +72,7 @@ export default function useFilterOption(init: {
         input: '',
         logic: 'and',
         invert: false,
+        ignore_case: true,
       }
     }) },
     { text: '标签', init: () => ({
@@ -205,7 +206,10 @@ export default function useFilterOption(init: {
   const filter_option_nodes: OptionNode[] = client_filter_rules.map((rule, idx) => {
     const removeRule = () => setClientFilterRules(rules => rules.filter(current => current.id !== rule.id))
     if (rule.type === 'title' || rule.type === 'full_text') {
-      const { input, invert } = getClientFilterValue(value_table, rule)
+      const value = getClientFilterValue(value_table, rule)
+      const { input, invert } = value
+      const ignore_case = rule.type === 'title'
+        && (value as { ignore_case?: boolean }).ignore_case !== false
       const label = rule.type === 'full_text' ? '全文' : '标题'
       return (
         optionNode(rule.id, (
@@ -217,13 +221,27 @@ export default function useFilterOption(init: {
                 onClickRemove={removeRule}
                 onInvertChange={invert => updateValue(rule, { invert })}
                 node={
-                  <TitleFilterInput
-                    placeholder={rule.type === 'full_text' ? '标题或正文，空格分隔关键词' : undefined}
-                    input={input}
-                    onInputChange={(input) => {
-                      updateValue(rule, { input })
-                    }}
-                  />
+                  <>
+                    <TitleFilterInput
+                      placeholder={rule.type === 'full_text' ? '标题或正文，空格分隔关键词' : undefined}
+                      input={input}
+                      onInputChange={(input) => {
+                        updateValue(rule, { input })
+                      }}
+                    />
+                    {rule.type === 'title' && (
+                      <label className="filter-rule-check">
+                        <input
+                          type="checkbox"
+                          checked={ignore_case}
+                          onChange={event => updateValue(rule, {
+                            ignore_case: event.currentTarget.checked,
+                          })}
+                        />
+                        忽略大小写
+                      </label>
+                    )}
+                  </>
                 }
               />
             )}
