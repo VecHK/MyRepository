@@ -26,6 +26,7 @@ import {
   type HomeWantReadType,
   type HomeWantReadView,
 } from '../Home/home-preferences'
+import { useFeaturedShelf } from '../Home/useFeaturedShelf'
 import ViewedSpineShelf from './ViewedSpineShelf'
 import { useViewedShelves } from './useViewedShelves'
 import '../Home/index.scss'
@@ -87,6 +88,7 @@ export default function ViewedView({
     refresh_key,
     content_filter,
   })
+  const featured = useFeaturedShelf({ refresh_key, content_filter })
 
   useEffect(() => {
     saveHomePreferences({
@@ -134,6 +136,13 @@ export default function ViewedView({
             <p>待读：tbr/*；已读：按最近标记时间排列</p>
           </div>
         </header>
+
+        <HomeShelf
+          title="精选"
+          subtitle="依作者 Rank 精选，按发布时间从早到晚"
+          state={featured}
+          onOpen={onOpenItem}
+        />
 
         {want_read_view === 'spine'
           ? (

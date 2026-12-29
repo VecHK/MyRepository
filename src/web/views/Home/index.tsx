@@ -23,10 +23,7 @@ export default function HomeView({
   content_filter: FilterGroup | null
 }) {
   const tag_info = useLibraryTagInfo()
-  const {
-    featured,
-    custom,
-  } = useHomeShelves({
+  const { custom } = useHomeShelves({
     views: query_views,
     refresh_key,
     content_filter,
@@ -36,13 +33,6 @@ export default function HomeView({
     <LibraryTagContext.Provider value={tag_info}>
       <main className="home-view">
         <HomeServerStatus onOpenBlobClean={onOpenBlobClean} />
-
-        <HomeShelf
-          title="精选"
-          subtitle="依作者 Rank 精选，按发布时间从早到晚"
-          state={featured}
-          onOpen={onOpenItem}
-        />
 
         {custom.map(shelf => (
           <HomeShelf

@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
 
-import { parseRawItems } from '../../../shared/item'
-import type { Item, Item_raw } from '../../../shared/item'
-import type { FilterGroup, ItemSortField } from '../../../shared/filter'
-import { requestAction } from 'web/api/action'
+import type { Item } from '../../../shared/item'
+import type { FilterGroup } from '../../../shared/filter'
 import { withContentPolicyFilter } from 'web/content-policy'
 import { buildServerFilterGroups } from '../ListingBar/filter-data'
 import type { QueryView } from '../QueryViews/query-view-data'
-import { buildRankedMangaFilters, buildQueryViewExclusion } from '../RankQuery/query'
-import { buildFeaturedAuthorFilters } from './home-filters'
+import { buildQueryViewExclusion } from '../RankQuery/query'
+import { loadHomeListing } from './home-listing'
 
 export type HomeShelfState = {
   items: Item[]
@@ -20,30 +18,7 @@ export type HomeCustomShelfState = HomeShelfState & {
   view: QueryView
 }
 
-const FEATURED_AUTHOR_LIMIT = 500
-const FEATURED_ITEM_LIMIT = 200
 const CUSTOM_SHELF_ITEM_LIMIT = 30
-
-const loading_state = (): HomeShelfState => ({
-  items: [],
-  loading: true,
-  error: null,
-})
-
-async function loadListing(
-  filter_groups: FilterGroup[],
-  sort_by: ItemSortField,
-  desc: boolean,
-  limit: number,
-): Promise<Item[]> {
-  const raw_items = await requestAction('listingItemAdvanced', {
-    filter_groups,
-    sort_by,
-    desc,
-    limit,
-  })
-  return parseRawItems(raw_items as unknown as Item_raw[])
-}
 
 export function useHomeShelves({
   views,
@@ -54,48 +29,7 @@ export function useHomeShelves({
   refresh_key?: number
   content_filter: FilterGroup | null
 }) {
-  const [featured, setFeatured] = useState<HomeShelfState>(loading_state)
   const [custom, setCustom] = useState<HomeCustomShelfState[]>([])
-
-  useEffect(() => {
-    let active = true
-    setFeatured(prev => prev.items.length ? prev : loading_state())
-    ;(async () => {
-      const author_tag = await requestAction(
-        'getTagIfNoexistsWillCreateIt',
-        'type/author',
-      )
-      const authors = await loadListing(
-        buildFeaturedAuthorFilters(author_tag.id),
-        'release_date',
-        false,
-        FEATURED_AUTHOR_LIMIT,
-      )
-      if (authors.length === 0) {
-        return []
-      }
-      return loadListing(
-        withContentPolicyFilter(
-          buildRankedMangaFilters(authors.map(author => author.title)),
-          content_filter,
-        ),
-        'release_date',
-        false,
-        FEATURED_ITEM_LIMIT,
-      )
-    })().then(items => {
-      if (active) {
-        setFeatured({ items, loading: false, error: null })
-      }
-    }).catch(error => {
-      if (active) {
-        setFeatured({ items: [], loading: false, error })
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [content_filter, refresh_key])
 
   useEffect(() => {
     let active = true
@@ -118,7 +52,7 @@ export function useHomeShelves({
         ),
         buildQueryViewExclusion(),
       ]
-      void loadListing(
+      void loadHomeListing(
         withContentPolicyFilter(filter_groups, content_filter),
         view.listing.sort_by,
         view.listing.desc,
@@ -150,7 +84,6 @@ export function useHomeShelves({
   }, [content_filter, views, refresh_key])
 
   return {
-    featured,
     custom,
   }
 }
