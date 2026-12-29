@@ -4,9 +4,11 @@ import type { ItemID } from '../../../server/core/Item'
 import {
   build_migration_plan,
   DEFAULT_V3_MIGRATION_FILE_CONCURRENCY,
+  DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE,
   execute_v2_to_v3_migration,
   MIGRATING_TAG_NAME,
   V3_MIGRATION_FILE_CONCURRENCY_TICKS,
+  V3_MIGRATION_ITEM_BATCH_SIZES,
   type CompleteMigrationReport,
   type MigrationPlan,
   type MigrationProgress,
@@ -56,6 +58,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
   const [plan_error, setPlanError] = useState('')
   const [running, setRunning] = useState(false)
   const [file_concurrency, set_file_concurrency] = useState<number>(DEFAULT_V3_MIGRATION_FILE_CONCURRENCY)
+  const [item_batch_size, set_item_batch_size] = useState<number>(DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE)
   const [progress, setProgress] = useState<MigrationProgress | null>(null)
   const [report, setReport] = useState<CompleteMigrationReport | null>(null)
   const [error, setError] = useState('')
@@ -101,7 +104,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           }
           setProgress(next_progress)
         },
-        { file_concurrency },
+        { file_concurrency, item_batch_size },
       )
       setReport(result)
     } catch (migration_error) {
@@ -139,6 +142,21 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
 
         <label className="v3-migration-concurrency">
+          <span>文件批次大小：</span>
+          <TicksSlider
+            ticks={V3_MIGRATION_ITEM_BATCH_SIZES}
+            value={item_batch_size}
+            onChange={set_item_batch_size}
+            disabled={running || report !== null}
+            ariaLabel="文件批次大小"
+            trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
+          />
+        </label>
+        <p className="v3-migration-note">
+          每批可选 8、16、24、32、64 条，默认 8 条；每批依次执行一次 fileid2path、一次 FileID2Blob 和一次 addItemWithDatesBatching。任一路径或导入失败都会立即停止整次迁移；批次越大，单批并发和失败时的影响范围也越大。迁移期间不可修改。
+        </p>
+
+        <label className="v3-migration-concurrency">
           <span>旧上传兼容并发：</span>
           <TicksSlider
             ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
@@ -150,7 +168,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           />
         </label>
         <p className="v3-migration-note">
-          当前优先使用 v2 fileid2path + v3 FileID2Blob 直接读取本地文件并导入 Blob（每批最多 8 条，任一路径或导入失败都会立即停止迁移），再用 addItemWithDatesBatching 创建 Item；只有目标不支持直读时才回退到浏览器上传，此时才使用上面的并发设置。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间并发数不可修改。
+          当前优先使用 v2 fileid2path + v3 FileID2Blob 直接读取本地文件并导入 Blob；只有目标不支持直读时才回退到浏览器上传，此时才使用上面的并发设置。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间并发数不可修改。
         </p>
 
         {plan_error !== ''

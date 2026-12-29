@@ -31,12 +31,16 @@ const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
 
 export const V3_MIGRATION_FILE_CONCURRENCY_TICKS = [1, 2, 3, 4, 6, 8, 12, 16] as const
 export const DEFAULT_V3_MIGRATION_FILE_CONCURRENCY = 3
-export const V3_MIGRATION_ITEM_BATCH_SIZE = 8
+export const V3_MIGRATION_ITEM_BATCH_SIZES = [8, 16, 24, 32, 64] as const
+export type V3MigrationItemBatchSize = typeof V3_MIGRATION_ITEM_BATCH_SIZES[number]
+export const DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE: V3MigrationItemBatchSize = 8
 const V2_MIGRATION_TAG_LOAD_CONCURRENCY = 16
 
 export type MigrationExecutionOptions = {
   /** Legacy mode: maximum number of file-leaf uploads in flight. Defaults to 1. */
   file_concurrency?: number
+  /** Number of file leaves / Items sent in one migration batch. */
+  item_batch_size?: number
 }
 
 export type V2FileID2PathResult =
@@ -378,6 +382,10 @@ async function execute_v3_migration_steps(
   if (!Number.isSafeInteger(file_concurrency) || file_concurrency < 1) {
     throw new Error('文件叶子并发数必须是正整数')
   }
+  const item_batch_size = options.item_batch_size ?? DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE
+  if (!V3_MIGRATION_ITEM_BATCH_SIZES.includes(item_batch_size as V3MigrationItemBatchSize)) {
+    throw new Error('文件批次大小必须是 8、16、24、32、64 之一')
+  }
 
   // Direct callers can supply a plan without using build_migration_plan, so
   // repeat the date preflight before even the read-only target handshake.
@@ -682,9 +690,9 @@ async function execute_v3_migration_steps(
         for (
           let offset = 0;
           offset < file_leaf_indexes.length;
-          offset += V3_MIGRATION_ITEM_BATCH_SIZE
+          offset += item_batch_size
         ) {
-          const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
+          const chunk_indexes = file_leaf_indexes.slice(offset, offset + item_batch_size)
           const chunk_nodes = chunk_indexes.map(node_index => plan.nodes[node_index]!)
           const file_ids = chunk_nodes.map(node => node.item.original as FileID)
 
@@ -774,9 +782,9 @@ async function execute_v3_migration_steps(
         for (
           let offset = 0;
           offset < file_leaf_indexes.length;
-          offset += V3_MIGRATION_ITEM_BATCH_SIZE
+          offset += item_batch_size
         ) {
-          const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
+          const chunk_indexes = file_leaf_indexes.slice(offset, offset + item_batch_size)
           const prepared: Array<PreparedFileLeaf | undefined> = new Array(chunk_indexes.length)
           const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
           await Promise.all(chunk_indexes.map(async (node_index, position) => {

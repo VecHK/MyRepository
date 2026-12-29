@@ -7,10 +7,11 @@ import { tagID, type Tag, type TagID } from '../../src/server/core/Tag'
 import {
   attributes_for_v3,
   build_migration_plan,
+  DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE,
   execute_v2_to_v3_migration,
   execute_v3_migration,
   mark_v2_items_migrated,
-  V3_MIGRATION_ITEM_BATCH_SIZE,
+  V3_MIGRATION_ITEM_BATCH_SIZES,
   type MigrationPlan,
   type V2MigrationMarker,
   type V2MigrationSource,
@@ -669,7 +670,7 @@ describe('v3 migration execution', () => {
   })
 
   test('splits file leaves into bounded addItemWithDatesBatching requests', async () => {
-    const count = V3_MIGRATION_ITEM_BATCH_SIZE + 1
+    const count = DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE + 1
     const batch_rows = Array.from({ length: count }, (_, index) => (
       item(index + 1, fileid(`${index + 1}.jpg`), { title: `batch-${index + 1}` })
     ))
@@ -685,7 +686,32 @@ describe('v3 migration execution', () => {
     expect(fake.calls
       .filter(call => call.startsWith('add-batch:'))
       .map(call => call.slice('add-batch:'.length).split(',').length))
-      .toEqual([V3_MIGRATION_ITEM_BATCH_SIZE, 1])
+      .toEqual([DEFAULT_V3_MIGRATION_ITEM_BATCH_SIZE, 1])
+  })
+
+  test('accepts every selectable migration batch size', async () => {
+    for (const batch_size of V3_MIGRATION_ITEM_BATCH_SIZES) {
+      const count = batch_size + 1
+      const batch_rows = Array.from({ length: count }, (_, index) => (
+        item(index + 1, fileid(`${index + 1}.jpg`), { title: `sized-${batch_size}-${index + 1}` })
+      ))
+      const batch_files = new Map<string, Blob>(
+        batch_rows.map(row => [`${row.id}.jpg`, new Blob([`image-${row.id}`])]),
+      )
+      const source = source_from(batch_rows, batch_files)
+      const plan = await build_migration_plan(batch_rows.map(row => row.id), source)
+      const fake = make_target({ batching: true })
+
+      await execute_v3_migration(plan, source, fake.target, undefined, {
+        file_concurrency: 4,
+        item_batch_size: batch_size,
+      })
+
+      expect(fake.calls
+        .filter(call => call.startsWith('add-batch:'))
+        .map(call => call.slice('add-batch:'.length).split(',').length))
+        .toEqual([batch_size, 1])
+    }
   })
 
   test('imports file leaves through fileid2path and FileID2Blob without browser uploads', async () => {
@@ -1154,6 +1180,17 @@ describe('v3 migration execution', () => {
     for (const file_concurrency of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       await expect(execute_v3_migration(plan, source, fake.target, undefined, { file_concurrency }))
         .rejects.toThrow(/并发数必须是正整数/)
+    }
+    expect(fake.calls).toEqual([])
+  })
+
+  test('rejects batch sizes outside the selectable set before verifying or writing', async () => {
+    const fake = make_target()
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    for (const item_batch_size of [0, 7, 9, 20, 48, 65, 1.5, Number.NaN]) {
+      await expect(execute_v3_migration(plan, source, fake.target, undefined, { item_batch_size }))
+        .rejects.toThrow(/文件批次大小必须是 8、16、24、32、64 之一/)
     }
     expect(fake.calls).toEqual([])
   })
