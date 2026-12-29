@@ -1,6 +1,12 @@
 import type { FilterGroup, FilterRule } from '../../../shared/filter'
 import { VIEWED_AT } from '../../../shared/attributes'
 import type { HomeDateRange } from '../Home/home-date-range'
+import { buildWantReadFilters } from '../Home/home-filters'
+import type {
+  HomeWantReadLevel,
+  HomeWantReadType,
+  HomeWantReadView,
+} from '../Home/home-preferences'
 
 function buildViewedBaseGroup(range: HomeDateRange): FilterGroup {
   return {
@@ -47,7 +53,7 @@ export function buildViewedMagazineFilters(range: HomeDateRange): FilterGroup[] 
   }]
 }
 
-export function buildViewedSpineFilters(range: HomeDateRange): FilterGroup[] {
+export function buildViewedSpineTextureFilter(): FilterGroup {
   const spine_rules: FilterRule[] = [{
     name: 'attribute_object_match',
     input: {
@@ -73,9 +79,25 @@ export function buildViewedSpineFilters(range: HomeDateRange): FilterGroup[] {
     logic: 'or',
     invert: false,
   }]
-  return [buildViewedBaseGroup(range), {
+  return {
     invert: false,
     logic: 'or',
     rules: spine_rules,
-  }]
+  }
+}
+
+export function buildViewedSpineFilters(range: HomeDateRange): FilterGroup[] {
+  return [buildViewedBaseGroup(range), buildViewedSpineTextureFilter()]
+}
+
+export function buildViewedWantReadFilters(
+  want_read_level: HomeWantReadLevel | null = null,
+  want_read_type: HomeWantReadType = 'all',
+  want_read_view: HomeWantReadView = 'front',
+): FilterGroup[] {
+  const groups = buildWantReadFilters(want_read_level, want_read_type)
+  if (want_read_view === 'spine') {
+    groups.push(buildViewedSpineTextureFilter())
+  }
+  return groups
 }

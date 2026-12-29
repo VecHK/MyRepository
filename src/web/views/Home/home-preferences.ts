@@ -12,8 +12,16 @@ export const HOME_WANT_READ_SORTS = [
 ] as const
 export type HomeWantReadSort = typeof HOME_WANT_READ_SORTS[number]
 
-export const HOME_WANT_READ_LEVELS = [10, 20, 30, 40, 50] as const
+export const HOME_WANT_READ_LEVELS = [10, 20, 30, 40, 50, 60] as const
 export type HomeWantReadLevel = typeof HOME_WANT_READ_LEVELS[number]
+
+export const HOME_WANT_READ_VIEWS = ['front', 'spine'] as const
+export type HomeWantReadView = typeof HOME_WANT_READ_VIEWS[number]
+
+export const HOME_WANT_READ_VIEW_LABELS: Record<HomeWantReadView, string> = {
+  front: '正面',
+  spine: '书脊',
+}
 
 export const HOME_WANT_READ_TYPES = [
   'all',
@@ -35,6 +43,7 @@ export type HomePreferences = {
   want_read_sort: HomeWantReadSort
   want_read_level: HomeWantReadLevel | null
   want_read_type: HomeWantReadType
+  want_read_view: HomeWantReadView
 }
 
 export const HOME_PREFERENCES_STORAGE_KEY = 'home-preferences'
@@ -45,6 +54,7 @@ export const DEFAULT_HOME_PREFERENCES: HomePreferences = {
   want_read_sort: 'update_date_desc',
   want_read_level: null,
   want_read_type: 'all',
+  want_read_view: 'front',
 }
 
 function isHomeWantReadSort(value: unknown): value is HomeWantReadSort {
@@ -65,6 +75,13 @@ export function isHomeWantReadType(value: unknown): value is HomeWantReadType {
   return (
     typeof value === 'string' &&
     (HOME_WANT_READ_TYPES as ReadonlyArray<string>).includes(value)
+  )
+}
+
+export function isHomeWantReadView(value: unknown): value is HomeWantReadView {
+  return (
+    typeof value === 'string' &&
+    (HOME_WANT_READ_VIEWS as ReadonlyArray<string>).includes(value)
   )
 }
 
@@ -91,6 +108,7 @@ export function parseHomePreferences(raw: string | null): HomePreferences {
     const sort = (data as { want_read_sort?: unknown }).want_read_sort
     const level = (data as { want_read_level?: unknown }).want_read_level
     const type = (data as { want_read_type?: unknown }).want_read_type
+    const view = (data as { want_read_view?: unknown }).want_read_view
     return {
       period: isHomePeriod(period) ? period : DEFAULT_HOME_PREFERENCES.period,
       want_read_sort: isHomeWantReadSort(sort)
@@ -102,6 +120,9 @@ export function parseHomePreferences(raw: string | null): HomePreferences {
       want_read_type: isHomeWantReadType(type)
         ? type
         : DEFAULT_HOME_PREFERENCES.want_read_type,
+      want_read_view: isHomeWantReadView(view)
+        ? view
+        : DEFAULT_HOME_PREFERENCES.want_read_view,
     }
   } catch {
     return { ...DEFAULT_HOME_PREFERENCES }

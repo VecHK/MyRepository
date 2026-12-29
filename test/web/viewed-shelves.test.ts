@@ -1,7 +1,9 @@
 import {
   buildViewedMagazineFilters,
   buildViewedSpineFilters,
+  buildViewedWantReadFilters,
 } from '../../src/web/views/Viewed/viewed-filters'
+import { buildWantReadFilters } from '../../src/web/views/Home/home-filters'
 
 const range = {
   start_date: '2026-12-01T00:00:00.000Z',
@@ -89,6 +91,15 @@ test('viewed spine filters match complete, spine-no-back, or custom-spine textur
       invert: false,
     }],
   })
+})
+
+test('want-read spine view adds the same book texture filter as the read spine shelf', () => {
+  const front = buildViewedWantReadFilters(60, 'manga', 'front')
+  expect(front).toEqual(buildWantReadFilters(60, 'manga'))
+  expect(buildViewedWantReadFilters(60, 'manga', 'spine')).toEqual([
+    ...front,
+    buildViewedSpineFilters(range)[1],
+  ])
 })
 
 test('all period produces an unbounded date range filter', () => {

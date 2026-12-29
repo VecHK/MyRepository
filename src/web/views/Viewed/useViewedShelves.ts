@@ -8,18 +8,17 @@ import { requestAction } from 'web/api/action'
 import { withContentPolicyFilter } from 'web/content-policy'
 import type { HomeShelfState } from '../Home/useHomeShelves'
 import { getHomeDateRange, type HomePeriod } from '../Home/home-date-range'
-import {
-  buildWantReadFilters,
-  HOME_WANT_READ_SORT_VALUES,
-} from '../Home/home-filters'
+import { HOME_WANT_READ_SORT_VALUES } from '../Home/home-filters'
 import type {
   HomeWantReadLevel,
   HomeWantReadSort,
   HomeWantReadType,
+  HomeWantReadView,
 } from '../Home/home-preferences'
 import {
   buildViewedMagazineFilters,
   buildViewedSpineFilters,
+  buildViewedWantReadFilters,
 } from './viewed-filters'
 
 const PAGE_SIZE = 200
@@ -70,6 +69,7 @@ export function useViewedShelves({
   want_read_sort,
   want_read_level,
   want_read_type,
+  want_read_view,
   refresh_key = 0,
   content_filter,
 }: {
@@ -77,6 +77,7 @@ export function useViewedShelves({
   want_read_sort: HomeWantReadSort
   want_read_level: HomeWantReadLevel | null
   want_read_type: HomeWantReadType
+  want_read_view: HomeWantReadView
   refresh_key?: number
   content_filter: FilterGroup | null
 }) {
@@ -90,7 +91,7 @@ export function useViewedShelves({
     setWantRead(prev => ({ ...prev, loading: true, error: null }))
     loadWantReadItems(
       withContentPolicyFilter(
-        buildWantReadFilters(want_read_level, want_read_type),
+        buildViewedWantReadFilters(want_read_level, want_read_type, want_read_view),
         content_filter,
       ),
       sorting.sort_by,
@@ -107,7 +108,7 @@ export function useViewedShelves({
     return () => {
       active = false
     }
-  }, [content_filter, want_read_level, want_read_sort, want_read_type, refresh_key])
+  }, [content_filter, want_read_level, want_read_sort, want_read_type, want_read_view, refresh_key])
 
   useEffect(() => {
     let active = true

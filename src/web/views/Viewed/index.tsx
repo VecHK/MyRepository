@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom'
 import type { Item } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import MenuSelect from '../../components/Menu/MenuSelect'
-import BookshelfRow from '../Bookshelf/BookshelfRow'
 import FlyingBook from '../Bookshelf/FlyingBook'
 import HomeRackShelf from '../Home/HomeRackShelf'
 import HomeShelf from '../Home/HomeShelf'
@@ -18,12 +17,16 @@ import {
   HOME_WANT_READ_SORTS,
   HOME_WANT_READ_TYPES,
   HOME_WANT_READ_TYPE_LABELS,
+  HOME_WANT_READ_VIEW_LABELS,
+  HOME_WANT_READ_VIEWS,
   loadHomePreferences,
   saveHomePreferences,
   type HomeWantReadLevel,
   type HomeWantReadSort,
   type HomeWantReadType,
+  type HomeWantReadView,
 } from '../Home/home-preferences'
+import ViewedSpineShelf from './ViewedSpineShelf'
 import { useViewedShelves } from './useViewedShelves'
 import '../Home/index.scss'
 import './index.scss'
@@ -43,6 +46,7 @@ const levelOptions = [
 ]
 const typeOptions = HOME_WANT_READ_TYPES.map(value => ({ value, label: HOME_WANT_READ_TYPE_LABELS[value] }))
 const periodOptions = HOME_PERIODS.map(value => ({ value, label: PERIOD_LABELS[value] }))
+const viewOptions = HOME_WANT_READ_VIEWS.map(value => ({ value, label: HOME_WANT_READ_VIEW_LABELS[value] }))
 
 export default function ViewedView({
   onOpenItem,
@@ -66,6 +70,9 @@ export default function ViewedView({
   const [want_read_type, setWantReadType] = useState<HomeWantReadType>(
     initial_preferences.want_read_type,
   )
+  const [want_read_view, setWantReadView] = useState<HomeWantReadView>(
+    initial_preferences.want_read_view,
+  )
   const [flying_book, setFlyingBook] = useState<{
     item: Item
     event: CoverClickEvent
@@ -76,6 +83,7 @@ export default function ViewedView({
     want_read_sort,
     want_read_level,
     want_read_type,
+    want_read_view,
     refresh_key,
     content_filter,
   })
@@ -86,13 +94,36 @@ export default function ViewedView({
       want_read_sort,
       want_read_level,
       want_read_type,
+      want_read_view,
     })
   }, [
     period,
     want_read_level,
     want_read_sort,
     want_read_type,
+    want_read_view,
   ])
+
+  const want_read_controls = (
+    <>
+      <label className="home-want-read-view">
+        视图：
+        <MenuSelect label="视图" value={want_read_view} options={viewOptions} onChange={setWantReadView} />
+      </label>
+      <label className="home-want-read-sort">
+        排序：
+        <MenuSelect label="排序" value={want_read_sort} options={sortOptions} onChange={setWantReadSort} />
+      </label>
+      <label className="home-want-read-level">
+        tbr权重：
+        <MenuSelect label="tbr权重" value={want_read_level} options={levelOptions} onChange={setWantReadLevel} />
+      </label>
+      <label className="home-want-read-type">
+        类型：
+        <MenuSelect label="类型" value={want_read_type} options={typeOptions} onChange={setWantReadType} />
+      </label>
+    </>
+  )
 
   return (
     <LibraryTagContext.Provider value={tag_info}>
@@ -104,28 +135,30 @@ export default function ViewedView({
           </div>
         </header>
 
-        <HomeShelf
-          title="待读"
-          subtitle="带有 tbr/* 标签且尚未标记已读的项目"
-          controls={
-            <>
-              <label className="home-want-read-sort">
-                排序：
-                <MenuSelect label="排序" value={want_read_sort} options={sortOptions} onChange={setWantReadSort} />
-              </label>
-              <label className="home-want-read-level">
-                tbr权重：
-                <MenuSelect label="tbr权重" value={want_read_level} options={levelOptions} onChange={setWantReadLevel} />
-              </label>
-              <label className="home-want-read-type">
-                类型：
-                <MenuSelect label="类型" value={want_read_type} options={typeOptions} onChange={setWantReadType} />
-              </label>
-            </>
-          }
-          state={want_read}
-          onOpen={onOpenItem}
-        />
+        {want_read_view === 'spine'
+          ? (
+            <ViewedSpineShelf
+              title="待读"
+              subtitle="带有 tbr/* 标签且尚未标记已读的项目"
+              controls={want_read_controls}
+              state={want_read}
+              onOpen={onOpenItem}
+              flying_item_id={flying_book?.item.id ?? null}
+              onFlyOpen={(item, event) => {
+                setFlyingBook({ item, event })
+              }}
+              onSetupTexture={onSetupBookTexture}
+            />
+          )
+          : (
+            <HomeShelf
+              title="待读"
+              subtitle="带有 tbr/* 标签且尚未标记已读的项目"
+              controls={want_read_controls}
+              state={want_read}
+              onOpen={onOpenItem}
+            />
+          )}
 
         <header className="viewed-read-header">
           <div>
@@ -142,23 +175,16 @@ export default function ViewedView({
           hide_header
         />
 
-        <HomeShelf
+        <ViewedSpineShelf
           title="书脊书架"
           state={spine}
           hide_header
           onOpen={onOpenItem}
-          scroll_class="bookshelf-scroll"
-          shelf_board
-          render_items={items => (
-            <BookshelfRow
-              items={items}
-              flying_item_id={flying_book?.item.id ?? null}
-              onFlyOpen={(item, event) => {
-                setFlyingBook({ item, event })
-              }}
-              onSetupTexture={onSetupBookTexture}
-            />
-          )}
+          flying_item_id={flying_book?.item.id ?? null}
+          onFlyOpen={(item, event) => {
+            setFlyingBook({ item, event })
+          }}
+          onSetupTexture={onSetupBookTexture}
         />
       </main>
       {
