@@ -158,6 +158,7 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
       const meta = await repo.upload_staged_blob({
         file_path: parsed.file.filepath,
         hash: parsed.file.hash,
+        size: parsed.file.size,
         filename: parsed.file.originalFilename ?? '',
         ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
       })

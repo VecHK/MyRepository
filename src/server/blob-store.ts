@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 import type { BlobMeta } from '../shared/item'
 import { is_blob_id, sha256_buffer } from './blobs'
@@ -246,13 +247,13 @@ export class BlobStore {
     const id = await sha256_buffer(bytes)
     const target = this.path_for_blob(root, id)
     const release = this.pin(id)
+    const staged = path.join(path.dirname(target), `.upload-${randomUUID()}.tmp`)
     try {
       await fsp.mkdir(path.dirname(target), { recursive: true })
-      await fsp.writeFile(target, bytes, { flag: 'wx' })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      if (!(await fsp.stat(target)).isFile()) throw error
+      await fsp.writeFile(staged, bytes, { flag: 'wx' })
+      await publish_staged_path(staged, target)
     } finally {
+      await fsp.rm(staged, { force: true }).catch(() => undefined)
       release()
     }
     return {
@@ -274,12 +275,16 @@ export class BlobStore {
     id: string,
     metadata: Pick<BlobMeta, 'mime' | 'width' | 'height'>,
     purpose: string = SOURCE_PURPOSE,
+    expected_size?: number,
   ): Promise<BlobMeta> {
     assert_valid_purpose(purpose)
     if (!is_blob_id(id)) throw new Error(`非法 blob id: ${id}`)
     const stat = await fsp.stat(source_path)
     if (!stat.isFile()) throw new Error(`上传临时文件不是普通文件: ${source_path}`)
     if (stat.size === 0) throw new Error('不能上传空文件')
+    if (expected_size !== undefined && stat.size !== expected_size) {
+      throw new Error(`上传临时文件大小不一致: expected=${expected_size}, actual=${stat.size}`)
+    }
 
     const root = await this.ensure_write_root(purpose)
     const target = this.path_for_blob(root, id)
@@ -292,18 +297,13 @@ export class BlobStore {
         const code = (error as NodeJS.ErrnoException).code
         if (code === 'EEXIST') {
           if (!(await fsp.stat(target)).isFile()) throw error
-        } else if (
-          code === 'EXDEV'
-          || code === 'EPERM'
-          || code === 'EACCES'
-          || code === 'ENOTSUP'
-          || code === 'EOPNOTSUPP'
-        ) {
+        } else if (is_link_fallback_code(code)) {
+          const staged = path.join(path.dirname(target), `.upload-${randomUUID()}.tmp`)
           try {
-            await fsp.copyFile(source_path, target, fs.constants.COPYFILE_EXCL)
-          } catch (copy_error) {
-            if ((copy_error as NodeJS.ErrnoException).code !== 'EEXIST') throw copy_error
-            if (!(await fsp.stat(target)).isFile()) throw copy_error
+            await fsp.copyFile(source_path, staged, fs.constants.COPYFILE_EXCL)
+            await publish_staged_path(staged, target)
+          } finally {
+            await fsp.rm(staged, { force: true }).catch(() => undefined)
           }
         } else {
           throw error
@@ -319,6 +319,42 @@ export class BlobStore {
       width: metadata.width,
       height: metadata.height,
     }
+  }
+}
+
+function is_link_fallback_code(code: string | undefined): boolean {
+  return code === 'EXDEV'
+    || code === 'EPERM'
+    || code === 'EACCES'
+    || code === 'ENOTSUP'
+    || code === 'EOPNOTSUPP'
+}
+
+/**
+ * Make a fully written temp file visible under its content-addressed name
+ * without ever exposing a partially written target. Hard-link publication is
+ * atomic on filesystems that support it; rename is the fallback for filesystems
+ * where hard links are unavailable.
+ */
+async function publish_staged_path(staged: string, target: string): Promise<void> {
+  try {
+    await fsp.link(staged, target)
+    return
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EEXIST') {
+      if (!(await fsp.stat(target)).isFile()) throw error
+      return
+    }
+    if (!is_link_fallback_code(code)) throw error
+  }
+
+  try {
+    await fsp.rename(staged, target)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if ((code === 'EEXIST' || code === 'EPERM') && (await fsp.stat(target)).isFile()) return
+    throw error
   }
 }
 

@@ -166,6 +166,7 @@ test('a runtime failure is isolated to its array slot and other items still comm
 })
 
 test('empty, oversized and locked batches are rejected before side effects', async () => {
+  expect(ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE).toBe(8)
   const before = item_count()
   expect((await post_action('addItemWithDatesBatching', [])).status).toBe(400)
 

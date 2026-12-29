@@ -240,6 +240,56 @@ describe('BlobStore purpose locations', () => {
     }
   })
 
+  test('a failed fallback copy never leaves a partial file at the content-addressed target', async () => {
+    const custom_root = path.join(tmpdir, 'ssd-upload-atomic')
+    await fs.mkdir(custom_root, { recursive: true })
+    const store = new BlobStore(configWithLocations({ thumbnail: custom_root }))
+    const staged = path.join(tmpdir, 'staged-atomic-source.tmp')
+    const bytes = Buffer.from('complete bytes only')
+    await fs.writeFile(staged, bytes)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const metadata = { mime: 'text/plain', width: null, height: null }
+    const target = shardPath(custom_root, hash)
+    const link = vi.spyOn(fs, 'link').mockRejectedValueOnce(
+      Object.assign(new Error('cross-device link'), { code: 'EXDEV' }),
+    )
+    const copy = vi.spyOn(fs, 'copyFile').mockImplementationOnce(async (_source, destination) => {
+      await fs.writeFile(destination, Buffer.from('partial'))
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    })
+    try {
+      await expect(store.write_staged_file(staged, hash, metadata, 'thumbnail'))
+        .rejects.toThrow('disk full')
+      await expect(fs.stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      link.mockRestore()
+      copy.mockRestore()
+    }
+
+    const retried = await store.write_staged_file(staged, hash, metadata, 'thumbnail')
+    expect(retried.id).toBe(hash)
+    expect(await fs.readFile(target)).toEqual(bytes)
+  })
+
+  test('a staged upload rejects a size that disagrees with the staged file', async () => {
+    const custom_root = path.join(tmpdir, 'ssd-upload-size-check')
+    await fs.mkdir(custom_root, { recursive: true })
+    const store = new BlobStore(configWithLocations({ thumbnail: custom_root }))
+    const staged = path.join(tmpdir, 'staged-size-source.tmp')
+    const bytes = Buffer.from('size check')
+    await fs.writeFile(staged, bytes)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+
+    await expect(store.write_staged_file(
+      staged,
+      hash,
+      { mime: 'text/plain', width: null, height: null },
+      'thumbnail',
+      bytes.length + 1,
+    )).rejects.toThrow(/大小不一致/)
+    await expect(fs.stat(shardPath(custom_root, hash))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   test('read roots are other purposes first, source last; resolution falls back when a copy is missing', async () => {
     const custom_root = path.join(tmpdir, 'ssd-thumbnails')
     await fs.mkdir(custom_root, { recursive: true })

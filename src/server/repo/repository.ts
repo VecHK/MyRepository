@@ -917,6 +917,7 @@ export class V3Repository {
   async upload_staged_blob(input: {
     file_path: string
     hash: string
+    size: number
     filename: string
     purpose?: string
   }): Promise<BlobMeta> {
@@ -926,6 +927,7 @@ export class V3Repository {
       input.hash,
       meta,
       input.purpose ?? SOURCE_PURPOSE,
+      input.size,
     )
     this.record_blob(blob)
     return blob
