@@ -5,8 +5,11 @@ import type { FileID } from '../../../server/core/File'
 import type { Item, ItemID } from '../../../server/core/Item'
 import type { Tag, TagID } from '../../../server/core/Tag'
 import type {
+  V3BlobMeta,
   V3AddItemBatchingResult,
   V3AddItemInput,
+  V3FileID2BlobInput,
+  V3FileID2BlobResult,
   V3MigrationTarget,
 } from './v3-client'
 
@@ -32,14 +35,19 @@ export const V3_MIGRATION_ITEM_BATCH_SIZE = 8
 const V2_MIGRATION_TAG_LOAD_CONCURRENCY = 16
 
 export type MigrationExecutionOptions = {
-  /** Maximum number of file-leaf uploads in flight at the same time. Defaults to 1. */
+  /** Legacy mode: maximum number of file-leaf uploads in flight. Defaults to 1. */
   file_concurrency?: number
 }
+
+export type V2FileID2PathResult =
+  | { result: 'done'; file_id: FileID; path: string }
+  | { result: 'failure'; cause: string }
 
 export type V2MigrationSource = {
   load_items(ids: ItemID[]): Promise<Item[]>
   load_file(file_id: FileID): Promise<Blob>
   load_tag(tag_id: TagID): Promise<Tag>
+  fileid2path?(file_ids: FileID[]): Promise<V2FileID2PathResult[]>
 }
 
 /** Write-side v2 API used to mark the source Items after a successful copy. */
@@ -504,15 +512,16 @@ async function execute_v3_migration_steps(
     })
   }
 
-  async function prepare_file_leaf(node: MigrationNode): Promise<{
+  function file_leaf_payload_from_meta(
+    node: MigrationNode,
+    meta: Pick<V3BlobMeta, 'id' | 'mime' | 'width' | 'height'>,
+  ): {
     payload: V3AddItemInput
     role: 'image' | 'file'
-  }> {
+  } {
     const item = node.item
     if (typeof item.original !== 'string') throw new Error('不是文件叶子')
     const { attributes, tags, dates } = item_fields(item)
-    const file = await source.load_file(item.original)
-    const meta = await target.upload_blob(file, item.original)
     const is_image = meta.mime.startsWith('image/') &&
       typeof meta.width === 'number' && meta.width > 0 &&
       typeof meta.height === 'number' && meta.height > 0
@@ -528,6 +537,17 @@ async function execute_v3_migration_steps(
         ...dates,
       },
     }
+  }
+
+  async function prepare_file_leaf(node: MigrationNode): Promise<{
+    payload: V3AddItemInput
+    role: 'image' | 'file'
+  }> {
+    const item = node.item
+    if (typeof item.original !== 'string') throw new Error('不是文件叶子')
+    const file = await source.load_file(item.original)
+    const meta = await target.upload_blob(file, item.original)
+    return file_leaf_payload_from_meta(node, meta)
   }
 
   async function create_file_leaf_batch(
@@ -650,36 +670,135 @@ async function execute_v3_migration_steps(
   const add_batch = target.add_items_batching === undefined
     ? undefined
     : target.add_items_batching.bind(target)
+  const lookup_paths = source.fileid2path === undefined
+    ? undefined
+    : source.fileid2path.bind(source)
+  const import_local_blobs = target.fileid2blob === undefined
+    ? undefined
+    : target.fileid2blob.bind(target)
   if (add_batch !== undefined) {
     if (file_leaf_indexes.length > 0) {
-      const uploads = Executor({ capacity: file_concurrency })
-      for (
-        let offset = 0;
-        offset < file_leaf_indexes.length;
-        offset += V3_MIGRATION_ITEM_BATCH_SIZE
-      ) {
-        const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
-        const prepared: Array<PreparedFileLeaf | undefined> = new Array(chunk_indexes.length)
-        const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
-        await Promise.all(chunk_indexes.map(async (node_index, position) => {
-          if (failure.stopped) return
-          const node = plan.nodes[node_index]!
+      if (lookup_paths !== undefined && import_local_blobs !== undefined) {
+        for (
+          let offset = 0;
+          offset < file_leaf_indexes.length;
+          offset += V3_MIGRATION_ITEM_BATCH_SIZE
+        ) {
+          const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
+          const chunk_nodes = chunk_indexes.map(node_index => plan.nodes[node_index]!)
+          const file_ids = chunk_nodes.map(node => node.item.original as FileID)
+
+          let path_results: V2FileID2PathResult[]
           try {
-            const leaf = await uploads(() => prepare_file_leaf(node))
-            prepared[position] = { node_index, node, ...leaf }
+            path_results = await lookup_paths(file_ids)
           } catch (error) {
-            if (!failure.stopped) {
-              failure.stopped = true
-              failure.error = item_failure(node.item, error)
+            throw item_failure(
+              chunk_nodes[0]!.item,
+              new Error(`fileid2path 请求失败: ${error_text(error)}`),
+            )
+          }
+          if (!Array.isArray(path_results) || path_results.length !== chunk_nodes.length) {
+            throw item_failure(
+              chunk_nodes[0]!.item,
+              new Error(
+                `fileid2path 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
+                `${Array.isArray(path_results) ? path_results.length : '非数组'}）`,
+              ),
+            )
+          }
+          // Any missing path stops the whole migration before any Blob import.
+          const source_paths: string[] = []
+          for (let index = 0; index < chunk_nodes.length; index += 1) {
+            const node = chunk_nodes[index]!
+            const result = path_results[index]
+            if (result === undefined || result.result !== 'done') {
+              const cause = result?.result === 'failure' ? result.cause : '无效响应'
+              throw item_failure(node.item, new Error(`fileid2path 失败: ${cause}`))
+            }
+            if (
+              result.file_id !== file_ids[index]
+              || typeof result.path !== 'string'
+              || result.path.length === 0
+            ) {
+              throw item_failure(node.item, new Error('fileid2path 返回了不匹配的 FileID 或空路径'))
+            }
+            source_paths.push(result.path)
+          }
+
+          const import_inputs: V3FileID2BlobInput[] = chunk_nodes.map((_, index) => ({
+            file_id: file_ids[index]!,
+            path: source_paths[index]!,
+          }))
+          let blob_results: V3FileID2BlobResult[]
+          try {
+            blob_results = await import_local_blobs(import_inputs)
+          } catch (error) {
+            throw new Error(
+              `FileID2Blob 请求失败 (FileID=${file_ids.join(', ')}): ${error_text(error)}；` +
+              `如果本轮已写入目标 Item，它们会保留 ${MIGRATING_TAG_NAME} 标签，` +
+              '请先在目标库按该标签筛选处理后再重试',
+            )
+          }
+          if (!Array.isArray(blob_results) || blob_results.length !== chunk_nodes.length) {
+            throw new Error(
+              `FileID2Blob 返回数量不符（期望 ${chunk_nodes.length}，实际 ` +
+              `${Array.isArray(blob_results) ? blob_results.length : '非数组'}）`,
+            )
+          }
+
+          const prepared: PreparedFileLeaf[] = []
+          let first_failure: Error | undefined
+          for (let index = 0; index < chunk_nodes.length; index += 1) {
+            const node = chunk_nodes[index]!
+            const result = blob_results[index]
+            if (result === undefined || result.result !== 'done') {
+              const cause = result?.result === 'failure' ? result.cause : '无效响应'
+              first_failure ??= item_failure(node.item, new Error(`FileID2Blob 失败: ${cause}`))
+              continue
+            }
+            try {
+              const leaf = file_leaf_payload_from_meta(node, result.blob)
+              prepared.push({ node_index: chunk_indexes[index]!, node, ...leaf })
+            } catch (error) {
+              first_failure ??= item_failure(node.item, error)
             }
           }
-        }))
-        if (failure.stopped) throw failure.error
-        const entries = prepared.filter((entry): entry is PreparedFileLeaf => entry !== undefined)
-        if (entries.length !== chunk_indexes.length) {
-          throw new Error('文件叶子上传结果不完整')
+          if (first_failure !== undefined) throw first_failure
+          if (prepared.length !== chunk_nodes.length) {
+            throw new Error('本地 Blob 导入结果不完整')
+          }
+          await create_file_leaf_batch(prepared, add_batch)
         }
-        await create_file_leaf_batch(entries, add_batch)
+      } else {
+        const uploads = Executor({ capacity: file_concurrency })
+        for (
+          let offset = 0;
+          offset < file_leaf_indexes.length;
+          offset += V3_MIGRATION_ITEM_BATCH_SIZE
+        ) {
+          const chunk_indexes = file_leaf_indexes.slice(offset, offset + V3_MIGRATION_ITEM_BATCH_SIZE)
+          const prepared: Array<PreparedFileLeaf | undefined> = new Array(chunk_indexes.length)
+          const failure: { stopped: boolean; error: unknown } = { stopped: false, error: undefined }
+          await Promise.all(chunk_indexes.map(async (node_index, position) => {
+            if (failure.stopped) return
+            const node = plan.nodes[node_index]!
+            try {
+              const leaf = await uploads(() => prepare_file_leaf(node))
+              prepared[position] = { node_index, node, ...leaf }
+            } catch (error) {
+              if (!failure.stopped) {
+                failure.stopped = true
+                failure.error = item_failure(node.item, error)
+              }
+            }
+          }))
+          if (failure.stopped) throw failure.error
+          const entries = prepared.filter((entry): entry is PreparedFileLeaf => entry !== undefined)
+          if (entries.length !== chunk_indexes.length) {
+            throw new Error('文件叶子上传结果不完整')
+          }
+          await create_file_leaf_batch(entries, add_batch)
+        }
       }
     }
 

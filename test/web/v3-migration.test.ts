@@ -19,6 +19,8 @@ import {
   normalize_v3_repository_url,
   V3MigrationClient,
   type V3AddItemBatchingResult,
+  type V3FileID2BlobInput,
+  type V3FileID2BlobResult,
   type FetchLike,
   type V3AddItemInput,
   type V3MigrationTarget,
@@ -85,6 +87,17 @@ function source_from(rows: Item[], files = new Map<string, Blob>(), tags = new M
       if (file === undefined) throw new Error(`missing file ${String(id)}`)
       return file
     },
+    fileid2path: async file_ids => file_ids.map(file_id => {
+      const file = files.get(String(file_id))
+      if (file === undefined) {
+        return { result: 'failure' as const, cause: `missing source ${String(file_id)}` }
+      }
+      return {
+        result: 'done' as const,
+        file_id: file_id as FileID,
+        path: `/v2-files/${String(file_id)}`,
+      }
+    }),
     load_tag: async id => {
       const value = tags.get(Number(id))
       if (value === undefined) throw new Error(`missing tag ${String(id)}`)
@@ -370,6 +383,8 @@ describe('v3 migration execution', () => {
     initial_items?: Array<{ id: number; tags: number[]; update_date: string }>
     batching?: boolean
     batch_fail_title?: string
+    local_file_import?: boolean
+    local_file_fail_file_id?: string
   } = {}) {
     const calls: string[] = []
     const payloads: V3AddItemInput[] = []
@@ -428,6 +443,29 @@ describe('v3 migration execution', () => {
             const id = next_item++
             stored.set(id, { tags: [...payload.tags], update_date: payload.update_date })
             return { ok: true as const, id }
+          })
+        },
+      } : {}),
+      ...(options.local_file_import ? {
+        async fileid2blob(files: V3FileID2BlobInput[]): Promise<V3FileID2BlobResult[]> {
+          calls.push(`fileid2blob:${files.map(file => `${file.file_id}@${file.path}`).join(',')}`)
+          return files.map(file => {
+            if (options.local_file_fail_file_id === file.file_id) {
+              return { result: 'failure' as const, cause: `cannot read ${file.file_id}` }
+            }
+            const is_image = file.file_id.endsWith('.jpg')
+            return {
+              result: 'done' as const,
+              file_id: file.file_id,
+              path: file.path,
+              blob: {
+                id: `$blob_${file.file_id}`,
+                size: 5,
+                mime: is_image ? 'image/jpeg' : 'text/plain',
+                width: is_image ? 10 : null,
+                height: is_image ? 20 : null,
+              },
+            }
           })
         },
       } : {}),
@@ -648,6 +686,55 @@ describe('v3 migration execution', () => {
       .filter(call => call.startsWith('add-batch:'))
       .map(call => call.slice('add-batch:'.length).split(',').length))
       .toEqual([V3_MIGRATION_ITEM_BATCH_SIZE, 1])
+  })
+
+  test('imports file leaves through fileid2path and FileID2Blob without browser uploads', async () => {
+    const fake = make_target({ batching: true, local_file_import: true })
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    const report = await execute_v3_migration(plan, source, fake.target)
+
+    expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual([])
+    expect(fake.calls.filter(call => call.startsWith('fileid2blob:'))).toEqual([
+      'fileid2blob:4.jpg@/v2-files/4.jpg,3.txt@/v2-files/3.txt',
+    ])
+    expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toHaveLength(1)
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:chapter', 'add:root'])
+    expect(report.created_items.map(item => item.title)).toEqual(['page', 'chapter', 'notes', 'root'])
+    expect(report.uploaded_count).toBe(2)
+  })
+
+  test('a fileid2path failure stops before importing any Blob or creating any Item', async () => {
+    const fake = make_target({ batching: true, local_file_import: true })
+    const source = source_from(rows, files, tags)
+    source.fileid2path = async file_ids => file_ids.map((file_id, index) => (
+      index === 1
+        ? { result: 'failure' as const, cause: `missing source ${String(file_id)}` }
+        : { result: 'done' as const, file_id: file_id as FileID, path: `/v2-files/${String(file_id)}` }
+    ))
+    const plan = await build_migration_plan([itemID(1)], source)
+
+    await expect(execute_v3_migration(plan, source, fake.target))
+      .rejects.toThrow(/fileid2path 失败: missing source 3\.txt/)
+    expect(fake.calls.filter(call => call.startsWith('fileid2blob:'))).toEqual([])
+    expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toEqual([])
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
+  })
+
+  test('a FileID2Blob failure stops before creating Items for that batch', async () => {
+    const fake = make_target({
+      batching: true,
+      local_file_import: true,
+      local_file_fail_file_id: '3.txt',
+    })
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+
+    await expect(execute_v3_migration(plan, source, fake.target))
+      .rejects.toThrow(/FileID2Blob 失败: cannot read 3\.txt/)
+    expect(fake.calls.filter(call => call.startsWith('fileid2blob:'))).toHaveLength(1)
+    expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toEqual([])
+    expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
   })
 
   test('reuses an existing sys/migrating tag instead of creating another one', async () => {
@@ -1664,6 +1751,49 @@ describe('v3 API client', () => {
     )
     await expect(malformed.add_items_batching([inputs[0]!]))
       .rejects.toThrow(/addItemWithDatesBatching 第 0 项成功响应缺少 id/)
+  })
+
+  test('sends local paths to FileID2Blob and validates blob results', async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = []
+    const inputs: V3FileID2BlobInput[] = [
+      { file_id: '1.jpg', path: '/v2-files/1.jpg' },
+      { file_id: '2.txt', path: '/v2-files/2.txt' },
+    ]
+    const fetcher: FetchLike = async (input, init) => {
+      requests.push({ url: String(input), init })
+      return new Response(JSON.stringify([
+        {
+          result: 'done',
+          file_id: '1.jpg',
+          path: '/v2-files/1.jpg',
+          blob: { id: '$blob_abc', size: 3, mime: 'image/jpeg', width: 2, height: 3 },
+        },
+        { result: 'failure', cause: 'cannot read 2.txt' },
+      ]))
+    }
+    const client = new V3MigrationClient('http://localhost:45000', fetcher)
+
+    await expect(client.fileid2blob(inputs)).resolves.toEqual([
+      {
+        result: 'done',
+        file_id: '1.jpg',
+        path: '/v2-files/1.jpg',
+        blob: { id: '$blob_abc', size: 3, mime: 'image/jpeg', width: 2, height: 3 },
+      },
+      { result: 'failure', cause: 'cannot read 2.txt' },
+    ])
+    expect(requests).toHaveLength(1)
+    expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({
+      action: 'FileID2Blob',
+      payload: inputs,
+    })
+
+    const malformed = new V3MigrationClient(
+      'http://localhost:45000',
+      async () => new Response(JSON.stringify([{ result: 'done' }])),
+    )
+    await expect(malformed.fileid2blob([inputs[0]!]))
+      .rejects.toThrow(/FileID2Blob 第 0 项成功响应无效/)
   })
 
   test('fails instead of falling back to addItem when addItemWithDates is unavailable', async () => {

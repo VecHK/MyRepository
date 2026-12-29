@@ -272,6 +272,10 @@ type ParamType<T> = T extends (arg: infer P) => any ? P : T
 export type ActionName = keyof ActionRouteTable
 export type ActionPayload<N extends ActionName> = ParamType<ActionRouteTable[N]>
 
+export type FileID2PathResult =
+  | { result: 'done'; file_id: FileID; path: string }
+  | { result: 'failure'; cause: string }
+
 function TagActionRoute(
   {
     tagpool_op: [ tagPool, tagOp, setTagPool ],
@@ -524,6 +528,27 @@ function ActionRoute(
     imageDimession(file_id: FileID) {
       const image_path = repo.file_pool.getFilePath(file_id)
       return getImageDimession(image_path)
+    },
+
+    async fileid2path(payload: FileID[]): Promise<FileID2PathResult[]> {
+      if (!Array.isArray(payload)) throw new Error('fileid2path 需要 FileID 数组')
+      return Promise.all(payload.map(async file_id => {
+        try {
+          if (typeof file_id !== 'string' || file_id.length === 0) {
+            throw new Error('FileID 非法')
+          }
+          const file_path = filePathFor(repo, file_id)
+          if (file_path === null) throw new Error('文件不在文件池内或 FileID 非法')
+          const stat = await fs.promises.stat(file_path).catch(() => null)
+          if (stat === null || !stat.isFile()) throw new Error('文件不存在')
+          return { result: 'done' as const, file_id, path: file_path }
+        } catch (error) {
+          return {
+            result: 'failure' as const,
+            cause: `FileID[${String(file_id)}]: ${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+      }))
     },
 
     async generateBookTexture(payload: {

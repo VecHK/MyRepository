@@ -32,7 +32,7 @@ npm run typecheck
 
 1. 首次点击会弹出迁移窗口，填写当前 `master` 分支启动的 MyRepository v3 API 地址（例如 `http://localhost:45000`）；握手成功后地址会保存在本浏览器。也可以用 `VITE_V3_REPOSITORY_URL` 预填。
 2. 迁移会以选中的项目为根，递归迁移整棵子树，并用 v3 的 `addItemWithDates.children` 写入子项顺序。普通父项保持源 `original` 顺序；满足下述标签条件的 gallery 会对直接子项重新自然排序。
-3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件（先 `POST /blobs`）、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
+3. 每个 Item 传输 `title`、`attributes`（只移除顶层的 `book_texture`）、`original` 源文件、原标签名（按名称在 v3 查找或创建），以及 `release_date`、`create_date`、`update_date` 三个时间（ISO 字符串；`release_date` 为 `null` 时原样保留）。源文件优先由 v3 通过本地绝对路径直读导入；兼容模式才由浏览器先 `POST /blobs`。旧封面、旧 ID 仍不传输；标签 Item 自身的时间也不复制，标签仍按名称复用或新建。
 4. v3 的 ItemID 由 API 重新分配；attributes 里原本引用的旧 v2 ItemID / TagID 不改写，迁移报告会提示这一边界。
 5. Entity 的 `kind` 按以下顺序确定：
    - 带有 `type/author` 标签的 Entity 优先作为作者资料，迁移为 `role: 'entity'`、`kind: 'author'`；标题、`attributes`（如 `rank`）、全部标签、`release_date` 及三个时间照常保留，不附带 `children`。
@@ -41,11 +41,11 @@ npm run typecheck
    - 文件叶子仍根据上传后的 Blob 判定为 `image` 或 `file`，`kind` 为 `null`。
    - 不再用 `attributes.queries`、`attributes.listing`、`attributes.steps`、`attributes.import_whiteboard` 推断 kind。任何待迁移 Item 只要含有这四个属性之一，规划阶段直接报错并拒绝迁移，避免把程序运行配置写入 v3。
 
-迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`、`addItemWithDatesBatching`）与 `/blobs` 完成，不依赖 `.repo.tar`。目标 master 必须同时支持 `addItemWithDates` 与 `addItemWithDatesBatching`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
+迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`、`addItemWithDatesBatching`、`FileID2Blob`）与 v2 的 `fileid2path` 完成；不支持直读时回退到 `/blobs` 上传，不依赖 `.repo.tar`。目标 master 必须同时支持 `addItemWithDates` 与 `addItemWithDatesBatching`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
 打开迁移窗口后的规划阶段会读取选中树中 Entity 引用到的标签名称以推断 kind。这些 `getTag` 请求通过 vait 的 `Executor` 限制为最多同时 16 个，避免选中大量项目时瞬时并发过高。点击开始后的执行阶段仍按标签顺序逐个读取并创建 v3 标签。
 
-弹窗中的“文件叶子并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`，控制同时读取源文件并上传 Blob 的文件叶子数。文件叶子按规划顺序切成每批最多 8 个：先并发上传该批 Blob，再通过一次 `addItemWithDatesBatching` 请求创建整批 Item（图片仍在服务端创建时生成缩略图，服务端按自身可用并行度并发处理）；当前批返回后才继续下一批。其余 Item 会在所有文件叶子创建完成后按原顺序创建。并发数为 `1` 仅表示文件上传串行，批量创建仍由服务端并发执行。批量结果按输入顺序返回；任一项创建失败时，同批成功项仍保留并记录，迁移会停止，不再创建后续批次或父项。任一文件上传失败后不再派发新的文件叶子，先等待已经在途的上传结束再报告错误。已创建的数据仍不回滚；并发和批量时目标 Item 的新 ID 与完成顺序可能不同，但父子归属关系和迁移报告中的源到目标顺序保持不变；需要修正的目标子项顺序仅按下述 gallery 排序规则调整。
+文件叶子按规划顺序切成每批最多 8 个。当源端提供 `fileid2path`、目标提供 `FileID2Blob` 时：先向 v2 查询整批 FileID 的绝对路径；任一 `fileid2path` 结果为 `failure` 时立即终止整次迁移，不会导入该批任何 Blob，也不会创建该批 Item；全部成功后才把路径交给 v3 `FileID2Blob` 直读本地文件并导入 Blob，任一项导入失败同样停止，不创建该批 Item。该批 Blob 全部成功后，再通过一次 `addItemWithDatesBatching` 创建整批 Item（图片仍在服务端创建时生成缩略图）。其余 Item 会在所有文件叶子创建完成后按原顺序创建。弹窗中保留的“旧上传兼容并发”滑块可设为 `1、2、3、4、6、8、12、16`，默认 `3`，只用于目标不支持直读时的浏览器上传回退；直读模式不使用该并发值。兼容上传模式下当前批返回后才继续下一批；任一项创建失败时，同批成功项仍保留并记录，迁移停止且不再创建后续批次或父项。已创建的数据不回滚；批量时目标 Item 的新 ID 与完成顺序可能不同，但父子归属关系和迁移报告中的源到目标顺序保持不变；需要修正的目标子项顺序仅按下述 gallery 排序规则调整。
 
 旧 `collect.ts` 导入的 gallery 可能保留了文件系统读取顺序。迁移时，如果源父 Item 有非空子项、自身带有 `media/gallery` 标签且不带有 `source/hitomi` 标签（标签名精确匹配，不区分大小写），则其直接子项会在写入 v3 前重新排序：按子项 `title`（collect 保存的原始文件 basename）使用 `sortFiles` 相同的 `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` 自然排序，数字按数值比较、忽略大小写，比较相等的标题保持原有相对顺序。这里只复用比较器，不照搬 `sortFiles` 的隐藏文件过滤，所有子项都会保留，包括以 `.` 开头的项。判断只使用源父 Item 自身的标签，与 v3 根据图片子项推导出的 `kind: gallery` 无关；嵌套的匹配父项各自排序自己的直接子项。排序只改变目标的 `children` 数组，不修改源 `original`，也不改变迁移规划、并发派发、报告中的创建顺序、标签或日期；已经迁移到 v3 的旧 Item 不会被追溯修改。
 

@@ -14,6 +14,7 @@ export function create_v2_migration_source(): V2MigrationSource & V2MigrationMar
       }
       return response.blob()
     },
+    fileid2path: file_ids => requestAction('fileid2path', file_ids),
     get_or_create_tag: name => requestAction('getTagIfNoexistsWillCreateIt', name),
     async lock() {
       await requestAction('lock')

@@ -139,18 +139,18 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
 
         <label className="v3-migration-concurrency">
-          <span>文件叶子并发：</span>
+          <span>旧上传兼容并发：</span>
           <TicksSlider
             ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
             value={file_concurrency}
             onChange={set_file_concurrency}
             disabled={running || report !== null}
-            ariaLabel="文件叶子并发"
+            ariaLabel="旧上传兼容并发"
             trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
           />
         </label>
         <p className="v3-migration-note">
-          只并发文件叶子的读取与 Blob 上传；文件叶子按批次调用 addItemWithDatesBatching 创建（图片仍会在创建时同步生成缩略图），其余 Item 等叶子全部完成后按顺序创建。迁移期间并发数不可修改。
+          当前优先使用 v2 fileid2path + v3 FileID2Blob 直接读取本地文件并导入 Blob（每批最多 8 条，任一路径或导入失败都会立即停止迁移），再用 addItemWithDatesBatching 创建 Item；只有目标不支持直读时才回退到浏览器上传，此时才使用上面的并发设置。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间并发数不可修改。
         </p>
 
         {plan_error !== ''
