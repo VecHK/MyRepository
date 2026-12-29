@@ -5,7 +5,7 @@ import type { BlobMeta } from '../shared/item'
 import type { V3Repository } from './repo/repository'
 
 /** Upper bound for one FileID2Blob request. */
-export const FILE_ID2BLOB_BATCH_MAX_SIZE = 8
+export const FILE_ID2BLOB_BATCH_MAX_SIZE = 64
 
 export type FileID2BlobInput = {
   file_id: string

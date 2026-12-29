@@ -59,7 +59,7 @@ function post_action(action: string, payload?: unknown) {
 }
 
 test('imports local paths in order and hashes the exact source file bytes', async () => {
-  expect(FILE_ID2BLOB_BATCH_MAX_SIZE).toBe(8)
+  expect(FILE_ID2BLOB_BATCH_MAX_SIZE).toBe(64)
   const expected_text_hash = createHash('sha256').update(text_bytes).digest('hex')
   const expected_image_hash = createHash('sha256').update(image_bytes).digest('hex')
   const response = await post_action('FileID2Blob', [
@@ -134,4 +134,16 @@ test('rejects empty and oversized FileID2Blob batches before reading files', asy
   )
   expect((await post_action('FileID2Blob', oversized)).status).toBe(400)
   expect((repo.db.prepare('SELECT COUNT(*) AS n FROM blobs').get() as { n: number }).n).toBe(0)
+})
+
+test('accepts the maximum 64-entry FileID2Blob batch', async () => {
+  const entries = Array.from(
+    { length: FILE_ID2BLOB_BATCH_MAX_SIZE },
+    (_, index) => ({ file_id: `max-${index}.bin`, path: text_path }),
+  )
+  const response = await post_action('FileID2Blob', entries)
+  expect(response.status, response.text).toBe(200)
+  expect(response.body).toHaveLength(FILE_ID2BLOB_BATCH_MAX_SIZE)
+  expect(response.body.every((entry: { result: string }) => entry.result === 'done')).toBe(true)
+  expect(new Set(response.body.map((entry: { blob: { id: string } }) => entry.blob.id)).size).toBe(1)
 })

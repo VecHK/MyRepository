@@ -4,7 +4,7 @@ import type { ItemAddWithDatesInput, ItemID } from '../shared/item'
 import type { V3Repository } from './repo/repository'
 
 /** Upper bound for one addItemWithDatesBatching request. */
-export const ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE = 8
+export const ADD_ITEM_WITH_DATES_BATCH_MAX_SIZE = 64
 
 export type AddItemWithDatesBatchingResult =
   | { ok: true; id: ItemID }
