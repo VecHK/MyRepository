@@ -75,6 +75,24 @@ test('GC reference flushing uses every blob_id index instead of scanning usage t
   expect(details).not.toContain('SCAN blob_references')
 })
 
+test('service start recovers state without scheduling a scan', async () => {
+  const { id } = await upload('manual-only')
+  repo.db.prepare('UPDATE blob_gc_state SET scanned_at=0, ready=1').run()
+  const before = repo.gc.status()
+  expect(before.files).toBe(0)
+
+  await repo.gc.start()
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  const after = repo.gc.status()
+  expect(after.scan).toBe(before.scan)
+  expect(after.task).toBeNull()
+  expect(after.files).toBe(0)
+  expect(after.progress).toBe(0)
+  expect(list().total).toBe(0)
+  expect(await repo.blob_exists(id)).toBe(true)
+})
+
 test('referrers include shared files, attributes, and text; rollback and rebuild preserve protection', async () => {
   const { id } = await upload('shared')
   const publicId = formatBlobId(id)

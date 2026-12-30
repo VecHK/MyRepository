@@ -1,5 +1,5 @@
 import { setImmediate as yieldTurn } from 'node:timers/promises'
-import { GC_DAY, cleanupAt, type GcSelection } from '../../shared/blob-gc'
+import { cleanupAt, type GcSelection } from '../../shared/blob-gc'
 import { with_v3_transaction } from '../db'
 import type { V3Repository } from '../repo/repository'
 import { cleanFiles, recoverCleanup } from './cleanup'
@@ -15,9 +15,7 @@ export class BlobGc {
   private task: Task | null = null
   private progress = 0
   private running?: Promise<void>
-  private timer?: NodeJS.Timeout
   private controller = new AbortController()
-  private scheduling = false
 
   constructor(private repo: V3Repository) {}
 
@@ -32,32 +30,17 @@ export class BlobGc {
     }
   }
 
+  /** Startup recovery only; scans and retries are never scheduled automatically. */
   async start() {
     try { await recoverCleanup(this.repo) } catch (error) { this.recordError(error) }
     try {
       with_v3_transaction(this.repo.db, () => refresh_blob_gc_stats(this.repo.db))
     } catch (error) { this.recordError(error) }
-    this.scheduling = true
-    this.schedule(false)
   }
 
   async stop() {
-    this.scheduling = false
-    clearTimeout(this.timer)
     this.controller.abort()
     await this.running?.catch(() => undefined)
-  }
-
-  private schedule(retry: boolean) {
-    if (!this.scheduling) return
-    clearTimeout(this.timer)
-    const { scanned_at, ready } = state(this.repo.db)
-    const delay = retry ? 60 * 60_000 : Math.max(0, (scanned_at ?? 0) + GC_DAY - Date.now())
-    this.timer = setTimeout(() => {
-      if (this.running || this.repo.is_locked()) return this.schedule(true)
-      void this.run(ready ? 'scan' : 'rebuild').catch(() => undefined)
-    }, Math.min(delay, GC_DAY))
-    this.timer.unref()
   }
 
   private recordError(error: unknown) {
@@ -73,15 +56,12 @@ export class BlobGc {
     }
     this.task = task
     this.progress = 0
-    let retry = false
     this.running = this.execute(task, selection).catch(error => {
-      retry = true
       this.recordError(error)
       throw error
     }).finally(() => {
       this.running = undefined
       this.task = null
-      this.schedule(retry)
     })
     return this.running
   }

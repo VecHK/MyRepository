@@ -13,8 +13,12 @@ const tasks = { scan: '扫描文件', rebuild: '重建引用索引', clean: '清
 const sources: Record<string, string> = { attributes: '属性', document: '文档正文', thumbnail: '缩略图', original: '原文件' }
 const purposes: Record<string, string> = { source: '原文件', thumbnail: '缩略图', derived: '派生图', missing: '缺失' }
 const policies = [
-  { value: null, label: '不定时清理', description: '每天扫描，由你手动清理' },
-  ...GC_PERIODS.map(value => ({ value, label: `${value} 天后清理`, description: `连续无引用满 ${value} 天后自动删除` })),
+  { value: null, label: '不定时清理', description: '手动扫描，由你手动清理' },
+  ...GC_PERIODS.map(value => ({
+    value,
+    label: `${value} 天后清理`,
+    description: `连续无引用满 ${value} 天，扫描时自动删除`,
+  })),
 ]
 const orderOptions = [
   { value: 'largest', label: '大文件优先' }, { value: 'smallest', label: '小文件优先' },
