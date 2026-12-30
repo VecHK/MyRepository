@@ -42,7 +42,6 @@ function error_message(error: unknown): string {
 function progress_text(progress: MigrationProgress): string {
   if (progress.phase === 'verify') return '正在验证 v3 repository API…'
   if (progress.phase === 'tags') return `正在处理标签 ${progress.done} / ${progress.total}…`
-  if (progress.phase === 'marking') return `正在为 v3 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   if (progress.phase === 'source_marking') return `正在为 v2 原 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   if (progress.phase === 'cleanup') return `正在从 v3 Item 移除 ${MIGRATING_TAG_NAME} 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   return `正在迁移 Item ${progress.done} / ${progress.total}：${progress.title}`
@@ -125,7 +124,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
         </header>
 
         <p className="v3-migration-hint">
-          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；成功后会给所有新 v3 Item 和对应的 v2 原 Item 添加 v3_migrated 标签（使用 updateInLock，不修改 update_date）。新 v3 Item 从创建时就带临时标签 {MIGRATING_TAG_NAME}，只有整次迁移（含 v2 回标）成功后才从这些新 Item 移除；v2 原 Item 不加 {MIGRATING_TAG_NAME}。对带 media/gallery 标签且不带 source/hitomi 标签的父项，写入目标前会按子项标题自然排序直接子项，并保留全部子项（包括以 . 开头的项）；源仓库的 original 顺序不变。对自身有非空直接子项且同时带 media/gallery、status/Viewed 标签的 Item，会将源 update_date 的 Unix 毫秒值写入目标 attributes.viewed_at（覆盖源 attributes 已有的同名值）；该判断不检查 source/hitomi。全部待迁移 Item 的日期都会先校验，任一无效时迁移会在写入任何目标数据前报错停止。
+          将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；新 v3 Item 从创建时就带 v3_migrated 和临时标签 {MIGRATING_TAG_NAME}，v2 原 Item 在数据创建成功后于锁内使用 updateInLock 添加 v3_migrated（不修改 update_date），随后用 removeItemTagsWithoutUpdateDate 从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME}（不修改 update_date）；v2 原 Item 不加 {MIGRATING_TAG_NAME}，v3 侧创建与收尾均不锁定仓库。对带 media/gallery 标签且不带 source/hitomi 标签的父项，写入目标前会按子项标题自然排序直接子项，并保留全部子项（包括以 . 开头的项）；源仓库的 original 顺序不变。对自身有非空直接子项且同时带 media/gallery、status/Viewed 标签的 Item，会将源 update_date 的 Unix 毫秒值写入目标 attributes.viewed_at（覆盖源 attributes 已有的同名值）；该判断不检查 source/hitomi。全部待迁移 Item 的日期都会先校验，任一无效时迁移会在写入任何目标数据前报错停止。
         </p>
 
         <label className="v3-migration-url">
@@ -138,7 +137,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
             onChange={event => setUrl(event.target.value)}
           />
         </label>
-        <p className="v3-migration-note">地址会保存在本浏览器。开始前会调用 getBlobGcStatus 验证对方是当前 master 的 v3 API。</p>
+        <p className="v3-migration-note">地址会保存在本浏览器。目标需支持 removeItemTagsWithoutUpdateDate；开始前会调用 getBlobGcStatus 验证对方是 v3 API。</p>
         {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
 
         <label className="v3-migration-concurrency">
@@ -184,7 +183,7 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           <>
             <p className="v3-migration-error" role="alert">{error}</p>
             <p className="v3-migration-note">
-              如果迁移在中途失败，已写入目标库的本轮 Item 会保留 {MIGRATING_TAG_NAME} 标签，不会自动清理；请先在目标库按该标签筛选并处理，再决定是否重试。
+              如果迁移在中途失败，已写入目标库的本轮 Item 会同时保留 v3_migrated 与 {MIGRATING_TAG_NAME} 标签，不会自动清理；请先在目标库按 {MIGRATING_TAG_NAME} 筛选并处理，再决定是否重试。
             </p>
           </>
         )}
@@ -193,9 +192,9 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           <div className="v3-migration-report" role="status">
             <strong>迁移完成</strong>
             <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
-            <p>已在 v3 中为 {report.tagged_count} 个新 Item、在 v2 中为 {report.source_tagged_count} 个原 Item 添加 v3_migrated 标签；两边都在锁内使用 updateInLock，均未修改 update_date。</p>
+            <p>v3 中的 {report.tagged_count} 个新 Item 在创建时就已带 v3_migrated 标签；v2 中为 {report.source_tagged_count} 个原 Item 在锁内使用 updateInLock 添加了同名标签，未修改 update_date。</p>
             {report.migrating_cleanup_warning === undefined
-              ? <p>已从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME} 标签；v2 未使用该标签。</p>
+              ? <p>已使用 removeItemTagsWithoutUpdateDate 从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME} 标签（不修改 update_date）；v2 未使用该标签。</p>
               : (
                 <p className="v3-migration-warning" role="alert">
                   {report.migrating_cleanup_warning}

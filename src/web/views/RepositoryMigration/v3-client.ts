@@ -61,10 +61,8 @@ export type V3MigrationTarget = {
   add_item(payload: V3AddItemInput): Promise<{ id: number }>
   add_items_batching?(payloads: V3AddItemInput[]): Promise<V3AddItemBatchingResult[]>
   fileid2blob?(payloads: V3FileID2BlobInput[]): Promise<V3FileID2BlobResult[]>
-  lock(): Promise<void>
   get_items(ids: number[]): Promise<V3ItemTags[]>
-  update_in_lock(id: number, tags: number[]): Promise<void>
-  unlock(): Promise<void>
+  remove_item_tags_without_update_date(id: number, tag_ids: number[]): Promise<void>
 }
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -272,14 +270,6 @@ export class V3MigrationClient implements V3MigrationTarget {
     })
   }
 
-  async lock(): Promise<void> {
-    await this.request_json('lock', undefined)
-  }
-
-  async unlock(): Promise<void> {
-    await this.request_json('unlock', undefined)
-  }
-
   async get_items(ids: number[]): Promise<V3ItemTags[]> {
     const result = await this.request_json('getItems', ids)
     if (
@@ -296,7 +286,7 @@ export class V3MigrationClient implements V3MigrationTarget {
     return result as V3ItemTags[]
   }
 
-  async update_in_lock(id: number, tags: number[]): Promise<void> {
-    await this.request_json('updateInLock', { id, data: { tags } })
+  async remove_item_tags_without_update_date(id: number, tag_ids: number[]): Promise<void> {
+    await this.request_json('removeItemTagsWithoutUpdateDate', { id, tag_ids })
   }
 }

@@ -81,7 +81,6 @@ export type MigrationProgress =
   | { phase: 'verify' }
   | { phase: 'tags'; done: number; total: number }
   | { phase: 'items'; done: number; total: number; title: string }
-  | { phase: 'marking'; done: number; total: number }
   | { phase: 'source_marking'; done: number; total: number }
   | { phase: 'cleanup'; done: number; total: number }
 
@@ -102,12 +101,6 @@ export type CompleteMigrationReport = MigrationReport & {
 
 function error_text(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function migrating_retained_note(created_count: number): string {
-  if (created_count === 0) return ''
-  return `；本轮已创建的 ${created_count} 个目标 Item 会保留 ${MIGRATING_TAG_NAME} 标签，` +
-    '如要重试，请先在目标库按该标签筛选并清理'
 }
 
 /**
@@ -368,8 +361,10 @@ type PendingV3Migration = {
  * or item is written. Children are created before their parents and attached
  * with the new target IDs. Normal parents keep v2's `original` order; galleries
  * tagged media/gallery without source/hitomi sort their direct children by
- * title. The migrating marker stays on the target Items so the caller can
- * remove it only after the whole migration has succeeded.
+ * title. Every created Item includes both v3_migrated and the migrating marker
+ * in its creation payload, so no target repository lock or post-creation
+ * marking pass is needed. The caller removes the marker only after the whole
+ * migration has succeeded.
  */
 async function execute_v3_migration_steps(
   plan: MigrationPlan,
@@ -434,14 +429,14 @@ async function execute_v3_migration_steps(
     target_tag_by_name.set(name, tag.id)
     on_progress?.({ phase: 'tags', done: i + 1, total: unique_tag_names.length })
   }
-  // The v3_migrated tag is a v3-side tag. It is created before any Item so
-  // this cannot fail after the source data has already been uploaded, but it
-  // is not attached until every Item has been created successfully.
-  let migrated_tag_id = [...target_tag_by_name.entries()]
+  // Both the final v3_migrated tag and the temporary marker are obtained before
+  // creating any Item, then included directly in every creation payload. A
+  // failure therefore leaves created items carrying both tags, and the marker
+  // can be removed later without locking the target repository.
+  const existing_migrated_tag_id = [...target_tag_by_name.entries()]
     .find(([name]) => name.toLowerCase() === MIGRATED_TAG_NAME.toLowerCase())?.[1]
-  if (migrated_tag_id === undefined) {
-    migrated_tag_id = (await target.get_or_create_tag(MIGRATED_TAG_NAME)).id
-  }
+  const migrated_tag_id = existing_migrated_tag_id
+    ?? (await target.get_or_create_tag(MIGRATED_TAG_NAME)).id
   // Obtain the temporary marker before creating any Item. It is written as
   // part of each new Item so even a lost addItemWithDates response leaves a
   // removable trace in the target repository.
@@ -496,6 +491,7 @@ async function execute_v3_migration_steps(
         if (target_id === undefined) throw new Error(`未能创建或取得 v3 tag: ${JSON.stringify(name)}`)
         return target_id
       }),
+      migrated_tag_id,
       migrating_tag_id,
     ])]
     const dates = explicit_item_dates(item)
@@ -897,46 +893,6 @@ async function execute_v3_migration_steps(
 
   const created_items = created_slots.flatMap(item => item === undefined ? [] : [item])
   const created_ids = created_items.map(item => item.target_id)
-  const retained_note = migrating_retained_note(created_items.length)
-  try {
-    await target.lock()
-  } catch (error) {
-    throw new Error(
-      `已创建 ${created_items.length} 个 Item，但无法锁定 v3 repository 以添加 ${MIGRATED_TAG_NAME} 标签: ` +
-      `${error_text(error)}${retained_note}`,
-    )
-  }
-  try {
-    const current_items = await target.get_items(created_ids)
-    if (current_items.length !== created_ids.length) {
-      throw new Error(`getItems 返回数量不符（期望 ${created_ids.length}，实际 ${current_items.length}）`)
-    }
-    const by_id = new Map(current_items.map(item => [item.id, item]))
-    for (let i = 0; i < created_items.length; i += 1) {
-      const created = created_items[i]!
-      const current = by_id.get(created.target_id)
-      if (current === undefined) throw new Error(`getItems 未返回 Item(id=${created.target_id})`)
-      if (!current.tags.includes(migrated_tag_id)) {
-        const tags = [...new Set([...current.tags, migrated_tag_id])]
-        await target.update_in_lock(created.target_id, tags)
-      }
-      on_progress?.({ phase: 'marking', done: i + 1, total: created_items.length })
-    }
-    const verified = await target.get_items(created_ids)
-    if (
-      verified.length !== created_ids.length
-      || verified.some(item => !item.tags.includes(migrated_tag_id))
-    ) {
-      throw new Error(`添加 ${MIGRATED_TAG_NAME} 标签后校验失败`)
-    }
-  } catch (error) {
-    throw new Error(
-      `已创建 ${created_items.length} 个 Item，但添加 ${MIGRATED_TAG_NAME} 标签失败: ` +
-      `${error_text(error)}${retained_note}`,
-    )
-  } finally {
-    await target.unlock()
-  }
 
   return {
     report: {
@@ -955,10 +911,12 @@ async function execute_v3_migration_steps(
 
 /**
  * Remove the temporary marker from exactly the target Items created in this
- * run. This runs only after all migration data and both v3_migrated markings
- * have been written and verified. A failure here is reported as a warning on
- * the completed migration instead of being thrown, because retrying the
- * migration would create duplicate Items.
+ * run. This runs only after all migration data and the v2 source marking have
+ * succeeded. The target is not locked: each cleanup request atomically removes
+ * only the named tag relation without changing update_date, and the final read
+ * verifies the result. A failure here is reported as a warning on the
+ * completed migration instead of being thrown, because retrying the migration
+ * would create duplicate Items.
  */
 async function remove_migrating_tag_from_target(
   target: V3MigrationTarget,
@@ -969,25 +927,11 @@ async function remove_migrating_tag_from_target(
   const ids = [...new Set(target_item_ids)]
   if (ids.length === 0) return undefined
 
-  let locked = false
   let cleanup_error: unknown
-  let unlock_error: unknown
   try {
-    await target.lock()
-    locked = true
-    const current_items = await target.get_items(ids)
-    if (current_items.length !== ids.length) {
-      throw new Error(`getItems 返回数量不符（期望 ${ids.length}，实际 ${current_items.length}）`)
-    }
-    const by_id = new Map(current_items.map(item => [item.id, item]))
     for (let i = 0; i < ids.length; i += 1) {
       const target_id = ids[i]!
-      const current = by_id.get(target_id)
-      if (current === undefined) throw new Error(`getItems 未返回 Item(id=${target_id})`)
-      if (current.tags.includes(migrating_tag_id)) {
-        const tags = current.tags.filter(tag_id => tag_id !== migrating_tag_id)
-        await target.update_in_lock(target_id, tags)
-      }
+      await target.remove_item_tags_without_update_date(target_id, [migrating_tag_id])
       on_progress?.({ phase: 'cleanup', done: i + 1, total: ids.length })
     }
     const verified = await target.get_items(ids)
@@ -999,22 +943,11 @@ async function remove_migrating_tag_from_target(
     }
   } catch (error) {
     cleanup_error = error
-  } finally {
-    if (locked) {
-      try {
-        await target.unlock()
-      } catch (error) {
-        unlock_error = error
-      }
-    }
   }
 
-  if (cleanup_error === undefined && unlock_error === undefined) return undefined
-  const details: string[] = []
-  if (cleanup_error !== undefined) details.push(error_text(cleanup_error))
-  if (unlock_error !== undefined) details.push(`解除 v3 repository 锁失败: ${error_text(unlock_error)}`)
+  if (cleanup_error === undefined) return undefined
   return (
-    `迁移已完成，但未能完成 ${MIGRATING_TAG_NAME} 标签的收尾清理（${details.join('；')}）。` +
+    `迁移已完成，但未能完成 ${MIGRATING_TAG_NAME} 标签的收尾清理（${error_text(cleanup_error)}）。` +
     `仍可能有本轮新建的 v3 Item 保留 ${MIGRATING_TAG_NAME}；请勿重复迁移，` +
     `可在目标库按 ${MIGRATING_TAG_NAME} 筛选并处理。`
   )
@@ -1033,7 +966,7 @@ function report_with_cleanup_warning<T extends MigrationReport>(
  * with the new target IDs. Normal parents keep v2's `original` order; galleries
  * tagged media/gallery without source/hitomi sort their direct children by
  * title. The temporary migrating marker is removed after the v3 side has been
- * fully marked.
+ * fully created.
  */
 export async function execute_v3_migration(
   plan: MigrationPlan,
@@ -1112,10 +1045,11 @@ export async function mark_v2_items_migrated(
 }
 
 /**
- * Complete v2→v3 migration: create v3 Items, mark them, mark the original v2
- * Items with the same tag, then remove the temporary target-side marker. Only
- * resolving this function counts as data migration success; a cleanup failure
- * still resolves with a report and a migrating_cleanup_warning.
+ * Complete v2→v3 migration: create v3 Items (already carrying v3_migrated and
+ * sys/migrating), mark the original v2 Items with v3_migrated, then remove the
+ * temporary target-side marker without locking the target. Only resolving this
+ * function counts as data migration success; a cleanup failure still resolves
+ * with a report and a migrating_cleanup_warning.
  */
 export async function execute_v2_to_v3_migration(
   plan: MigrationPlan,

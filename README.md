@@ -45,7 +45,7 @@ Library 网格视图（如 `/query/...`）支持在空白处按住鼠标拖拽�
    - 文件叶子仍根据上传后的 Blob 判定为 `image` 或 `file`，`kind` 为 `null`。
    - 不再用 `attributes.queries`、`attributes.listing`、`attributes.steps`、`attributes.import_whiteboard` 推断 kind。任何待迁移 Item 只要含有这四个属性之一，规划阶段直接报错并拒绝迁移，避免把程序运行配置写入 v3。
 
-迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`、`addItemWithDatesBatching`、`FileID2Blob`）与 v2 的 `fileid2path` 完成；不支持直读时回退到 `/blobs` 上传，不依赖 `.repo.tar`。目标 master 必须同时支持 `addItemWithDates` 与 `addItemWithDatesBatching`；不支持时迁移会直接失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
+迁移通过当前 master 的 `/action`（`getBlobGcStatus` 握手、`getTagIfNoexistsWillCreateIt`、`addItemWithDates`、`addItemWithDatesBatching`、`FileID2Blob`、`removeItemTagsWithoutUpdateDate`）与 v2 的 `fileid2path` 完成；不支持直读时回退到 `/blobs` 上传，不依赖 `.repo.tar`。目标 master 必须同时支持 `addItemWithDates`、`addItemWithDatesBatching` 与 `removeItemTagsWithoutUpdateDate`；不支持时迁移会失败，不会回退到会改写时间的 `addItem`。一次迁移不是服务端事务：中途失败会停止并报告，已经创建到 v3 的 Item 不会自动删除；再次点击会继续创建新 Item。
 
 打开迁移窗口后的规划阶段会读取选中树中 Entity 引用到的标签名称以推断 kind。这些 `getTag` 请求通过 vait 的 `Executor` 限制为最多同时 16 个，避免选中大量项目时瞬时并发过高。点击开始后的执行阶段仍按标签顺序逐个读取并创建 v3 标签。
 
@@ -57,20 +57,21 @@ Library 网格视图（如 `/query/...`）支持在空白处按住鼠标拖拽�
 
 所有待迁移 Item 的 `create_date`、`update_date` 和非空 `release_date` 都必须能转换为 v3 接受范围内的有效时间。规划阶段会校验整棵树，执行入口在 `target.verify()` 和任何目标写入前再次校验；任一项无效时，迁移会在创建标签、上传 Blob 或创建 Item 之前报错停止并列出所有有问题的 Item 和字段，不会跳过该 Item 继续执行。迁移窗口会直接显示该规划错误，此时不能开始迁移。
 
-迁移全部 Item 创建成功之后，会依次在 v3 和 v2 两边打标：
+迁移全部 Item 创建成功之后，按以下顺序完成标记与收尾：
 
-1. v3：用 `lock → getItems → updateInLock → unlock` 给所有本轮新建的 v3 Item 追加 `v3_migrated`；
-2. v2：用同样的 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加同名 `v3_migrated`。
+1. v3：所有新 Item 在 `addItemWithDates` / `addItemWithDatesBatching` 创建时就已经在 `tags` 中带上 `v3_migrated` 和 `sys/migrating`，不再为补标锁定 v3，也不调用 v3 的 `updateInLock`；
+2. v2：用 `lock → getItems → updateInLock → unlock` 给所有对应的 v2 原 Item（选中根及其全部子项）追加 `v3_migrated`；
+3. v3：v2 回标成功后，针对本轮记录的新 v3 Item ID 调用 `removeItemTagsWithoutUpdateDate` 移除 `sys/migrating`，随后用 `getItems` 校验；全程不锁定 v3。
 
-新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，之后两边打标使用的 `updateInLock` 都不再刷新 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。任一阶段的 `lock`/`updateInLock` 失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。数据写入和两边 `v3_migrated` 校验均完成后，`sys/migrating` 的收尾清理是例外：清理失败仍返回完成报告并附带警告。
+新 v3 Item 的 `update_date` 在创建时由 `addItemWithDates` 按源值写入，`v3_migrated` 也随创建写入，因此 v3 侧不再有创建后的打标更新。v2 回标使用 `updateInLock`，不刷新 v2 的 `update_date`；流程不使用普通 `updateItem`，也不改变已有 tag 的顺序。v2 回标的任一阶段失败或锁定期间出错，迁移都不会显示为成功，并会尽量在 `finally` 中解锁；已经写入的数据不会自动删除。`removeItemTagsWithoutUpdateDate` 只删除指定标签关联，不修改任何字段或 `update_date`；其收尾清理失败仍返回完成报告并附带警告。
 
 ### 迁移期间的 `sys/migrating` 标记
 
 目标 v3 仓库为本轮新建的内容 Item 使用临时标签 `sys/migrating`，便于中断后筛选和清理残留：
 
-- 在 `target.verify()` 之后、创建任何目标 Item 之前，先在目标库查找或创建 `sys/migrating`（已有则复用）。随后每个新建的 `entity` / `image` / `file` Item 在 `addItemWithDates` 的 `tags` 中就带有该标签；迁移新建的 Tag Item 本身不带标签。源 v2 仓库不创建、不附加、不移除 `sys/migrating`。
-- 标签从 Item 创建起，贯穿目标库与源库的全部 `v3_migrated` 打标和校验。任一阶段失败都会保留，已写入的目标 Item 可按 `sys/migrating` 筛选后处理。界面会提示清理后再重试。
-- 只有 `execute_v2_to_v3_migration` 整个流程成功（包括源库回标校验）后，才在目标锁内按本轮 `created_items` 的 `target_id` 精确移除该标签，并复核；其他标签的顺序和 `update_date` 不变。本轮之前已带该标签的目标 Item 不会被清理，目标库中的 `sys/migrating` Tag 本身也保留，供后续迁移复用。直接调用 `execute_v3_migration` 时，在该函数的 v3 步骤成功后清理。
+- 在 `target.verify()` 之后、创建任何目标 Item 之前，先在目标库查找或创建 `v3_migrated` 与 `sys/migrating`（已有则复用）。随后每个新建的 `entity` / `image` / `file` Item 在 `addItemWithDates` 的 `tags` 中同时带有这两个标签；迁移新建的 Tag Item 本身不带标签。源 v2 仓库不创建、不附加、不移除 `sys/migrating`。
+- 两个标签都从 Item 创建起存在，直到整次迁移（含 v2 回标校验）成功后的收尾清理。任一阶段失败都会保留，已写入的目标 Item 可按 `sys/migrating` 筛选后处理。因为创建时就带 `v3_migrated`，创建中途失败的 Item 也会同时带两个标签；`sys/migrating` 才表示尚未完成收尾。界面会提示清理后再重试。
+- 只有 `execute_v2_to_v3_migration` 整个流程成功（包括源库回标校验）后，才针对本轮 `created_items` 的 `target_id` 逐条调用 `removeItemTagsWithoutUpdateDate` 移除该标签，并复核；不锁定 v3，不覆盖完整标签数组，其他标签的顺序和 `update_date` 不变。本轮之前已带该标签的目标 Item 不会被清理，目标库中的 `sys/migrating` Tag 本身也保留，供后续迁移复用。直接调用 `execute_v3_migration` 时，在该函数的 v3 步骤成功后清理。
 - 若移除标签本身失败，数据迁移和两边 `v3_migrated` 均已完成，不会被当作可重跑失败处理：函数返回完成报告并附带 `migrating_cleanup_warning`，界面显示警告且不重新开放「开始迁移」。此时仍可能有目标 Item 保留 `sys/migrating`，请勿重复迁移，可在目标库按该标签筛选并手动处理。
 - `sys/migrating` 是迁移保留名。若本轮 v2 源 Item 使用了同名标签（大小写不敏感），迁移会在写入任何目标 Item 前报错并拒绝执行，避免把用户标签当作迁移标记清理。
 - 该标签不区分迁移批次。成功后的自动清理只处理本轮创建的目标 ID，但人工按标签批量删除前必须确认没有另一轮迁移正在运行，否则可能影响另一轮尚未收尾的 Item。

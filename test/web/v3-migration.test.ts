@@ -378,8 +378,7 @@ describe('v3 migration execution', () => {
   ])
 
   function make_target(options: {
-    fail?: 'lock' | 'update'
-    cleanup_fail?: 'lock' | 'update' | 'unlock'
+    cleanup_remove_fail?: boolean
     existing_migrating_tag_id?: number
     initial_items?: Array<{ id: number; tags: number[]; update_date: string }>
     batching?: boolean
@@ -399,11 +398,6 @@ describe('v3 migration execution', () => {
     }
     let next_item = 900
     let next_tag = 700
-    let locked = false
-    let lock_count = 0
-    let cleaning = false
-    const fail = options.fail
-    const cleanup_fail = options.cleanup_fail
     const target: V3MigrationTarget = {
       async verify() { calls.push('verify') },
       async get_or_create_tag(name) {
@@ -470,16 +464,7 @@ describe('v3 migration execution', () => {
           })
         },
       } : {}),
-      async lock() {
-        calls.push('lock')
-        if (fail === 'lock' || locked) throw new Error('repository is already locked')
-        if (cleanup_fail === 'lock' && lock_count === 1) throw new Error('cleanup lock failed')
-        locked = true
-        lock_count += 1
-        cleaning = lock_count >= 2
-      },
       async get_items(ids) {
-        if (!locked) throw new Error('repository is not locked')
         calls.push(`get:${ids.join(',')}`)
         return ids.map(id => {
           const state = stored.get(id)
@@ -487,25 +472,17 @@ describe('v3 migration execution', () => {
           return { id, tags: [...state.tags], update_date: state.update_date }
         })
       },
-      async update_in_lock(id, next_tags) {
-        if (!locked) throw new Error('repository is not locked')
-        calls.push(`mark:${id}:${next_tags.join(',')}`)
-        if (fail === 'update' || (cleanup_fail === 'update' && cleaning)) {
-          throw new Error('update-in-lock failed')
-        }
+      async remove_item_tags_without_update_date(id, tag_ids) {
+        calls.push(`remove-tags:${id}:${tag_ids.join(',')}`)
+        if (options.cleanup_remove_fail) throw new Error('cleanup remove failed')
         const state = stored.get(id)
         if (state === undefined) throw new Error(`missing ${id}`)
-        state.tags = [...next_tags]
-        // Deliberately keep update_date unchanged, like v3 updateInLock.
-      },
-      async unlock() {
-        calls.push('unlock')
-        if (!locked) throw new Error('repository is not locked')
-        locked = false
-        if (cleanup_fail === 'unlock' && cleaning) throw new Error('cleanup unlock failed')
+        const remove = new Set(tag_ids)
+        state.tags = state.tags.filter(tag_id => !remove.has(tag_id))
+        // Deliberately keep update_date unchanged.
       },
     }
-    return { target, calls, payloads, stored, is_locked: () => locked }
+    return { target, calls, payloads, stored }
   }
 
   function make_v2_marker(initial: Item[], fail?: 'lock' | 'update', migrated_tag_id = 77) {
@@ -564,50 +541,43 @@ describe('v3 migration execution', () => {
       'upload:3.txt',
       'add:notes',
       'add:root',
-      'lock',
+      'remove-tags:900:703',
+      'remove-tags:901:703',
+      'remove-tags:902:703',
+      'remove-tags:903:703',
       'get:900,901,902,903',
-      'mark:900:703,702',
-      'mark:901:700,703,702',
-      'mark:902:701,703,702',
-      'mark:903:700,703,702',
-      'get:900,901,902,903',
-      'unlock',
-      'lock',
-      'get:900,901,902,903',
-      'mark:900:702',
-      'mark:901:700,702',
-      'mark:902:701,702',
-      'mark:903:700,702',
-      'get:900,901,902,903',
-      'unlock',
     ])
     expect(fake.calls.filter(call => call.startsWith('upload:'))).toEqual(['upload:4.jpg', 'upload:3.txt'])
     expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual(['add:page', 'add:chapter', 'add:notes', 'add:root'])
     expect(fake.calls.filter(call => call === 'tag:type/manga')).toHaveLength(1)
     expect(fake.calls.indexOf('tag:sys/migrating')).toBeLessThan(fake.calls.indexOf('add:page'))
     expect(fake.calls.includes('updateItem')).toBe(false)
+    expect(fake.calls.some(call => (
+      call === 'lock' || call === 'unlock' || call.startsWith('mark:')
+    ))).toBe(false)
 
     expect(fake.payloads).toEqual([
-      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [703], ...target_dates(PAGE_DATES) },
+      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [702, 703], ...target_dates(PAGE_DATES) },
       {
-        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 703], children: [900],
+        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 702, 703], children: [900],
         ...target_dates(CHAPTER_DATES),
       },
-      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 703], ...target_dates(NOTES_DATES) },
+      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 702, 703], ...target_dates(NOTES_DATES) },
       {
-        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 703], children: [901, 902],
+        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 702, 703], children: [901, 902],
         ...target_dates(ROOT_DATES),
       },
     ])
     expect(fake.payloads.every(payload => !('book_texture' in payload.attributes))).toBe(true)
     expect(fake.payloads.every(payload => 'release_date' in payload)).toBe(true)
-    expect(fake.payloads.every(payload => !payload.tags.includes(702))).toBe(true)
+    expect(fake.payloads.every(payload => (
+      payload.tags.includes(702) && payload.tags.includes(703)
+    ))).toBe(true)
     expect([...fake.stored.values()].map(state => state.tags)).toEqual([
       [702], [700, 702], [701, 702], [700, 702],
     ])
     expect([...fake.stored.values()].map(state => state.update_date))
       .toEqual(fake.payloads.map(payload => payload.update_date))
-    expect(fake.is_locked()).toBe(false)
     expect(report).toMatchObject({
       root_count: 1,
       item_count: 4,
@@ -638,14 +608,14 @@ describe('v3 migration execution', () => {
     expect(fake.calls.indexOf('upload:3.txt')).toBeLessThan(batch_index)
     expect(batch_index).toBeLessThan(fake.calls.indexOf('add:chapter'))
     expect(fake.payloads).toEqual([
-      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [703], ...target_dates(PAGE_DATES) },
-      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 703], ...target_dates(NOTES_DATES) },
+      { role: 'image', blob_id: '$blob_4.jpg', title: 'page', attributes: {}, tags: [702, 703], ...target_dates(PAGE_DATES) },
+      { role: 'file', blob_id: '$blob_3.txt', title: 'notes', attributes: {}, tags: [701, 702, 703], ...target_dates(NOTES_DATES) },
       {
-        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 703], children: [900],
+        role: 'entity', kind: 'manga', title: 'chapter', attributes: {}, tags: [700, 702, 703], children: [900],
         ...target_dates(CHAPTER_DATES),
       },
       {
-        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 703], children: [902, 901],
+        role: 'entity', kind: 'manga', title: 'root', attributes: { page_direction: 'rtl' }, tags: [700, 702, 703], children: [902, 901],
         ...target_dates(ROOT_DATES),
       },
     ])
@@ -666,7 +636,6 @@ describe('v3 migration execution', () => {
     expect(fake.calls.filter(call => call === 'add-batch:page,notes')).toHaveLength(1)
     expect(fake.calls.filter(call => call.startsWith('add:'))).toEqual([])
     expect([...fake.stored.keys()]).toEqual([900])
-    expect(fake.is_locked()).toBe(false)
   })
 
   test('splits file leaves into bounded addItemWithDatesBatching requests', async () => {
@@ -857,6 +826,7 @@ describe('v3 migration execution', () => {
 
     expect(fake.calls.filter(call => call === 'tag:sys/migrating')).toHaveLength(1)
     expect(fake.payloads.every(payload => payload.tags.includes(650))).toBe(true)
+    expect(fake.payloads.every(payload => payload.tags.includes(702))).toBe(true)
     expect(fake.payloads.every(payload => !payload.tags.includes(703))).toBe(true)
     expect([...fake.stored.values()].every(row => !row.tags.includes(650))).toBe(true)
     expect(report.migrating_cleanup_warning).toBeUndefined()
@@ -873,36 +843,14 @@ describe('v3 migration execution', () => {
     const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
 
     expect(fake.stored.get(850)).toEqual({ tags: [650, 42], update_date: existing_update_date })
-    expect(fake.calls.some(call => call.startsWith('get:850') || call.startsWith('mark:850'))).toBe(false)
+    expect(fake.calls.some(call => (
+      call.startsWith('get:850') || call.startsWith('remove-tags:850')
+    ))).toBe(false)
     expect(report.created_items.every(row => row.target_id !== 850)).toBe(true)
     expect(fake.payloads.every(payload => payload.tags.includes(650))).toBe(true)
     expect([...fake.stored.entries()]
       .filter(([id]) => id !== 850)
       .every(([, state]) => !state.tags.includes(650))).toBe(true)
-  })
-
-  test('a failed lock is reported and never falls back to updateItem', async () => {
-    const fake = make_target({ fail: 'lock' })
-    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
-    await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
-      .rejects.toThrow(/无法锁定 v3 repository.*sys\/migrating/s)
-    expect(fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(0)
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
-    expect(fake.calls.includes('unlock')).toBe(false)
-    expect(fake.is_locked()).toBe(false)
-    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
-  })
-
-  test('unlocks even when updateInLock fails, and does not report success', async () => {
-    const fake = make_target({ fail: 'update' })
-    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
-    await expect(execute_v3_migration(plan, source_from(rows, files, tags), fake.target))
-      .rejects.toThrow(/添加 v3_migrated 标签失败.*sys\/migrating/s)
-    expect(fake.calls.filter(call => call === 'mark:900:703,702')).toHaveLength(1)
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
-    expect(fake.calls.at(-1)).toBe('unlock')
-    expect(fake.is_locked()).toBe(false)
-    expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
   })
 
   test('a source tag already named v3_migrated is reused without adding it twice', async () => {
@@ -921,10 +869,13 @@ describe('v3 migration execution', () => {
     expect(fake.calls.filter(call => call.startsWith('tag:v3_migrated'))).toHaveLength(1)
     expect(fake.calls.filter(call => call.startsWith('tag:sys/migrating'))).toHaveLength(1)
     expect(report.tagged_count).toBe(2)
-    expect(fake.calls.filter(call => call.startsWith('mark:'))).toEqual([
-      'mark:900:700,702,701',
-      'mark:900:700,701',
-      'mark:901:701',
+    expect(fake.calls.filter(call => call.startsWith('remove-tags:'))).toEqual([
+      'remove-tags:900:702',
+      'remove-tags:901:702',
+    ])
+    expect(fake.payloads.map(payload => payload.tags)).toEqual([
+      [700, 701, 702],
+      [701, 702],
     ])
     expect([...fake.stored.values()].map(state => state.tags)).toEqual([[700, 701], [701]])
   })
@@ -961,7 +912,7 @@ describe('v3 migration execution', () => {
       .rejects.toThrow(/无法在 v3 创建或获取迁移标记标签 sys\/migrating.*tag create failed/)
     expect(fake.payloads).toEqual([])
     expect(fake.calls.some(call => (
-      call.startsWith('upload:') || call.startsWith('add:') || call === 'lock'
+      call.startsWith('upload:') || call.startsWith('add:') || call.startsWith('remove-tags:')
     ))).toBe(false)
   })
 
@@ -972,10 +923,8 @@ describe('v3 migration execution', () => {
       async get_or_create_tag(name) { calls.push(`tag:${name}`); return { id: 1, title: name } },
       async upload_blob() { calls.push('upload'); throw new Error('unexpected') },
       async add_item() { calls.push('add'); return { id: 1 } },
-      async lock() { calls.push('lock') },
       async get_items() { calls.push('get'); return [] },
-      async update_in_lock() { calls.push('update'); },
-      async unlock() { calls.push('unlock') },
+      async remove_item_tags_without_update_date() { calls.push('remove-tags') },
     }
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
     await expect(execute_v3_migration(plan, source_from(rows, files, tags), target)).rejects.toThrow(/not v3/)
@@ -989,14 +938,16 @@ describe('v3 migration execution', () => {
     const source = { ...read_source, ...v2fake.marker }
     const plan = await build_migration_plan([itemID(1)], source)
     const before = new Map([...v2fake.stored].map(([id, row]) => [id, row.update_date.getTime()]))
-    const source_calls_when_cleanup_locks: string[][] = []
+    const source_calls_before_cleanup: string[][] = []
+    let cleanup_started = false
     const target: V3MigrationTarget = {
       ...fake.target,
-      async lock() {
-        if (fake.calls.filter(call => call === 'lock').length === 1) {
-          source_calls_when_cleanup_locks.push([...v2fake.calls])
+      async remove_item_tags_without_update_date(id, tag_ids) {
+        if (!cleanup_started) {
+          cleanup_started = true
+          source_calls_before_cleanup.push([...v2fake.calls])
         }
-        return fake.target.lock()
+        return fake.target.remove_item_tags_without_update_date(id, tag_ids)
       },
     }
     const cleanup_progress: string[] = []
@@ -1027,9 +978,11 @@ describe('v3 migration execution', () => {
       'unlock',
     ])
     // The target-side cleanup must start only after v2 marking has verified and unlocked.
-    expect(source_calls_when_cleanup_locks).toEqual([v2fake.calls])
+    expect(source_calls_before_cleanup).toEqual([v2fake.calls])
     expect(v2fake.is_locked()).toBe(false)
-    expect(fake.is_locked()).toBe(false)
+    expect(fake.calls.some(call => (
+      call === 'lock' || call === 'unlock' || call.startsWith('mark:')
+    ))).toBe(false)
     expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
     expect([...fake.stored.values()].some(row => row.tags.includes(703))).toBe(false)
     expect([...fake.stored.values()].map(row => row.tags)).toEqual([
@@ -1039,7 +992,7 @@ describe('v3 migration execution', () => {
   })
 
   test('a cleanup failure still reports completion and leaves target markers for manual cleanup', async () => {
-    const fake = make_target({ cleanup_fail: 'update' })
+    const fake = make_target({ cleanup_remove_fail: true })
     const v2fake = make_v2_marker(rows)
     const source = { ...source_from(rows, files, tags), ...v2fake.marker }
     const plan = await build_migration_plan([itemID(1)], source)
@@ -1052,41 +1005,29 @@ describe('v3 migration execution', () => {
       source_tagged_count: 4,
       migrating_cleanup_warning: expect.stringMatching(/sys\/migrating.*请勿重复迁移/s),
     })
-    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*update-in-lock failed/)
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(2)
-    expect(fake.calls.at(-1)).toBe('unlock')
-    expect(fake.is_locked()).toBe(false)
+    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*cleanup remove failed/)
     expect([...v2fake.stored.values()].every(row => row.tags.includes(77))).toBe(true)
     expect([...v2fake.stored.values()].every(row => !row.tags.includes(703))).toBe(true)
     expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
     expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
   })
 
-  test('a cleanup lock failure is returned as a warning with target markers intact', async () => {
-    const fake = make_target({ cleanup_fail: 'lock' })
+  test('a cleanup verification failure still returns a warning with target markers intact', async () => {
+    const fake = make_target()
+    const target: V3MigrationTarget = {
+      ...fake.target,
+      // Claim success without changing the stored Item, so the final read must
+      // catch the still-present temporary marker.
+      async remove_item_tags_without_update_date() {},
+    }
     const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
 
-    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
+    const report = await execute_v3_migration(plan, source_from(rows, files, tags), target)
 
-    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*cleanup lock failed/)
+    expect(report.migrating_cleanup_warning)
+      .toMatch(/迁移已完成.*移除 sys\/migrating 标签后校验失败/)
     expect(report.migrating_cleanup_warning).toMatch(/请勿重复迁移.*sys\/migrating/)
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(2)
-    expect(fake.calls.at(-1)).toBe('lock')
-    expect(fake.is_locked()).toBe(false)
     expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
-  })
-
-  test('a cleanup unlock failure still returns the completion report with a warning', async () => {
-    const fake = make_target({ cleanup_fail: 'unlock' })
-    const plan = await build_migration_plan([itemID(1)], source_from(rows, files, tags))
-
-    const report = await execute_v3_migration(plan, source_from(rows, files, tags), fake.target)
-
-    expect(report.migrating_cleanup_warning).toMatch(/迁移已完成.*解除 v3 repository 锁失败/)
-    expect(report.migrating_cleanup_warning).toMatch(/请勿重复迁移/)
-    expect([...fake.stored.values()].some(row => row.tags.includes(703))).toBe(false)
-    expect(fake.calls.at(-1)).toBe('unlock')
-    expect(fake.is_locked()).toBe(false)
   })
 
   test('keeps target markers when v2 marking fails after the v3 side succeeded', async () => {
@@ -1098,8 +1039,7 @@ describe('v3 migration execution', () => {
     await expect(execute_v2_to_v3_migration(plan, source, fake.target))
       .rejects.toThrow(/v2 原 Item 添加 v3_migrated 标签失败.*sys\/migrating/s)
 
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(1)
-    expect(fake.is_locked()).toBe(false)
+    expect(fake.calls.some(call => call.startsWith('remove-tags:'))).toBe(false)
     expect(v2fake.is_locked()).toBe(false)
     expect([...fake.stored.values()].every(row => row.tags.includes(702))).toBe(true)
     expect([...fake.stored.values()].every(row => row.tags.includes(703))).toBe(true)
@@ -1213,7 +1153,6 @@ describe('v3 migration execution', () => {
     expect(root_payload?.role).toBe('entity')
     if (root_payload?.role !== 'entity') throw new Error('root payload missing')
     expect(root_payload.children).toEqual([2, 3, 4].map(source_id => target_id_by_source.get(source_id)))
-    expect(fake.is_locked()).toBe(false)
   })
 
   test('stops dispatching file leaves after an error and waits for in-flight leaves', async () => {
@@ -1252,11 +1191,14 @@ describe('v3 migration execution', () => {
     expect(add_started).not.toContain('root')
     expect(slow_finished).toBe(true)
     expect(fake.payloads.map(payload => payload.title)).toEqual(['leaf-b'])
-    expect(fake.calls.filter(call => call === 'lock')).toHaveLength(0)
-    expect(fake.is_locked()).toBe(false)
+    expect(fake.calls.some(call => (
+      call === 'lock' || call === 'unlock' || call.startsWith('mark:')
+    ))).toBe(false)
     expect([...fake.stored.values()]).toHaveLength(1)
-    expect([...fake.stored.values()].every(row => row.tags.includes(701))).toBe(true)
-    expect(fake.payloads[0]?.tags).toEqual([701])
+    expect([...fake.stored.values()].every(row => (
+      row.tags.includes(700) && row.tags.includes(701)
+    ))).toBe(true)
+    expect(fake.payloads[0]?.tags).toEqual([700, 701])
   })
 
   test('rejects invalid file concurrency before verifying or writing', async () => {
@@ -1305,7 +1247,7 @@ describe('v3 migration execution', () => {
       kind: 'author',
       title: 'remu',
       attributes: { rank: '⭐⭐' },
-      tags: [700, 701, 703],
+      tags: [700, 701, 702, 703],
       create_date: '2020-01-02T03:04:05.006Z',
       update_date: '2025-02-03T04:05:06.007Z',
       release_date: '2024-06-07T08:09:10.111Z',
@@ -1505,7 +1447,7 @@ describe('v3 migration execution', () => {
         nested: { viewed_at: 'keep' },
       },
       update_date: update_date.toISOString(),
-      tags: [700, 701, 703],
+      tags: [700, 701, 702, 703],
     })
     expect('book_texture' in parent_payload.attributes).toBe(false)
     expect(source_rows[0]!.attributes).toBe(source_attributes)
@@ -1791,7 +1733,9 @@ describe('v3 API client', () => {
         if (body.action === 'getTagIfNoexistsWillCreateIt') return new Response(JSON.stringify({ id: 7, title: 'tag' }))
         if (body.action === 'addItemWithDates') return new Response(JSON.stringify({ id: 33 }))
         if (body.action === 'getItems') return new Response(JSON.stringify([{ id: 33, tags: [7] }]))
-        if (['lock', 'updateInLock', 'unlock'].includes(body.action)) return new Response(JSON.stringify({ message: 'done' }))
+        if (body.action === 'removeItemTagsWithoutUpdateDate') {
+          return new Response(JSON.stringify({ message: 'done' }))
+        }
       }
       if (url.endsWith('/blobs')) {
         return new Response(JSON.stringify({ id: '$blob_abc', size: 3, mime: 'image/png', width: 2, height: 3 }))
@@ -1805,17 +1749,13 @@ describe('v3 API client', () => {
     expect(await client.add_item({
       role: 'image', blob_id: '$blob_abc', title: 'a', attributes: {}, tags: [7], ...item_dates,
     })).toEqual({ id: 33 })
-    await client.lock()
     expect(await client.get_items([33])).toEqual([{ id: 33, tags: [7] }])
-    await client.update_in_lock(33, [7, 9])
-    await client.unlock()
+    await client.remove_item_tags_without_update_date(33, [7, 9])
 
     expect(requests.map(request => request.url)).toEqual([
       'http://localhost:45000/action',
       'http://localhost:45000/action',
       'http://localhost:45000/blobs',
-      'http://localhost:45000/action',
-      'http://localhost:45000/action',
       'http://localhost:45000/action',
       'http://localhost:45000/action',
       'http://localhost:45000/action',
@@ -1829,12 +1769,10 @@ describe('v3 API client', () => {
       action: 'addItemWithDates',
       payload: { role: 'image', blob_id: '$blob_abc', title: 'a', tags: [7], ...item_dates },
     })
-    expect(JSON.parse(String(requests[4].init?.body))).toEqual({ action: 'lock' })
-    expect(JSON.parse(String(requests[5].init?.body))).toEqual({ action: 'getItems', payload: [33] })
-    expect(JSON.parse(String(requests[6].init?.body))).toEqual({
-      action: 'updateInLock', payload: { id: 33, data: { tags: [7, 9] } },
+    expect(JSON.parse(String(requests[4].init?.body))).toEqual({ action: 'getItems', payload: [33] })
+    expect(JSON.parse(String(requests[5].init?.body))).toEqual({
+      action: 'removeItemTagsWithoutUpdateDate', payload: { id: 33, tag_ids: [7, 9] },
     })
-    expect(JSON.parse(String(requests[7].init?.body))).toEqual({ action: 'unlock' })
   })
 
   test('sends addItemWithDatesBatching as one action and validates per-item results', async () => {
