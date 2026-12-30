@@ -79,7 +79,7 @@ export type MigrationPlan = {
 
 export type MigrationProgress =
   | { phase: 'verify' }
-  | { phase: 'tags'; done: number; total: number }
+  | { phase: 'tags'; stage: 'source' | 'target'; done: number; total: number }
   | { phase: 'items'; done: number; total: number; title: string }
   | { phase: 'source_marking'; done: number; total: number }
   | { phase: 'cleanup'; done: number; total: number }
@@ -397,7 +397,12 @@ async function execute_v3_migration_steps(
       throw new Error(`无法读取 v2 Tag(id=${tag_id}) 的名称`)
     }
     tag_name_by_id.set(tag_id, tag.name)
-    on_progress?.({ phase: 'tags', done: i + 1, total: plan.tag_ids.length })
+    on_progress?.({
+      phase: 'tags',
+      stage: 'source',
+      done: i + 1,
+      total: plan.tag_ids.length,
+    })
   }
 
   const migrating_name_key = MIGRATING_TAG_NAME.toLowerCase()
@@ -427,7 +432,12 @@ async function execute_v3_migration_steps(
     const name = unique_tag_names[i]!
     const tag = await target.get_or_create_tag(name)
     target_tag_by_name.set(name, tag.id)
-    on_progress?.({ phase: 'tags', done: i + 1, total: unique_tag_names.length })
+    on_progress?.({
+      phase: 'tags',
+      stage: 'target',
+      done: i + 1,
+      total: unique_tag_names.length,
+    })
   }
   // Both the final v3_migrated tag and the temporary marker are obtained before
   // creating any Item, then included directly in every creation payload. A

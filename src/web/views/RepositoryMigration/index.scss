@@ -10,8 +10,8 @@
 
 .v3-migration-dialog {
   box-sizing: border-box;
-  width: min(560px, 100%);
-  max-height: min(720px, 92dvh);
+  width: min(980px, 100%);
+  max-height: min(840px, 92dvh);
   overflow: auto;
   padding: 22px 24px;
   color: #263342;
@@ -45,8 +45,25 @@
   }
 }
 
-.v3-migration-hint { margin: 12px 0; color: #566575; }
-.v3-migration-url { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; color: #344454; font-size: 13px; }
+.v3-migration-hint {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #e5ebf1;
+  border-radius: 8px;
+  background: #f7fafc;
+  color: #566575;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.v3-migration-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  align-items: start;
+  gap: 24px;
+  margin-top: 16px;
+}
+.v3-migration-settings { min-width: 0; }
+.v3-migration-url { display: flex; flex-direction: column; gap: 6px; color: #344454; font-size: 13px; }
 .v3-migration-url input {
   box-sizing: border-box;
   width: 100%;
@@ -68,8 +85,7 @@
   font-size: 13px;
 }
 .v3-migration-note { margin: 5px 0 0; color: #788594; font-size: 12px; }
-.v3-migration-summary { margin: 14px 0 0; font-weight: 600; }
-.v3-migration-status { margin: 12px 0 0; color: #506273; }
+.v3-migration-summary { margin: 10px 0 0; font-weight: 600; }
 .v3-migration-error { margin: 10px 0 0; color: #b6302b; overflow-wrap: anywhere; }
 .v3-migration-report { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #f1f7f2; color: #2e4e36; }
 .v3-migration-report p { margin: 6px 0 0; }
@@ -95,4 +111,50 @@
   &:enabled:hover { background: #dfeaff; color: #244f91; }
   &.v3-migration-start { background: #275f9c; color: #fff; }
   &.v3-migration-start:enabled:hover { background: #1d4f86; color: #fff; }
+}
+
+.v3-migration-progress-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #d9e3ed;
+  border-radius: 10px;
+  background: #f7fafc;
+}
+.v3-migration-progress-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: #344454;
+  font-size: 13px;
+  font-weight: 600;
+}
+.v3-migration-progress-percent {
+  color: #275f9c;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.v3-migration-progress-meter { margin-top: 10px; }
+.v3-migration-progress-status {
+  margin: 10px 0 0;
+  color: #506273;
+  overflow-wrap: anywhere;
+}
+.v3-migration-progress-panel .v3-migration-note { margin-top: 6px; }
+.v3-migration-progress-panel .v3-migration-report { margin-top: 12px; }
+
+@media (max-width: 760px) {
+  .v3-migration-dialog { width: min(620px, 100%); }
+  .v3-migration-layout { grid-template-columns: 1fr; gap: 18px; }
+}
+
+@media (max-width: 520px) {
+  .v3-migration-overlay { padding: 12px; }
+  .v3-migration-dialog {
+    max-height: calc(100dvh - 24px);
+    padding: 18px;
+  }
+  .v3-migration-hint { padding: 9px 10px; }
 }

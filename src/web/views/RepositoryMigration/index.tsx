@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
 import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import type { ItemID } from '../../../server/core/Item'
 import {
@@ -13,12 +14,14 @@ import {
   type MigrationPlan,
   type MigrationProgress,
 } from './migration'
+import { migration_progress_percent } from './progress'
 import { create_v2_migration_source } from './v2-source'
 import { normalize_v3_repository_url, V3MigrationClient } from './v3-client'
 import './index.scss'
 
 const V3_REPOSITORY_URL_KEY = 'v2-legacy.v3-repository-url'
 const V3_MIGRATION_SLIDER_TRACK_WIDTH_PX = 220
+const V3_MIGRATION_PROGRESS_HEIGHT_PX = 42
 
 function initial_v3_url(): string {
   try {
@@ -41,7 +44,11 @@ function error_message(error: unknown): string {
 
 function progress_text(progress: MigrationProgress): string {
   if (progress.phase === 'verify') return '正在验证 v3 repository API…'
-  if (progress.phase === 'tags') return `正在处理标签 ${progress.done} / ${progress.total}…`
+  if (progress.phase === 'tags') {
+    return progress.stage === 'source'
+      ? `正在读取 v2 标签 ${progress.done} / ${progress.total}…`
+      : `正在准备 v3 标签 ${progress.done} / ${progress.total}…`
+  }
   if (progress.phase === 'source_marking') return `正在为 v2 原 Item 添加 v3_migrated 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   if (progress.phase === 'cleanup') return `正在从 v3 Item 移除 ${MIGRATING_TAG_NAME} 标签 ${progress.done} / ${progress.total}（不修改 update_date）…`
   return `正在迁移 Item ${progress.done} / ${progress.total}：${progress.title}`
@@ -114,6 +121,21 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
   }
 
   const can_start = plan !== null && !running && report === null
+  const progress_percent = report !== null
+    ? 100
+    : migration_progress_percent(progress)
+  let status_text = '等待开始'
+  if (error !== '') {
+    status_text = '迁移已中止'
+  } else if (report !== null) {
+    status_text = '迁移完成'
+  } else if (running) {
+    status_text = progress === null ? '准备中…' : progress_text(progress)
+  } else if (plan_error !== '') {
+    status_text = '迁移计划不可用'
+  } else if (plan === null) {
+    status_text = '正在读取选中的 v2 项目及子项…'
+  }
 
   return (
     <div className="v3-migration-overlay" role="presentation">
@@ -127,82 +149,106 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
           将选中项目及其全部子项通过 API 创建到 v3。迁移 title、attributes（移除 book_texture）、源文件（保存为 blob）、tags 名称，以及 release_date、create_date、update_date 三个时间；不保留旧 ID 与旧封面。三个时间通过 addItemWithDates 原值写入；新 v3 Item 从创建时就带 v3_migrated 和临时标签 {MIGRATING_TAG_NAME}，v2 原 Item 在数据创建成功后于锁内使用 updateInLock 添加 v3_migrated（不修改 update_date），随后用 removeItemTagsWithoutUpdateDate 从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME}（不修改 update_date）；v2 原 Item 不加 {MIGRATING_TAG_NAME}，v3 侧创建与收尾均不锁定仓库。对带 media/gallery 标签且不带 source/hitomi 标签的父项，写入目标前会按子项标题自然排序直接子项，并保留全部子项（包括以 . 开头的项）；源仓库的 original 顺序不变。对自身有非空直接子项且同时带 media/gallery、status/Viewed 标签的 Item，会将源 update_date 的 Unix 毫秒值写入目标 attributes.viewed_at（覆盖源 attributes 已有的同名值）；该判断不检查 source/hitomi。全部待迁移 Item 的日期都会先校验，任一无效时迁移会在写入任何目标数据前报错停止。
         </p>
 
-        <label className="v3-migration-url">
-          <span>v3 repository API 地址</span>
-          <input
-            type="url"
-            value={url}
-            disabled={running || report !== null}
-            placeholder="例如 http://localhost:45000"
-            onChange={event => setUrl(event.target.value)}
-          />
-        </label>
-        <p className="v3-migration-note">地址会保存在本浏览器。目标需支持 removeItemTagsWithoutUpdateDate；开始前会调用 getBlobGcStatus 验证对方是 v3 API。</p>
-        {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
+        <div className="v3-migration-layout">
+          <div className="v3-migration-settings">
+            <label className="v3-migration-url">
+              <span>v3 repository API 地址</span>
+              <input
+                type="url"
+                value={url}
+                disabled={running || report !== null}
+                placeholder="例如 http://localhost:45000"
+                onChange={event => setUrl(event.target.value)}
+              />
+            </label>
+            <p className="v3-migration-note">地址会保存在本浏览器。目标需支持 removeItemTagsWithoutUpdateDate；开始前会调用 getBlobGcStatus 验证对方是 v3 API。</p>
+            {url_error !== '' && <p className="v3-migration-error" role="alert">{url_error}</p>}
 
-        <label className="v3-migration-concurrency">
-          <span>文件批次大小：</span>
-          <TicksSlider
-            ticks={V3_MIGRATION_ITEM_BATCH_SIZES}
-            value={item_batch_size}
-            onChange={set_item_batch_size}
-            disabled={running || report !== null}
-            ariaLabel="文件批次大小"
-            trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
-          />
-        </label>
-        <p className="v3-migration-note">
-          每批可选 8、16、24、32、64 条，默认 8 条；批次越大，单批并发和失败时的影响范围也越大。迁移期间不可修改。
-        </p>
-
-        <label className="v3-migration-concurrency">
-          <span>文件叶子并发：</span>
-          <TicksSlider
-            ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
-            value={file_concurrency}
-            onChange={set_file_concurrency}
-            disabled={running || report !== null}
-            ariaLabel="文件叶子并发"
-            trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
-          />
-        </label>
-        <p className="v3-migration-note">
-          默认 3。直读模式下最多同时运行这么多条 fileid2path → FileID2Blob → addItemWithDatesBatching 流水线，各流水线并行推进；任一路径或导入失败后停止派发新流水线，并使整次迁移失败，已经在途的请求会收尾。旧上传兼容模式下，此值控制同时上传的文件叶子数。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间不可修改。
-        </p>
-
-        {plan_error !== ''
-          ? <p className="v3-migration-error" role="alert">{plan_error}</p>
-          : plan === null
-            ? <p className="v3-migration-status">正在读取选中的 v2 项目及子项…</p>
-            : <p className="v3-migration-summary">
-                将迁移 {plan.root_ids.length} 个选中根，共 {plan.nodes.length} 个 Item（含全部子项），{plan.tag_ids.length} 个标签。
-              </p>}
-
-        {running && <p className="v3-migration-status" aria-live="polite">{progress === null ? '准备中…' : progress_text(progress)}</p>}
-        {error !== '' && (
-          <>
-            <p className="v3-migration-error" role="alert">{error}</p>
+            <label className="v3-migration-concurrency">
+              <span>文件批次大小：</span>
+              <TicksSlider
+                ticks={V3_MIGRATION_ITEM_BATCH_SIZES}
+                value={item_batch_size}
+                onChange={set_item_batch_size}
+                disabled={running || report !== null}
+                ariaLabel="文件批次大小"
+                trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
+              />
+            </label>
             <p className="v3-migration-note">
-              如果迁移在中途失败，已写入目标库的本轮 Item 会同时保留 v3_migrated 与 {MIGRATING_TAG_NAME} 标签，不会自动清理；请先在目标库按 {MIGRATING_TAG_NAME} 筛选并处理，再决定是否重试。
+              每批可选 8、16、24、32、64 条，默认 8 条；批次越大，单批并发和失败时的影响范围也越大。迁移期间不可修改。
             </p>
-          </>
-        )}
 
-        {report !== null && (
-          <div className="v3-migration-report" role="status">
-            <strong>迁移完成</strong>
-            <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
-            <p>v3 中的 {report.tagged_count} 个新 Item 在创建时就已带 v3_migrated 标签；v2 中为 {report.source_tagged_count} 个原 Item 在锁内使用 updateInLock 添加了同名标签，未修改 update_date。</p>
-            {report.migrating_cleanup_warning === undefined
-              ? <p>已使用 removeItemTagsWithoutUpdateDate 从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME} 标签（不修改 update_date）；v2 未使用该标签。</p>
-              : (
-                <p className="v3-migration-warning" role="alert">
-                  {report.migrating_cleanup_warning}
-                </p>
-              )}
-            <p>新的 Item ID 与旧 v2 ID 不同；attributes 中原有的旧 ItemID / TagID 引用按原样保留，不会改写。</p>
+            <label className="v3-migration-concurrency">
+              <span>文件叶子并发：</span>
+              <TicksSlider
+                ticks={V3_MIGRATION_FILE_CONCURRENCY_TICKS}
+                value={file_concurrency}
+                onChange={set_file_concurrency}
+                disabled={running || report !== null}
+                ariaLabel="文件叶子并发"
+                trackWidth={V3_MIGRATION_SLIDER_TRACK_WIDTH_PX}
+              />
+            </label>
+            <p className="v3-migration-note">
+              默认 3。直读模式下最多同时运行这么多条 fileid2path → FileID2Blob → addItemWithDatesBatching 流水线，各流水线并行推进；任一路径或导入失败后停止派发新流水线，并使整次迁移失败，已经在途的请求会收尾。旧上传兼容模式下，此值控制同时上传的文件叶子数。其余 Item 等文件叶子全部完成后按顺序创建。迁移期间不可修改。
+            </p>
           </div>
-        )}
+
+          <aside className="v3-migration-progress-panel" aria-label="迁移进度与结果">
+            <div className="v3-migration-progress-header">
+              <span>迁移进度</span>
+              <span className="v3-migration-progress-percent">{progress_percent}%</span>
+            </div>
+            <div
+              className="v3-migration-progress-meter"
+              role="progressbar"
+              aria-label="迁移进度"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress_percent}
+            >
+              <SegmentLCDProgress
+                progress={progress_percent}
+                height={V3_MIGRATION_PROGRESS_HEIGHT_PX}
+              />
+            </div>
+            <p className="v3-migration-progress-status" aria-live="polite">{status_text}</p>
+
+            {error !== '' && (
+              <>
+                <p className="v3-migration-error" role="alert">{error}</p>
+                <p className="v3-migration-note">
+                  如果迁移在中途失败，已写入目标库的本轮 Item 会同时保留 v3_migrated 与 {MIGRATING_TAG_NAME} 标签，不会自动清理；请先在目标库按 {MIGRATING_TAG_NAME} 筛选并处理，再决定是否重试。
+                </p>
+              </>
+            )}
+
+            {plan_error !== '' && <p className="v3-migration-error" role="alert">{plan_error}</p>}
+
+            {report === null && plan_error === '' && plan !== null && (
+              <p className="v3-migration-summary">
+                将迁移 {plan.root_ids.length} 个选中根，共 {plan.nodes.length} 个 Item（含全部子项），{plan.tag_ids.length} 个标签。
+              </p>
+            )}
+
+            {report !== null && (
+              <div className="v3-migration-report" role="status">
+                <strong>迁移报告</strong>
+                <p>已创建 {report.item_count} 个 Item（{report.root_count} 个根子树），上传 {report.uploaded_count} 个文件，处理 {report.tag_count} 个标签。</p>
+                <p>v3 中的 {report.tagged_count} 个新 Item 在创建时就已带 v3_migrated 标签；v2 中为 {report.source_tagged_count} 个原 Item 在锁内使用 updateInLock 添加了同名标签，未修改 update_date。</p>
+                {report.migrating_cleanup_warning === undefined
+                  ? <p>已使用 removeItemTagsWithoutUpdateDate 从本轮新建的 v3 Item 移除 {MIGRATING_TAG_NAME} 标签（不修改 update_date）；v2 未使用该标签。</p>
+                  : (
+                    <p className="v3-migration-warning" role="alert">
+                      {report.migrating_cleanup_warning}
+                    </p>
+                  )}
+                <p>新的 Item ID 与旧 v2 ID 不同；attributes 中原有的旧 ItemID / TagID 引用按原样保留，不会改写。</p>
+              </div>
+            )}
+          </aside>
+        </div>
 
         <footer className="v3-migration-actions">
           <button type="button" disabled={running} onClick={onClose}>关闭</button>
