@@ -53,6 +53,7 @@ import type {
 export type GetItemActionPayload = { item_id: ItemID }
 export type UpdateItemActionPayload = { id: ItemID; data: ItemPatch }
 export type UpdateInLockActionPayload = UpdateItemActionPayload
+export type RemoveItemTagsWithoutUpdateDatePayload = { id: ItemID; tag_ids: TagID[] }
 export type FilterListActionPayload = { ids: ItemID[]; filter_groups: FilterGroup[] }
 export type NewTagActionPayload = { title: string; attributes?: TagUserAttributes }
 export type UpdateTagActionPayload = {
@@ -211,6 +212,11 @@ const listing_advanced_ids_payload_schema = listing_advanced_payload_schema.exte
 const update_item_payload_schema = z.strictObject({
   id: item_id_schema,
   data: item_patch_schema,
+})
+
+const remove_item_tags_payload_schema = z.strictObject({
+  id: item_id_schema,
+  tag_ids: tag_ids_schema,
 })
 
 const new_tag_payload_schema = z.strictObject({
@@ -510,6 +516,17 @@ function ActionRoute(repo: V3Repository) {
     async updateInLock(payload: UpdateInLockActionPayload): Promise<{ message: 'done' }> {
       const parsed = update_item_payload_schema.parse(payload)
       await repo.update_in_lock(parsed.id as ItemID, parsed.data as unknown as ItemPatch)
+      return { message: 'done' }
+    },
+
+    async removeItemTagsWithoutUpdateDate(
+      payload: RemoveItemTagsWithoutUpdateDatePayload,
+    ): Promise<{ message: 'done' }> {
+      const parsed = remove_item_tags_payload_schema.parse(payload)
+      await repo.remove_item_tags_without_update_date(
+        parsed.id as ItemID,
+        parsed.tag_ids as TagID[],
+      )
       return { message: 'done' }
     },
 

@@ -918,6 +918,36 @@ export class V3Repository {
     return this.update_in_lock(id, patch)
   }
 
+  /**
+   * Remove specific tag relations without replacing the Item's complete tag
+   * list and without touching `update_date`. Unknown or unassociated TagIDs are
+   * a no-op, so migration cleanup can safely retry this operation.
+   */
+  async remove_item_tags_without_update_date(
+    id: ItemID,
+    tag_ids: readonly TagID[],
+  ): Promise<void> {
+    with_v3_transaction(this.db, () => {
+      const source = this.db.prepare(
+        'SELECT role FROM items WHERE id = ?',
+      ).get(id as number) as { role: ItemRole } | undefined
+      if (source === undefined) {
+        throw new Error(`removeItemTagsWithoutUpdateDate: Item(id=${id}) not found`)
+      }
+      if (source.role === 'tag') {
+        throw new Error('a tag item cannot carry tags')
+      }
+      const unique = [...new Set(tag_ids)]
+      if (unique.length === 0) {
+        return
+      }
+      const placeholders = unique.map(() => '?').join(', ')
+      this.db.prepare(
+        `DELETE FROM item_tags WHERE item_id = ? AND tag_id IN (${placeholders})`,
+      ).run(id as number, ...unique as number[])
+    })
+  }
+
   // ------------------------------------------------------------------- blobs
 
   async upload_blob(input: UploadBlobInput): Promise<BlobMeta> {

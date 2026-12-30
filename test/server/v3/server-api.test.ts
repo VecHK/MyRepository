@@ -419,6 +419,10 @@ describe('v3 server API', () => {
     await action_error('addItem', { role: 'entity', kind: 'note', title: 'nope' }, 423)
     await action_error('getQuickTags', undefined, 423)
     await action_error('updateItem', { id: target.id, data: { title: 'nope' } }, 423)
+    await action_error('removeItemTagsWithoutUpdateDate', {
+      id: target.id,
+      tag_ids: [alpha.id],
+    }, 423)
 
     const readable = await action('getItems', [target.id])
     expect(readable).toHaveLength(1)
@@ -467,6 +471,78 @@ describe('v3 server API', () => {
     // Clean up so later tests see a small, predictable listing.
     const deleted = await action('deleteItemRecursive', target.id)
     expect(deleted.deleted_ids).toEqual([target.id])
+  })
+
+  test('removeItemTagsWithoutUpdateDate removes only selected tag relations and preserves dates', async () => {
+    const keep_tag = await action<RepoTag>('newTag', {
+      title: 'RemoveTagKeep',
+      attributes: {},
+    })
+    const remove_tag = await action<RepoTag>('newTag', {
+      title: 'RemoveTagDrop',
+      attributes: {},
+    })
+    const absent_tag = await action<RepoTag>('newTag', {
+      title: 'RemoveTagAbsent',
+      attributes: {},
+    })
+    const item = await action('addItemWithDates', {
+      role: 'entity',
+      kind: 'note',
+      title: 'Tag removal target',
+      attributes: { stable: true },
+      tags: [keep_tag.id, remove_tag.id],
+      release_date: '2020-04-05T06:07:08.009Z',
+      create_date: '2019-02-03T04:05:06.007Z',
+      update_date: '2021-03-04T05:06:07.008Z',
+    })
+    const before = await action('getItem', { item_id: item.id })
+    expect(before.tags).toEqual([keep_tag.id, remove_tag.id])
+    expect((await action<RepoTag>('getTag', { tag_id: keep_tag.id }))
+      .attributes.reference_count).toBe(1)
+    expect((await action<RepoTag>('getTag', { tag_id: remove_tag.id }))
+      .attributes.reference_count).toBe(1)
+
+    expect(await action('removeItemTagsWithoutUpdateDate', {
+      id: item.id,
+      tag_ids: [remove_tag.id, remove_tag.id, absent_tag.id],
+    })).toEqual({ message: 'done' })
+
+    const after = await action('getItem', { item_id: item.id })
+    expect(after).toMatchObject({
+      title: 'Tag removal target',
+      attributes: { stable: true },
+      tags: [keep_tag.id],
+    })
+    expect(after.update_date).toBe(before.update_date)
+    expect(new Date(after.update_date).toISOString()).toBe('2021-03-04T05:06:07.008Z')
+    expect((await action<RepoTag>('getTag', { tag_id: keep_tag.id }))
+      .attributes.reference_count).toBe(1)
+    expect((await action<RepoTag>('getTag', { tag_id: remove_tag.id }))
+      .attributes.reference_count).toBe(0)
+
+    // The operation is idempotent: already removed relations are a no-op.
+    expect(await action('removeItemTagsWithoutUpdateDate', {
+      id: item.id,
+      tag_ids: [remove_tag.id],
+    })).toEqual({ message: 'done' })
+    const repeated = await action('getItem', { item_id: item.id })
+    expect(repeated.tags).toEqual([keep_tag.id])
+    expect(repeated.update_date).toBe(before.update_date)
+
+    await action_error('removeItemTagsWithoutUpdateDate', {
+      id: keep_tag.id,
+      tag_ids: [remove_tag.id],
+    })
+    await action_error('removeItemTagsWithoutUpdateDate', {
+      id: 2_000_000_000,
+      tag_ids: [remove_tag.id],
+    })
+
+    await action('deleteItem', item.id)
+    await action('deleteTag', { tag_id: keep_tag.id })
+    await action('deleteTag', { tag_id: remove_tag.id })
+    await action('deleteTag', { tag_id: absent_tag.id })
   })
 
   test('updateItem accepts kind only for entity Items and validates the slug', async () => {

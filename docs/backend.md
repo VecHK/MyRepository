@@ -75,6 +75,7 @@
 | `updateItem` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 更新允许字段（含 `kind`，但只能设置合法小写 slug 且仅限 `entity`）并刷新 `update_date`；禁止修改隐藏文档根或给 Tag 传 `tags`/`children`。Tag 的 `attributes` 不能经此接口修改，必须使用 `updateTag`。 |
 | `setItemViewed` | `{ item_id, viewed: boolean, viewed_at?: number }` → `ItemView` | `true` 为任意 `entity` 写入 `attributes.viewed_at`：显式 `viewed_at` 必须是合法的毫秒整数，省略则使用服务器当前时间；`false` 移除该属性。不再要求 entity 有子项。事务内同时刷新 `update_date`；`false` 不接受 `viewed_at`。 |
 | `updateInLock` | `{ id, data: ItemPatch }` → `{ message: 'done' }` | 仅在已 `lock` 时可用；语义同 `updateItem`（含 `kind` 限制）但**不刷新 `update_date`**。 |
+| `removeItemTagsWithoutUpdateDate` | `{ id, tag_ids: TagID[] }` → `{ message: 'done' }` | 在一个事务内只删除指定 Tag 与 Item 的关联，不删除 Tag 自身，保留其余标签及其顺序；不修改任何 `update_date`。无需先 `lock`，但仍在普通锁门控下：仓库被锁定时返回 `423`。不存在的标签或已不存在的关联按无操作处理，可安全重试；标签 `reference_count` 由触发器维护。 |
 | `deleteItem` | `ItemID` → `{ message: 'done' }` | 仅可删除无父且无子的内容 Item，或删除非保留 Tag。 |
 | `deleteItemRecursive` | `ItemID` → `{ message: 'done', deleted_ids }` | 自底向上递归删除顶层内容树或任意非根文档子树；对 Tag 返回 `[id]`。 |
 | `lock` / `unlock` | 无 → `{ message: 'done' }` | 进程内内存布尔锁；重复 `lock` 或未锁时 `unlock` 均返回 400。 |
