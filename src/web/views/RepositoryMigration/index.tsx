@@ -21,7 +21,9 @@ import './index.scss'
 
 const V3_REPOSITORY_URL_KEY = 'v2-legacy.v3-repository-url'
 const V3_MIGRATION_SLIDER_TRACK_WIDTH_PX = 220
-const V3_MIGRATION_PROGRESS_HEIGHT_PX = 48
+const V3_MIGRATION_PROGRESS_HEIGHT_PX = 38
+const V3_MIGRATION_PROGRESS_FRAME_THICKNESS_PX = 6
+const V3_MIGRATION_PROGRESS_SCREEN_PADDING_PX = 4
 
 function initial_v3_url(): string {
   try {
@@ -212,6 +214,8 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
                 progress={progress_percent}
                 height={V3_MIGRATION_PROGRESS_HEIGHT_PX}
                 showFrame
+                frameThickness={V3_MIGRATION_PROGRESS_FRAME_THICKNESS_PX}
+                screenPadding={V3_MIGRATION_PROGRESS_SCREEN_PADDING_PX}
               />
             </div>
             <p className="v3-migration-progress-status" aria-live="polite">{status_text}</p>
