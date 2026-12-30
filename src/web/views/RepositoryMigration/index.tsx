@@ -280,14 +280,16 @@ export default function V3MigrationDialog({ root_ids, onClose }: {
             />
           </div>
           <p className="v3-migration-progress-status" aria-live="polite">{status_content}</p>
-          <div className="v3-migration-actions-buttons">
-            <button type="button" disabled={running} onClick={onClose}>关闭</button>
-            {report === null && (
-              <button type="button" className="v3-migration-start" disabled={!can_start} onClick={() => { void start() }}>
-                {running ? '正在迁移…' : '开始迁移'}
-              </button>
-            )}
-          </div>
+          {!running && (
+            <div className="v3-migration-actions-buttons">
+              <button type="button" onClick={onClose}>关闭</button>
+              {report === null && (
+                <button type="button" className="v3-migration-start" disabled={!can_start} onClick={() => { void start() }}>
+                  开始迁移
+                </button>
+              )}
+            </div>
+          )}
         </footer>
       </section>
     </div>
