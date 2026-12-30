@@ -21,6 +21,7 @@ export type LibraryItemActions = {
   onClickCover: (event: CoverClickEvent, item_id: ItemID) => void
   onSelectOnly: (item_id: ItemID) => void
   onToggleSelect: (item_id: ItemID) => void
+  onSelectMany: (item_ids: ItemID[]) => void
   onOpenMenu: (item_id: ItemID, point?: MenuPoint) => void
   onCloseMenu: () => void
   onRename: (item: Item, point: MenuPoint) => void

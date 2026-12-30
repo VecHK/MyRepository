@@ -204,6 +204,13 @@ function MainView({
     }
   }
 
+  function select_many(item_ids: ItemID[]) {
+    if (item_ids.length > 1) {
+      setMultiSelect(true)
+    }
+    onSelect(item_ids)
+  }
+
   return (
     <main className="main-view">
       <section className={`main-top-bar${view_id === 'coverflow' ? ' main-top-bar--coverflow' : ''}`}>
@@ -288,6 +295,7 @@ function MainView({
               onClickCover={onClickCover}
               onSelectOnly={select_only}
               onToggleSelect={toggle_select}
+              onSelectMany={select_many}
               onRenameItem={onRenameItem}
               onSetupBookTexture={onSetupBookTexture}
               onMarkReaded={onMarkReaded}
