@@ -1,0 +1,81 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, describe, expect, test, vi } from 'vitest'
+
+import ComponentPlayground, {
+  ComponentPlaygroundView,
+  type ComponentPlaygroundId,
+} from '../../src/web/views/ComponentPlayground'
+
+// SegmentLCDProgress and MenuSelect use useLayoutEffect, which React warns
+// about during server rendering. They are client-only components in the app.
+const error_spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+afterAll(() => {
+  error_spy.mockRestore()
+})
+
+function render(id?: ComponentPlaygroundId): string {
+  return renderToStaticMarkup(id === undefined
+    ? createElement(ComponentPlayground)
+    : createElement(ComponentPlaygroundView, { initial_component: id }))
+}
+
+const LABELS = [
+  'Button',
+  'Spinner',
+  'TabularNumber',
+  'LedIndicator',
+  'SegmentLCDProgress',
+  'TicksSlider',
+  'MenuSelect',
+  'AppDialog',
+]
+
+describe('component playground', () => {
+  test('shows the component list next to the selected component showcase', () => {
+    const html = render()
+    expect(html).toContain('class="component-playground-view"')
+    expect(html).toContain('class="component-playground-list-area"')
+    expect(html).toContain('class="component-playground-detail"')
+    expect(html).toContain('npm run dev · 仅开发模式')
+    expect(html).toContain('<h1>组件展台</h1>')
+    expect(html).toContain('组件列表')
+    expect((html.match(/class="component-playground-list-item/g) ?? []).length).toBe(LABELS.length)
+    for (const label of LABELS) {
+      expect(html).toContain(`<span class="component-playground-list-name">${label}</span>`)
+    }
+    expect((html.match(/class="component-playground-list-item active"/g) ?? []).length).toBe(1)
+    expect(html).toContain(
+      'class="component-playground-list-item active" aria-current="true"><span class="component-playground-list-name">Button</span>',
+    )
+    expect(html).toContain('<h2 id="component-playground-detail-title">Button</h2>')
+    expect(html).toContain('预设主题')
+    expect(html).toContain('交互预览')
+    expect(html).not.toContain('aria-label="示例刻度滑块"')
+    expect(html).not.toContain('aria-label="示例菜单选项"')
+    expect(html).not.toContain('class="playground-range"')
+    expect(html).not.toContain('class="playground-leds"')
+    expect(html).not.toContain('危险确认')
+  })
+
+  test.each<[ComponentPlaygroundId, string, string, string]>([
+    ['button', 'Button', '预设主题', 'aria-label="示例菜单选项"'],
+    ['spinner', 'Spinner', '<h3>加载指示</h3>', 'aria-label="示例刻度滑块"'],
+    ['tabular-number', 'TabularNumber', '<h3>等宽数字</h3>', 'class="playground-leds"'],
+    ['led-indicator', 'LedIndicator', 'playground-leds', 'class="playground-number"'],
+    ['segment-lcd-progress', 'SegmentLCDProgress', 'class="playground-range"', 'aria-label="示例刻度滑块"'],
+    ['ticks-slider', 'TicksSlider', 'aria-label="示例刻度滑块"', 'class="playground-range"'],
+    ['menu-select', 'MenuSelect', 'aria-label="示例菜单选项"', 'aria-label="示例刻度滑块"'],
+    ['app-dialog', 'AppDialog', '<h3>模态弹窗</h3>', 'aria-label="示例菜单选项"'],
+  ])('selecting %s shows only its showcase', (id, label, marker, absent) => {
+    const html = render(id)
+    expect(html).toContain(`<h2 id="component-playground-detail-title">${label}</h2>`)
+    expect(html).toContain(marker)
+    expect(html).not.toContain(absent)
+    expect((html.match(/class="component-playground-list-item active"/g) ?? []).length).toBe(1)
+    expect(html).toContain(
+      `class="component-playground-list-item active" aria-current="true"><span class="component-playground-list-name">${label}</span>`,
+    )
+  })
+})

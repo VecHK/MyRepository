@@ -14,6 +14,7 @@ import { parseRawItems } from '../../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../../shared/item'
 import { blobUrl, requestAction } from 'web/api/action'
 
+import Button from '../../../components/Button'
 import { getChildrenCount } from '../display'
 import { GridBook } from '../views/GridView'
 import type { LibraryItemActions, MenuPoint } from '../types'
@@ -714,11 +715,12 @@ export default function ItemChildrenWindow({
               ? (
                 <div className="item-children-message is-error" role="alert">
                   <span>{load_error}</span>
-                  <button
-                    type="button"
+                  <Button
+                    color-theme="normal"
+                    showShadow={false}
                     className="item-children-retry"
                     onClick={() => setReloadKey(key => key + 1)}
-                  >重试</button>
+                  >重试</Button>
                 </div>
               )
               : children !== null && children.length === 0

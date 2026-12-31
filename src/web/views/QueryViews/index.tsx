@@ -11,7 +11,7 @@ import { CSS } from '@dnd-kit/utilities'
 import type { ItemID } from '../../../shared/item'
 import { SidebarMenu } from '../../workspace/SplitMenu'
 import { menuClickPoint, useContextMenuTrigger, type MenuAnchor, type MenuPoint } from '../../components/Menu'
-import { buildQueryViewPath } from '../../app-routes'
+import { buildComponentPlaygroundPath, buildQueryViewPath } from '../../app-routes'
 import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { TextInputPopover } from '../Library/shared/ItemRenamePopover'
@@ -33,6 +33,8 @@ type Props = {
   on_select_tags: () => void
   on_select_bulk_transform: () => void
   on_select_import: () => void
+  component_playground_active?: boolean
+  on_select_component_playground?: () => void
   on_add_view: (name: string) => void | Promise<void>
   on_delete_view: (view: QueryView) => void | Promise<void>
   on_move_view: (sourceId: ItemID, targetId: ItemID) => void
@@ -136,6 +138,8 @@ export default function QueryViews({
   on_select_tags,
   on_select_bulk_transform,
   on_select_import,
+  component_playground_active = false,
+  on_select_component_playground,
   on_add_view,
   on_delete_view,
   on_move_view,
@@ -213,6 +217,15 @@ export default function QueryViews({
           deletable={false}
           on_select={on_select_import}
         />
+        {import.meta.env.DEV && on_select_component_playground !== undefined && (
+          <QueryViewRow
+            name="组件展台"
+            path={buildComponentPlaygroundPath()}
+            active={component_playground_active}
+            deletable={false}
+            on_select={on_select_component_playground}
+          />
+        )}
       </div>
 
       <div className="query-views-section">

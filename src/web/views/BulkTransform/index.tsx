@@ -9,6 +9,7 @@ import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { appAlert, appConfirm } from 'web/components/AppDialog'
+import Button from '../../components/Button'
 import TabularNumber from 'web/components/TabularNumber'
 import { LedIndicator } from 'web/components/LedIndicator/LedIndicator'
 import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
@@ -724,12 +725,16 @@ export default function BulkTransformView({
                         </p>
                       </>
                     )}
-                  <button
+                  <Button
                     type="button"
                     className="bulk-transform-stop"
+                    color-theme={{
+                      backgroundColor: 'hsl(43, 76%, 54%)',
+                      fontColor: 'hsl(0, 0%, 100%)',
+                    }}
                     disabled={stop_requested}
                     onClick={request_stop}
-                  >{stop_requested ? '正在停止…' : '停止'}</button>
+                  >{stop_requested ? '正在停止…' : '停止'}</Button>
                 </div>
               )
               : result !== null
@@ -763,15 +768,16 @@ export default function BulkTransformView({
                     </div>
                   )
               : (
-                <button
+                <Button
                   type="button"
                   className="bulk-transform-run"
+                  color-theme="primary"
                   disabled={!can_run}
                   onClick={() => {
                     set_flash_seq(current => current + 1)
                     void execute()
                   }}
-                >执行批量转换</button>
+                >执行批量转换</Button>
               )}
             {!running && result === null && run_error === null && (
               <div className="bulk-transform-plan-summary" aria-live="polite">

@@ -5,6 +5,7 @@ import type { Item } from '../../../../shared/item'
 import { JsonView, collapseAllNested, defaultStyles } from 'react-json-view-lite'
 import 'react-json-view-lite/dist/index.css'
 
+import Button from '../../../components/Button'
 import './ItemRawDataDialog.scss'
 
 function toRawItem(item: Item) {
@@ -84,12 +85,13 @@ export default function ItemRawDataDialog({
               {item.title} · ID {item.id}
             </div>
           </div>
-          <button
+          <Button
             ref={close_ref}
-            type="button"
+            color-theme="normal"
+            showShadow={false}
             className="item-raw-data-close"
             onClick={on_close}
-          >关闭</button>
+          >关闭</Button>
         </div>
         <div className="item-raw-data-body">
           <JsonView

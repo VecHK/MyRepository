@@ -20,6 +20,7 @@ export type FrameQuery =
   | { kind: 'bulk_transform' }
   | { kind: 'import' }
   | { kind: 'blobs_clean' }
+  | { kind: 'component_playground' }
 
 export function isRankValue(value: unknown): value is RankValue {
   return (

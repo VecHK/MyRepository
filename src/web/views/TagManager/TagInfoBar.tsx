@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
 import { appConfirm } from 'web/components/AppDialog'
+import Button from '../../components/Button'
 import {
   getQuickTagOrder,
   getTagColor,
@@ -185,17 +186,21 @@ export default function TagInfoBar({
             onChange={event => setNameDraft(event.target.value)}
           />
         </label>
-        <button
+        <Button
           type="submit"
           className="tag-manager-name-save"
+          color-theme="primary"
+          showShadow={false}
           disabled={busy || name_draft.trim() === tag.title}
-        >保存名称</button>
-        <button
+        >保存名称</Button>
+        <Button
           type="button"
           className="tag-manager-name-delete"
+          color-theme="danger"
+          showShadow={false}
           disabled={busy}
           onClick={() => { void delete_tag() }}
-        >{saving === 'delete' ? '删除中…' : '删除'}</button>
+        >{saving === 'delete' ? '删除中…' : '删除'}</Button>
       </form>
 
       <div className="tag-manager-info-controls">

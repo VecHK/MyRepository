@@ -1,0 +1,551 @@
+import { useEffect, useRef, useState, type ComponentType } from 'react'
+
+import Button, { type ButtonColorTheme } from '../../components/Button'
+import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
+import MenuSelect from '../../components/Menu/MenuSelect'
+import SegmentLCDProgress from '../../components/SegmentLCDProgress'
+import Spinner from '../../components/Spinner'
+import TabularNumber from '../../components/TabularNumber'
+import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
+import { appAlert, appConfirm, appPrompt } from '../../components/AppDialog'
+import './index.scss'
+
+export type ComponentPlaygroundId =
+  | 'button'
+  | 'spinner'
+  | 'tabular-number'
+  | 'led-indicator'
+  | 'segment-lcd-progress'
+  | 'ticks-slider'
+  | 'menu-select'
+  | 'app-dialog'
+
+type ComponentPlaygroundEntry = {
+  id: ComponentPlaygroundId
+  name: string
+  short: string
+  description: string
+  showcase: ComponentType
+}
+
+type LiveThemeKey = 'primary' | 'danger' | 'normal' | 'leaf' | 'violet'
+
+const LIVE_THEMES: ReadonlyArray<{
+  value: LiveThemeKey
+  label: string
+  theme: ButtonColorTheme
+}> = [
+  { value: 'primary', label: 'primary', theme: 'primary' },
+  { value: 'danger', label: 'danger', theme: 'danger' },
+  { value: 'normal', label: 'normal', theme: 'normal' },
+  {
+    value: 'leaf',
+    label: '自定义 · 叶绿',
+    theme: {
+      backgroundColor: 'hsl(148, 55%, 38%)',
+      fontColor: 'hsl(0, 0%, 100%)',
+    },
+  },
+  {
+    value: 'violet',
+    label: '自定义 · 紫',
+    theme: {
+      backgroundColor: 'hsl(268, 52%, 52%)',
+      fontColor: 'hsl(0, 0%, 100%)',
+    },
+  },
+]
+
+const MENU_OPTIONS = [
+  { value: 'alpha', label: '选项 A', description: '较长的说明文字用于检验菜单布局' },
+  { value: 'beta', label: '选项 B' },
+  { value: 'gamma', label: '选项 C' },
+] as const
+
+const SLIDER_TICKS = [-2, -1, 0, 1, 2] as const
+const HOVER_CURSORS = ['pointer', 'grab', 'help', 'crosshair'] as const
+const LED_COLORS = ['green', 'red', 'blue', 'yellow', 'purple', 'amber'] as const
+
+function ButtonShowcase() {
+  const [theme, setTheme] = useState<LiveThemeKey>('primary')
+  const [show_shadow, setShowShadow] = useState(true)
+  const [active, setActive] = useState(false)
+  const [disabled, setDisabled] = useState(false)
+  const [hover_cursor, setHoverCursor] = useState('pointer')
+  const [preview_clicks, setPreviewClicks] = useState(0)
+  const live_theme = LIVE_THEMES.find(option => option.value === theme) ?? LIVE_THEMES[0]!
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>预设主题</h3>
+        <p className="playground-card-note">
+          primary / danger 沿用参考按钮的 HSL 渐变与光照；normal 是浅色中性按钮。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <Button color-theme="primary">主要操作</Button>
+          <Button color-theme="danger">危险操作</Button>
+          <Button color-theme="normal">普通操作</Button>
+        </div>
+        <div className="playground-demo-surface playground-row">
+          <Button color-theme="primary" showShadow={false}>主要操作 · 无阴影</Button>
+          <Button color-theme="danger" showShadow={false}>危险操作 · 无阴影</Button>
+          <Button color-theme="normal" showShadow={false}>普通操作 · 无阴影</Button>
+        </div>
+      </div>
+
+      <div className="playground-card">
+        <h3>自定义 HSL</h3>
+        <p className="playground-card-note">
+          自定义主题只接受 <code>hsl()</code>，渐变上端、边框与光照由组件推导。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <Button
+            color-theme={{
+              backgroundColor: 'hsl(148, 55%, 38%)',
+              fontColor: 'hsl(0, 0%, 100%)',
+            }}
+          >森林绿</Button>
+          <Button
+            color-theme={{
+              backgroundColor: 'hsl(38, 82%, 52%)',
+              fontColor: 'hsl(25, 35%, 16%)',
+            }}
+          >暖黄色</Button>
+          <Button
+            color-theme={{
+              backgroundColor: 'hsl(262, 42%, 34%)',
+              fontColor: 'hsl(45, 80%, 92%)',
+            }}
+          >深紫色</Button>
+        </div>
+      </div>
+
+      <div className="playground-card">
+        <h3>状态与指针</h3>
+        <p className="playground-card-note">
+          active 对应 tag-manager 的按下外观；禁用时半透明并使用拒绝指针。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <Button color-theme="primary" active>按下状态</Button>
+          <Button color-theme="danger" active showShadow={false}>按下 · 无阴影</Button>
+          <Button color-theme="normal" disabled>禁用状态</Button>
+          <Button color-theme="primary" disabled active>禁用且 active</Button>
+        </div>
+        <div className="playground-demo-surface playground-row">
+          <Button color-theme="normal" hoverCursor="grab">grab</Button>
+          <Button color-theme="normal" hoverCursor="help">help</Button>
+          <Button color-theme="normal" hoverCursor="crosshair">crosshair</Button>
+          <Button color-theme="normal" hoverCursor="grab" disabled>禁用时仍为拒绝指针</Button>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>交互预览</h3>
+        <p className="playground-card-note">
+          切换参数查看边缘情况；也可按住按钮观察原生 <code>:active</code>。
+        </p>
+        <div className="playground-live">
+          <div className="playground-controls">
+            <label className="playground-field">
+              <span>color-theme</span>
+              <select
+                className="playground-select"
+                value={theme}
+                onChange={event => setTheme(event.target.value as LiveThemeKey)}
+              >
+                {LIVE_THEMES.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="playground-field">
+              <span>hoverCursor</span>
+              <select
+                className="playground-select"
+                value={hover_cursor}
+                onChange={event => setHoverCursor(event.target.value)}
+              >
+                {HOVER_CURSORS.map(cursor => (
+                  <option key={cursor} value={cursor}>{cursor}</option>
+                ))}
+              </select>
+            </label>
+            <label className="playground-check">
+              <input
+                type="checkbox"
+                checked={show_shadow}
+                onChange={event => setShowShadow(event.target.checked)}
+              />
+              showShadow
+            </label>
+            <label className="playground-check">
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={event => setActive(event.target.checked)}
+              />
+              active
+            </label>
+            <label className="playground-check">
+              <input
+                type="checkbox"
+                checked={disabled}
+                onChange={event => setDisabled(event.target.checked)}
+              />
+              disabled
+            </label>
+          </div>
+          <div className="playground-preview-stage">
+            <Button
+              color-theme={live_theme.theme}
+              showShadow={show_shadow}
+              active={active}
+              disabled={disabled}
+              hoverCursor={hover_cursor}
+              onClick={() => setPreviewClicks(count => count + 1)}
+            >
+              点击预览 ({preview_clicks})
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>用法</h3>
+        <pre className="playground-code"><code>{`<Button color-theme="primary" showShadow>保存</Button>
+<Button color-theme="danger" showShadow={false} hoverCursor="pointer">删除</Button>
+<Button
+  color-theme={{ backgroundColor: 'hsl(148, 55%, 38%)', fontColor: 'hsl(0, 0%, 100%)' }}
+  active={false}
+  disabled={false}
+>自定义</Button>`}</code></pre>
+        <p className="playground-card-note">
+          默认：<code>color-theme="normal"</code>、<code>showShadow</code>、<code>type="button"</code>、
+          <code>hoverCursor="pointer"</code>。只接受 <code>hsl()</code>；非法颜色会抛出错误。
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function SpinnerShowcase() {
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>加载指示</h3>
+        <p className="playground-card-note">
+          Spinner 支持尺寸、颜色、扫描速度和块数配置，不需要额外的样式覆盖。
+        </p>
+        <div className="playground-demo-surface playground-row playground-row--center">
+          <Spinner size={24} />
+          <Spinner size={40} highlightColor="hsl(220, 65%, 55%)" />
+          <Spinner size={40} highlightColor="hsl(148, 55%, 40%)" decayColor="hsl(148, 45%, 88%)" />
+          <Spinner size={32} sweepSpeed={1400} />
+        </div>
+      </div>
+      <div className="playground-card">
+        <h3>默认尺寸</h3>
+        <p className="playground-card-note">不传参数时使用组件默认尺寸、颜色和速度。</p>
+        <div className="playground-demo-surface playground-row playground-row--center">
+          <Spinner />
+        </div>
+      </div>
+      <div className="playground-card">
+        <h3>自定义配色</h3>
+        <p className="playground-card-note">highlightColor 与 decayColor 可分别控制高亮和衰减颜色。</p>
+        <div className="playground-demo-surface playground-row playground-row--center">
+          <Spinner size={40} highlightColor="hsl(38, 82%, 48%)" decayColor="hsl(38, 60%, 86%)" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TabularNumberShowcase() {
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>等宽数字</h3>
+        <p className="playground-card-note">
+          TabularNumber 使用等宽数字，数值变化或并排比较时保持列宽稳定。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <span className="playground-number"><TabularNumber value={1234567} /></span>
+          <span className="playground-number"><TabularNumber value={7654321} /></span>
+          <span className="playground-number"><TabularNumber value={7} /></span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LedIndicatorShowcase() {
+  const [led_pulse, setLedPulse] = useState(0)
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>状态指示灯</h3>
+        <p className="playground-card-note">常亮颜色示例，对应仓库中的状态指示灯。</p>
+        <div className="playground-demo-surface playground-leds">
+          {LED_COLORS.map(color => <LedIndicator key={color} color={color} label={color} />)}
+        </div>
+      </div>
+      <div className="playground-card playground-card--wide">
+        <h3>脉冲频闪</h3>
+        <p className="playground-card-note">
+          <code>mode="flicker"</code> 配合 <code>pulseTrigger</code> 触发一次频闪。
+        </p>
+        <div className="playground-demo-surface playground-demo-row">
+          <LedIndicator color="green" mode="flicker" pulseTrigger={led_pulse} label="flicker / green" />
+          <Button
+            color-theme="normal"
+            showShadow={false}
+            onClick={() => setLedPulse(value => value + 1)}
+          >触发频闪</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SegmentLCDProgressShowcase() {
+  const [lcd_progress, setLcdProgress] = useState(42)
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>液晶分段进度</h3>
+        <p className="playground-card-note">带拟物金属边框的液晶分段进度，可调整高度和边框参数。</p>
+        <div className="playground-demo-surface">
+          <SegmentLCDProgress progress={lcd_progress} height={40} showFrame frameThickness={8} screenPadding={5} />
+          <label className="playground-field playground-field--full">
+            <span>progress：{lcd_progress}%</span>
+            <input
+              className="playground-range"
+              type="range"
+              min={0}
+              max={100}
+              value={lcd_progress}
+              onChange={event => setLcdProgress(Number(event.target.value))}
+            />
+          </label>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TicksSliderShowcase() {
+  const [slider_value, setSliderValue] = useState(0)
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>刻度滑块</h3>
+        <p className="playground-card-note">可选择刻度的拟物滑块；左右方向键也可以切换刻度。</p>
+        <div className="playground-demo-surface playground-row playground-row--center">
+          <TicksSlider
+            ticks={SLIDER_TICKS}
+            value={slider_value}
+            onChange={value => setSliderValue(value)}
+            renderLabel={tick => (tick > 0 ? `+${tick}` : String(tick))}
+            ariaLabel="示例刻度滑块"
+          />
+          <span>当前值：{slider_value}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MenuSelectShowcase() {
+  const [menu_value, setMenuValue] = useState<'alpha' | 'beta' | 'gamma'>('alpha')
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>下拉选择</h3>
+        <p className="playground-card-note">支持键盘、菜单定位与局部说明的下拉选择。</p>
+        <div className="playground-demo-surface playground-row">
+          <MenuSelect
+            label="示例菜单选项"
+            value={menu_value}
+            options={MENU_OPTIONS}
+            onChange={value => setMenuValue(value)}
+          />
+          <span>当前值：{menu_value}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AppDialogShowcase() {
+  const [dialog_result, setDialogResult] = useState('尚未打开弹窗')
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>模态弹窗</h3>
+        <p className="playground-card-note">
+          通用弹窗通过全局层呈现；确认/取消按钮与 Button 共用同一套外观。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <Button
+            color-theme="primary"
+            showShadow={false}
+            onClick={() => {
+              void appAlert('这是一个提示弹窗。', { title: '提示示例' })
+                .then(() => setDialogResult('提示已关闭'))
+            }}
+          >提示</Button>
+          <Button
+            color-theme="danger"
+            showShadow={false}
+            onClick={() => {
+              void appConfirm('此操作将删除示例对象，是否继续？', {
+                title: '危险确认示例',
+                tone: 'danger',
+                confirmLabel: '删除',
+              }).then(confirmed => setDialogResult(confirmed ? '已确认删除' : '已取消删除'))
+            }}
+          >危险确认</Button>
+          <Button
+            color-theme="normal"
+            showShadow={false}
+            onClick={() => {
+              void appPrompt('输入一个示例值', {
+                title: '输入示例',
+                defaultValue: 'hello',
+                placeholder: '输入文本',
+              }).then(value => setDialogResult(value === null ? '已取消输入' : `输入结果：${value}`))
+            }}
+          >输入</Button>
+        </div>
+        <p className="playground-result" role="status">最近结果：{dialog_result}</p>
+      </div>
+    </div>
+  )
+}
+
+const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
+  {
+    id: 'button',
+    name: 'Button',
+    short: '统一动作按钮',
+    description: '统一动作按钮的预设主题、自定义 HSL、阴影、按下与禁用状态。',
+    showcase: ButtonShowcase,
+  },
+  {
+    id: 'spinner',
+    name: 'Spinner',
+    short: '加载指示',
+    description: '支持尺寸、配色、扫描速度和块数配置的加载指示。',
+    showcase: SpinnerShowcase,
+  },
+  {
+    id: 'tabular-number',
+    name: 'TabularNumber',
+    short: '等宽数字',
+    description: '等宽数字排版，避免数值变化或并排比较时左右跳动。',
+    showcase: TabularNumberShowcase,
+  },
+  {
+    id: 'led-indicator',
+    name: 'LedIndicator',
+    short: '状态指示灯',
+    description: '常亮与脉冲频闪的状态指示灯。',
+    showcase: LedIndicatorShowcase,
+  },
+  {
+    id: 'segment-lcd-progress',
+    name: 'SegmentLCDProgress',
+    short: '液晶分段进度',
+    description: '带金属边框和液晶分段效果的进度显示。',
+    showcase: SegmentLCDProgressShowcase,
+  },
+  {
+    id: 'ticks-slider',
+    name: 'TicksSlider',
+    short: '刻度滑块',
+    description: '可按刻度选择的拟物滑块，支持方向键切换。',
+    showcase: TicksSliderShowcase,
+  },
+  {
+    id: 'menu-select',
+    name: 'MenuSelect',
+    short: '下拉选择',
+    description: '支持键盘操作、菜单定位和说明文字的统一选择器。',
+    showcase: MenuSelectShowcase,
+  },
+  {
+    id: 'app-dialog',
+    name: 'AppDialog',
+    short: '模态弹窗',
+    description: '可拖拽的全局模态弹窗队列及确认、取消按钮。',
+    showcase: AppDialogShowcase,
+  },
+]
+
+export function ComponentPlaygroundView({
+  initial_component = 'button',
+}: {
+  initial_component?: ComponentPlaygroundId
+}) {
+  const [selected, setSelected] = useState<ComponentPlaygroundId>(initial_component)
+  const detail_ref = useRef<HTMLElement>(null)
+  const entry = COMPONENT_PLAYGROUND_ENTRIES.find(item => item.id === selected)
+    ?? COMPONENT_PLAYGROUND_ENTRIES[0]!
+  const Showcase = entry.showcase
+
+  useEffect(() => {
+    if (detail_ref.current !== null) detail_ref.current.scrollTop = 0
+  }, [selected])
+
+  return (
+    <main className="component-playground-view">
+      <aside className="component-playground-list-area">
+        <header className="component-playground-list-header">
+          <span className="component-playground-eyebrow">npm run dev · 仅开发模式</span>
+          <h1>组件展台</h1>
+          <p>从组件列表选择要查看的组件展示页。</p>
+        </header>
+        <div className="component-playground-list-label">组件列表</div>
+        <nav className="component-playground-list" aria-label="组件列表">
+          {COMPONENT_PLAYGROUND_ENTRIES.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={`component-playground-list-item${item.id === entry.id ? ' active' : ''}`}
+              aria-current={item.id === entry.id ? 'true' : undefined}
+              onClick={() => setSelected(item.id)}
+            >
+              <span className="component-playground-list-name">{item.name}</span>
+              <span className="component-playground-list-description">{item.short}</span>
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <section
+        ref={detail_ref}
+        className="component-playground-detail"
+        aria-labelledby="component-playground-detail-title"
+      >
+        <div className="component-playground-detail-inner">
+          <header className="component-playground-detail-header">
+            <span className="component-playground-eyebrow">组件展示页</span>
+            <h2 id="component-playground-detail-title">{entry.name}</h2>
+            <p>{entry.description}</p>
+          </header>
+          <Showcase />
+        </div>
+      </section>
+    </main>
+  )
+}
+
+export default function ComponentPlayground() {
+  return <ComponentPlaygroundView />
+}

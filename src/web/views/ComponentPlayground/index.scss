@@ -1,0 +1,450 @@
+.component-playground-view {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #fff;
+  color: #1d1d1f;
+}
+
+.component-playground-list-area {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 236px;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border-right: 1px solid rgba(0, 0, 0, 0.12);
+  background: #f8f9fb;
+}
+
+.component-playground-list-header {
+  flex-shrink: 0;
+  padding: 18px 14px 13px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+
+  h1 {
+    margin: 6px 0 4px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  p {
+    margin: 0;
+    color: #6e6e73;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}
+
+.component-playground-eyebrow {
+  display: block;
+  color: hsl(216, 58%, 42%);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+
+.component-playground-list-label {
+  flex-shrink: 0;
+  padding: 14px 14px 6px;
+  color: #6b6b6b;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.component-playground-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.component-playground-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #1d1d1f;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  & + & {
+    margin-top: 2px;
+  }
+
+  &:hover {
+    background: rgba(0, 0, 0, 0.055);
+  }
+
+  &.active {
+    background: #e1efff;
+    color: #0b57d0;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #0a84ff;
+    outline-offset: -2px;
+  }
+}
+
+.component-playground-list-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.component-playground-list-description {
+  color: #6e6e73;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.component-playground-list-item.active .component-playground-list-description {
+  color: #3d6ea8;
+}
+
+.component-playground-detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  scrollbar-width: thin;
+}
+
+.component-playground-detail-inner {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 26px 28px 56px;
+}
+
+.component-playground-detail-header {
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid hsla(214, 24%, 32%, 0.14);
+
+  h2 {
+    margin: 4px 0 8px;
+    font-size: 26px;
+    font-weight: 650;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    max-width: 760px;
+    margin: 0;
+    color: hsl(216, 12%, 42%);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+}
+
+.playground-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.playground-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid hsla(214, 28%, 36%, 0.15);
+  border-radius: 14px;
+  background: hsla(0, 0%, 100%, 0.78);
+  box-shadow: 0 18px 40px -32px hsla(216, 35%, 26%, 0.55);
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+  }
+}
+
+.playground-card--wide {
+  grid-column: 1 / -1;
+}
+
+.playground-card:not(.playground-card--wide) {
+  min-height: 118px;
+}
+
+.playground-card-note {
+  margin: 0;
+  color: hsl(216, 12%, 43%);
+  font-size: 13px;
+  line-height: 1.65;
+
+  code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: hsla(216, 34%, 50%, 0.1);
+    color: hsl(216, 40%, 32%);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.92em;
+  }
+}
+
+.playground-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.playground-row--center {
+  justify-content: center;
+  min-height: 62px;
+}
+
+.playground-demo-surface {
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid hsla(214, 24%, 38%, 0.12);
+  border-radius: 10px;
+  background:
+    linear-gradient(hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    hsla(214, 30%, 80%, 0.2);
+  background-size: 18px 18px;
+}
+
+.playground-card > .playground-demo-surface + .playground-demo-surface {
+  margin-top: -4px;
+}
+
+.playground-live {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.playground-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 16px;
+  border: 1px solid hsla(214, 24%, 38%, 0.12);
+  border-radius: 10px;
+  background: hsla(214, 30%, 80%, 0.16);
+}
+
+.playground-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: hsl(216, 18%, 32%);
+  font-size: 12px;
+
+  > span {
+    color: hsl(216, 12%, 42%);
+  }
+}
+
+.playground-field--full {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.playground-select {
+  min-width: 180px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid hsl(214, 18%, 75%);
+  border-radius: 7px;
+  background: hsl(0, 0%, 100%);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+
+  &:focus-visible {
+    outline: 2px solid hsl(216, 90%, 43%);
+    outline-offset: 2px;
+  }
+}
+
+.playground-range {
+  width: 100%;
+  accent-color: hsl(216, 60%, 48%);
+  cursor: pointer;
+}
+
+.playground-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: hsl(216, 18%, 28%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  cursor: pointer;
+
+  input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: hsl(216, 60%, 46%);
+    cursor: pointer;
+  }
+}
+
+.playground-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  padding: 24px;
+  border: 1px solid hsla(214, 24%, 38%, 0.12);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 30%, hsla(0, 0%, 100%, 0.9), transparent 62%),
+    linear-gradient(hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    hsla(214, 30%, 80%, 0.2);
+  background-size: auto, 18px 18px, 18px 18px, auto;
+}
+
+.playground-preview-stage > .app-button {
+  min-width: 150px;
+}
+
+.playground-code {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: 1px solid hsla(218, 32%, 28%, 0.18);
+  border-radius: 9px;
+  background: hsl(217, 27%, 17%);
+  color: hsl(210, 28%, 92%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+.playground-number {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: hsla(0, 0%, 100%, 0.72);
+  color: hsl(218, 28%, 22%);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.playground-leds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 22px;
+}
+
+.playground-demo-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+}
+
+.playground-result {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px dashed hsla(214, 24%, 38%, 0.2);
+  color: hsl(216, 12%, 42%);
+  font-size: 13px;
+}
+
+@container pane (max-width: 900px) {
+  .component-playground-list-area {
+    flex-basis: 208px;
+  }
+
+  .component-playground-detail-inner {
+    padding: 22px 20px 44px;
+  }
+
+  .component-playground-detail-header h2 {
+    font-size: 24px;
+  }
+}
+
+@container pane (max-width: 820px) {
+  .playground-live {
+    grid-template-columns: 1fr;
+  }
+
+  .playground-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .playground-preview-stage {
+    min-height: 150px;
+  }
+}
+
+@container pane (max-width: 700px) {
+  .component-playground-view {
+    flex-direction: column;
+  }
+
+  .component-playground-list-area {
+    flex: 0 0 34%;
+    width: 100%;
+    min-height: 0;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  }
+
+  .component-playground-list-header {
+    padding: 10px 12px 8px;
+
+    h1 {
+      margin: 3px 0 0;
+      font-size: 18px;
+    }
+
+    p {
+      display: none;
+    }
+  }
+
+  .component-playground-list-label {
+    display: none;
+  }
+
+  .component-playground-list {
+    padding: 6px 8px 10px;
+  }
+
+  .component-playground-detail {
+    min-height: 0;
+  }
+
+  .component-playground-detail-inner {
+    padding: 18px 14px 40px;
+  }
+}

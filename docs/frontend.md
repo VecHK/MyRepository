@@ -27,6 +27,8 @@
 | `/blobs-clean` | Blob 存储管理 | 查看无引用/异常位置、深度校验、引用查询和清理记录；从首页的 Blob 摘要卡片进入。 |
 | `/preferences` | 设置 → 偏好设置 | 查看只读的 Pack 文件大小与启用用途，修改单个 Blob 大小上限；从侧边栏「设置」进入。 |
 
+仅开发模式：侧栏「组件展台」打开 `/component-playground`，与标签管理一样在工作区内分成「侧边栏 → 组件列表 → 当前组件展示页」三列；点击组件列表中的项目只切换右侧展示页。该路由由 `import.meta.env.DEV` 条件解析，生产构建不注册。
+
 在支持列表浏览的基础路径后可叠加子路由（保留来源上下文以便返回）：
 
 - `<base>/manga-viewer/<ItemID>`（支持 `/home`、`/manga-corner`、`/rank`、`/query/<id>`、`/tags/<id>`）：全屏打开漫画阅读器。
@@ -142,5 +144,8 @@ Library 是承载查询结果的核心浏览区，提供**网格（`grid`）**�
 
 - **路由与工作区外壳**：[app-routes.ts](../src/web/app-routes.ts)、[Frame.tsx](../src/web/Frame.tsx)、[App.tsx](../src/web/App.tsx)、[src/web/workspace/](../src/web/workspace)。
 - **客户端 API 与缓存协调**：[action.ts](../src/web/api/action.ts)、[action-response.ts](../src/web/api/action-response.ts)、[item-store.ts](../src/web/api/item-store.ts)、[repository-actions.ts](../src/web/api/repository-actions.ts)。
+- **统一动作按钮**：[Button/](../src/web/components/Button) 是确认、取消、保存、删除、重试等标准文字动作按钮的统一外观。`color-theme` 取 `primary`、`danger`、`normal` 或 `{ backgroundColor, fontColor }`，自定义颜色只接受 `hsl()`（拒绝 hex、rgb/rgba、命名色、CSS 变量和 `hsla()`），渐变上端与边框由该颜色派生；`showShadow` 控制外侧投影（默认 `true`，内高光与内暗边保留），`active` 强制按下外观，`disabled` 使用原生禁用并显示半透明与拒绝指针，`hoverCursor` 默认为 `pointer`（禁用时始终为 `not-allowed`）。它支持全部原生 button 属性、`ref` 转发与默认 `type="button"`；菜单项、标签页、分段选择、色块、分页、图标按钮、纯文字链接和卡片等特殊控件不使用该组件。源码见 [Button/](../src/web/components/Button) 与 [theme.ts](../src/web/components/Button/theme.ts)。
 - **通用交互基础设施**：[AppDialog/](../src/web/components/AppDialog)（可拖拽模态弹窗队列）、[Menu/](../src/web/components/Menu)（统一弹出菜单与 `MenuSelect` 选择器）、[TagSearchPicker.tsx](../src/web/components/TagSearchPicker.tsx)、[Detail/](../src/web/components/Detail)、[MangaViewer/](../src/web/components/MangaViewer)、[Spinner/](../src/web/components/Spinner)（支持 `mute` 静音）。
-- **各业务视图目录**：[Home/](../src/web/views/Home)、[Viewed/](../src/web/views/Viewed)、[RankQuery/](../src/web/views/RankQuery)、[QueryViews/](../src/web/views/QueryViews)、[Documents/](../src/web/views/Documents)、[Library/](../src/web/views/Library)、[Bookshelf/](../src/web/views/Bookshelf)、[TagManager/](../src/web/views/TagManager)、[BulkTransform/](../src/web/views/BulkTransform)、[Import/](../src/web/views/Import)、[BlobClean/](../src/web/views/BlobClean)（含 `VerifyPanel.tsx`、`presentation.ts`、`Copy.tsx`）、[Preferences/](../src/web/views/Preferences)（视图与 `preferences.ts` 数据辅助）。
+- **各业务视图目录**：[Home/](../src/web/views/Home)、[Viewed/](../src/web/views/Viewed)、[RankQuery/](../src/web/views/RankQuery)、[QueryViews/](../src/web/views/QueryViews)、[Documents/](../src/web/views/Documents)、[Library/](../src/web/views/Library)、[Bookshelf/](../src/web/views/Bookshelf)、[TagManager/](../src/web/views/TagManager)、[BulkTransform/](../src/web/views/BulkTransform)、[Import/](../src/web/views/Import)、[BlobClean/](../src/web/views/BlobClean)（含 `VerifyPanel.tsx`、`presentation.ts`、`Copy.tsx`）、[Preferences/](../src/web/views/Preferences)（视图与 `preferences.ts` 数据辅助）、[ComponentPlayground/](../src/web/views/ComponentPlayground)（仅开发模式）。
+
+**开发用组件展台**：运行 `npm run dev` 后，从侧栏「组件展台」进入 `/component-playground`。它像标签管理一样作为普通工作区页面打开，使用同样的侧边栏、多栏布局与恢复方式；页面内左侧是组件列表，右侧只显示当前选中的组件展示页，点击列表项即可切换。可查看 Button（预设、自定义 HSL、`showShadow`、`active`、`disabled`、`hoverCursor`、交互预览）、Spinner、TabularNumber、LedIndicator、SegmentLCDProgress、TicksSlider、MenuSelect 和 AppDialog；所有状态均为页面本地状态，不请求仓库数据。该路由只在 Vite 开发模式解析，页面通过动态导入加载，侧栏入口也只在开发模式显示，生产构建不注册该路由、不打包该页面；源码见 [ComponentPlayground/](../src/web/views/ComponentPlayground)。

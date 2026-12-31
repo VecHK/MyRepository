@@ -63,44 +63,8 @@
   color: #b6302b;
 }
 
-.preferences-retry-button,
-.preferences-save-button {
-  padding: 6px 14px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font: inherit;
-  cursor: pointer;
-
-  &:disabled {
-    opacity: 0.48;
-    cursor: default;
-  }
-
-  &:focus-visible {
-    outline: 2px solid #4479bf;
-    outline-offset: 2px;
-  }
-}
-
-.preferences-retry-button {
-  border-color: #c5d0dc;
-  background: #eef2f7;
-  color: inherit;
-
-  &:enabled:hover {
-    color: #244f91;
-    background: #dfeaff;
-  }
-}
-
 .preferences-save-button {
   min-width: 76px;
-  background: #3063a0;
-  color: #fff;
-
-  &:enabled:hover {
-    background: #244f91;
-  }
 }
 
 .preferences-panel {

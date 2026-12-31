@@ -39,7 +39,7 @@
   [role='alert'] { color: #b6302b; overflow-wrap: anywhere; }
   small { display: block; color: #728192; }
   button { font-family: inherit; }
-  button:not(.app-menu-select) {
+  button:not(.app-button):not(.app-menu-select) {
     padding: 6px 10px;
     border: 1px solid transparent;
     border-radius: 6px;
@@ -48,8 +48,6 @@
     cursor: pointer;
     &:disabled { opacity: .48; cursor: default; }
     &:enabled:hover, &[aria-pressed=true] { color: #244f91; background: #dfeaff; }
-    &.gc-danger { color: white; background: #b63328; }
-    &.gc-danger:enabled:hover { background: #9f2d25; }
     &.gc-copy, &.gc-id { background: transparent; color: #3063a0; padding-inline: 4px; }
     &.gc-id { font-family: ui-monospace, monospace; }
     &.gc-link { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 10px; margin-bottom: 4px; text-align: left; }

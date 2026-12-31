@@ -1,5 +1,6 @@
 import { PaneContext } from '../../workspace/useWorkspace'
 import { menuClickPoint, useContextMenuTrigger, type MenuAnchor } from '../../components/Menu'
+import Button from '../../components/Button'
 import {
   useContext,
   useEffect,
@@ -581,18 +582,20 @@ function ImportDeleteControl({
             </div>
           )}
           <div className="import-delete-tooltip-actions">
-            <button
+            <Button
               ref={cancel_ref}
-              type="button"
+              color-theme="normal"
+              showShadow={false}
               className="import-delete-tooltip-cancel"
               onClick={close}
-            >取消</button>
-          <button
-            type="button"
-            className="import-delete-tooltip-confirm"
-            aria-disabled={!is_armed}
-            onClick={confirm_delete}
-          >确认删除</button>
+            >取消</Button>
+            <Button
+              color-theme="danger"
+              showShadow={false}
+              className="import-delete-tooltip-confirm"
+              aria-disabled={!is_armed}
+              onClick={confirm_delete}
+            >确认删除</Button>
           </div>
         </div>,
         document.body,
@@ -1185,8 +1188,20 @@ function ImportOptionsPanel({
                 </div>
                 {save_error !== null && <div className="import-options-error" role="alert">{save_error}</div>}
                 <div className="import-options-actions">
-                  <button type="button" className="import-options-cancel" disabled={saving} onClick={() => { setEditor(null); setSaveError(null) }}>取消</button>
-                  <button type="button" className="import-options-save" disabled={saving} onClick={() => { void save() }}>{saving ? '保存中…' : '保存上传选项'}</button>
+                  <Button
+                    color-theme="normal"
+                    showShadow={false}
+                    className="import-options-cancel"
+                    disabled={saving}
+                    onClick={() => { setEditor(null); setSaveError(null) }}
+                  >取消</Button>
+                  <Button
+                    color-theme="primary"
+                    showShadow={false}
+                    className="import-options-save"
+                    disabled={saving}
+                    onClick={() => { void save() }}
+                  >{saving ? '保存中…' : '保存上传选项'}</Button>
                 </div>
               </>
             )}

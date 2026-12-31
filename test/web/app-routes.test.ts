@@ -3,6 +3,7 @@ import { tagID } from '../../src/server/legacy/core/Tag'
 import {
   buildBasePath,
   buildBlobCleanPath,
+  buildComponentPlaygroundPath,
   buildGalleryItemsPath,
   buildMangaViewerPath,
   buildPreferencesPath,
@@ -95,6 +96,23 @@ test('parses base routes', () => {
       related_item_id: null,
     },
   })
+  expect(parseAppRoute('/component-playground', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'component_playground' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/component-playground/', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'component_playground' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/component-playground/extra', '')).toEqual({ kind: 'invalid' })
 })
 
 test('parses nested manga viewer routes', () => {
@@ -181,9 +199,11 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildBasePath({ kind: 'import' })).toBe('/import')
   expect(buildBasePath({ kind: 'blobs_clean' })).toBe('/blobs-clean')
   expect(buildBasePath({ kind: 'preferences' })).toBe('/preferences')
+  expect(buildBasePath({ kind: 'component_playground' })).toBe('/component-playground')
   expect(buildBasePath({ kind: 'viewed' })).toBe('/manga-corner')
   expect(buildBlobCleanPath()).toBe('/blobs-clean')
   expect(buildPreferencesPath()).toBe('/preferences')
+  expect(buildComponentPlaygroundPath()).toBe('/component-playground')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
   )

@@ -806,30 +806,6 @@
   border-top: 1px solid #e2eaf1;
 }
 
-.import-options-cancel,
-.import-options-save {
-  padding: 6px 11px;
-  border: 1px solid #c6d4df;
-  border-radius: 7px;
-  background: #fff;
-  color: #3b5366;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.import-options-save {
-  border-color: #8db2cf;
-  background: #e8f4fe;
-  color: #285c84;
-}
-
-.import-options-cancel:disabled,
-.import-options-save:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
 .import-delete-tooltip {
   position: fixed;
   z-index: 980;
@@ -867,29 +843,4 @@
   justify-content: flex-end;
   gap: 6px;
   margin-top: 10px;
-}
-
-.import-delete-tooltip-actions button {
-  padding: 4px 9px;
-  border: 1px solid #c8d5df;
-  border-radius: 6px;
-  background: #fff;
-  color: #3b5366;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.import-delete-tooltip-actions button:hover {
-  background: #f0f6fb;
-}
-
-.import-delete-tooltip-confirm {
-  border-color: #dfb8b2 !important;
-  background: #fff4f2 !important;
-  color: #9d3f36 !important;
-}
-
-.import-delete-tooltip-confirm:hover {
-  background: #ffe9e5 !important;
 }

@@ -19,6 +19,7 @@ export type AppBaseRoute =
   | { kind: 'import' }
   | { kind: 'blobs_clean' }
   | { kind: 'preferences' }
+  | { kind: 'component_playground' }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -86,6 +87,10 @@ export function buildPreferencesPath(): string {
   return '/preferences'
 }
 
+export function buildComponentPlaygroundPath(): string {
+  return '/component-playground'
+}
+
 export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'document') return buildDocumentPath(base.item_id)
   if (base.kind === 'home') {
@@ -111,6 +116,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   }
   if (base.kind === 'preferences') {
     return buildPreferencesPath()
+  }
+  if (base.kind === 'component_playground') {
+    return buildComponentPlaygroundPath()
   }
   return buildQueryViewPath(base.view_id)
 }
@@ -166,6 +174,11 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   }
   if (value === '/preferences') {
     return { kind: 'preferences' }
+  }
+  // The component playground is a development-only page. Vite replaces DEV
+  // with a constant, so production builds omit this route entirely.
+  if (import.meta.env.DEV && value === '/component-playground') {
+    return { kind: 'component_playground' }
   }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {

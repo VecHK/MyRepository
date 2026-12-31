@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PackThresholdMiB } from '../../../shared/blob-pack'
 import { appAlert } from '../../components/AppDialog'
+import Button from '../../components/Button'
 import {
   formatPackFileSize,
   loadPreferences,
@@ -84,14 +85,16 @@ export function PreferencesPanel({
                   <option key={option} value={option}>{option} MiB</option>
                 ))}
               </select>
-              <button
+              <Button
                 type="button"
                 className="preferences-save-button"
+                color-theme="primary"
+                showShadow={false}
                 disabled={saving}
                 onClick={onSave}
               >
                 {saving ? '保存中…' : '保存'}
-              </button>
+              </Button>
             </div>
             <p id="preferences-blob-threshold-hint" className="preferences-field-hint">
               只影响之后新增的物理副本；已有副本直接复用，不迁移已有数据。
@@ -230,13 +233,15 @@ export default function PreferencesView() {
             ? (
               <div className="preferences-error" role="alert">
                 <p>读取偏好设置失败：{load_error}</p>
-                <button
+                <Button
                   type="button"
                   className="preferences-retry-button"
+                  color-theme="normal"
+                  showShadow={false}
                   onClick={() => { void load() }}
                 >
                   重试
-                </button>
+                </Button>
               </div>
             )
             : data !== null && selected !== null

@@ -9,6 +9,7 @@ import {
   PAGE_DIRECTION_ATTRIBUTE,
   getPageDirection,
 } from 'web/utils/page-direction'
+import Button from '../../components/Button'
 import {
   BOOK_TEXTURE_ATTRIBUTE,
   BOOK_TEXTURE_CONFIG_VERSION,
@@ -449,13 +450,22 @@ function SourceCropEditor({
           </div>
         </div>
         <div className="book-texture-crop-editor-footer">
-          <button
-            type="button"
+          <Button
+            color-theme="normal"
+            showShadow={false}
             onClick={() => setCrop(FULL_CROP)}
-          >重置</button>
+          >重置</Button>
           <span />
-          <button type="button" onClick={onCancel}>取消</button>
-          <button type="button" onClick={() => onConfirm(crop)}>确定</button>
+          <Button
+            color-theme="normal"
+            showShadow={false}
+            onClick={onCancel}
+          >取消</Button>
+          <Button
+            color-theme="primary"
+            showShadow={false}
+            onClick={() => onConfirm(crop)}
+          >确定</Button>
         </div>
       </div>
     </div>
@@ -536,7 +546,11 @@ function SourcePicker({
                 }}
               />
             </label>
-            <button type="button" onClick={onClose}>取消</button>
+            <Button
+              color-theme="normal"
+              showShadow={false}
+              onClick={onClose}
+            >取消</Button>
           </div>
         </div>
         <div className="book-texture-picker-body">
@@ -1542,17 +1556,19 @@ export default function BookTextureDialog({
                 {step === 'source'
                   ? (
                     <div className="book-texture-footer">
-                      <button
-                        type="button"
+                      <Button
+                        color-theme="normal"
+                        showShadow={false}
                         className="book-texture-footer-cancel"
                         onClick={onClose}
-                      >取消</button>
+                      >取消</Button>
                       <span>已选择 {selected.length} 张图片</span>
-                      <button
-                        type="button"
+                      <Button
+                        color-theme="primary"
+                        showShadow={false}
                         disabled={selected.length === 0 || processing}
                         onClick={() => setStep('crop')}
-                      >下一步</button>
+                      >下一步</Button>
                     </div>
                   )
                   : (
@@ -1661,17 +1677,23 @@ export default function BookTextureDialog({
                       }
 
                       <div className="book-texture-footer">
-                        <button
-                          type="button"
+                        <Button
+                          color-theme="normal"
+                          showShadow={false}
                           className="book-texture-footer-cancel"
                           onClick={onClose}
-                        >取消</button>
-                        <button type="button" onClick={() => setStep('source')}>上一步</button>
-                        <button
-                          type="button"
+                        >取消</Button>
+                        <Button
+                          color-theme="normal"
+                          showShadow={false}
+                          onClick={() => setStep('source')}
+                        >上一步</Button>
+                        <Button
+                          color-theme="primary"
+                          showShadow={false}
                           disabled={processing || selected.length === 0}
                           onClick={() => void save()}
-                        >{processing ? '保存中…' : '保存'}</button>
+                        >{processing ? '保存中…' : '保存'}</Button>
                       </div>
                     </>
                   )

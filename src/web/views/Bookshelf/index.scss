@@ -363,20 +363,6 @@
   font-size: 20px;
 }
 
-.book-texture-head button,
-.book-texture-footer button {
-  padding: 7px 14px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 7px;
-  background: #f5f5f5;
-  cursor: pointer;
-}
-
-.book-texture-footer button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .book-texture-modes {
   display: flex;
   flex-wrap: wrap;
@@ -957,9 +943,7 @@
   gap: 8px;
 }
 
-.book-texture-picker-head button,
-.book-texture-picker-upload,
-.book-texture-crop-editor-head button {
+.book-texture-picker-upload {
   padding: 6px 12px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 6px;
@@ -973,8 +957,7 @@
   display: none;
 }
 
-.book-texture-picker-upload:hover,
-.book-texture-picker-head button:hover {
+.book-texture-picker-upload:hover {
   background: #ececec;
 }
 
@@ -1223,14 +1206,6 @@
 
 .book-texture-crop-editor-footer > span {
   flex: 1;
-}
-
-.book-texture-crop-editor-footer button {
-  padding: 7px 14px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 6px;
-  background: #f5f5f5;
-  cursor: pointer;
 }
 
 .book-texture-error {

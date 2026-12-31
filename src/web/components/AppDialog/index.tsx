@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import useDisableScroll from 'web/hooks/useDisableScroll'
+import Button from '../Button'
 
 import {
   appAlert,
@@ -296,21 +297,25 @@ function AppDialogModal({
 
           <div className="app-dialog-footer">
             {entry.kind !== 'alert' && (
-              <button
+              <Button
                 type="button"
                 className="app-dialog-btn is-cancel"
+                color-theme="normal"
+                showShadow={false}
                 onClick={onCancel}
               >
                 {entry.cancelLabel}
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               ref={confirm_btn_ref}
               type="submit"
               className={`app-dialog-btn is-${confirm_tone}`}
+              color-theme={confirm_tone}
+              showShadow={false}
             >
               {entry.confirmLabel}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

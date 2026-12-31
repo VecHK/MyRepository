@@ -1,0 +1,54 @@
+.app-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--button-border-color);
+  border-radius: 6px;
+  background: linear-gradient(
+    to bottom,
+    var(--button-gradient-top),
+    var(--button-gradient-bottom)
+  );
+  box-shadow: var(--button-box-shadow);
+  color: var(--button-font-color);
+  text-shadow: var(--button-text-shadow);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  appearance: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.app-button:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.app-button:focus-visible {
+  outline: 2px solid hsl(216, 90%, 43%);
+  outline-offset: 2px;
+}
+
+.app-button[data-active='true']:not(:disabled),
+.app-button:active:not(:disabled) {
+  background: linear-gradient(
+    to bottom,
+    var(--button-gradient-bottom),
+    var(--button-border-color)
+  );
+  box-shadow: var(--button-pressed-shadow);
+  filter: none;
+  transform: translateY(1px);
+}
+
+.app-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}

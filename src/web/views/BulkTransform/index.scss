@@ -511,9 +511,7 @@
   text-decoration: underline;
 }
 
-.bulk-transform-add-step-button:disabled,
-.bulk-transform-run:disabled,
-.bulk-transform-stop:disabled {
+.bulk-transform-add-step-button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
 }
@@ -554,54 +552,15 @@
 
 .bulk-transform-run,
 .bulk-transform-stop {
-  box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
-  padding: 5px 14px;
-  border: 1px solid;
-  border-radius: 5px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 6px 8px -8px rgba(0, 0, 0, 0.382);
-  color: #fff;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.35;
-  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.382);
-  cursor: pointer;
 }
 
 .bulk-transform-run {
   margin-top: 32px;
-  border-color: hsl(220, 55%, 58%);
-  background: linear-gradient(
-    to bottom,
-    hsla(209, 66%, 68%, 1),
-    hsla(220, 55%, 58%, 1)
-  );
 }
 
 .bulk-transform-stop {
   margin-top: 16px;
-  border-color: hsl(43, 72%, 46%);
-  background: linear-gradient(
-    to bottom,
-    hsla(48, 84%, 68%, 1),
-    hsla(43, 76%, 54%, 1)
-  );
-}
-
-.bulk-transform-run:hover:not(:disabled),
-.bulk-transform-stop:hover:not(:disabled) {
-  filter: brightness(0.97);
-}
-
-.bulk-transform-run:focus-visible,
-.bulk-transform-stop:focus-visible {
-  outline: 2px solid #0b57d0;
-  outline-offset: 2px;
 }
 
 .bulk-transform-operations-panel {

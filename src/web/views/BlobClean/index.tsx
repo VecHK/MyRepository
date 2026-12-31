@@ -4,6 +4,7 @@ import { formatBlobId, isBlobId } from '../../../shared/blob-id'
 import { GC_DAY, GC_PERIODS, type CleanupDays, type GcFilter, type GcHistory } from '../../../shared/blob-gc'
 import { blobUrl, requestAction } from '../../api/action'
 import { appAlert, appConfirm } from '../../components/AppDialog'
+import Button from '../../components/Button'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import { deadline, refreshGc, selectedTotals, sizeText, taskStatusText, useBlobGc, type GcStatus, type GcPage, type GcReferences, type Selection } from '../Home/blob-gc'
 import Copy from './Copy'
@@ -150,7 +151,7 @@ function Files({ tab, status, inspect }: { tab: GcFilter['tab']; status: GcStatu
       <Pager page={page} change={setPage} total={data?.total ?? 0} />
       {unused && totals && <>
         <span>{selectionSummary(totals.count, totals.bytes)}</span>
-        <button className="gc-danger" disabled={disabled || totals.count <= 0} onClick={clean}>清理选中项</button>
+        <Button className="gc-danger" color-theme="danger" showShadow={false} disabled={disabled || totals.count <= 0} onClick={clean}>清理选中项</Button>
       </>}
     </footer>
   </>
@@ -178,7 +179,7 @@ function References({ initial, open }: Open & { initial: string }) {
       setQuery({ id: formatBlobId(input.trim()), page: 0 })
     }}>
       <input type="search" aria-label="Blob ID" placeholder="输入 $blob_… 或 64 位哈希" value={input} onChange={event => setInput(event.target.value)} />
-      <button>查询引用</button>
+      <Button type="submit" color-theme="primary" showShadow={false}>查询引用</Button>
     </form>
     {error && <p role="alert">{error}</p>}
     {data && <>
@@ -226,10 +227,13 @@ function Panel({ status, open }: Open & { status: GcStatus }) {
     <div className="gc-tools">自动清理
       <MenuSelect label="自动清理" options={policies} value={status.policy.auto_cleanup_days}
         disabled={!status.configurable} onChange={changePolicy} menuClass="gc-policy-menu" />
-      <button disabled={!!status.task} onClick={() => run(() => requestAction('scanBlobGc'))}>重新扫描</button>
-      <button disabled={!!status.task} onClick={() => run(() => requestAction('rebuildBlobReferences'))}>重建引用索引</button>
-      <button disabled={!!status.task} title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"
-        onClick={() => run(() => requestAction('verifyBlobPacks'))}>深度校验</button>
+      <Button color-theme="primary" showShadow={false}
+        disabled={!!status.task} onClick={() => run(() => requestAction('scanBlobGc'))}>重新扫描</Button>
+      <Button color-theme="normal" showShadow={false}
+        disabled={!!status.task} onClick={() => run(() => requestAction('rebuildBlobReferences'))}>重建引用索引</Button>
+      <Button color-theme="normal" showShadow={false}
+        disabled={!!status.task} title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"
+        onClick={() => run(() => requestAction('verifyBlobPacks'))}>深度校验</Button>
       <span aria-live="polite">{status.task ? taskStatusText(status.task, status.progress) : status.scanned_at ? `上次扫描 ${formatTime(status.scanned_at)}` : '等待首次扫描'}</span>
     </div>
     {status.error && <p role="alert">{status.error}</p>}

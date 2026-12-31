@@ -86,15 +86,21 @@ test('home card shows verify byte progress and describes Pack space as reusable'
 test('maintenance toolbar exposes verify action, byte progress and the stored pack-check error', () => {
   // MenuSelect uses useLayoutEffect, which React warns about during server rendering.
   const error_spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const verify_button_pattern = /<button[^>]*title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"[^>]*>深度校验<\/button>/
   try {
     vi.mocked(useBlobGc).mockReturnValue(makeStatus())
     const idle = renderToStaticMarkup(createElement(BlobCleanView, { onOpenReference: () => {} }))
-    expect(idle).toMatch(/<button title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除">深度校验<\/button>/)
+    const idle_button = idle.match(verify_button_pattern)?.[0] ?? ''
+    expect(idle_button).toContain('class="app-button"')
+    expect(idle_button).not.toContain('0 6px 8px -8px')
+    expect(idle_button).not.toContain('disabled=""')
 
     vi.mocked(useBlobGc).mockReturnValue(makeStatus({ task: 'verify', progress: 1536 }))
     const running = renderToStaticMarkup(createElement(BlobCleanView, { onOpenReference: () => {} }))
     expect(running).toContain('深度校验 · 1.5 KiB')
-    expect(running).toMatch(/<button disabled="" title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除">深度校验<\/button>/)
+    const running_button = running.match(verify_button_pattern)?.[0] ?? ''
+    expect(running_button).toContain('class="app-button"')
+    expect(running_button).toContain('disabled=""')
 
     vi.mocked(useBlobGc).mockReturnValue(makeStatus({
       pack_check: { checked_at: 1_700_000_000_000, packs: 1, files: 2, bytes: 1024, issues: 0, error: '读取失败', report: [] },
