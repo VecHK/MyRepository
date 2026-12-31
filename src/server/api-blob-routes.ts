@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { Readable } from 'node:stream'
@@ -176,21 +175,18 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
     if (!blob_id) {
       return json_response({ message: `非法 blob id: ${String(requested)}` }, 400)
     }
-    const release = repo.blob_store.pin(blob_id)
-    return serve(c, blob_id, requested!).finally(release)
+    return serve(c, blob_id, requested!)
   }
 
   async function serve(c: Context<{ Bindings: ApiBindings }>, blob_id: string, requested: string) {
     const meta = repo.get_blob_meta(blob_id)
     if (meta === null) return json_response({ message: `blob not found: ${blob_id}` }, 404)
-    const file_path = await repo.resolve_blob_path(blob_id)
-    if (file_path === null) return json_response({ message: `blob not found: ${blob_id}` }, 404)
-    const stat = await fsp.stat(file_path).catch(() => null)
-    if (stat === null || !stat.isFile()) {
+    const handle = await repo.open_blob(blob_id)
+    if (handle === null) {
       return json_response({ message: `blob not found: ${blob_id}` }, 404)
     }
 
-    const size = stat.size
+    const size = handle.size
     const etag = blob_etag(requested)
     const if_range = c.req.header('if-range')
     const ranged = if_range === undefined || if_range.trim() === etag
@@ -198,6 +194,7 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
       : { kind: 'full' as const }
 
     if (ranged.kind === 'unsatisfiable') {
+      handle.release()
       return new Response(null, {
         status: 416,
         headers: {
@@ -210,8 +207,18 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
 
     const is_head = c.req.method === 'HEAD'
     const stream = (bounds?: { start: number; end: number }) => {
-      const reader = fs.createReadStream(file_path, bounds)
-      reader.once('close', repo.blob_store.pin(blob_id))
+      const reader = handle.create_stream(
+        bounds?.start ?? 0,
+        bounds?.end ?? Math.max(0, size - 1),
+      )
+      let released = false
+      const release = () => {
+        if (released) return
+        released = true
+        handle.release()
+      }
+      reader.once('close', release)
+      reader.once('error', release)
       return Readable.toWeb(reader) as ReadableStream
     }
     if (ranged.kind === 'partial') {
@@ -220,14 +227,20 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
         ...headers_for_blob(meta, length, etag),
         'Content-Range': `bytes ${ranged.start}-${ranged.end}/${size}`,
       }
-      if (is_head) return new Response(null, { status: 206, headers })
+      if (is_head) {
+        handle.release()
+        return new Response(null, { status: 206, headers })
+      }
       return new Response(
         stream({ start: ranged.start, end: ranged.end }),
         { status: 206, headers },
       )
     }
 
-    if (is_head) return new Response(null, { status: 200, headers: headers_for_blob(meta, size, etag) })
+    if (is_head) {
+      handle.release()
+      return new Response(null, { status: 200, headers: headers_for_blob(meta, size, etag) })
+    }
     return new Response(
       stream(),
       { status: 200, headers: headers_for_blob(meta, size, etag) },

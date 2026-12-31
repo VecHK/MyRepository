@@ -5,6 +5,7 @@ import {
   buildBlobCleanPath,
   buildGalleryItemsPath,
   buildMangaViewerPath,
+  buildPreferencesPath,
   buildQueryViewPath,
   buildRelatedItemsPath,
   buildTagManagerPath,
@@ -74,6 +75,22 @@ test('parses base routes', () => {
     kind: 'route',
     route: {
       base: { kind: 'blobs_clean' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/preferences', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'preferences' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/preferences/', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'preferences' },
       manga_item_id: null,
       related_item_id: null,
     },
@@ -163,8 +180,10 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildBasePath({ kind: 'bulk_transform' })).toBe('/bulk-transform')
   expect(buildBasePath({ kind: 'import' })).toBe('/import')
   expect(buildBasePath({ kind: 'blobs_clean' })).toBe('/blobs-clean')
+  expect(buildBasePath({ kind: 'preferences' })).toBe('/preferences')
   expect(buildBasePath({ kind: 'viewed' })).toBe('/manga-corner')
   expect(buildBlobCleanPath()).toBe('/blobs-clean')
+  expect(buildPreferencesPath()).toBe('/preferences')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
   )

@@ -6,6 +6,19 @@ import { GC_DAY, cleanupAt, type BlobGcOptions } from '../../../shared/blob-gc'
 export type GcStatus = ReturnType<ActionRouteTable['getBlobGcStatus']>
 export type GcPage = ReturnType<ActionRouteTable['listBlobGcCandidates']>
 export type GcReferences = ReturnType<ActionRouteTable['getBlobReferences']>
+export type GcTask = Exclude<GcStatus['task'], null>
+
+export const GC_TASKS: Record<GcTask, string> = {
+  scan: '扫描文件',
+  rebuild: '重建引用索引',
+  clean: '清理文件',
+  verify: '深度校验',
+}
+
+/** Deep verification reports bytes read; the other tasks report item counts. */
+export function taskStatusText(task: GcTask, progress: number) {
+  return `${GC_TASKS[task]} · ${task === 'verify' ? sizeText(progress) : progress}`
+}
 
 export function sizeText(bytes: number) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']

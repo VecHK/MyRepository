@@ -7,6 +7,7 @@ import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
 import { migrate_v4_to_v5 } from './migrations/v4-to-v5'
 import { migrate_v5_to_v6 } from './migrations/v5-to-v6'
+import { migrate_v6_to_v7 } from './migrations/v6-to-v7'
 import { register_search_functions } from './search-fold'
 
 export type V3Database = DatabaseSync
@@ -44,6 +45,9 @@ export function initialize_v3_database(db: V3Database): void {
     if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 5) {
       migrate_v5_to_v6(db)
     }
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 6) {
+      migrate_v6_to_v7(db)
+    }
     ensure_schema_objects(db)
     return
   }
@@ -80,6 +84,11 @@ export function ensure_schema_objects(db: V3Database): void {
       'blob_gc_state', 'blob_gc_files', 'blob_gc_pending', 'blob_gc_history')
   }
   if (version >= 5) tables.push('blob_stats')
+  if (version >= 7) {
+    tables.push('preferences', 'blob_packs', 'blob_pack_entries',
+      'blob_pack_available_segments', 'blob_pack_retired_segments', 'blob_pack_check_state',
+      'blob_pack_gc_files', 'blob_pack_gc_entries')
+  }
   for (const required of tables) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
@@ -94,6 +103,18 @@ export function ensure_schema_objects(db: V3Database): void {
     if (missing.length > 0) {
       throw new Error(`v3 数据库缺少 Blob 统计触发器: ${missing.join(', ')}`)
     }
+  }
+  if (version >= 7) {
+    const view = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'blob_gc_locations'",
+    ).get()
+    if (view === undefined) throw new Error('v3 数据库缺少视图: blob_gc_locations')
+    const triggers = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>)
+        .map(row => row.name),
+    )
+    const missing = ['gc_pack_reset', 'blob_pack_stats_candidate_clear'].filter(name => !triggers.has(name))
+    if (missing.length > 0) throw new Error(`v3 数据库缺少 Pack GC 触发器: ${missing.join(', ')}`)
   }
 }
 

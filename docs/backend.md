@@ -12,25 +12,27 @@
 |---|---|
 | [main.ts](../src/server/main.ts) | 创建 Node HTTP server；分流 API/Blob 与页面请求；挂载 Vite（开发）或静态中间件（生产）；处理 `SIGINT`/`SIGTERM` 优雅关闭。 |
 | [program-start.ts](../src/server/program-start.ts) / [diagnosis.ts](../src/server/diagnosis.ts) | 加载 YAML、执行 Blob 目录冲突自检、打开 `V3Repository` 并打印启动摘要。 |
-| [config.ts](../src/server/config.ts) | 解析并严格校验 `myrepository.local.yaml`，将相对路径规范化为绝对路径。 |
-| [blob-store.ts](../src/server/blob-store.ts) | 管理 `purpose` 到物理目录的写入路由、跨候选目录读取遍历及启动冲突检查。 |
+| [config.ts](../src/server/config.ts) | 解析并严格校验 `myrepository.local.yaml`（含可选 `blob_pack.purposes`），将相对路径规范化为绝对路径。 |
+| [blob-store.ts](../src/server/blob-store.ts) | 管理 `purpose` 到物理目录的写入路由、旧独立文件的哈希分片写入、跨候选目录读取遍历及启动冲突检查；Pack 容器由 `BlobService`/`pack/` 处理。 |
+| [blob-service.ts](../src/server/blob-service.ts) | `BlobService`：统一 Blob 读写入口；写入前全局去重与同 Blob ID single-flight，按条件选择 Pack 或旧独立文件并登记 `blobs`；统一读取句柄与 Pack 读取租约；为图片服务返回路径或 Buffer。 |
+| [pack/](../src/server/pack) | Pack 第一版：`config.ts`（启用配置类型）、`schema.ts`（表与视图 DDL）、`format.ts`（4096 字节 Pack 头、64 字节记录头与 CRC32C）、`store.ts`（`PackStore`：创建/分配/写入、可重用段、待回收段与读取租约、逐 Pack 锁）、`preferences.ts`（阈值偏好）、`scan.ts`（轻量 Pack 盘点）、`verify.ts`（独立深度校验）、`actions.ts`（偏好与校验 Action）、`files.ts`、`lock.ts`。 |
 | [api.ts](../src/server/api.ts) | Hono 应用入口、CORS、`POST /action` 分发、Zod 输入校验、仓库锁门控与错误状态码映射。 |
-| [api-blob-routes.ts](../src/server/api-blob-routes.ts) / [blob-range.ts](../src/server/blob-range.ts) | `POST /blobs` 上传、`GET/HEAD /blobs/:id` 下载、单段 `Range` 解析（`206`/`416`）与强 `ETag`。 |
+| [api-blob-routes.ts](../src/server/api-blob-routes.ts) / [blob-range.ts](../src/server/blob-range.ts) | `POST /blobs` 上传、`GET/HEAD /blobs/:id` 下载（经统一 Blob 读取句柄）、单段 `Range` 解析（`206`/`416`）与强 `ETag`。 |
 | [client-static.ts](../src/server/client-static.ts) | 生产模式静态资源托管、路径穿越防护、缓存头与 `build/index.html` SPA 回退。 |
-| [db.ts](../src/server/db.ts) / [storage.ts](../src/server/storage.ts) / [schema.ts](../src/server/schema.ts) | 打开 `DatabaseSync`、配置 PRAGMA、校验 `version.json`、初始化或升级 Schema、封装事务与完整性检查。 |
-| [migrations/](../src/server/migrations) | 打开旧库时按 `user_version` 逐级原地迁移至当前 Schema 版本（含 v1/v2 旧结构重建、GC 引用、Blob 汇总和 `items_kind` 索引）。 |
+| [db.ts](../src/server/db.ts) / [storage.ts](../src/server/storage.ts) / [schema.ts](../src/server/schema.ts) | 打开 `DatabaseSync`、配置 PRAGMA、校验 `version.json`、初始化或升级 Schema、封装事务与完整性检查；`V3_SCHEMA_VERSION = 7`。 |
+| [migrations/](../src/server/migrations) | 打开旧库时按 `user_version` 逐级原地迁移至当前 Schema 版本（含 v1/v2 旧结构重建、GC 引用、Blob 汇总、`items_kind` 索引与 v6→v7 Pack 表/偏好/GC 视图）。 |
 | [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 收集并结构化重写 `listing`、`queries[*].listing` 与 `steps` 中内嵌的 TagID 及快照字段。 |
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：组装 `ItemView`、事务写入与删除、标签接口、进程内锁与缩略图触发。 |
 | [repo/documents.ts](../src/server/repo/documents.ts) | 文档树延迟建根（`sys/document/root`）、`VISIBLE_ITEM_SQL`、目录移动与正文乐观锁读写。 |
 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) | `FilterGroup` / `FilterRule` 参数化 SQL 编译器、FTS5 全文检索与递归 CTE 批量转换谓词。 |
-| [blobs.ts](../src/server/blobs.ts) / [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256 计算、MIME/EXIF 尺寸探测；主进程按 `(image_id, size)` 去重缩略图请求，并把 worker 返回的 AVIF 写入 Blob 与 `item_thumbnails`。 |
-| [image-processing/](../src/server/image-processing) | 主进程图片队列、Conveyor 重试、Sharp 并发控制、独立 Node worker 子进程、IPC 协议与本地/显式注入实现。 |
+| [blobs.ts](../src/server/blobs.ts) / [thumbnails.ts](../src/server/thumbnails.ts) | SHA-256 计算、MIME/EXIF 尺寸探测；主进程按 `(image_id, size)` 去重缩略图请求，经 `BlobService` 读取源（旧独立文件路径或 Pack payload 的 Buffer），并把 worker 返回的 AVIF 写入 Blob 与 `item_thumbnails`。 |
+| [image-processing/](../src/server/image-processing) | 主进程图片队列、Conveyor 重试、Sharp 并发控制、独立 Node worker 子进程、IPC 协议与本地/显式注入实现；转换源可为路径或 Buffer。 |
 | [utils/generate-image.ts](../src/server/utils/generate-image.ts) / [utils/generate-book-texture.ts](../src/server/utils/generate-book-texture.ts) | 图像缩放与图书封面/书脊贴图裁切生成工具；由图片 worker（测试中由显式本地实现）复用，在线 server 不直接调用。 |
-| [archive/](../src/server/archive) / [storage-migration.ts](../src/server/storage-migration.ts) / [commands/](../src/server/commands) | `.repo.tar` 解析校验与原子导入、旧 v2 导出、Storage `v3 → v4` Blob 布局迁移及对应 CLI。 |
+| [archive/](../src/server/archive) / [storage-migration.ts](../src/server/storage-migration.ts) / [commands/](../src/server/commands) | `.repo.tar` 解析校验与原子导入（新增 `source` 副本遵循 `blob_pack` 配置）、旧 v2 导出、Storage `v3 → v4` Blob 布局迁移及对应 CLI。 |
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml` → 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 6`）→ 准备默认存储目录、恢复清理日志并刷新 Blob 扫描汇总；不会自动启动扫描。仓库通过构造参数显式接收图片服务。
+1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml`（含 `blob_pack`）→ 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 7`）→ 准备默认存储目录、恢复清理日志并刷新 Blob 扫描汇总；不会自动启动扫描。打开仓库时按配置构造 `BlobService` 与 `PackStore`，重启时 `PackStore.recover()` 把上次残留的待回收段恢复为可重用段。仓库通过构造参数显式接收图片服务。
 2. 启动图片 worker（完成配置握手），随后启动 GC，再由 `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。首次 worker 启动失败会中止服务启动，不回退到主进程 Sharp。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server、GC 与图片服务，最后关闭 SQLite 连接。
 
@@ -104,30 +106,33 @@
 | `searchTagPage` | `{ query?, offset?, limit? }` → `{ tags, has_more }` | 大小写不敏感子串过滤，按 `zh-u-kn-true` 自然排序，`limit` 上限 100。 |
 | `getQuickTags` | 无 → `TagItemView[]` | 返回按 `quick_tag_order` 排序的快捷标签列表。 |
 | `getServerStatus` | 无 → `{ tag_count, item_count }` | 返回非 `tag` 行总数与 `tag` 行总数。 |
-| `generateBookTexture` | `{ mode, direction, sources, crop? }` → 生成结果 | `mode` 支持 `'complete' \| 'spine-no-back' \| 'custom-spine' \| 'no-spine'`；校验源 `file_id`（即 `blob_id`），将裁切生成的贴图与缩略图按 `purpose='derived'` 写入 Blob 池并回填新 `blob_id`，不创建 Item。 |
+| `generateBookTexture` | `{ mode, direction, sources, crop? }` → 生成结果 | `mode` 支持 `'complete' \| 'spine-no-back' \| 'custom-spine' \| 'no-spine'`；校验源 `file_id`（即 `blob_id`），将裁切生成的贴图与缩略图按 `purpose='derived'` 经 `BlobService` 写入 Blob 池（`derived` 启用 Pack 且满足条件时新副本可进入 Pack）并回填新 `blob_id`，不创建 Item。 |
 
 `addItemWithDatesBatching` 只批量执行 `addItemWithDates`，不是任意 `requestAction` 的通用批量入口。每项仍是独立事务与独立缩略图任务，整批不原子；某项运行期失败会在对应结果槽返回错误，其余项继续提交。构造父项时引用的子项 ID 必须已经存在，因此父子层级必须分成不同批次。数组为空、超过 64 项或任意一项不满足输入 Schema 时整个请求返回 `400`，且不会创建任何 Item；仓库锁定状态沿用 `/action` 的统一门控返回 `423`。接口不保存幂等键，响应丢失时不能直接把整批自动重试当作无副作用操作。
 
-`FileID2Blob` 是给一次性迁移使用的本地信任边界接口：不复制源文件所有权，v3 以只读方式流式计算源文件 SHA-256，确认读取前后文件未变化，再用与上传相同的硬链接/原子发布逻辑写入 Blob 池；源文件保留，若源与目标在同一文件系统则优先硬链接，否则流式复制。输入数组为空、超过 64 项或结构不合法时返回 `400`；路径不存在、非普通文件、非绝对路径等作为逐项 `failure` 返回，不阻止同批其他文件（迁移端会因任一失败主动停机）。
+`FileID2Blob` 是给一次性迁移使用的本地信任边界接口：不复制源文件所有权，v3 以只读方式流式计算源文件 SHA-256，确认读取前后文件未变化，再经与上传相同的 `BlobService.write_staged_file` 流程写入 Blob 池——已有任意可读副本时全局复用；满足 `blob_pack` 条件时新副本可进入 Pack，否则走硬链接/临时文件原子发布旧独立文件（若源与目标在同一文件系统优先硬链接，否则流式复制）。源文件保留。输入数组为空、超过 64 项或结构不合法时返回 `400`；路径不存在、非普通文件、非绝对路径等作为逐项 `failure` 返回，不阻止同批其他文件（迁移端会因任一失败主动停机）。
 
 ### 3.3 `/blobs` 上传与断点续传
 
-- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝）。formidable 在接收文件数据流时按分片更新 SHA-256，并写入 `os.tmpdir()` 临时文件（`finally` 确保清理）；完整落盘后直接使用该哈希作为 Blob ID，并核对 formidable 累计的文件大小与实际落盘大小一致，再从临时文件路径读取图片元数据。发布时先以硬链接尝试指向目标（临时目录与目标不在同一文件系统时退回 `copyFile` 到目标目录的临时文件），再通过同目录临时文件原子发布；失败不会在内容寻址名称下留下半成品。HTTP 上传路径不会把整个文件读入 JS 内存。随后在 `blobs` 表执行 `INSERT OR IGNORE`，返回 `BlobMeta`。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录。
-- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。按所有非 `source` 候选目录、`source` 的顺序查找文件。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
+- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝）。formidable 在接收文件数据流时按分片更新 SHA-256，并写入 `os.tmpdir()` 临时文件（`finally` 确保清理）；完整落盘后直接使用该哈希作为 Blob ID，并核对 formidable 累计的文件大小与实际落盘大小一致，再从临时文件路径读取图片元数据。随后调用 `BlobService.write_staged_file`：先按 Blob ID 做进程内 single-flight，并检查该内容是否已有任意可读副本（Pack 条目或旧独立文件）——有则复用既有 `blobs` 元数据（若缺少登记则补登记），不再产生新物理副本；无副本时，若当前 `purpose` 在 YAML `blob_pack.purposes` 中、大小不超过 `/preferences` 阈值且记录能装入 Pack，则通过 `PackStore.try_write` 写入 Pack（写入 Pack 文件并 `fsync` 后再提交 Pack 条目与 `blobs` 元数据事务），否则走旧独立文件发布。旧文件发布先以硬链接尝试指向目标（临时目录与目标不在同一文件系统时退回 `copyFile` 到目标目录的临时文件），再通过同目录临时文件原子发布；失败不会在内容寻址名称下留下半成品。HTTP 上传路径不会把整个文件读入 JS 内存（Pack 源文件按 1 MiB 块流式复制）。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录；Pack 写入的 I/O 错误同样向上报错，不回退到旧独立文件。
+- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。经 `BlobService.open` 获取统一读取句柄：先尝试该 Blob ID 的 Pack 条目（按具体记录位置取得读取租约），再按“所有非 `source` 候选目录、`source`”的顺序查找旧独立文件；无任何可读副本时返回 `404`。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
 
-- **单段 `Range` 支持**：支持 `bytes=start-end`、`bytes=start-`、`bytes=-suffix`。合法范围通过 `fs.createReadStream` 切片流式返回 `206 Partial Content` 与 `Content-Range: bytes start-end/size`；范围越界返回 `416 Range Not Satisfiable` 与 `Content-Range: bytes */size`；多段或语法非法的 `Range` 以及不匹配的 `If-Range` 退化为完整 `200 OK`。
+- **单段 `Range` 支持**：支持 `bytes=start-end`、`bytes=start-`、`bytes=-suffix`。合法范围通过读取句柄的 `create_stream(start, end)` 切片流式返回 `206 Partial Content` 与 `Content-Range: bytes start-end/size`；旧独立文件直接按文件偏移切片，Pack 记录则映射到 `payload_offset + start..payload_offset + end`。范围越界返回 `416 Range Not Satisfiable` 与 `Content-Range: bytes */size`；多段或语法非法的 `Range` 以及不匹配的 `If-Range` 退化为完整 `200 OK`。读取句柄在流结束/出错或 `HEAD` 返回时释放，Pack 读取租约随之释放。
 
-### 3.4 Blob 管理 Action
+### 3.4 Blob 管理、偏好与 Pack 校验 Action
 
 | Action | 输入和结果 |
 |---|---|
-| `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常及最近任务。`registered` / `registered_bytes` 是实时登记数量与登记容量（由触发器维护的单行汇总）；`files` / `bytes` / `unused` / `unused_bytes` / `issues` 是最近一次扫描的物理清单快照。接口不再对 `blobs` 或 `blob_gc_files` 做全表聚合。 |
-| `setBlobGcPolicy` | `{ auto_cleanup_days: 7 \| 30 \| 365 \| null }`，由服务器更新仓库选项及策略生效时间。 |
-| `scanBlobGc` / `rebuildBlobReferences` | 手动启动后台扫描 / 重建并扫描；通过状态接口查看进度。启动、失败和扫描完成都不会自动安排下一次扫描。 |
-| `listBlobGcCandidates` | `{ filter, page, as_of }`，按用途、登记状态、时长筛选并按大小或时间排序。`page` 从 0 开始，每页 50 条；`as_of` 为毫秒时间。 |
-| `getBlobReferences` | `{ blob_id, page }`，返回资源元数据、最近盘点位置及引用项目和来源。 |
-| `cleanBlobGcCandidates` | `{ scan, filter, as_of, all, keys }`，`all=false` 时 `keys` 为选中项，`true` 时为全选的例外。服务端校验快照和候选标识，逐文件复查。 |
-| `listBlobGcHistory` | `{ page }`，按时间倒序返回清理记录和总数。 |
+| `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常、最近任务与 `pack_check`。`registered` / `registered_bytes` 是实时登记数量与登记容量（由触发器维护的单行汇总）；`files` / `bytes` / `unused` / `unused_bytes` / `issues` 是最近一次扫描的物理清单快照（`files`/`bytes` 包含每个 present 的 Pack 文件按文件大小计一次，未登记 Pack 文件也计入；`unused_bytes` 为可回收字节，旧独立文件按文件大小、Pack 条目按 payload 长度计）。`task` 可为 `scan` / `rebuild` / `clean` / `verify`，`verify` 的 `progress` 是已读取字节数，其余为处理项数。`pack_check` 为最近一次深度校验 `{ checked_at, packs, files, bytes, issues, error, report }`（见 `verifyBlobPacks`）。接口不再对 `blobs` 或清单表做全表聚合。 |
+| `setBlobGcPolicy` | `{ auto_cleanup_days: 7 \| 30 \| 365 \| null }`，由服务器更新仓库选项及策略生效时间；自动清理同时适用于旧独立文件与 Pack 条目。 |
+| `scanBlobGc` / `rebuildBlobReferences` | 手动启动后台扫描 / 重建并扫描；通过状态接口查看进度。扫描同时生成旧独立文件清单与 Pack 文件/条目快照（按 Pack ID 审计 `.packs/`，未登记/缺失/异常仅报告，不读取已登记 Pack payload）。启动、失败和扫描完成都不会自动安排下一次扫描。 |
+| `verifyBlobPacks` | 无 payload / `{}` → `{ started: true }`。手动启动独立深度校验；结果通过 `getBlobGcStatus().pack_check` 查询。完整读取全部已登记 Pack 的存活记录与全部现有旧独立文件，并报告未登记 Pack 文件；只读、不修复、不删除、不触发清理；与其它维护任务互斥，只暂停目标 Pack 的物理写入，不阻塞正常读取。 |
+| `listBlobGcCandidates` | `{ filter, page, as_of }`，按用途、登记状态、时长筛选并按大小或时间排序。`page` 从 0 开始，每页 50 条；`as_of` 为毫秒时间。每行表示一个物理位置（旧独立文件或 Pack 条目），除 `blob_id` / `purpose` / `size` / `issue` / `registered` / `since` / `key` 外，新增 `kind`（`'loose' \| 'pack'`）、`pack_id`、`location_id`、`record_length`。Pack 行的 `size` 为 payload 长度，`record_length` 为含 64 字节记录头的 Pack 记录长度；旧独立文件行的 `pack_id` / `location_id` / `record_length` 为 `null`。 |
+| `getBlobReferences` | `{ blob_id, page }`，返回资源元数据、最近盘点位置（覆盖旧独立文件与 Pack 所在 purpose）及引用项目和来源。 |
+| `cleanBlobGcCandidates` | `{ scan, filter, as_of, all, keys }`，`all=false` 时 `keys` 为选中项，`true` 时为全选的例外。服务端校验快照和候选标识，按位置逐项复查：旧独立文件清理前校验哈希并使用 `.myrepository-gc` 暂存/恢复；Pack 条目在目标 Pack 锁与事务内移除并转为可重用空间（仍有读取时进入待回收段），不重读 payload。清理 Pack 条目不会缩小 Pack 文件或自动删除空 Pack；`blob_gc_history.bytes` 为可回收字节（旧独立文件为文件大小，Pack 条目为 payload 大小）。 |
+| `listBlobGcHistory` | `{ page }`，按时间倒序返回清理记录和总数；记录包含任务模式、处理项数、跳过/失败数与可回收字节。 |
+| `getPreferences` | 无 payload / `{}` → `{ blob_pack_threshold_mib, blob_pack_threshold_options_mib, blob_pack_file_bytes, blob_pack_purposes }`。返回当前阈值（默认 256）、候选阈值 `[16, 32, 64, 128, 256]`、固定 Pack 文件大小 `536870912`，以及 YAML `blob_pack.purposes` 的只读列表。 |
+| `setBlobPackThreshold` | `{ threshold_mib }` → `{ blob_pack_threshold_mib }`。严格对象校验，仅接受 `16` / `32` / `64` / `128` / `256`；写入 SQLite `preferences`，对之后新增的物理副本立即生效、无需重启，不迁移已有数据；非法值返回 400。 |
 
 ## 4. SQL 查询引擎
 
@@ -173,9 +178,9 @@
 ### 5.1 进程边界与职责
 
 - 在线 v3 服务使用一个长期存活的独立 Node 子进程执行缩略图转换与书封重建，不采用 `worker_threads`。父进程在启动子进程前读取 `os.availableParallelism()`，只把它写入子进程环境变量 `UV_THREADPOOL_SIZE`；主进程自己的线程池不改变，也没有额外 YAML 配置项。
-- 主进程负责请求校验、源 Blob 路径解析与 pin、缩略图去重、Conveyor 队列、失败重试、Sharp 并发 `C` 控制、worker 生命周期、Blob 写入和 SQLite 事务。worker 不持有队列、不访问数据库或 Blob、不监听网络；它只接收源文件路径与小参数，执行现有 Sharp 管线，在内存中收集结果并返回压缩后的 AVIF 字节和宽高。
+- 主进程负责请求校验、源 Blob 解析与 pin/读取租约、缩略图去重、Conveyor 队列、失败重试、Sharp 并发 `C` 控制、worker 生命周期、Blob 写入和 SQLite 事务。worker 不持有队列、不访问数据库或 Blob、不监听网络；它接收源（旧独立文件路径或 Pack 读出的 Buffer）与小参数，执行现有 Sharp 管线，在内存中收集结果并返回压缩后的 AVIF 字节和宽高。
 - 迁移范围只有缩略图与 `generateBookTexture` 的重型转换。上传/导入时的图片头信息探测（`image_blob_metadata`）、文件散列、SQLite、API 结构与图片质量参数不变；主进程处理元数据的 Sharp 保持 `sharp.cache(false)`。主进程不在运行时导入生成函数，测试与离线入口使用显式注入的本地实现或假实现，server 不静默回退到本地 Sharp。
-- 传给 worker 的是路径和小参数，不传原始图片 Buffer；返回的是压缩后产物，不返回解码像素。IPC 使用支持 Buffer 的高级序列化。父进程用 worker 返回的 MIME 宽高直接持久化生成物，不再用 Sharp 二次探测。源 Blob 的 pin 从提交前保持到该次转换最终成功或失败；排队与重试期间不释放，转换成功后由主进程继续落库。
+- 传给 worker 的源既可以是旧独立文件路径，也可以是主进程从 Pack payload 读出的 Buffer（输入为 `source_path` / `source_bytes` 二选一）；松散源仍优先传路径，只有 Pack 源才读成 Buffer。返回的是压缩后产物，不返回解码像素。IPC 使用支持 Buffer 的高级序列化（`serialization: 'advanced'`）。父进程用 worker 返回的 MIME 宽高直接持久化生成物，不再用 Sharp 二次探测。源 Blob 的 pin（旧独立文件）从提交前保持到该次转换最终成功或失败；Pack 源在读取 payload 为 Buffer 期间持有读取租约，读完后 Worker 使用 Buffer、不再依赖 Pack。排队与重试期间不释放上述保护，转换成功后由主进程继续落库。worker 仍不直接访问或写 Blob。
 
 ### 5.2 主进程 Conveyor 与失败恢复
 
@@ -199,18 +204,20 @@
 ## 6. 写入事务、缩略图与离线入口
 
 - **事务隔离**：所有写操作均包裹在 `with_v3_transaction`（`BEGIN IMMEDIATE`）内，失败自动 `ROLLBACK`。
+- **Blob 写入与 Pack 提交**：所有 Blob 写入经 `BlobService` 的全局去重与同 Blob ID single-flight；Pack 记录先写入 Pack 文件并 `fsync`，再在 `BEGIN IMMEDIATE` 事务内切分可重用段、插入 `blob_pack_entries` 并写 `blobs` 元数据；旧独立文件以硬链接/临时文件原子发布并 `INSERT OR IGNORE` 登记。
 - **子项重排防冲突**：由于 `items_sibling_order(parent_id, order_index)` 唯一索引按单条语句即时检查，`write_item_children` 会先把该父项下原有直接子项全部置为 `parent_id = NULL, order_index = NULL`，校验无环后再按新数组顺序赋 `0..n-1`。
-- **缩略图懒生成与并发去重**：`build_item_views` 为 `image` 或含图片后代的 `entity` 调用 `ensure_image_thumbnail(db, blob_store, image_service, image_id, 384)`。同一进程内对相同 `(image_id, size)` 共享同一个进行中的 Promise，避免列表并发请求重复提交转换；主进程把任务交给图片服务，再把返回的 AVIF 按 `purpose='thumbnail'` 写入 `BlobStore`、登记 Blob 缓存至 `item_thumbnails`。worker 崩溃重试期间这个 in-flight Promise 保持不变。
-- **离线归档与迁移入口**：[src/server/commands/](../src/server/commands) 提供 `import-repo.ts`（`v3:import`）、`export-legacy-v2.ts`（`v3:export-legacy`）与 `migrate-blob-layout.ts`（`v3:migrate-blob-layout`）三个 CLI。导入器在目标存储同级建立临时 staging 目录完成去重落盘、TagID 结构化重写与 `foreign_key_check` / `integrity_check` 校验后才原子切换目录。完整归档规范与迁移步骤见 [migration-and-archive.md](./migration-and-archive.md)。
+- **缩略图懒生成与并发去重**：`build_item_views` 为 `image` 或含图片后代的 `entity` 调用 `ensure_image_thumbnail(db, blobs, image_service, image_id, 384)`。同一进程内对相同 `(image_id, size)` 共享同一个进行中的 Promise，避免列表并发请求重复提交转换；主进程经 `BlobService` 读取源（旧独立文件路径或 Pack payload 的 Buffer）交给图片服务，再把返回的 AVIF 按 `purpose='thumbnail'` 经 `BlobService.write_bytes` 写入（`thumbnail` 启用 Pack 且满足条件时同样可进入 Pack）、登记 Blob 缓存至 `item_thumbnails`。worker 崩溃重试期间这个 in-flight Promise 保持不变。
+- **离线归档与迁移入口**：[src/server/commands/](../src/server/commands) 提供 `import-repo.ts`（`v3:import`）、`export-legacy-v2.ts`（`v3:export-legacy`）与 `migrate-blob-layout.ts`（`v3:migrate-blob-layout`）三个 CLI。导入器在目标存储同级建立临时 staging 目录，通过 `BlobService` 写入源文件（新增 `source` 副本遵循 YAML `blob_pack`，新增 Blob 行的 `create_date` 取导入时间），完成去重落盘、TagID 结构化重写与 `foreign_key_check` / `integrity_check` 校验后才原子切换目录。完整归档规范与迁移步骤见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 7. 源码阅读入口
 
 | 关注主题 | 推荐打开文件 |
 |---|---|
-| 启动自检、Schema 初始化与自动迁移 | [program-start.ts](../src/server/program-start.ts)、[db.ts](../src/server/db.ts)、[migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts)、[migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts) |
+| 启动自检、Schema 初始化与自动迁移 | [program-start.ts](../src/server/program-start.ts)、[db.ts](../src/server/db.ts)、[migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts)、[migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts)、[migrations/v6-to-v7.ts](../src/server/migrations/v6-to-v7.ts) |
 | HTTP Action 契约与错误映射 | [api.ts](../src/server/api.ts) |
 | 仓库读写模型、树校验与锁 | [repo/repository.ts](../src/server/repo/repository.ts)、[repo/documents.ts](../src/server/repo/documents.ts) |
 | 过滤、FTS5 与递归 CTE 编译 | [repo/filter-sql.ts](../src/server/repo/filter-sql.ts) |
-| 多位置 Blob 与 Range 流式响应 | [blob-store.ts](../src/server/blob-store.ts)、[api-blob-routes.ts](../src/server/api-blob-routes.ts)、[blob-range.ts](../src/server/blob-range.ts)、[thumbnails.ts](../src/server/thumbnails.ts) |
+| 多位置 Blob、统一读取与 Range 流式响应 | [blob-store.ts](../src/server/blob-store.ts)、[blob-service.ts](../src/server/blob-service.ts)、[api-blob-routes.ts](../src/server/api-blob-routes.ts)、[blob-range.ts](../src/server/blob-range.ts)、[thumbnails.ts](../src/server/thumbnails.ts) |
+| Pack 格式、偏好、GC 与深度校验 | [shared/blob-pack.ts](../src/shared/blob-pack.ts)、[pack/format.ts](../src/server/pack/format.ts)、[pack/store.ts](../src/server/pack/store.ts)、[pack/schema.ts](../src/server/pack/schema.ts)、[pack/scan.ts](../src/server/pack/scan.ts)、[pack/verify.ts](../src/server/pack/verify.ts)、[pack/preferences.ts](../src/server/pack/preferences.ts)、[pack/actions.ts](../src/server/pack/actions.ts) |
 | 图片 worker、Conveyor 重试与 Sharp 并发控制 | [image-queue.ts](../src/server/image-processing/image-queue.ts)、[worker-client.ts](../src/server/image-processing/worker-client.ts)、[worker-entry.ts](../src/server/image-processing/worker-entry.ts)、[concurrency-controller.ts](../src/server/image-processing/concurrency-controller.ts) |
 | 归档导入导出与布局迁移 | [archive/import-repo.ts](../src/server/archive/import-repo.ts)、[archive/export-legacy-v2.ts](../src/server/archive/export-legacy-v2.ts)、[storage-migration.ts](../src/server/storage-migration.ts) |

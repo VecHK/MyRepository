@@ -11,6 +11,7 @@ import {
   open_v3_database,
 } from '../../../src/server/db'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
+import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { V1_SCHEMA_SQL } from './v1-schema-fixture'
 import { test_blob_storage } from './blob-storage-fixture'
@@ -220,6 +221,32 @@ test('v5 databases gain the partial kind index', () => {
       name: 'items_kind',
       sql: 'CREATE INDEX items_kind ON items(kind) WHERE kind IS NOT NULL',
     })
+  } finally {
+    db.close()
+  }
+})
+
+test('v6 databases gain Pack tables, preferences and reusable-segment GC metadata without touching Blobs', () => {
+  const db_file = path.join(tmpdir, 'pack-migration.db')
+  const db = open_v3_database(db_file)
+  try {
+    db.exec(V3_SCHEMA_SQL.replace(PACK_SCHEMA_SQL, ''))
+    db.exec('PRAGMA user_version = 6')
+    const id = 'd'.repeat(64)
+    db.prepare(`INSERT INTO blobs(id,size,mime,width,height,create_date)
+      VALUES (?, 9, 'text/plain', NULL, NULL, 1)`).run(id)
+    db.prepare(`INSERT INTO items(id,role,title,attributes,blob_id,create_date,update_date)
+      VALUES (1,'file','legacy','{}',?,0,0)`).run(id)
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='blob_packs'").get())
+      .toBeUndefined()
+
+    initialize_v3_database(db)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(7)
+    expect(db.prepare('SELECT 1 FROM blob_packs LIMIT 1').all()).toEqual([])
+    expect(db.prepare('SELECT 1 FROM blob_pack_available_segments LIMIT 1').all()).toEqual([])
+    expect(db.prepare('SELECT 1 FROM preferences LIMIT 1').all()).toEqual([])
+    expect(db.prepare('SELECT blob_id FROM items WHERE id=1').get()).toEqual({ blob_id: id })
+    expect(check_v3_database(db).foreign_key_violations).toEqual([])
   } finally {
     db.close()
   }

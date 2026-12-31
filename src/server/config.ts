@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import type { BlobStorageConfig } from './blob-store'
 import { is_valid_purpose } from './blob-store'
+import type { BlobPackConfig } from './pack/config'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -19,6 +20,7 @@ export const DEFAULT_RUNTIME_CONFIG_PATH = path.join(project_root, 'myrepository
 export type V3ServerConfig = BlobStorageConfig & {
   http_port: number
   storage_path: string
+  blob_pack?: BlobPackConfig
 }
 
 const config_schema = z.strictObject({
@@ -26,6 +28,9 @@ const config_schema = z.strictObject({
   storage_path: z.string().trim().min(1),
   blob_storage_path: z.string().trim().min(1),
   blob_storage_locations: z.record(z.string(), z.string().trim().min(1)).optional(),
+  blob_pack: z.strictObject({
+    purposes: z.array(z.string()),
+  }).optional(),
 })
 
 function format_yaml_errors(text: string, config_path: string): string {
@@ -45,12 +50,29 @@ export function parse_v3_config(raw: unknown, config_dir: string): V3ServerConfi
     }
     blob_storage_locations[purpose] = path.resolve(config_dir, location)
   }
+  let blob_pack: BlobPackConfig | undefined
+  if (parsed.blob_pack !== undefined) {
+    const purposes: string[] = []
+    const seen = new Set<string>()
+    for (const purpose of parsed.blob_pack.purposes) {
+      if (!is_valid_purpose(purpose)) {
+        throw new Error(`blob_pack.purposes 的 purpose 非法: ${JSON.stringify(purpose)}；只能使用小写字母、数字、_、-`)
+      }
+      if (seen.has(purpose)) {
+        throw new Error(`blob_pack.purposes 包含重复 purpose: ${JSON.stringify(purpose)}`)
+      }
+      seen.add(purpose)
+      purposes.push(purpose)
+    }
+    blob_pack = { purposes }
+  }
 
   return {
     http_port: parsed.http_port,
     storage_path: path.resolve(config_dir, parsed.storage_path),
     blob_storage_path: path.resolve(config_dir, parsed.blob_storage_path),
     blob_storage_locations,
+    ...(blob_pack === undefined ? {} : { blob_pack }),
   }
 }
 

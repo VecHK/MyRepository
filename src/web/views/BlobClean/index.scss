@@ -65,6 +65,10 @@
 .gc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .gc-tools > span, .gc-note { color: #647180; font-size: 13px; }
 .gc-info { overflow-wrap: anywhere; }
+.gc-verify { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.gc-verify-summary { color: #36495c; }
+.gc-pass { color: #1f7a3d; }
+.gc-pack { color: #7a4b00; font-weight: 500; }
 .gc-table {
   flex: 1 0 120px;
   overflow: auto;
@@ -73,6 +77,9 @@
   th { position: sticky; top: 0; background: #f1f5f9; font-size: 13px; font-weight: 600; }
   td, th, > p { border-bottom: 1px solid #e3e9ee; padding: 9px 6px; }
   tr:hover { background: #f6f9fc; }
+  td.gc-issue-location, td.gc-issue-message { white-space: normal; overflow-wrap: anywhere; }
+  td.gc-issue-location { max-width: 360px; code { font-family: ui-monospace, monospace; } }
+  td.gc-issue-message { min-width: 220px; }
 }
 
 @container pane (max-width: 700px) {

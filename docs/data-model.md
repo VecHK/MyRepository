@@ -4,7 +4,7 @@
 
 这篇文档描述 v3 的**规范数据模型**：SQLite 里有哪些表、每种 `role` 允许什么形状、写入如何改变关系、读取时如何派生为 `ItemView`，以及系统保留标签和标准 `attributes` 的结构约定。架构取舍见 [design.md](./design.md)，HTTP 接口与查询执行见 [backend.md](./backend.md)，归档格式与旧版本升级见 [migration-and-archive.md](./migration-and-archive.md)。
 
-权威 DDL 在 [src/server/schema.ts](../src/server/schema.ts)，共享类型在 [src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts) 和 [src/shared/book-texture.ts](../src/shared/book-texture.ts)。
+权威 DDL 在 [src/server/schema.ts](../src/server/schema.ts)（Pack 与偏好 DDL 位于 [src/server/pack/schema.ts](../src/server/pack/schema.ts)，并入 `V3_SCHEMA_SQL`），共享类型在 [src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts)、[src/shared/book-texture.ts](../src/shared/book-texture.ts) 和 [src/shared/blob-pack.ts](../src/shared/blob-pack.ts)。
 
 ## 1. 模型总览
 
@@ -23,7 +23,16 @@ items (STRICT)
 
 blobs (STRICT)
   id (SHA-256), size, mime, width, height, create_date
-    └─ 物理字节由 BlobStore 按 purpose 定位（不在数据库中记录路径）
+    └─ 物理字节由 BlobService 按 purpose 定位（不在 blobs 中记录路径）：
+       ├─ 旧独立文件：<purpose 根>/<id[0:2]>/<id[2:4]>/<id>
+       └─ Pack 条目 blob_pack_entries → blob_packs：<purpose 根>/.packs/<uuid>.pack
+
+blob_packs / blob_pack_entries / blob_pack_available_segments / blob_pack_retired_segments
+  固定 512 MiB 的 Pack 元数据、存活记录、可重用段与待回收段（数据库布局是活跃记录真相）
+preferences (key, value)                 服务端运行时偏好（含 Pack 单个 Blob 大小上限）
+blob_pack_check_state                    单行深度校验状态与问题报告
+blob_pack_gc_files / blob_pack_gc_entries → 视图 blob_gc_locations
+  最近一次轻量扫描的 Pack 文件/条目快照与统一物理位置视图
 
 item_thumbnails (STRICT)
   (image_id, size) → items.id (role='image', ON DELETE CASCADE) + blobs.id
@@ -35,6 +44,7 @@ item_thumbnails (STRICT)
 - **Tag 不进入任何树**，也不能再被贴标签：`parent_id`、`order_index` 恒为 `NULL`，不能出现在 `item_tags.item_id` 中。
 - **`reference_count` 是冗余缓存**，真实事实来源始终是 `item_tags` 的关联行数。
 - **正文与列表元数据分离**：`doc` 的正文存放在 `item_texts`，列表与目录树只读 `items` 元数据，全文搜索通过触发器同步的 `item_fts` 执行。
+- **Blob 物理位置不止一种**：同一 Blob 的内容身份仍是 SHA-256；物理副本可以是旧独立文件，也可以是 Pack 中的记录。正常写入在内容已有任意可读副本时复用、不再新增副本；`purpose` 决定无副本时新副本的落点。Pack 的活跃记录与空间状态由数据库表管理，不能仅凭 Pack 文件头推断。
 
 ## 2. 表定义
 
@@ -73,17 +83,20 @@ item_thumbnails (STRICT)
 
 | 列 | 类型与约束 | 语义 |
 |---|---|---|
-| `id` | `TEXT PRIMARY KEY` | 64 位小写十六进制 SHA-256，同时作为磁盘分片文件名。 |
+| `id` | `TEXT PRIMARY KEY` | 64 位小写十六进制 SHA-256，同时作为旧独立文件的磁盘分片文件名与 Pack 记录头中的 Blob ID。 |
 | `size` | `INTEGER NOT NULL` | 字节大小（`>= 0`；上传接口拒绝 0 字节空文件）。 |
 | `mime` | `TEXT NOT NULL` | 非空 MIME 类型。 |
 | `width` / `height` | `INTEGER` | 图片像素宽高（经 EXIF 方向归一）；必须同时为 `NULL` 或同时 `> 0`。 |
 | `create_date` | `INTEGER NOT NULL` | 首次写入数据库的时间（epoch 毫秒）。 |
 
-`blobs` 表**不记录物理文件路径**。文件落点由写入时的 `purpose`（匹配 `^[a-z0-9_-]+$`，默认 `source`）与 `myrepository.local.yaml` 共同决定：
+`blobs` 表**不记录物理文件路径**。文件落点由写入时的 `purpose`（匹配 `^[a-z0-9_-]+$`，默认 `source`）、`myrepository.local.yaml` 与 `/preferences` 中的 Pack 阈值共同决定：
 
 - `source` 为内置用途，不可在 `blob_storage_locations` 中覆盖，固定写入 `<blob_storage_path>/source/<id[0:2]>/<id[2:4]>/<id>`。
 - 其他 `purpose`（如缩略图 `thumbnail`、书封派生图 `derived`）：若配置了 `blob_storage_locations[purpose]` 则直接写入该根目录下的两级分片，否则写入 `<blob_storage_path>/<purpose>/` 下。
-- 读取 `GET /blobs/:id` 时，`BlobStore` 先遍历所有非 `source` 位置（配置的自定义根目录 + `<blob_storage_path>` 下已存在的子目录），最后回退 `<blob_storage_path>/source/`。详细运维约束见 [operations.md](./operations.md)。
+- **Pack 落点**：若 `purpose` 在 YAML `blob_pack.purposes` 中，且该内容尚无任何可读副本、大小不超过阈值（`blob.size <= 阈值`，默认 256 MiB）、单条记录能装入 Pack，则新增物理副本写入所属 purpose 根目录下的 `.packs/<uuid>.pack`；否则仍写旧独立文件。已有任意可读副本（旧独立文件或任一 Pack 条目）时直接复用既有元数据，不新增副本；`purpose` 只在完全无副本时决定落点。Pack 文件与表结构见 2.7。
+- 读取 `GET /blobs/:id` 时，`BlobService` 先尝试该 Blob 的 Pack 条目，再遍历所有非 `source` 旧文件位置（配置的自定义根目录 + `<blob_storage_path>` 下已存在的子目录），最后回退 `<blob_storage_path>/source/`。详细运维约束见 [operations.md](./operations.md)。
+
+`blobs` 行与物理副本并非总是 1:1：历史数据或旧独立文件可能让同一 Blob 同时有多个物理副本；Pack 文件固定为 512 MiB，通常包含多个 Blob，扫描按文件整体大小计一次；清理 Pack 条目只回收 Pack 内空间，不直接释放磁盘，只有删除旧独立文件才会直接释放磁盘。`blob_stats` 的统计口径见 2.4 节末尾。
 
 ### 2.3 `item_tags`
 
@@ -110,8 +123,8 @@ item_thumbnails (STRICT)
 **Blob 反向索引、清理状态与汇总（Schema 5）**
 
 - `blob_uses` 合并 `items.blob_id`、`item_thumbnails.blob_id` 和 `blob_references(blob_id, item_id, source)`。属性与文档引用按来源去重，允许跟踪目标已缺失的引用。`blob_dirty` 与 `blob_changed` 记录待处理的来源和哈希，写事务提交前增量更新。
-- `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 和 `blob_gc_files` 保存扫描批次、目录身份及物理文件快照，读取文件时仍由 `BlobStore` 按配置定位。`blob_gc_history` 与 `blob_gc_pending` 保存任务结果及中断恢复所需的移动日志。
-- `blob_stats` 是单行派生汇总：`registered_count` / `registered_bytes` 由 `blobs` 的 INSERT、DELETE、size UPDATE 触发器实时维护；`file_count` / `file_bytes` / `unused_count` / `unused_bytes` / `issue_count` 由扫描提交、清理结束和启动恢复时从 `blob_gc_files` 重算，candidate 被引用恢复清除时由触发器即时扣减。`getBlobGcStatus` 只读该行，不聚合大表。
+- `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 保存扫描批次与目录身份；`blob_gc_files` 保存旧独立文件快照，Pack 文件/条目快照另存于 `blob_pack_gc_files` 与 `blob_pack_gc_entries`，并由视图 `blob_gc_locations` 合并为统一的物理位置集合（`kind = 'loose' | 'pack'`）。`blob_gc_history` 与 `blob_gc_pending` 保存清理任务结果及旧独立文件中断恢复所需的移动日志。
+- `blob_stats` 是单行派生汇总：`registered_count` / `registered_bytes` 由 `blobs` 的 INSERT、DELETE、size UPDATE 触发器实时维护；`file_count` / `file_bytes` / `unused_count` / `unused_bytes` / `issue_count` 由扫描提交、清理结束和启动恢复时重算：物理文件数与字节含旧独立文件和每个 `present` 的 Pack 文件（按 Pack 文件大小计一次）；无引用/可回收字节为旧独立文件大小与 Pack 候选条目的 payload 长度之和；异常数含旧独立文件、Pack 文件（含未登记 Pack）与 Pack 条目的问题。旧独立文件候选被引用恢复清除时由触发器即时扣减；清理结束与扫描提交时整体重算。`getBlobGcStatus` 只读该行，不聚合大表；深度校验结果另存于 `blob_pack_check_state`，不随扫描更新。
 
 ### 2.5 `item_texts`
 
@@ -134,6 +147,24 @@ CREATE VIRTUAL TABLE item_fts USING fts5(
 - `rowid` 对应 `items.id`，仅索引 `role <> 'tag'` 的内容行。
 - 采用 `trigram` 分词器，支持三字符及以上的中英文子串快速匹配（短于三字符的词由查询编译器回退 `instr(lower(...))`）。
 - 开启 `content=''` 与 `contentless_delete=1` 以免在虚表内重复保存一份全量正文，因此更新时必须由触发器将 `title` 与 `content` 两列一并 `INSERT OR REPLACE`。
+
+### 2.7 Pack 容器、偏好与深度校验状态（Schema 7）
+
+第一版 Pack 是可选的小 Blob 容器：只有 YAML `blob_pack.purposes` 中列出的用途，在新增“尚无任何可读副本”的物理副本且大小不超过阈值时才可能写入 Pack。Pack 文件固定 512 MiB（536,870,912 字节），文件头 4096 字节，记录头 64 字节，payload 原样紧跟记录头；没有 Footer、记录级存活标记或 Pack 内索引。数据库布局是活跃记录的唯一真相：数据区 `[4096, 536,870,912)` 必须由 `blob_pack_entries`、`blob_pack_available_segments` 与 `blob_pack_retired_segments` 完整覆盖且不重叠，不得从文件头连续扫描来判断活跃记录。DDL 见 [src/server/pack/schema.ts](../src/server/pack/schema.ts)。
+
+| 表 / 视图 | 关键列与约束 | 语义 |
+|---|---|---|
+| `preferences` | `key TEXT PRIMARY KEY`, `value TEXT NOT NULL` | 服务端运行时偏好。`blob_pack.threshold_mib` 保存 16、32、64、128、256 之一（MiB），缺省或值异常时按默认 256 MiB 处理。YAML 的启用用途不入库。 |
+| `blob_packs` | `id`, `purpose`, `format_version`, `size CHECK (size = 536870912)`, `create_date`；索引 `(purpose, create_date, id)` | 每个 Pack 属于一个 `purpose`，路径为 `<purpose 根>/.packs/<id>.pack`。`purpose` 只存在于 Pack 上，不在可重用段上。 |
+| `blob_pack_entries` | `id`, `pack_id`, `blob_id`, `record_offset`, `record_length`, `payload_offset`, `payload_length`, `create_date`；`UNIQUE(pack_id, record_offset)`；`payload_offset = record_offset + 64`、`record_length = payload_length + 64`、`record_offset >= 4096`、`record_offset + record_length <= 536870912` | 一条存活 Pack 记录：`record_offset` 起 64 字节记录头，紧跟 `payload_length` 字节 payload。`blob_id` 引用 `blobs`。结构上同一 Blob 可有多条记录或另有旧独立文件（正常写入经全局去重只新增一份物理副本）。 |
+| `blob_pack_available_segments` | `id`, `pack_id`, `offset`, `length`；`UNIQUE(pack_id, offset)`；`offset >= 4096`、`offset + length <= 536870912` | 可重用段。创建 Pack 时立即把整个数据区登记为一条可重用段；写入时删除或切分；归还可与相邻空闲段合并。 |
+| `blob_pack_retired_segments` | `location_id PRIMARY KEY`（对应已删除记录的原 id）, `pack_id`, `offset`, `length`；`UNIQUE(pack_id, offset)` | 待回收段：记录已从 `blob_pack_entries` 删除但仍有读取租约的区间。最后一个读取结束后回到可重用段；服务重启时清空旧租约并恢复为可重用段。 |
+| `blob_pack_check_state` | 单行 `id = 1`：`checked_at`, `packs`, `files`, `bytes`, `issues`, `error`, `report` | 最近一次独立深度校验的汇总与问题报告；`report` 为 JSON 数组（最多保留前 200 条），`issues` 为问题总数。 |
+| `blob_pack_gc_files` | `pack_id PRIMARY KEY`, `purpose`, `registered`, `present`, `size`, `signature`, `issue` | 最近一次轻量扫描的 Pack 文件快照，包含已登记与未登记 Pack（`registered = 0`、`issue = '未登记 Pack'`）；缺失的已登记 Pack 也会记录。 |
+| `blob_pack_gc_entries` | `location_id PRIMARY KEY`, `pack_id`, `blob_id`, `purpose`, `record_length`, `payload_length`, `issue`, `candidate UNIQUE` | 最近一次轻量扫描的 Pack 条目行；`purpose` 取自所属 Pack；`issue` 记录 Blob 未登记、大小异常、所属 Pack 异常等；`candidate` 为无引用候选标识（32 位十六进制）。 |
+| `blob_gc_locations`（视图） | `kind`（`loose` / `pack`）、`location_key`、`root`、`purpose`、`blob_id`、`size`、`signature`、`issue`、`candidate`、`pack_id`、`location_id`、`record_length` | 合并 `blob_gc_files` 与 `blob_pack_gc_entries` 的物理位置视图。旧独立文件行保留 `root`（缺失占位行的 `root` 为空串、`purpose='missing'`）；Pack 行的 `root` 为空串、`size` 为 payload 长度、`record_length` 为含 64 字节记录头的记录长度；旧独立文件行的 `pack_id` / `location_id` / `record_length` 为 `NULL`。 |
+
+空 Pack 合法且保留：创建 Pack 时整个数据区都已登记为可重用段；即使其中全部内容被清理，第一版也不自动删除空 Pack，文件保留到后续同 purpose 写入复用。Pack 与 SQLite 必须成组备份/恢复；单靠 `.packs` 文件无法重建活跃索引或 Blob 与 Item 的归属关系。Pack 的写入、读取租约、清理与深度校验运行规则见 [operations.md](./operations.md) 第 4 节与第 6.4 节。
 
 ## 3. 树、约束与触发器
 
@@ -219,6 +250,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 - **`removeItemTagsWithoutUpdateDate`**：按 `{ id, tag_ids }` 只删除指定标签关联，不删除标签 Item，也不像 `tags` 整体替换那样回写完整标签数组；保留其余标签及其顺序。事务内由触发器维护标签引用计数，不改任何 Item 的 `update_date`。该接口无需 `lock`，但未加入锁白名单；未知或不存在的关联是幂等无操作。
 - **`updateTag`**：确认目标是 Tag 后，`title` 与 `attributes` 在同一事务内更新。`attributes` 是字段级补丁：只处理传入的键，未出现键保持不变，`null` 删除该键；仅接受 `quick_tag_order` / `tag_color`，未知键、非法值或 `reference_count` 返回 400。当前 `reference_count` 由服务端保留，触发器和 `item_tags` 维护不变。
 - **`moveDocumentNode` 与 `updateItemText`**：文档树父子变更只走 `moveDocumentNode`（同时刷新新旧父目录及自身 `update_date`）。`updateItemText` 校验传入 `revision`：若 `content` 与当前库内完全一致则幂等返回当前 `revision`；否则若 `revision` 不匹配则抛出 HTTP `409` 冲突；写入成功生成新 UUID 并刷新文档 `update_date`。
+- **Blob 写入与去重**：Blob 经 `BlobService` 写入；同一 Blob ID 的并发写由进程内 single-flight 串行，写入前先检查是否已有任意可读副本（旧独立文件或 Pack 条目），有则复用既有元数据、不产生新副本。无副本时按 purpose 是否启用 Pack、大小是否满足 `size <= 阈值` 决定写入 Pack 还是旧独立文件；Pack 数据先 `fsync`，再提交 Pack 条目与 `blobs` 元数据事务，同一内容只提交一份新物理副本。清理 Pack 记录只归还 Pack 内空间（仍有读取租约时进入待回收段），删除旧独立文件才直接释放磁盘。详见 [operations.md](./operations.md)。
 - **删除与系统根保护**：
   - 隐藏文档根 `dir`（`role='dir' AND parent_id IS NULL`）禁止通过 `updateItem` 修改，也禁止通过 `deleteItem` / `deleteItemRecursive` 删除。
   - 系统标签 `sys/document/root` 禁止改名（也不能把其他标签改名为它），且禁止删除。
@@ -247,6 +279,7 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
    - `sidebar`: `{ query_views_collapsed: boolean, documents_collapsed: boolean, document_expanded_ids: number[], content_policy: 'nsfw' | 'sfw' | 'off' }`。
    - `document_editor`: `{ font_size: 10 | 12 | 16 | 20 | 24 }`（默认 `16`）。
    - `blob_gc`: `{ auto_cleanup_days: 7 | 30 | 365 | null, policy_changed_at: number | null }`，默认两个字段均为 `null`。服务端通过 `setBlobGcPolicy` 单独写入；常规查询和侧栏配置保存会保留当前策略。
+   - Pack 单个 Blob 大小上限不在此单例中，而保存在 SQLite `preferences` 表（见 2.7 节），通过 `setBlobPackThreshold` 单独写入。
 2. **上传选项与白板坐标（`kind='import-option'` 及白板节点，代码见 [import-option-data.ts](../src/web/views/Import/import-option-data.ts)）**
    - `version`: 当前上传选项结构版本为 `5`；旧结构（v2/v3/v4）会在前端加载时自动补默认值并写回（不会改 `steps` 和坐标）。
    - `steps`: JSON 字符串形式的 `BulkStep[]`，支持标签 `remove` / `append` / `replace`（内嵌 `TagSnapshot`），以及 `set_kind`、`set_attributes`、`set_release_date`（字面值或 JS 表达式），始终作用于根项目。
@@ -272,11 +305,12 @@ type TagItemView = Omit<ItemBase, 'attributes' | 'parent_id' | 'order_index' | '
 
 - **ID 稳定性**：`ItemID` 会被 `last_read_position` 等属性直接引用，导入与升级时始终原样保留内容 Item 的 ID；旧 `TagID` 若发生冲突则分配新 ID，并由 [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) 精确重写 `attributes.listing`、`attributes.queries[*].listing` 与 `attributes.steps` 中的标签 ID。
 - **时间表示**：`create_date`、`update_date` 非空，`release_date` 可空；数据库存 epoch 毫秒整数，HTTP JSON 传 ISO 8601 字符串，客户端在响应边界还原为 `Date`。
-- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 6`（`PRAGMA user_version`）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
+- **版本号**：当前存储目录格式版本 `V3_STORAGE_VERSION = 4`（`version.json`），SQLite Schema 版本 `V3_SCHEMA_VERSION = 7`（`PRAGMA user_version`，新增 Pack 表、偏好、深度校验状态与 GC 视图）。各版本的自动/显式迁移步骤与 `.repo.tar` 映射规则统一见 [migration-and-archive.md](./migration-and-archive.md)。
 
 ## 8. 规则执行落点
 
-- [src/server/schema.ts](../src/server/schema.ts)：表结构、`STRICT` / `CHECK`、部分唯一索引、引用计数与 FTS5 触发器。
+- [src/server/schema.ts](../src/server/schema.ts) 与 [src/server/pack/schema.ts](../src/server/pack/schema.ts)：表结构、`STRICT` / `CHECK`、部分唯一索引、引用计数与 FTS5 触发器，以及 Pack/偏好/GC 视图 DDL。
 - [src/server/repo/repository.ts](../src/server/repo/repository.ts) 与 [src/server/repo/documents.ts](../src/server/repo/documents.ts)：事务写入、`ItemView` 派生、树无环校验、文档树移动与乐观锁正文更新。
+- [src/server/blob-service.ts](../src/server/blob-service.ts) 与 [src/server/pack/](../src/server/pack)：Blob 全局去重、Pack 分配/租约/清理、阈值偏好与深度校验；共享常量在 [src/shared/blob-pack.ts](../src/shared/blob-pack.ts)。
 - [src/shared/item.ts](../src/shared/item.ts)、[src/shared/tag.ts](../src/shared/tag.ts)、[src/shared/book-texture.ts](../src/shared/book-texture.ts)：前后端共享读写类型、安全辅助函数与贴图解析器。
 - [src/server/tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts)：`listing`、`queries[*].listing` 与 `steps` 内嵌 TagID 的收集与重写。

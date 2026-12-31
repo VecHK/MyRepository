@@ -1,4 +1,4 @@
-import { sizeText, useBlobGc } from './blob-gc'
+import { sizeText, taskStatusText, useBlobGc } from './blob-gc'
 import '../BlobClean/index.scss'
 
 /** Home summary card. Management itself lives at the routed /blobs-clean page. */
@@ -25,10 +25,10 @@ export default function BlobManagement({ onOpen }: { onOpen(): void }) {
         : (
           <span>
             上次扫描：实际 {sizeText(status.bytes)} · {status.files.toLocaleString()} 个文件 · {status.unused} 个无引用
-            / 可释放 {sizeText(status.unused_bytes)}　管理 ›
+            / 可回收 {sizeText(status.unused_bytes)}（Pack 空间仅复用，不自动删除整包）　管理 ›
           </span>
         )}
-      <small>{status.error || (status.task ? `${status.task === 'scan' ? '扫描文件' : status.task === 'rebuild' ? '重建引用索引' : '清理文件'} · ${status.progress}` : status.scanned_at ? `上次扫描 ${new Date(status.scanned_at).toLocaleString('zh-CN', { hour12: false })}` : '等待首次扫描')}</small>
+      <small>{status.error || (status.task ? taskStatusText(status.task, status.progress) : status.scanned_at ? `上次扫描 ${new Date(status.scanned_at).toLocaleString('zh-CN', { hour12: false })}` : '等待首次扫描')}</small>
     </button>
   )
 }

@@ -1,4 +1,4 @@
-import type { BlobStore } from './blob-store'
+import type { BlobService } from './blob-service'
 import { with_v3_transaction, type V3Database } from './db'
 import type { ItemCover } from '../shared/item'
 import type { ImageService } from './image-processing/types'
@@ -33,29 +33,19 @@ function get_image_row(db: V3Database, image_id: number): ImageBlobRow | null {
   return row ?? null
 }
 
-function ensure_blob_row(
-  db: V3Database,
-  meta: { id: string, size: number, mime: string, width: number | null, height: number | null },
-): void {
-  db.prepare(`
-    INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(meta.id, meta.size, meta.mime, meta.width, meta.height, Date.now())
-}
-
 export async function ensure_image_thumbnail(
   db: V3Database,
-  blob_store: BlobStore,
+  blobs: BlobService,
   image_service: ImageService,
   image_id: number,
   size: V3ThumbnailSize = 384,
 ): Promise<ItemCover | null> {
-  const key = `${blob_store.config.blob_storage_path}\u0000${image_id}\u0000${size}`
+  const key = `${blobs.config.blob_storage_path}\u0000${image_id}\u0000${size}`
   const existing_promise = in_flight.get(key)
   if (existing_promise !== undefined) {
     return existing_promise
   }
-  const promise = generate_if_missing(db, blob_store, image_service, image_id, size)
+  const promise = generate_if_missing(db, blobs, image_service, image_id, size)
   in_flight.set(key, promise)
   try {
     return await promise
@@ -66,7 +56,7 @@ export async function ensure_image_thumbnail(
 
 async function generate_if_missing(
   db: V3Database,
-  blob_store: BlobStore,
+  blobs: BlobService,
   image_service: ImageService,
   image_id: number,
   size: V3ThumbnailSize,
@@ -88,13 +78,13 @@ async function generate_if_missing(
     }
   }
 
-  const release = blob_store.pin(image.id)
+  const release = blobs.pin(image.id)
   let rendered: { data: Buffer; width: number; height: number }
   try {
-    const source_path = await blob_store.resolve_path(image.id)
-    if (source_path === null) throw new Error(`blob file not found: ${image.id}`)
+    const source = await blobs.image_source(image.id)
+    if (source === null) throw new Error(`blob file not found: ${image.id}`)
     rendered = await image_service.render_thumbnail({
-      source_path,
+      ...source,
       source_width: image.width,
       source_height: image.height,
       size,
@@ -110,13 +100,12 @@ async function generate_if_missing(
   ) {
     throw new Error('缩略图尺寸无效')
   }
-  const meta = await blob_store.write_bytes(rendered.data, {
+  const meta = await blobs.write_bytes(rendered.data, {
     mime: 'image/avif',
     width: rendered.width,
     height: rendered.height,
   }, 'thumbnail')
   with_v3_transaction(db, () => {
-    ensure_blob_row(db, meta)
     db.prepare(`
       INSERT OR IGNORE INTO item_thumbnails(image_id, size, blob_id, width, height, create_date)
       VALUES (?, ?, ?, ?, ?, ?)

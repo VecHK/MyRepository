@@ -5,6 +5,7 @@ import { GC_DAY, type GcFilter, type GcHistory } from '../../shared/blob-gc'
 import { with_v3_transaction, type V3Database } from '../db'
 import type { V3Repository } from '../repo/repository'
 import { checkRoots, hashMatches, inventoryRoots, shards, type Root } from './files'
+import { collect_pack_inventory } from '../pack/scan'
 import {
   flushBlobReferences,
   reconcileOrphans,
@@ -50,6 +51,8 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
     }
     progress(count)
     signal.throwIfAborted()
+    const pack_inventory = await collect_pack_inventory(repo)
+    signal.throwIfAborted()
     checkRoots(roots)
     if (repo.is_locked()) throw new Error('批量操作进行中，请稍后重新扫描')
     with_v3_transaction(db, () => {
@@ -74,7 +77,47 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
         INSERT INTO blob_gc_files(root,purpose,blob_id,signature,size,issue)
         SELECT '', 'missing', id, '', 0, '文件缺失' FROM (
           SELECT id FROM blobs UNION SELECT blob_id FROM blob_references
-        ) AS known WHERE NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=known.id)`)
+        ) AS known WHERE NOT EXISTS (SELECT 1 FROM gc_scan s WHERE s.blob_id=known.id)
+          AND NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id=known.id)`)
+      db.exec('DELETE FROM blob_pack_gc_files; DELETE FROM blob_pack_gc_entries;')
+      const insert_pack_file = db.prepare(`INSERT INTO blob_pack_gc_files(
+        pack_id, purpose, registered, present, size, signature, issue
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      for (const file of pack_inventory.files) {
+        insert_pack_file.run(
+          file.pack_id,
+          file.purpose,
+          Number(file.registered),
+          Number(file.present),
+          file.size,
+          file.signature,
+          file.issue,
+        )
+      }
+      const insert_pack_entry = db.prepare(`INSERT INTO blob_pack_gc_entries(
+        location_id, pack_id, blob_id, purpose, record_length, payload_length, issue
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      for (const entry of pack_inventory.entries) {
+        insert_pack_entry.run(
+          entry.location_id,
+          entry.pack_id,
+          entry.blob_id,
+          entry.purpose,
+          entry.record_length,
+          entry.payload_length,
+          entry.issue,
+        )
+      }
+      db.exec(`
+        UPDATE blob_pack_gc_entries SET issue = 'Blob 未登记'
+        WHERE issue IS NULL AND NOT EXISTS (SELECT 1 FROM blobs b WHERE b.id=blob_pack_gc_entries.blob_id);
+        UPDATE blob_pack_gc_entries SET issue = '大小异常'
+        WHERE issue IS NULL AND EXISTS (
+          SELECT 1 FROM blobs b WHERE b.id=blob_pack_gc_entries.blob_id AND b.size<>payload_length
+        );
+        UPDATE blob_pack_gc_entries SET candidate = lower(hex(randomblob(16)))
+        WHERE issue IS NULL AND blob_id IN (SELECT blob_id FROM blob_unreferenced);
+      `)
       db.prepare('UPDATE blob_gc_state SET scan=?, scanned_at=?, roots=?, error=NULL WHERE id=1')
         .run(randomUUID(), now, JSON.stringify(roots))
       refresh_blob_gc_stats(db)
@@ -106,10 +149,11 @@ export function matchingFiles(db: V3Database, filter: GcFilter, asOf: number) {
     where.push('o.since<=?')
     params.push(asOf - filter.min_days * GC_DAY)
   }
-  const from = `FROM blob_gc_files f LEFT JOIN blob_unreferenced o USING(blob_id)
+  const from = `FROM blob_gc_locations f LEFT JOIN blob_unreferenced o USING(blob_id)
     LEFT JOIN blobs b ON b.id=f.blob_id WHERE ${where.join(' AND ')}`
   const order = { largest: 'f.size DESC', smallest: 'f.size', oldest: 'o.since', newest: 'o.since DESC' }[filter.order]
-  const select = `SELECT f.*,o.since,b.id IS NOT NULL AS registered ${from} ORDER BY ${order}, f.blob_id,f.root`
+  const select = `SELECT f.*,o.since,b.id IS NOT NULL AS registered ${from}
+    ORDER BY ${order}, f.blob_id,f.location_key`
   return {
     rows: db.prepare(select + ' LIMIT ? OFFSET ?'), params, from,
     totals: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(f.size),0) AS bytes ${from}`),
@@ -124,7 +168,9 @@ export function listCandidates(db: V3Database, filter: GcFilter, page: number, a
     rows: rows.all(...params, 50, page * 50).map(row => ({
       blob_id: formatBlobId(String(row.blob_id)), purpose: String(row.purpose), size: Number(row.size),
       issue: row.issue as string | null, registered: !!row.registered, since: row.since as number | null,
-      key: row.candidate as string | null,
+      key: row.candidate as string | null, kind: String(row.kind),
+      pack_id: row.pack_id as string | null, location_id: row.location_id as number | null,
+      record_length: row.record_length as number | null,
     })),
   }
 }
@@ -138,7 +184,8 @@ export function references(repo: V3Repository, value: string, page: number) {
   const meta = repo.get_blob_meta(id)
   return {
     blob_id: formatBlobId(id), mime: meta?.mime, size: meta?.size,
-    locations: db.prepare(`SELECT purpose FROM blob_gc_files WHERE blob_id=? AND root<>''`).all(id).map(r => String(r.purpose)),
+    locations: db.prepare(`SELECT DISTINCT purpose FROM blob_gc_locations
+      WHERE blob_id=? AND (kind='pack' OR root<>'')`).all(id).map(r => String(r.purpose)),
     total: Number(db.prepare(`SELECT COUNT(*) AS n ${sources}`).get(id)?.n),
     rows: db.prepare(`SELECT i.id,i.title,i.role,u.source ${sources} ORDER BY i.id,u.source LIMIT 50 OFFSET ?`)
       .all(id, page * 50) as { id: number; title: string; role: string; source: string }[],

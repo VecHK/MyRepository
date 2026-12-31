@@ -54,7 +54,9 @@ export class LocalSharpImageService implements ImageService {
 
   async render_thumbnail(input: ThumbnailRenderInput): Promise<ThumbnailRenderResult> {
     const target = getThumbTargetSize(input.source_width, input.source_height, input.size)
-    const data = await this.runSharpOperation(() => sharp(input.source_path)
+    const source = input.source_bytes ?? input.source_path
+    if (source === undefined) throw new Error('缺少缩略图源图')
+    const data = await this.runSharpOperation(() => sharp(source)
       .rotate()
       .flatten({ background: '#FFFFFF' })
       .resize(target.width, target.height)
@@ -65,7 +67,14 @@ export class LocalSharpImageService implements ImageService {
 
   async render_book_texture(input: BookTextureRenderInput): Promise<BookTextureRenderOutput> {
     const pathByFileId = new Map<string, string>(
-      input.sources.map(source => [String(source.file_id), source.source_path]),
+      input.sources.flatMap(source => source.source_path === undefined
+        ? []
+        : [[String(source.file_id), source.source_path] as const]),
+    )
+    const bytesByFileId = new Map<string, Buffer>(
+      input.sources.flatMap(source => source.source_bytes === undefined
+        ? []
+        : [[String(source.file_id), source.source_bytes] as const]),
     )
     const generated = new Map<string, Buffer>()
     let fileNumber = 0
@@ -74,6 +83,9 @@ export class LocalSharpImageService implements ImageService {
         const filePath = pathByFileId.get(String(file_id))
         if (filePath === undefined) throw new Error(`无法读取源图: ${String(file_id)}`)
         return filePath
+      },
+      getFileBytes: async (file_id: FileID): Promise<Buffer | undefined> => {
+        return bytesByFileId.get(String(file_id))
       },
       requestFileNumber: async (): Promise<number> => {
         fileNumber += 1

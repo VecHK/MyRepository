@@ -247,6 +247,7 @@ export async function run_import_repo_cli(
         storage_path,
         log,
         blob_storage: config,
+        blob_pack: config.blob_pack,
       })
       write_report(io, report, args.json)
     } else {
@@ -255,6 +256,7 @@ export async function run_import_repo_cli(
         storage_path,
         log,
         blob_storage: config,
+        blob_pack: config.blob_pack,
       })
       write_report(io, report, args.json)
     }

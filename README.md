@@ -12,6 +12,7 @@ MyRepository 是一个面向本地单用户的泛用资料库：用一棵统一�
 - **书架与漫画阅读器**：提供网格、列表、CoverFlow 与 3D 书架视图，支持四种图书贴图模式（含自定义书脊图层设计 `custom-spine`，配图可裁剪、重新选图、旋转与四边缩放，可独立隐藏 MR 标志和 ItemID 以释放图层区域，可从其他书复制书脊）、飞书展开动效、书页卷曲翻页、阅读色彩滤镜与 HDR 原图查看。
 - **批量转换与白板导入**：通过递归 CTE 精确预览标签批量变更影响范围并分批持锁写入；支持文件/文件夹拖入白板节点并套用可复用的上传选项模板。
 - **按用途分盘的 Blob 存储**：原始文件（`source`）、缩略图（`thumbnail`）与贴图资产（`derived`）可通过 YAML 映射到不同磁盘根目录（如 HDD 存原图、SSD 存缩略图），对外保持统一的 `/blobs/:id` 地址与 HTTP `Range` 断点续传。
+- **可选 Pack 容器与全局内容去重**：可按用途（YAML `blob_pack.purposes`）把不超过偏好阈值的小 Blob 写入固定 512 MiB 的 Pack 文件（`<purpose 根>/.packs/<uuid>.pack`）；已有任意可读副本（旧独立文件或 Pack）会全局复用，`purpose` 只在无副本时决定新写入落点。侧边栏「设置 → 偏好设置」（`/preferences`）可查看启用用途并修改单个 Blob 大小上限，保存后立即影响后续写入；Blob 管理页另提供独立的只读深度校验。
 
 ## 环境要求与快速启动
 
@@ -49,9 +50,14 @@ blob_storage_path: ./storage/blobs
 # blob_storage_locations:
 #   thumbnail: /Volumes/SSD/myrepository-thumbnails
 #   derived: /Volumes/SSD/myrepository-derived
+
+# 可选：按用途启用 Blob Pack（第一版）；仅影响之后“尚无已有副本”的新写入，
+# 修改后需重启服务生效，未列出/空列表的用途仍写旧独立文件
+# blob_pack:
+#   purposes: [source, thumbnail]
 ```
 
-`.env` 仅保留前端 Vite 构建变量（`VITE_BASE_PATH`、`VITE_API_PREFIX`、`VITE_BUILD_DESCRIPTION`），服务端运行时不再读取环境变量中的端口或存储路径。详细目录布局与运维约束见 [docs/operations.md](docs/operations.md)。
+单个 Blob 是否进入 Pack 还受 `/preferences` 中的大小上限控制（默认 256 MiB，`size <= 上限` 才满足），该值存于服务端 SQLite，修改后无需重启且不迁移已有数据。Pack 文件位于对应 purpose 根目录的 `.packs/` 下，备份与恢复必须包含 `.packs` 并与 SQLite 成组处理。`.env` 仅保留前端 Vite 构建变量（`VITE_BASE_PATH`、`VITE_API_PREFIX`、`VITE_BUILD_DESCRIPTION`），服务端运行时不再读取环境变量中的端口或存储路径。详细目录布局、Pack 规则与运维约束见 [docs/operations.md](docs/operations.md)。
 
 ## 常用命令
 
@@ -70,19 +76,19 @@ blob_storage_path: ./storage/blobs
 
 ## 归档与数据迁移
 
-- **打开旧 SQLite 库**：SQLite schema `v1`–`v5` 在打开时自动升级至 `user_version = 6`，并建立 Blob 引用索引、统计汇总与 `items_kind` 索引。
-- **Blob 管理**：首页实时显示已登记 Blob 数量与登记容量；实际物理文件大小和无引用数量来自最近一次成功扫描。可查 `$blob_<hash>` 的引用、手动扫描存储并勾选无引用文件清理。服务不会自动或定时扫描；用户可配置 7、30、365 天自动清理，到期项会在手动扫描完成后处理。详见[运维说明](docs/operations.md)。
+- **打开旧 SQLite 库**：SQLite schema `v1`–`v6` 在打开时自动升级至 `user_version = 7`，并建立 Blob 引用索引、统计汇总、`items_kind` 索引，以及 Pack 表、偏好与 GC 视图；旧独立 Blob 文件与数据不迁移、不改写。Storage `version.json` 仍为 `4`；升级前请做好冷备份，旧版本程序不要打开新库。
+- **Blob 管理**：首页实时显示已登记 Blob 数量与登记容量；实际物理文件大小（每个 Pack 文件按一个文件、以文件大小计）和无引用数量来自最近一次成功扫描。可查 `$blob_<hash>` 的引用、手动扫描存储并勾选无引用位置清理；清理 Pack 条目只把空间还给 Pack 内可重用段，不会缩小 Pack 文件或自动删除空 Pack，只有清理旧独立文件才直接释放磁盘。服务不会自动或定时扫描；另外提供不自动执行、只读的「深度校验」（`verifyBlobPacks`），会完整读取全部存活 Pack 记录和旧独立文件并报告问题，不修复也不触发清理。用户可配置 7、30、365 天自动清理，到期项会在手动扫描完成后处理。详见[运维说明](docs/operations.md)。
 - **升级旧 Blob 布局**：若已有库的 `storage/version.json` 为 `3`，需先配置好 `myrepository.local.yaml` 中的 `blob_storage_path`，再执行 `npm run v3:migrate-blob-layout`。
-- **导入导出 `.repo.tar` 与迁移旧 v2 数据**：旧版 v2 存储需先通过 `v3:export-legacy` 导出为 archive v2，再通过 `v3:import` 经 staging 校验后原子导入。完整线格式与迁移细节见 [docs/migration-and-archive.md](docs/migration-and-archive.md)。
+- **导入导出 `.repo.tar` 与迁移旧 v2 数据**：旧版 v2 存储需先通过 `v3:export-legacy` 导出为 archive v2，再通过 `v3:import` 经 staging 校验后原子导入。导入时新增的 `source` 物理副本同样遵循 YAML `blob_pack`，并以导入时间写入新增 Blob 行的 `create_date`。完整线格式与迁移细节见 [docs/migration-and-archive.md](docs/migration-and-archive.md)。
 
 ## 文档导航
 
 - [文档总览](docs/README.md) — 三分钟架构图、核心词汇、全局不变量与角色阅读指引
 - [设计理念与架构](docs/design.md) — 问题边界、分层职责、核心设计原则、关键数据流与取舍
-- [数据模型](docs/data-model.md) — 6 张表结构、角色矩阵、触发器、读写模型、系统标签与 `attributes` 约定
+- [数据模型](docs/data-model.md) — 核心表与 Pack/偏好表结构、角色矩阵、触发器、读写模型、系统标签与 `attributes` 约定
 - [后端](docs/backend.md) — Hono 运行形态、`/action` 与 `/blobs` 协议、Action 目录、SQL/FTS5 查询引擎
 - [前端](docs/frontend.md) — 路由与多栏工作区、客户端缓存与门控队列、各功能域视图与本地存储边界
 - [UI / UX 设计原则](docs/ui-ux.md) — 「精确 / 有趣 / 克制」交互准则、瞬时反馈规范与叙事动效边界
-- [运行与数据操作](docs/operations.md) — YAML 配置、Storage v4 与多位置 Blob 布局、日常备份与故障排查
+- [运行与数据操作](docs/operations.md) — YAML 配置、Storage v4 与多位置 Blob 布局、Pack 存储与偏好、日常备份与故障排查
 - [归档与数据迁移](docs/migration-and-archive.md) — `.repo.tar` v2 线格式、导入导出管线、TagID 重写与各版本迁移矩阵
 - [开发与测试](docs/development.md) — 全栈代码地图、测试分层、改动检查清单与文档维护规范

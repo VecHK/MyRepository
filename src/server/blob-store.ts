@@ -166,17 +166,19 @@ export class BlobStore {
    * All candidate roots in read order: every other purpose (custom locations,
    * then default purpose directories), and source last.
    */
-  async read_roots(): Promise<string[]> {
+  async read_locations(): Promise<Array<{ root: string; purpose: string }>> {
     const roots: string[] = []
     const seen = new Set<string>()
-    const add = (root: string) => {
+    const purposes = new Map<string, string>()
+    const add = (root: string, purpose: string) => {
       const resolved = path.resolve(root)
       if (seen.has(resolved)) return
       seen.add(resolved)
       roots.push(resolved)
+      purposes.set(resolved, purpose)
     }
 
-    for (const root of Object.values(this.config.blob_storage_locations)) add(root)
+    for (const [purpose, root] of Object.entries(this.config.blob_storage_locations)) add(root, purpose)
 
     let entries: import('node:fs').Dirent[] = []
     try {
@@ -190,11 +192,16 @@ export class BlobStore {
         && entry.name !== SOURCE_PURPOSE
         && is_valid_purpose(entry.name))
       .sort((left, right) => left.name.localeCompare(right.name))) {
-      add(path.join(this.config.blob_storage_path, entry.name))
+      add(path.join(this.config.blob_storage_path, entry.name), entry.name)
     }
 
-    add(path.join(this.config.blob_storage_path, SOURCE_PURPOSE))
-    return roots
+    add(path.join(this.config.blob_storage_path, SOURCE_PURPOSE), SOURCE_PURPOSE)
+    return roots.map(root => ({ root, purpose: purposes.get(root)! }))
+  }
+
+  /** All candidate roots in read order. */
+  async read_roots(): Promise<string[]> {
+    return (await this.read_locations()).map(location => location.root)
   }
 
   /** Find an existing physical file for this content id anywhere in the store. */
@@ -216,7 +223,7 @@ export class BlobStore {
     return (await this.resolve_path(blob_id)) !== null
   }
 
-  private async ensure_write_root(purpose: string): Promise<string> {
+  async ensure_write_root(purpose: string): Promise<string> {
     const root = this.write_root(purpose)
     if (this.has_custom_location(purpose)) {
       let stat

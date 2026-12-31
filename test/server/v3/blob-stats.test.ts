@@ -10,6 +10,7 @@ import {
   with_v3_transaction,
 } from '../../../src/server/db'
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
+import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { test_blob_storage } from './blob-storage-fixture'
@@ -68,9 +69,15 @@ describe('blob summary statistics', () => {
     expect(repo.gc.status()).toMatchObject({ registered: 1, registered_bytes: 7 })
   })
 
-  test('registered and physical sizes differ when one blob is stored in multiple locations', async () => {
+  test('duplicate uploads reuse one physical copy, while legacy multiple copies still count as physical files', async () => {
     const blob = await upload('same')
     await upload('same', 'derived')
+    // A legacy per-purpose duplicate may already exist on disk.
+    await repo.blob_store.write_bytes(
+      Buffer.from('same'),
+      { mime: 'text/plain', width: null, height: null },
+      'derived',
+    )
     await repo.gc.run('scan')
 
     expect(repo.gc.status()).toMatchObject({
@@ -145,7 +152,7 @@ test('v4 databases migrate to v5 and backfill both registered and scan summaries
   const db_path = path.join(dir, 'myrepository.db')
   const db = open_v3_database(db_path)
   try {
-    db.exec(V3_SCHEMA_SQL.replace(BLOB_STATS_SQL, ''))
+    db.exec(V3_SCHEMA_SQL.replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
     db.exec('PRAGMA user_version = 4')
     const id1 = '1'.repeat(64)
     const id2 = '2'.repeat(64)

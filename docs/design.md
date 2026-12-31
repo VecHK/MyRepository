@@ -30,13 +30,13 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
                   └───────────┬──────────────────────┬───────────┘
                               │                      │
                               ▼                      ▼
-                  V3Repository / filter-sql      BlobStore
+                  V3Repository / filter-sql      BlobService / PackStore / BlobStore
                               │                      │
                               ▼                      ▼
         <storage_path>/myrepository.db     <blob_storage_path>/<purpose>/…
         （items / item_tags / blobs /      + blob_storage_locations 自定义根
-          item_thumbnails / item_texts /   （按 purpose 将原图与缩略图分盘）
-          item_fts）
+          item_thumbnails / item_texts /   （按 purpose 将原图与缩略图分盘；
+          item_fts / blob_packs / ...）     启用 Pack 的 purpose 根下含 .packs/）
 
 离线命令：legacy v2 存储 ──v3:export-legacy──▶ .repo.tar ──v3:import──▶ staging ──▶ v3 storage
 ```
@@ -54,7 +54,7 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
 | HTTP 接口层（Hono） | 用严格 Zod schema 校验请求体，执行仓库锁门控（`423`），将领域错误或冲突映射为 `400`/`409`/`500` | 不拼装 SQL，不管理事务细节，不感知前端分栏状态 |
 | 仓库与查询层（`V3Repository`） | 管理 `BEGIN IMMEDIATE` 事务、编译参数化过滤/排序/FTS5 SQL、执行树与角色规则、懒生成封面缩略图 | 不信任客户端传入的服务端维护字段（如 `reference_count`） |
 | SQLite Schema 层 | 用 `STRICT` 表、`CHECK`、部分唯一索引与触发器保证单表/跨表底层不变量和全文索引同步 | 无法单独表达任意深度树无环或“先删关系再删主行”的过程顺序 |
-| Blob 存储层（`BlobStore`） | 计算 SHA-256、探测图片宽高与 MIME、按 `purpose` 路由写入目录并跨候选目录解析读取流 | 不维护数据库引用计数，不感知 Item 生命周期 |
+| Blob 存储层（`BlobStore` / `BlobService` / `PackStore`） | 计算 SHA-256、探测图片宽高与 MIME；全局去重与同 Blob ID single-flight；按 `purpose` 选择 Pack 或旧独立文件落点、按记录租约读取 Pack 内容并归还空间；跨候选目录解析旧文件读取流 | 不维护 Item 引用计数与树约束，不感知 Item 生命周期；Pack 活跃记录以数据库布局为准 |
 
 ## 3. 核心设计原则
 
@@ -62,7 +62,9 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
 
 所有结构化数据都以 `<storage_path>/myrepository.db` 为准；`children`、`blob`、`cover` 等展示字段均在读取时实时派生，避免双写失步。
 
-Blob 以文件内容的 SHA-256 作为永久身份，上传重复内容自然去重，且没有覆盖修改接口。`blobs` 表只存内容元数据而不存磁盘路径：写入时按 `purpose`（`source`、`thumbnail`、`derived` 等）路由到对应根目录，读取时按“非 `source` 位置 → `source`”顺序查找。这让用户无需改动任何 URL（始终为 `/blobs/:id`）即可把高频读取的缩略图放到 SSD、把大体量原图留在 HDD；代价是已投入使用的 `location` 路径属于运维契约，迁移目录时必须同步搬运文件，且启动时硬性拒绝“同一 `purpose` 同时存在自定义目录与默认子目录”的歧义状态。
+Blob 以文件内容的 SHA-256 作为永久身份，上传重复内容自然去重，且没有覆盖修改接口。`blobs` 表只存内容元数据而不存磁盘路径：写入时按 `purpose`（`source`、`thumbnail`、`derived` 等）路由到对应根目录，读取时先尝试 Pack 条目，再按“非 `source` 位置 → `source`”顺序查找旧独立文件。这让用户无需改动任何 URL（始终为 `/blobs/:id`）即可把高频读取的缩略图放到 SSD、把大体量原图留在 HDD；代价是已投入使用的 `location` 路径属于运维契约，迁移目录时必须同步搬运文件，且启动时硬性拒绝“同一 `purpose` 同时存在自定义目录与默认子目录”的歧义状态。
+
+在此之上，第一版提供可选的 Pack 容器：当 `purpose` 在 YAML `blob_pack.purposes` 中、内容尚无任意可读副本、大小不超过 `/preferences` 阈值且能装入记录时，把新小 Blob 写入所属根目录下的固定 512 MiB `<purpose 根>/.packs/<uuid>.pack`。Pack 的存活记录、可重用段与待回收段全部由数据库表描述（数据库布局是唯一真相，文件内无索引、Footer 或记录级存活标记）；读取按具体记录取得租约，清理只归还 Pack 内可重用空间（不缩小 Pack、不自动删除空 Pack）；深度校验独立手动且只读。已有任意可读副本（旧独立文件或 Pack）全局复用，`purpose` 只决定无副本时新副本的落点。这让系统能在不打乱旧文件布局的前提下为小文件引入更紧凑的容器，代价是 Pack 与 SQLite 必须成组备份/恢复，且 Pack 文件损坏会影响其中全部 Blob（第一版无副本或修复）。
 
 ### 3.2 泛用 Item 表承载多角色与领域配置
 
@@ -131,11 +133,14 @@ POST /action (updateItem: { id, data: { tags } })
 ```text
 POST /blobs (multipart file, 默认 purpose='source')
   → 暂存临时文件 → 计算 SHA-256 + 探测 MIME 与 EXIF 归一宽高
-  → BlobStore 写入 <blob_storage_path>/source/ 分片 + INSERT OR IGNORE INTO blobs
+  → BlobService 检查已有任意可读副本（旧独立文件或 Pack），有则复用元数据
+  → 无副本且满足条件：Pack 记录 fsync 后提交条目与 blobs 元数据事务
+    否则：BlobStore 写入旧独立文件分片 + 登记 blobs
 addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 首次读取包含该图的 ItemView
-  → ensure_image_thumbnail 进程内去重生成 384 缩略图
-  → 缩略图按 purpose='thumbnail' 落盘 + 写入 item_thumbnails → 返回 cover
+  → ensure_image_thumbnail 进程内去重；经 BlobService 取源（旧文件路径或 Pack Buffer）
+  → 生成 384 缩略图，按 purpose='thumbnail' 经 BlobService 落盘（可进 Pack）
+  → 写入 item_thumbnails → 返回 cover
 ```
 
 ### 4.4 文档正文编辑与全文索引同步
@@ -158,14 +163,15 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 | `item_texts` 拆表 + FTS5 `trigram` | 列表查询轻量，支持中英文任意三字以上子串高速检索，支持正文乐观锁 | FTS5 索引占用额外磁盘；1–2 字超短词需回退子串扫描 |
 | 读取时派生 `children` / `cover` | 消除父子双写与封面字段漂移 | 首次读取未缓存图片时会在请求链路上触发缩略图生成 |
 | 主线程 `DatabaseSync` | 零 IPC 开销、实现直观、事务边界清晰 | 超大查询或密集同步写入期间会短暂占用事件循环 |
-| 内容寻址 Blob 与增量引用索引 | 同哈希共享内容，按文件管理副本，清理时复查全部引用 | 每日磁盘遍历和待清理文件的内容校验会产生 I/O |
+| 内容寻址 Blob、全局去重与增量引用索引 | 同哈希共享内容，正常写入不产生重复副本，清理时按物理位置复查全部引用 | 手动扫描与待清理旧文件的内容校验会产生 I/O；Pack 条目清理不重读 payload |
+| 可选 512 MiB Pack 容器 | 小 Blob 集中存放、减少独立文件数量；按用途渐进启用，旧文件不迁移即可共存 | Pack 文件固定大小（稀疏文件仍有逻辑占用）；空 Pack 不自动删除，清理只回收内部空间；损坏影响包内全部 Blob，需与 SQLite 成组备份 |
 | 多位置 `purpose` 且不建位置表 | 原图与缩略图灵活分盘，HTTP 读取路径恒定 | 已用自定义 `location` 路径不可随意更改，改配置前必须手工迁文件 |
 
 ## 6. 当前范围与演进边界
 
 **已实现能力**：
 
-- Storage v4 多位置 Blob 存储、SQLite Schema v6、增量 Blob 引用索引、实时登记容量汇总及可配置的手动与自动回收。
+- Storage v4 多位置 Blob 存储、SQLite Schema v7、增量 Blob 引用索引、实时登记容量汇总、可配置的手动与自动回收、全局内容去重与可选 512 MiB Pack 容器、偏好设置与独立只读深度校验。
 - 泛用 `Item` 六种角色（`entity` / `image` / `file` / `dir` / `doc` / `tag`）、独立文档库与 FTS5 全文搜索。
 - SQL-only 筛选器、keyset 游标分页、递归 CTE 批量转换预览、进程内仓库锁。
 - 单端口 Hono 服务、Blob 单段 `Range` 断点续传、384 封面缩略图懒生成、四种图书贴图模式（含 `custom-spine` 自定义书脊）。
@@ -177,6 +183,7 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 - 独立 DB Worker 线程与只读连接池。
 - v3 在线全量备份/恢复 CLI、通用升降级 migration 框架。
 - 嵌套层级 Tag，以及文档节点（`dir` / `doc`）打包进 `.repo.tar` 归档。
+- Pack 第一版之外的容器能力：旧独立文件迁入 Pack、碎片整理/搬迁存活记录、自动删除空 Pack、副本与自动修复、自动扫描/校验、多实例、压缩/加密与安全擦除（详见 [operations.md](./operations.md) 4.5 与 6.4）。
 
 ## 7. 改动设计前的自检表
 

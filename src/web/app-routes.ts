@@ -18,6 +18,7 @@ export type AppBaseRoute =
   | { kind: 'bulk_transform' }
   | { kind: 'import' }
   | { kind: 'blobs_clean' }
+  | { kind: 'preferences' }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -81,6 +82,10 @@ export function buildBlobCleanPath(): string {
   return '/blobs-clean'
 }
 
+export function buildPreferencesPath(): string {
+  return '/preferences'
+}
+
 export function buildBasePath(base: AppBaseRoute): string {
   if (base.kind === 'document') return buildDocumentPath(base.item_id)
   if (base.kind === 'home') {
@@ -103,6 +108,9 @@ export function buildBasePath(base: AppBaseRoute): string {
   }
   if (base.kind === 'blobs_clean') {
     return buildBlobCleanPath()
+  }
+  if (base.kind === 'preferences') {
+    return buildPreferencesPath()
   }
   return buildQueryViewPath(base.view_id)
 }
@@ -155,6 +163,9 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   }
   if (value === '/blobs-clean') {
     return { kind: 'blobs_clean' }
+  }
+  if (value === '/preferences') {
+    return { kind: 'preferences' }
   }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {

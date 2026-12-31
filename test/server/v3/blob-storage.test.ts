@@ -441,10 +441,12 @@ describe('HTTP blob purpose handling', () => {
         .attach('file', bytes, 'note.txt')
       expect(source.status, source.text).toBe(200)
       expect(source.body.id).toBe(thumbnail.body.id)
-      await expect(fs.stat(shardPath(path.join(config.blob_storage_path, 'source'), hash))).resolves.toBeDefined()
+      // Global content dedup reuses the existing copy; purpose only decides
+      // where content without any copy is physically placed.
+      await expect(fs.stat(shardPath(path.join(config.blob_storage_path, 'source'), hash))).rejects.toThrow()
 
-      // The thumbnail copy is first; when it disappears, GET still resolves
-      // the same content through source.
+      // A legacy source copy can still serve as a read fallback.
+      await repo.blob_store.write_bytes(bytes, { mime: 'text/plain', width: null, height: null }, 'source')
       await fs.rm(shardPath(custom_root, hash))
       const fallback = await hono_request(app).get(`/blobs/${thumbnail.body.id}`)
       expect(fallback.status).toBe(200)

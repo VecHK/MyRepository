@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { cleanupAt, type GcSelection } from '../../shared/blob-gc'
+import { PACK_FILE_BYTES } from '../../shared/blob-pack'
 import { with_v3_transaction } from '../db'
 import type { V3Repository } from '../repo/repository'
 import {
@@ -12,11 +13,29 @@ import { gcPolicy } from './policy'
 import { flushBlobReferences, unreferenced_blob_predicate } from './references'
 import { refresh_blob_gc_stats } from './stats'
 
-type Candidate = DiskFile & { candidate: string; since: number }
+type Candidate = DiskFile & {
+  candidate: string
+  since: number
+  kind: 'loose' | 'pack'
+  purpose: string
+  pack_id: string | null
+  location_id: number | null
+  record_length: number | null
+}
 type Pending = { root: string; candidate: string; blob_id: string; size: number; job: number; committed: number }
 
-function allowed(repo: V3Repository, file: Candidate, automatic: boolean) {
-  if (repo.is_locked() || repo.blob_store.inUse(file.blob_id)) return false
+function pack_file_readable(repo: V3Repository, pack_id: string): boolean {
+  try {
+    const info = fs.statSync(repo.blobs.pack.pack_path(pack_id))
+    return info.isFile() && info.size === PACK_FILE_BYTES
+  } catch {
+    return false
+  }
+}
+
+function allowed(repo: V3Repository, file: Candidate, automatic: boolean, ignore_readers = false) {
+  if (repo.is_locked()) return false
+  if (!ignore_readers && repo.blob_store.inUse(file.blob_id)) return false
   if (!automatic) return true
   const due = cleanupAt(file.since, gcPolicy(repo.db).policy)
   return due !== null && due <= Date.now()
@@ -82,9 +101,20 @@ function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: num
         WHERE f.candidate=? AND o.since=? AND ${unreferenced_blob_predicate('f.blob_id')}
         AND (SELECT ready FROM blob_gc_state)=1`).get(candidate, file.since)
       if (!current || !allowed(repo, file, automatic)) return false
+      const pack_entries = repo.blobs.pack.entries_for_blob(blob_id)
+      const readable_pack_copy = pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
+      const other_loose_copy = hasOtherCopy(
+        blob_store,
+        roots.filter(entry => entry.root !== root),
+        blob_id,
+      )
+      // Never remove the last readable copy while unreadable Pack records
+      // remain. Restoring those Packs is safer than creating a dangling Blob.
+      if (pack_entries.length > 0 && !readable_pack_copy && !other_loose_copy) return false
       fs.renameSync(unchangedShard(blob_store, file), staged)
       db.prepare('DELETE FROM blob_gc_files WHERE candidate=?').run(candidate)
-      if (!hasOtherCopy(blob_store, roots, blob_id)) {
+      const has_pack_copy = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(blob_id)
+      if (!hasOtherCopy(blob_store, roots, blob_id) && !has_pack_copy) {
         db.prepare('DELETE FROM blobs WHERE id=?').run(blob_id)
         db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(blob_id)
       }
@@ -95,6 +125,51 @@ function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: num
   } finally {
     complete(repo, { candidate, root, blob_id, size, job, committed: Number(committed) })
   }
+}
+
+/**
+ * Delete one Pack location. The Pack lock and database transaction make the
+ * reference check, read-quarantine decision and snapshot removal atomic.
+ */
+async function commitPackEntry(
+  repo: V3Repository,
+  roots: Root[],
+  file: Candidate,
+  job: number,
+  automatic: boolean,
+): Promise<boolean> {
+  if (file.pack_id === null || file.location_id === null) throw new Error('Pack 清理记录无效')
+  const pack_id = file.pack_id
+  const location_id = file.location_id
+  const { db, blob_store } = repo
+  const pack = repo.blobs.pack
+  return pack.with_lock(pack_id, async () => with_v3_transaction(db, () => {
+    flushBlobReferences(db)
+    const current = db.prepare(`SELECT 1 FROM blob_pack_gc_entries g
+      JOIN blob_pack_entries e ON e.id=g.location_id AND e.pack_id=g.pack_id AND e.blob_id=g.blob_id
+      JOIN blob_unreferenced o ON o.blob_id=e.blob_id
+      WHERE g.candidate=? AND g.location_id=? AND g.pack_id=? AND g.issue IS NULL
+        AND o.since=? AND ${unreferenced_blob_predicate('e.blob_id')}
+        AND (SELECT ready FROM blob_gc_state)=1`).get(
+      file.candidate, location_id, pack_id, file.since,
+    )
+    if (!current || !allowed(repo, file, automatic, true)) return false
+    if (!pack_file_readable(repo, pack_id)) return false
+    const other_pack_entries = pack.entries_for_blob(file.blob_id)
+      .filter(entry => entry.id !== location_id)
+    const readable_other_pack = other_pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
+    const other_loose_copy = hasOtherCopy(blob_store, roots, file.blob_id)
+    if (other_pack_entries.length > 0 && !readable_other_pack && !other_loose_copy) return false
+    pack.remove_entry_in_transaction(location_id)
+    db.prepare('DELETE FROM blob_pack_gc_entries WHERE candidate=?').run(file.candidate)
+    const other_pack = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(file.blob_id)
+    if (!other_pack && !hasOtherCopy(blob_store, roots, file.blob_id)) {
+      db.prepare('DELETE FROM blobs WHERE id=?').run(file.blob_id)
+      db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(file.blob_id)
+    }
+    db.prepare('UPDATE blob_gc_history SET removed=removed+1,bytes=bytes+? WHERE id=?').run(file.size, job)
+    return true
+  }))
 }
 
 export async function cleanFiles(repo: V3Repository, selection: GcSelection, automatic: boolean,
@@ -118,7 +193,7 @@ export async function cleanFiles(repo: V3Repository, selection: GcSelection, aut
       AND f.candidate ${operator} (SELECT value FROM json_each(?))`).run(...params, JSON.stringify(selection.keys))
     if (!selection.all) skipped = new Set(selection.keys).size - Number(db.prepare('SELECT count(*) AS n FROM gc_pick').get()?.n)
     const batch = db.prepare(`SELECT p.rowid AS cursor,f.*,o.since FROM gc_pick p
-      JOIN blob_gc_files f ON p.candidate=f.candidate JOIN blob_unreferenced o USING(blob_id)
+      JOIN blob_gc_locations f ON p.candidate=f.candidate JOIN blob_unreferenced o USING(blob_id)
       WHERE p.rowid>? ORDER BY p.rowid LIMIT 64`)
     let cursor = 0
     while (true) {
@@ -128,19 +203,31 @@ export async function cleanFiles(repo: V3Repository, selection: GcSelection, aut
         signal.throwIfAborted()
         cursor = file.cursor
         progress(++count)
-        if (!allowed(repo, file, automatic)) { skipped++; continue }
+        if (!allowed(repo, file, automatic, file.kind === 'pack')) { skipped++; continue }
         try {
+          if (file.kind === 'pack') {
+            const committed = await repo.blobs.with_blob_lock(
+              file.blob_id,
+              async () => commitPackEntry(repo, roots, file, job, automatic),
+            )
+            if (!committed) skipped++
+            continue
+          }
           if (!await hashMatches(blob_store, file, signal)) {
             db.prepare(`UPDATE blob_gc_files SET candidate=NULL,issue='哈希不符' WHERE candidate=?`).run(file.candidate)
             failed++
             continue
           }
           signal.throwIfAborted()
-          if (!commitFile(repo, roots, file, job, automatic)) skipped++
+          const committed = await repo.blobs.with_blob_lock(
+            file.blob_id,
+            async () => commitFile(repo, roots, file, job, automatic),
+          )
+          if (!committed) skipped++
         } catch (error) {
           failed++
           if (signal.aborted || db.prepare('SELECT 1 FROM blob_gc_pending').get()) throw error
-          checkRoots(roots)
+          if (file.kind === 'loose') checkRoots(roots)
         }
       }
       await yieldTurn()

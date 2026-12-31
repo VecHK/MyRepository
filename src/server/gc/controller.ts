@@ -8,8 +8,9 @@ import { gcPolicy } from './policy'
 import { flushBlobReferences } from './references'
 import { GC_TRIGGERS } from './schema'
 import { refresh_blob_gc_stats } from './stats'
+import { pack_check_view, verify_blob_storage } from '../pack/verify'
 
-type Task = 'scan' | 'rebuild' | 'clean'
+type Task = 'scan' | 'rebuild' | 'clean' | 'verify'
 
 export class BlobGc {
   private task: Task | null = null
@@ -26,6 +27,7 @@ export class BlobGc {
     return {
       scan, scanned_at, error, ready: !!ready, policy, configurable: id !== null,
       task: this.task, progress: this.progress, ...counts(db), latest: history(db, 0)[0] ?? null,
+      pack_check: pack_check_view(this.repo),
       purposes: (JSON.parse(roots) as { purpose: string }[]).map(entry => entry.purpose),
     }
   }
@@ -57,7 +59,9 @@ export class BlobGc {
     this.task = task
     this.progress = 0
     this.running = this.execute(task, selection).catch(error => {
-      this.recordError(error)
+      // Deep verification keeps its own error/report. A read-only check must
+      // not invalidate the last successful GC inventory.
+      if (task !== 'verify') this.recordError(error)
       throw error
     }).finally(() => {
       this.running = undefined
@@ -91,6 +95,10 @@ export class BlobGc {
   private async execute(task: Task, selection?: GcSelection) {
     const { db } = this.repo
     const signal = this.controller.signal
+    if (task === 'verify') {
+      await verify_blob_storage(this.repo, signal, this.update)
+      return
+    }
     await recoverCleanup(this.repo)
     const triggers = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name))
     if (GC_TRIGGERS.some(name => !triggers.has(name))) {

@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { V3_SCHEMA_SQL } from '../../../src/server/schema'
 import { GC_SQL } from '../../../src/server/gc/schema'
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
+import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { inventoryRoots, stagedPath } from '../../../src/server/gc/files'
 import { recoverCleanup } from '../../../src/server/gc/cleanup'
 import { listCandidates, references } from '../../../src/server/gc/inventory'
@@ -131,7 +132,12 @@ test('referrers include shared files, attributes, and text; rollback and rebuild
 
 test('manual cleanup selects one physical copy and preserves metadata until the final copy', async () => {
   const { id } = await upload('duplicate')
-  await upload('duplicate', 'derived')
+  // Simulate a legacy duplicate created before global content deduplication.
+  await repo.blob_store.write_bytes(
+    Buffer.from('duplicate'),
+    { mime: 'text/plain', width: null, height: null },
+    'derived',
+  )
   await repo.gc.run('scan')
   const first = list()
   expect(first.total).toBe(2)
@@ -231,7 +237,7 @@ test('recovery restores uncommitted renames and completes committed removals onc
 test('opening schema 3 upgrades once and protects pre-existing attribute and text references', () => {
   const db = new DatabaseSync(':memory:')
   try {
-    db.exec(V3_SCHEMA_SQL.replace(GC_SQL, '').replace(BLOB_STATS_SQL, ''))
+    db.exec(V3_SCHEMA_SQL.replace(GC_SQL, '').replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
     db.exec(`PRAGMA user_version=3;
       INSERT INTO items(id,role,title,attributes,parent_id,order_index,create_date,update_date) VALUES
       (1,'dir','root','{}',NULL,NULL,0,0),(2,'doc','notes','{}',1,0,0,0);`)
@@ -240,7 +246,7 @@ test('opening schema 3 upgrades once and protects pre-existing attribute and tex
     db.prepare('INSERT INTO item_texts VALUES(2,?,?)').run(formatBlobId(id), 'revision')
     initialize_v3_database(db)
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(6)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(7)
     expect(db.prepare('SELECT count(*) AS n FROM blob_uses WHERE blob_id=?').get(id)?.n).toBe(2)
     db.exec(`UPDATE items SET attributes='{}' WHERE id=2`)
     with_v3_transaction(db, () => undefined)

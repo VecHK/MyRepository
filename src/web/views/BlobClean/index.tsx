@@ -5,11 +5,26 @@ import { GC_DAY, GC_PERIODS, type CleanupDays, type GcFilter, type GcHistory } f
 import { blobUrl, requestAction } from '../../api/action'
 import { appAlert, appConfirm } from '../../components/AppDialog'
 import MenuSelect from '../../components/Menu/MenuSelect'
-import { deadline, refreshGc, selectedTotals, sizeText, useBlobGc, type GcStatus, type GcPage, type GcReferences, type Selection } from '../Home/blob-gc'
+import { deadline, refreshGc, selectedTotals, sizeText, taskStatusText, useBlobGc, type GcStatus, type GcPage, type GcReferences, type Selection } from '../Home/blob-gc'
+import Copy from './Copy'
+import {
+  candidateLocation,
+  candidateRowKey,
+  candidateSizeNote,
+  cleanConfirmMessage,
+  formatTime,
+  historySummary,
+  PACK_CLEAN_NOTE,
+  PACK_LIST_NOTE,
+  packCheckErrorText,
+  policyConfirmMessage,
+  selectionSummary,
+  shortId,
+} from './presentation'
+import VerifyPanel from './VerifyPanel'
 import './index.scss'
 
-const tabs = { unused: '无引用文件', issues: '异常文件', refs: '引用查询', history: '清理记录' }
-const tasks = { scan: '扫描文件', rebuild: '重建引用索引', clean: '清理文件' }
+const tabs = { unused: '无引用文件', issues: '异常文件', verify: '深度校验', refs: '引用查询', history: '清理记录' }
 const sources: Record<string, string> = { attributes: '属性', document: '文档正文', thumbnail: '缩略图', original: '原文件' }
 const purposes: Record<string, string> = { source: '原文件', thumbnail: '缩略图', derived: '派生图', missing: '缺失' }
 const policies = [
@@ -17,7 +32,7 @@ const policies = [
   ...GC_PERIODS.map(value => ({
     value,
     label: `${value} 天后清理`,
-    description: `连续无引用满 ${value} 天，扫描时自动删除`,
+    description: `连续无引用满 ${value} 天，扫描时自动清理`,
   })),
 ]
 const orderOptions = [
@@ -26,8 +41,6 @@ const orderOptions = [
 ] as const
 const registration = [{ value: 'all', label: '登记状态' }, { value: 'yes', label: '已登记' }, { value: 'no', label: '未登记' }] as const
 const ages = [{ value: 0, label: '全部时长' }, ...GC_PERIODS.map(value => ({ value, label: `满 ${value} 天` }))]
-const time = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
-const short = (id: string) => `${id.slice(0, 14)}…${id.slice(-5)}`
 const emptySelection = (): Selection => ({ all: false, keys: new Map() })
 type Tab = keyof typeof tabs
 type Open = { open(item: Item): void }
@@ -40,7 +53,7 @@ async function run(action: () => Promise<unknown>) {
 
 async function changePolicy(days: CleanupDays) {
   if (days !== null && !await appConfirm(
-    `从现在开始计时，连续无引用满 ${days} 天的文件将在扫描时永久删除，包括原文件和未登记分片。`,
+    policyConfirmMessage(days),
     { title: '启用自动清理', confirmLabel: '启用', tone: 'danger' },
   )) return
   await run(() => requestAction('setBlobGcPolicy', { auto_cleanup_days: days }))
@@ -52,14 +65,6 @@ function Pager({ page, total, change }: { page: number; total: number; change(pa
     <span>第 {page + 1} 页</span>
     <button disabled={(page + 1) * 50 >= total} onClick={() => change(page + 1)}>下一页</button>
   </div>
-}
-
-function Copy({ id }: { id: string }) {
-  const [copied, setCopied] = useState(false)
-  return <button className="gc-copy" title={id} onClick={async () => {
-    try { await navigator.clipboard.writeText(id); setCopied(true) }
-    catch { await appAlert(id) }
-  }}>{copied ? '已复制' : '复制'}</button>
 }
 
 function Files({ tab, status, inspect }: { tab: GcFilter['tab']; status: GcStatus; inspect(id: string): void }) {
@@ -96,8 +101,8 @@ function Files({ tab, status, inspect }: { tab: GcFilter['tab']; status: GcStatu
   }
   async function clean() {
     if (!data || disabled || !totals || totals.count <= 0) return
-    const confirmed = await appConfirm(`永久删除选中的 ${totals.count} 个无引用文件，预计释放 ${sizeText(totals.bytes)}。`,
-      { title: '清理 Blob', confirmLabel: '永久删除', tone: 'danger' })
+    const confirmed = await appConfirm(cleanConfirmMessage(totals.count, totals.bytes),
+      { title: '清理 Blob', confirmLabel: '确认清理', tone: 'danger' })
     if (!confirmed) return
     await run(() => requestAction('cleanBlobGcCandidates', {
       scan: data.scan, all: selected.all, keys: [...selected.keys.keys()], filter, as_of: asOf,
@@ -113,32 +118,38 @@ function Files({ tab, status, inspect }: { tab: GcFilter['tab']; status: GcStatu
         onChange={value => update({ registered: value === 'all' ? undefined : value === 'yes' })} />
       <MenuSelect label="无引用时长" value={filter.min_days ?? 0} options={ages} onChange={min_days => update({ min_days })} />
       <MenuSelect label="排序" value={filter.order} options={orderOptions} onChange={order => update({ order })} />
-      <span>{data && `${data.total} 个文件 · ${sizeText(data.bytes)}`}</span>
+      <span>{data && `${data.total} 项 · ${unused ? '可回收' : '涉及'} ${sizeText(data.bytes)}`}</span>
     </div>
+    {unused && <p className="gc-note">{PACK_LIST_NOTE}{PACK_CLEAN_NOTE}</p>}
     <div className="gc-table">
-      {!data ? <p>{error ? '读取失败，请重试' : '正在读取…'}</p> : !data.rows.length ? <p>暂无匹配文件</p> : (
+      {!data ? <p>{error ? '读取失败，请重试' : '正在读取…'}</p> : !data.rows.length ? <p>暂无匹配项</p> : (
         <table><thead><tr>
-          {unused && <th><input type="checkbox" aria-label="全选所有匹配文件" disabled={disabled}
+          {unused && <th><input type="checkbox" aria-label="全选所有匹配项" disabled={disabled}
             checked={selected.all && !selected.keys.size} onChange={event => setSelected({ all: event.target.checked, keys: new Map() })} /></th>}
-          <th>Blob ID</th><th>用途</th><th>大小</th><th>无引用起始时间</th><th>{unused ? '自动清理' : '异常'}</th>
+          <th>Blob ID</th><th>位置</th><th>用途</th><th>大小</th><th>无引用起始时间</th><th>{unused ? '自动清理' : '异常'}</th>
         </tr></thead><tbody>
-          {data.rows.map(row => <tr key={`${row.purpose}:${row.blob_id}`}>
-            {unused && <td><input type="checkbox" disabled={disabled} aria-label={`选择 ${row.blob_id} ${row.purpose}`}
-              checked={selected.all !== selected.keys.has(row.key!)} onChange={() => toggle(row.key!, row.size)} /></td>}
-            <td><button className="gc-id" title={row.blob_id} onClick={() => inspect(row.blob_id)}>{short(row.blob_id)}</button>
-              <Copy id={row.blob_id} /></td>
-            <td>{purposes[row.purpose] ?? row.purpose}{unused && !row.registered && ' · 未登记'}</td>
-            <td>{sizeText(row.size)}</td>
-            <td>{row.since === null ? '—' : <>{time(row.since)}<small>{Math.max(0, Math.floor((Date.now() - row.since) / GC_DAY))} 天</small></>}</td>
-            <td>{unused && row.since !== null ? deadline(row.since, status.policy, Date.now()) : row.issue}</td>
-          </tr>)}
+          {data.rows.map(row => {
+            const location = candidateLocation(row)
+            const size_note = candidateSizeNote(row)
+            return <tr key={candidateRowKey(row)}>
+              {unused && <td><input type="checkbox" disabled={disabled} aria-label={`选择 ${row.blob_id} ${row.purpose} ${location.text}`}
+                checked={selected.all !== selected.keys.has(row.key!)} onChange={() => toggle(row.key!, row.size)} /></td>}
+              <td><button className="gc-id" title={row.blob_id} onClick={() => inspect(row.blob_id)}>{shortId(row.blob_id)}</button>
+                <Copy id={row.blob_id} /></td>
+              <td><span className={location.pack ? 'gc-pack' : undefined} title={location.title ?? undefined}>{location.text}</span></td>
+              <td>{purposes[row.purpose] ?? row.purpose}{unused && !row.registered && ' · 未登记'}</td>
+              <td>{sizeText(row.size)}{size_note && <small>{size_note}</small>}</td>
+              <td>{row.since === null ? '—' : <>{formatTime(row.since)}<small>{Math.max(0, Math.floor((Date.now() - row.since) / GC_DAY))} 天</small></>}</td>
+              <td>{unused && row.since !== null ? deadline(row.since, status.policy, Date.now()) : row.issue}</td>
+            </tr>
+          })}
         </tbody></table>
       )}
     </div>
     <footer className="gc-tools">
       <Pager page={page} change={setPage} total={data?.total ?? 0} />
       {unused && totals && <>
-        <span>已选 {totals.count} 项 · 预计释放 {sizeText(totals.bytes)}</span>
+        <span>{selectionSummary(totals.count, totals.bytes)}</span>
         <button className="gc-danger" disabled={disabled || totals.count <= 0} onClick={clean}>清理选中项</button>
       </>}
     </footer>
@@ -188,10 +199,6 @@ function References({ initial, open }: Open & { initial: string }) {
   </>
 }
 
-function summary(job: GcHistory) {
-  return `${job.mode === 'auto' ? '自动' : '手动'}清理 · 删除 ${job.removed} · 跳过 ${job.skipped} · 失败 ${job.failed} · 释放 ${sizeText(job.bytes)}`
-}
-
 function History() {
   const [page, setPage] = useState(0)
   const [{ rows, total }, setHistory] = useState<{ rows: GcHistory[]; total: number }>({ rows: [], total: 0 })
@@ -203,7 +210,7 @@ function History() {
   }, [page])
   return <>
     <div className="gc-table">{!rows.length && <p>暂无清理记录</p>}
-      {rows.map(job => <p key={job.id}>{time(job.started_at)}　{summary(job)}</p>)}
+      {rows.map(job => <p key={job.id}>{formatTime(job.started_at)}　{historySummary(job)}</p>)}
     </div>
     <Pager page={page} total={total} change={setPage} />
   </>
@@ -214,24 +221,30 @@ function Panel({ status, open }: Open & { status: GcStatus }) {
   const [tab, setTab] = useState<Tab>('unused')
   const [lookup, setLookup] = useState('')
   const revision = `${status.scan}:${status.latest?.finished_at}`
+  const inspect = (id: string) => { setLookup(id); setTab('refs') }
   return <>
     <div className="gc-tools">自动清理
       <MenuSelect label="自动清理" options={policies} value={status.policy.auto_cleanup_days}
         disabled={!status.configurable} onChange={changePolicy} menuClass="gc-policy-menu" />
       <button disabled={!!status.task} onClick={() => run(() => requestAction('scanBlobGc'))}>重新扫描</button>
       <button disabled={!!status.task} onClick={() => run(() => requestAction('rebuildBlobReferences'))}>重建引用索引</button>
-      <span aria-live="polite">{status.task ? `${tasks[status.task]} · ${status.progress}` : status.scanned_at ? `上次扫描 ${time(status.scanned_at)}` : '等待首次扫描'}</span>
+      <button disabled={!!status.task} title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"
+        onClick={() => run(() => requestAction('verifyBlobPacks'))}>深度校验</button>
+      <span aria-live="polite">{status.task ? taskStatusText(status.task, status.progress) : status.scanned_at ? `上次扫描 ${formatTime(status.scanned_at)}` : '等待首次扫描'}</span>
     </div>
     {status.error && <p role="alert">{status.error}</p>}
-    {status.latest && <div className="gc-note">{summary(status.latest)}</div>}
+    {tab !== 'verify' && status.pack_check.error && <p role="alert">{packCheckErrorText(status.pack_check.error)}</p>}
+    {status.latest && <div className="gc-note">{historySummary(status.latest)}</div>}
     <nav className="gc-tools">{(Object.keys(tabs) as Tab[]).map(key => (
       <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-        {tabs[key]} {key === 'unused' ? status.unused : key === 'issues' ? status.issues : ''}
+        {tabs[key]} {key === 'unused' ? status.unused : key === 'issues' ? status.issues : key === 'verify' && status.pack_check.checked_at !== null ? status.pack_check.issues : ''}
       </button>
     ))}</nav>
     {tab === 'history' ? <History key={revision} /> : tab === 'refs'
       ? <References initial={lookup} open={open} />
-      : <Files key={`${revision}:${tab}`} status={status} tab={tab} inspect={id => { setLookup(id); setTab('refs') }} />}
+      : tab === 'verify'
+        ? <VerifyPanel check={status.pack_check} inspect={inspect} />
+        : <Files key={`${revision}:${tab}`} status={status} tab={tab} inspect={inspect} />}
   </>
 }
 

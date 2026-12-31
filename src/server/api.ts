@@ -38,6 +38,7 @@ import {
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
+import { packActions } from './pack/actions'
 import {
   tag_attributes_patch_schema,
   tag_user_attributes_schema,
@@ -345,15 +346,15 @@ async function render_book_texture(
     }
   }
 
-  const releases = parsed.sources.map(source => repo.blob_store.pin(parseBlobId(source.file_id)!))
+  const releases = parsed.sources.map(source => repo.blobs.pin(parseBlobId(source.file_id)!))
   try {
     const sources: BookTextureRenderSource[] = []
     for (const source of parsed.sources) {
-      const file_path = await repo.resolve_blob_path(source.file_id)
-      if (file_path === null) throw new Error(`blob file not found: ${source.file_id}`)
+      const image_source = await repo.blob_image_source(source.file_id)
+      if (image_source === null) throw new Error(`blob file not found: ${source.file_id}`)
       sources.push({
         file_id: source.file_id as FileID,
-        source_path: file_path,
+        ...image_source,
         crop: source.crop,
       })
     }
@@ -404,6 +405,7 @@ function publicActionResult(result: unknown): unknown {
 function ActionRoute(repo: V3Repository) {
   return {
     ...gcActions(repo),
+    ...packActions(repo),
     // ------------------------------------------------------------------ items
     async addItem(payload: ItemAddInput): Promise<ItemView> {
       const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput

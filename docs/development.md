@@ -16,29 +16,32 @@ src/shared/                 前后端共享的纯类型与确定性领域逻辑�
   book-texture.ts           v1/v2 四种图书贴图模式解析、书脊图层类型与文件 ID 收集
   quick-tags.ts             快捷标签过滤与排序规则
   repo-export.ts            archive v2 的共享常量与线格式类型
+  blob-pack.ts              Pack 固定大小/头长度常量、偏好阈值候选与默认值
 
 src/server/                 服务端运行时与离线数据命令
   main.ts                   单端口 Hono + Node HTTP server、开发 Vite / 生产静态分流
   program-start.ts          加载 YAML、Blob 目录自检、打开存储并打印诊断摘要
   diagnosis.ts              输出存储路径与 Item/Tag 计数
-  config.ts                 myrepository.local.yaml 解析与严格 Zod 校验
-  blob-store.ts             BlobStore：purpose 写入路由、候选目录读取遍历、冲突检测
+  config.ts                 myrepository.local.yaml 解析与严格 Zod 校验（含 blob_pack）
+  blob-store.ts             BlobStore：purpose 写入路由、旧独立文件分片写入、候选目录读取遍历、冲突检测
+  blob-service.ts           BlobService：全局去重、同 Blob ID single-flight、Pack/旧文件落点、统一读取句柄、读取租约、图片源解析
+  pack/                     Pack 第一版：格式编解码、PackStore 分配/段/租约/逐 Pack 锁、阈值偏好、轻量盘点、深度校验与 Action
   api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/429/500/503 映射
   api-blob-routes.ts        POST /blobs 上传、GET/HEAD /blobs/:id 与 Range 流式响应
   blob-range.ts             单段 Range 解析与强 ETag 生成
   client-static.ts          生产模式静态资源服务与 SPA fallback
   db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
   schema.ts                 数据表、虚表、约束、索引与触发器定义
-  gc/                       Blob 增量引用索引、存储盘点、策略、清理和恢复
-  migrations/               历史库升级；db.ts 接续升级至 user_version = 6
+  gc/                       Blob 增量引用索引、旧独立文件与 Pack 盘点、策略、按位置清理和恢复
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 7（含 v6→v7 Pack 表/偏好/GC 视图）
   storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
   tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
   repo/documents.ts         文档树延迟建根、VISIBLE_ITEM_SQL、节点移动与正文乐观锁更新
   repo/filter-sql.ts        筛选器、FTS5 全文检索与批量转换递归 CTE 编译器
-  blobs.ts / thumbnails.ts  SHA-256、图像尺寸探测与并发去重的缩略图任务、Blob/数据库落库
-  image-processing/         主进程 Conveyor/并发控制、独立图片 worker、IPC 与本地实现
-  archive/                  archive v2 tar 安全读取、图校验、staging 原子导入、旧 v2 导出
+  blobs.ts / thumbnails.ts  SHA-256、图像尺寸探测与并发去重的缩略图任务、经 BlobService 读源与落库
+  image-processing/         主进程 Conveyor/并发控制、独立图片 worker、IPC 与本地实现（源可为路径或 Buffer）
+  archive/                  archive v2 tar 安全读取、图校验、staging 原子导入（遵循 blob_pack）、旧 v2 导出
   commands/                 import-repo.ts、export-legacy-v2.ts、migrate-blob-layout.ts
   utils/                    generate-image.ts 与 generate-book-texture.ts（由图片 worker 复用）
   legacy/                   仅供旧 v2 导出器、过滤 oracle 测试及旧单测复用的历史代码（不进在线运行时）
@@ -50,7 +53,8 @@ src/web/                    React SPA 前端
   api/                      action.ts、action-response.ts、item-store.ts、repository-actions.ts
   workspace/                最多四栏的布局状态、拖拽调宽换位、分栏右键菜单与 sessionStorage 持久化
   views/                    Home、Viewed、RankQuery、QueryViews、Documents、Library、
-                            Bookshelf、ListingBar、TagManager、BulkTransform、Import 及侧栏
+                            Bookshelf、ListingBar、TagManager、BulkTransform、Import、
+                            BlobClean、Preferences 及侧栏
   components/               AppDialog、Menu（含 MenuSelect）、Detail、MangaViewer、
                             TagSearchPicker、Spinner、SegmentLCDProgress、TicksSlider 等
   hooks/ & utils/           通用测量/手势 hooks、框选几何、菜单定位、日期与图片加载队列
@@ -80,9 +84,9 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 | 测试层 | 代表测试文件 | 主要守卫的契约 |
 |---|---|---|
-| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4/v5 → v6` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
+| Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4/v5/v6 → v7` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
 | 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
-| Blob 多位置与布局迁移 | `test/server/v3/blob-storage.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验、`purpose` 路由、跨位置读取回退、启动冲突硬失败、Storage `v3 → v4`。 |
+| Blob 多位置、Pack 与偏好 | `test/server/v3/blob-storage.test.ts`、`pack-config.test.ts`、`blob-pack.test.ts`、`test/web/preferences.test.ts`、`test/web/blob-pack-ui.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验（含 `blob_pack`）、`purpose` 路由、全局去重与阈值、512 MiB Pack 写入/Range/读取租约/待回收、轻量盘点与深度校验、偏好页与深度校验 UI、启动冲突硬失败、Storage `v3 → v4`。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`add-item-with-dates-batching.test.ts`、`item-batching.test.ts`、`file-id2blob.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、批量创建与本地直读的并发上限和逐项结果、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
 | 批量步骤、表达式与导入并发 | `test/web/bulk-transform.test.ts`、`bulk-transform-steps.test.ts`、`bulk-step-editor.test.ts`、`bulk-transform-scan.test.ts`、`import-option-data.test.ts`、`import-upload.test.ts` | 有序字段/标签步骤、`$item` 克隆、同步与返回值校验、表达式错误定位、客户端计划、导入选项格式与上传并发/失败清理。 |
@@ -96,18 +100,19 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 ### 3.1 修改 SQLite Schema 或数据模型
 
-1. 更新 [src/server/schema.ts](../src/server/schema.ts) 的表、`CHECK`、索引或触发器，并递增 `V3_SCHEMA_VERSION`。
-2. 在 `src/server/migrations/` 提供从旧 `user_version` 原地升级的事务函数并在 [db.ts](../src/server/db.ts) 的 `initialize_v3_database` 接入（迁移末尾必须执行 `foreign_key_check` 与 `integrity_check`，必要时执行 FTS `integrity-check`）。
+1. 更新 [src/server/schema.ts](../src/server/schema.ts)（Pack/偏好相关在 [src/server/pack/schema.ts](../src/server/pack/schema.ts)）的表、`CHECK`、索引或触发器，并递增 `V3_SCHEMA_VERSION`。
+2. 在 `src/server/migrations/` 提供从旧 `user_version` 原地升级的事务函数并在 [db.ts](../src/server/db.ts) 的 `initialize_v3_database` 接入（迁移末尾必须执行 `foreign_key_check` 与 `integrity_check`，必要时执行 FTS `integrity-check`）；同时在 `ensure_schema_objects` 补齐必需表清单。
 3. 同步 [src/shared/item.ts](../src/shared/item.ts) 等共享类型；在联合类型 `ItemView` 上读取标签一律使用 `item_tag_ids(item)`。
 4. 检查 `V3Repository` 的增删改查、`VISIBLE_ITEM_SQL` 可见性、删除前显式清理 `item_tags` 以及系统保留对象保护。
 5. 补齐 `test/server/v3/` 的新库与旧库升级测试，同步更新 [data-model.md](./data-model.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
 
 ### 3.2 修改 Blob 配置或物理存储布局
 
-1. 配置项与校验规则统一收敛在 [src/server/config.ts](../src/server/config.ts)；保持 `source` 内置不可重配、`purpose` 满足 `^[a-z0-9_-]+$`。
-2. 所有物理读写必须经过 `BlobStore`（[src/server/blob-store.ts](../src/server/blob-store.ts)），切勿在业务代码中硬编码拼接 `<storage_path>/blobs`。
-3. 保持读取时“非 `source` 位置优先、最后回退 `source`”的顺序，以及启动时“自定义 `location` 与默认子目录并存即硬失败”的保护。
-4. 若目录分片规则变化，递增 `V3_STORAGE_VERSION` 并提供显式迁移命令，同步更新 [operations.md](./operations.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
+1. 配置项与校验规则统一收敛在 [src/server/config.ts](../src/server/config.ts) 与 [src/shared/blob-pack.ts](../src/shared/blob-pack.ts)；保持 `source` 内置不可重配、`purpose` 满足 `^[a-z0-9_-]+$`、`blob_pack` 严格校验。
+2. 所有 Blob 读写必须经过 `BlobService`（[src/server/blob-service.ts](../src/server/blob-service.ts)），旧独立文件物理写入由其调用 `BlobStore`（[src/server/blob-store.ts](../src/server/blob-store.ts)），Pack 写入/读取由 `pack/store.ts` 负责；切勿在业务代码中硬编码拼接 `<storage_path>/blobs` 或直接打开 Pack/旧文件。
+3. 保持全局去重与同 Blob ID single-flight；读取按“Pack 条目 → 非 `source` 旧文件位置 → `source`”解析，以及启动时“自定义 `location` 与默认子目录并存即硬失败”的保护。
+4. Pack 第一版以数据库布局为唯一事实源：`[4096, 512 MiB)` 必须由存活记录、待回收段与可重用段完整覆盖；不得从 Pack 文件头连续扫描判断存活，也不得跳过逐 Pack 锁与读取租约。格式或表结构变化时递增 Pack 格式版本/`V3_SCHEMA_VERSION`，同步更新 [operations.md](./operations.md)、[data-model.md](./data-model.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
+5. 若目录分片规则变化，递增 `V3_STORAGE_VERSION` 并提供显式迁移命令，同步更新 [operations.md](./operations.md) 与 [migration-and-archive.md](./migration-and-archive.md)。Pack 与旧独立文件都位于各 purpose 根目录，备份/恢复文档必须包含 `.packs/` 且与 SQLite 成组。
 
 ### 3.3 新增或修改 HTTP Action
 
@@ -142,11 +147,11 @@ npm run build-front       # 验证 Vite 生产前端打包
 |---|---|
 | 三分钟全局架构图、核心词汇与导航 | [docs/README.md](./README.md) |
 | 设计背景、分层职责、核心取舍与演进边界 | [docs/design.md](./design.md) |
-| SQLite 表结构、约束/触发器、`ItemView`/写入契约、系统保留标签与标准 `attributes` | [docs/data-model.md](./data-model.md) |
-| Hono 启动链路、`/action` 与 `/blobs` 协议、Action 目录、可见性规则与 SQL/FTS5 编译 | [docs/backend.md](./backend.md) |
-| 路由与多栏工作区、各业务视图职责、客户端 `ItemCache`/`RepositoryGate` 与浏览器存储边界 | [docs/frontend.md](./frontend.md) |
+| SQLite 表结构、Pack/偏好状态、约束/触发器、`ItemView`/写入契约、系统保留标签与标准 `attributes` | [docs/data-model.md](./data-model.md) |
+| Hono 启动链路、`/action` 与 `/blobs` 协议、Action 目录、可见性规则与 SQL/FTS5 编译、Pack 读写与校验 | [docs/backend.md](./backend.md) |
+| 路由与多栏工作区、各业务视图职责（含 `/preferences` 与 `/blobs-clean`）、客户端 `ItemCache`/`RepositoryGate` 与浏览器存储边界 | [docs/frontend.md](./frontend.md) |
 | 「精确 / 有趣 / 克制」交互准则、瞬时反馈要求、叙事动效与声音边界 | [docs/ui-ux.md](./ui-ux.md) |
-| `myrepository.local.yaml` 配置、Storage v4 多盘运维约束、日常启停、冷备份与故障排查 | [docs/operations.md](./operations.md) |
+| `myrepository.local.yaml` 配置、Storage v4 多盘运维约束、Pack 第一版与偏好、日常启停、冷备份与故障排查 | [docs/operations.md](./operations.md) |
 | `.repo.tar` archive v2 线格式、导出与 staging 导入管线、`TagID` 结构化重写与全版本迁移 | [docs/migration-and-archive.md](./migration-and-archive.md) |
 | 全栈代码地图、脚本与测试分层、改动检查清单与文档规范 | [docs/development.md](./development.md) |
 

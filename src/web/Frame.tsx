@@ -58,6 +58,7 @@ import {
 import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import BlobCleanView from './views/BlobClean'
+import PreferencesView from './views/Preferences'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
 import {
@@ -85,6 +86,7 @@ import {
   buildBasePath,
   buildGalleryItemsPath,
   buildMangaViewerPath,
+  buildPreferencesPath,
   buildQueryViewPath,
   buildRelatedItemsPath,
   buildRankSearch,
@@ -372,6 +374,8 @@ function usePaneListing(shared: SharedWorkspace) {
     if (route_kind === 'blobs_clean') {
       return { kind: 'blobs_clean' }
     }
+    // 偏好设置不在 FrameQuery 中，页面按 route.base.kind 单独渲染；
+    // 这里的 listing 仅作为占位，列表加载与锚点逻辑都会跳过该路由。
     return { kind: 'listing' }
   }, [document_id, rank_value, route_kind, tag_manager_tag_id])
   const active_base_path = buildBasePath(route.base)
@@ -459,6 +463,7 @@ function usePaneListing(shared: SharedWorkspace) {
       active_query.kind === 'listing'
       || (active_query.kind === 'tags' && active_query.tag_id !== null)
     )
+    && route_kind !== 'preferences'
     && related_item_id === null
     && gallery_item_id === null
   )
@@ -519,6 +524,12 @@ function usePaneListing(shared: SharedWorkspace) {
   // query) under the new query's signature.
   const items_listing_signature_ref = useRef<string | null>(null)
   const refreshItems = useCallback(async () => {
+    if (route_kind === 'preferences') {
+      loading_ref.current = false
+      loading_older_ref.current = false
+      setLoading(false)
+      return
+    }
     if (!listing_ready || !content_policy_ready) {
       return
     }
@@ -669,6 +680,7 @@ function usePaneListing(shared: SharedWorkspace) {
     listing_ready,
     related_item_id,
     replaceWindow,
+    route_kind,
     sort_by,
   ])
 
@@ -703,6 +715,7 @@ function usePaneListing(shared: SharedWorkspace) {
         return
       }
       if (
+        route_kind === 'preferences' ||
         active_query.kind === 'rank' ||
         active_query.kind === 'document' ||
         active_query.kind === 'home' ||
@@ -747,7 +760,7 @@ function usePaneListing(shared: SharedWorkspace) {
     return () => {
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, route_kind, scroll_to_bottom_signal, sort_by])
 
   const load_previous_page = useCallback(async () => {
     if (
@@ -1390,7 +1403,10 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
   const { base, related_item_id, gallery_item_id = null } = route
   const active_view_id = base.kind === 'query' ? base.view_id : null
   const document_id = base.kind === 'document' ? base.item_id : null
-  const active_query: FrameQuery = base.kind === 'query' ? { kind: 'listing' } : base
+  const on_preferences = base.kind === 'preferences'
+  const active_query: FrameQuery = base.kind === 'query' || on_preferences
+    ? { kind: 'listing' }
+    : base
   const navigate = (path: string) => {
     if (controls.open(pane.id, path, true) === 'navigated') {
       reset_listing_anchors_for_pane(pane.id)
@@ -1447,6 +1463,18 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
       console.error('删除查询失败', error)
       await appAlert('删除查询失败')
     }
+  }
+
+  function selectPreferences() {
+    if (
+      on_preferences &&
+      related_item_id === null &&
+      gallery_item_id === null
+    ) {
+      return
+    }
+    flushViewSave()
+    navigate(buildPreferencesPath())
   }
 
   const query_views_node = (
@@ -1526,25 +1554,26 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
   return (
     <PaneContext.Provider value={{ pane, active: true, split: controls.split, canSplit: controls.canSplit, busy: () => {} }}>
       <SideBarView
-        query_views={<>
-          {query_views_node}
-          <DocumentSidebar documents={documents} activeId={document_id}
-            collapsed={sidebar_options.documents_collapsed}
-            onCollapsedChange={collapsed => void updateSidebarOptions({ documents_collapsed: collapsed })}
-            expandedIds={sidebar_options.document_expanded_ids} onExpandedIdsChange={changeExpanded}
-            onOpen={id => navigate(buildDocumentPath(id))} onRename={renameItem} onDelete={deleteItem} />
-        </>}
+        query_views={query_views_node}
+        preferences_active={on_preferences}
+        on_select_preferences={selectPreferences}
+        documents={<DocumentSidebar documents={documents} activeId={document_id}
+          collapsed={sidebar_options.documents_collapsed}
+          onCollapsedChange={collapsed => void updateSidebarOptions({ documents_collapsed: collapsed })}
+          expandedIds={sidebar_options.document_expanded_ids} onExpandedIdsChange={changeExpanded}
+          onOpen={id => navigate(buildDocumentPath(id))} onRename={renameItem} onDelete={deleteItem} />}
         onSubmitTags={() => {}} onDeleteTags={() => {}} onUpdateTag={() => {}}
         content_policy={policy.content_policy} on_content_policy_change={policy.set_content_policy}
-        content_policy_unavailable={['bulk_transform', 'import', 'document', 'blobs_clean'].includes(active_query.kind)}
+        content_policy_unavailable={on_preferences || ['bulk_transform', 'import', 'document', 'blobs_clean'].includes(active_query.kind)}
       />
     </PaneContext.Provider>
   )
 }
 
 function PaneContent({ shared }: { shared: SharedWorkspace }) {
-  const { active } = useContext(PaneContext)!
+  const { active, pane } = useContext(PaneContext)!
   const listing = usePaneListing(shared)
+  const is_preferences_page = pane.route.base.kind === 'preferences'
   const {
     scrollRoot, scroll_to_bottom_signal, navigate, active_query, selected_ids, active_selected_items,
     setSelectedID, subview_selected_items_update_ref, setSubviewSelectedItems,
@@ -1591,7 +1620,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
       on_anchor_restored={() => setPendingAnchorRestore(null)}
       onOpenRelatedItems={openRelatedItems}
       onSelect={setSelectedID}
-      topbar={active_query.kind === 'tags' || active_query.kind === 'blobs_clean' ? null : rank_query_bar ?? listing_bar}
+      topbar={active_query.kind === 'tags' || active_query.kind === 'blobs_clean' || is_preferences_page ? null : rank_query_bar ?? listing_bar}
       loading={is_loading}
       onRenameItem={renameItem}
       onSetupBookTexture={setBookTextureItem}
@@ -1617,7 +1646,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
         if (root.scrollTop + root.clientHeight * 2 >= root.scrollHeight) scroll_to_bottom_signal.trigger()
       }}>
       {
-        // 批量转换、导入不应用内容策略；内容策略正在刷新时也不能把整页卸载，
+        // 批量转换、导入、偏好设置不应用内容策略；内容策略正在刷新时也不能把整页卸载，
         // 否则页面内的筛选器、批量操作和导入白板状态会丢失。
         active_query.kind === 'document'
           ? (
@@ -1637,6 +1666,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
         && active_query.kind !== 'bulk_transform'
         && active_query.kind !== 'import'
         && active_query.kind !== 'blobs_clean'
+        && !is_preferences_page
           ? <Spinner />
           : related_item_id !== null
             ? (
@@ -1681,6 +1711,8 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
             )
           : active_query.kind === 'blobs_clean'
             ? <BlobCleanView onOpenReference={open_reference} />
+            : is_preferences_page
+              ? <PreferencesView />
             : active_query.kind === 'home'
           ? (
             <HomeView
@@ -1747,6 +1779,7 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
       {
         active && !shared.fullscreen && (
           active_query.kind !== 'blobs_clean'
+          && !is_preferences_page
           && (
             active_query.kind === 'import'
             || library_view_controls.view_id === 'grid'
@@ -1784,7 +1817,8 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
     if (current.active !== pane.id || current.panes.find(p => p.id === pane.id)?.path !== pane.path) return
     const { base, related_item_id, gallery_item_id } = pane.route
     if (current.panes[0].id !== pane.id || related_item_id || gallery_item_id ||
-        base.kind === 'import' || base.kind === 'bulk_transform' || base.kind === 'blobs_clean') {
+        base.kind === 'import' || base.kind === 'bulk_transform'
+        || base.kind === 'blobs_clean' || base.kind === 'preferences') {
       setOverlayReader(id)
       return
     }
@@ -1804,7 +1838,8 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
     if (base.kind === 'document') return documents.tree?.nodes.get(base.item_id)?.title ?? '文档'
     if (base.kind === 'query') return query_views.views.find(view => view.id === base.view_id)?.name ?? '一般查询'
     return { home: '主页', viewed: '待读&已读', rank: '依作者Rank查询', tags: '标签管理',
-      bulk_transform: '批量转换', import: '导入', blobs_clean: 'Blob 存储管理' }[base.kind]
+      bulk_transform: '批量转换', import: '导入', blobs_clean: 'Blob 存储管理',
+      preferences: '偏好设置' }[base.kind]
   }
 
   return <>

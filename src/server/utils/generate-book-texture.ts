@@ -69,6 +69,7 @@ export type GenerateBookTextureResult =
 
 type FileStore = {
   getFilePath: (file_id: FileID) => string | Promise<string>
+  getFileBytes?: (file_id: FileID) => Buffer | undefined | Promise<Buffer | undefined>
   requestFileNumber: () => Promise<number>
   saveFile: (file_id: FileID, buffer: Buffer) => Promise<void>
 }
@@ -97,10 +98,10 @@ function normalizeCrop(
 }
 
 async function read_oriented_image(
-  file_path: string,
+  source: string | Buffer,
   runSharpOperation: SharpOperationRunner,
 ): Promise<ImageData> {
-  return runSharpOperation(() => sharp(file_path)
+  return runSharpOperation(() => sharp(source)
     .rotate()
     .flatten({ background: '#FFFFFF' })
     .toBuffer({ resolveWithObject: true }))
@@ -276,8 +277,11 @@ async function load_source_data(
   const loaded_sources: TextureSource[] = []
   const images: ImageData[] = []
   for (const source of sources) {
-    const source_path = await store.getFilePath(source.file_id)
-    const oriented = await read_oriented_image(source_path, runSharpOperation)
+    const bytes = await store.getFileBytes?.(source.file_id)
+    const oriented = await read_oriented_image(
+      bytes ?? await store.getFilePath(source.file_id),
+      runSharpOperation,
+    )
     const cropped = await crop_image(oriented, source.crop, runSharpOperation)
     loaded_sources.push({
       file_id: source.file_id,

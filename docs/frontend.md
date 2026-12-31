@@ -24,7 +24,8 @@
 | `/tags`、`/tags/<TagID>` | 标签管理 | 分页搜索标签词汇表，编辑标签名称、配色、快捷顺序或删除标签。 |
 | `/bulk-transform` | 批量转换 | 筛选目标条目，按标签或 Item 字段步骤预览并分批持锁修改。 |
 | `/import` | 导入 | 在白板画布中拖入/粘贴文件或文件夹，配合可复用批量步骤的上传选项模板批量生成 Item。 |
-| `/blobs-clean` | Blob 存储管理 | 查看无引用/异常文件、引用查询和清理记录；从首页的 Blob 摘要卡片进入。 |
+| `/blobs-clean` | Blob 存储管理 | 查看无引用/异常位置、深度校验、引用查询和清理记录；从首页的 Blob 摘要卡片进入。 |
+| `/preferences` | 设置 → 偏好设置 | 查看只读的 Pack 文件大小与启用用途，修改单个 Blob 大小上限；从侧边栏「设置」进入。 |
 
 在支持列表浏览的基础路径后可叠加子路由（保留来源上下文以便返回）：
 
@@ -38,13 +39,15 @@
 - **分栏开启与插入位置**：左键点击侧栏在当前活动栏打开；右键侧栏入口、一般查询或文档选择「在右侧分栏打开」会在最右侧追加并激活新栏；在列表结果中触发「在右侧分栏查看关联项」则紧贴发起分栏右侧插入新栏。单栏时隐藏栏头，多栏时可通过栏头按钮复制当前栏到最右侧。
 - **容量与尺寸调整**：最多同时开启 **4 栏**，每栏最小宽度 `320px`（视口不足时横向滚动）。支持拖拽栏头交换顺序、拖拽分隔线调整宽度比例、双击分隔线均分相邻两栏；点击 `×` 关闭分栏后焦点优先移交左邻。
 - **URL 与历史同步**：仅**最左栏**与浏览器地址栏及前进/后退历史同步（换位或关闭导致最左栏易主时自动替换当前历史项）；其余分栏在各自容器内独立维护页面栈、选择集与滚动锚点。通过左侧侧边栏切换当前分栏的路由一律使用 `replace`，不新增历史项；只有确实改变了当前分栏路由时才清空该分栏全部列表锚点，其它分栏不受影响。刷新按钮、浏览器刷新以及页面内导航不清锚点。
-- **全屏层与单例任务栏**：原图看图器、漫画阅读器与图书贴图对话框全屏覆盖整个窗口。`/import` 与 `/bulk-transform` 在全工作区内各自最多开启一栏，重复点击自动聚焦已有分栏；上传或持锁转换执行期间禁止关闭对应分栏。`/blobs-clean` 是普通页面，不加入单例限制，可以分栏、重复打开、保存/恢复。
+- **全屏层与单例任务栏**：原图看图器、漫画阅读器与图书贴图对话框全屏覆盖整个窗口。`/import` 与 `/bulk-transform` 在全工作区内各自最多开启一栏，重复点击自动聚焦已有分栏；上传或持锁转换执行期间禁止关闭对应分栏。`/blobs-clean` 与 `/preferences` 是普通页面，不加入单例限制，可以分栏、重复打开、保存/恢复；偏好设置页不加载列表数据、不显示列表工具栏，侧栏内容策略在该页暂不可用。
 
 ## 3. 页面与功能域
 
 ### 3.1 首页、漫画角、作者 Rank 与内容策略
 
-首页「信息展示 → Blob 存储」摘要卡片的主数字是实时登记容量（`registered_bytes`，来自 `blobs` 表的触发器汇总），并标注「登记容量」；实际物理文件大小、无引用数量和可释放空间来自最近一次成功扫描并标注为「上次扫描」，尚未扫描时显示等待/尚未扫描。点击卡片后在当前分栏打开 `/blobs-clean` 页面（不再使用弹窗），可查看无引用文件、异常文件、引用查询和清理记录。每页显示 50 条，表头复选框选中当前筛选结果的全部页面。清理前展示选中数量和预计释放空间。多个分栏共用扫描状态与策略，设置保存到 `sys/repository_options`。引用项目在当前分栏跳转到对应标签/文档/图库或看图层并保留返回上下文。具体规则见 [运维说明](./operations.md)。
+首页「信息展示 → Blob 存储」摘要卡片的主数字是实时登记容量（`registered_bytes`，来自 `blobs` 表的触发器汇总），并标注「登记容量」；实际物理文件大小、文件数、无引用数量和可回收空间来自最近一次成功扫描并标注为「上次扫描」，尚未扫描时显示等待/尚未扫描。每个 Pack 文件按一个物理文件、以其文件大小计入；卡片上的无引用字节标为「可回收」，并提示 Pack 空间仅复用、不自动删除整包。点击卡片后在当前分栏打开 `/blobs-clean` 页面（不再使用弹窗），可查看无引用位置、异常位置、深度校验、引用查询和清理记录；工具栏同时提供「重新扫描」「重建引用索引」与只读的「深度校验」。无引用/异常列表每行代表一个物理位置（旧独立文件或 Pack 条目），显示位置（`旧文件` 或短 Pack ID）、用途、大小（Pack 行另列含 64 字节记录头的记录长度）、无引用起始时间与自动清理/异常；同一 Blob 可在多个位置各占一行。每页显示 50 条，表头复选框选中当前筛选结果的全部页面。清理前展示选中数量和可回收空间，并说明清理 Pack 记录只会转为 Pack 内可重用空间、Pack 文件不会缩小且空 Pack 不自动删除，只有旧独立文件清理才直接释放磁盘；清理记录同样以「清理 N 项 / 可回收 X」汇总。多个分栏共用扫描状态与策略，设置保存到 `sys/repository_options`。引用查询的最近盘点位置覆盖旧独立文件与 Pack 所在 purpose；引用项目在当前分栏跳转到对应标签/文档/图库或看图层并保留返回上下文。具体规则见 [运维说明](./operations.md)。
+
+**深度校验页签**：展示上次校验时间、Pack 数量、物理文件数、读取字节数、问题数与错误信息；校验通过时提示未发现问题。报告表格列出问题类型（Pack 结构 / Pack 记录 / 内容校验 / Pack 文件 / 旧独立文件）、Blob ID（可复制或点击跳转引用查询）、Pack ID 或文件路径以及说明；超过 200 条时提示仅展示前 200 条。深度校验独立于轻量扫描，手动触发、只读，不修复也不删除，校验期间只暂停目标 Pack 的物理写入，不影响正常读取。
 
 - **主页（`/home`）**：可将已保存的一般查询作为自定义栏目挂载到首页，并提供日期范围等本机偏好过滤。
 - **漫画角（`/manga-corner`）**：开头按作者 Rank 与发布时间从早到晚展示精选书架；其后展示带 `tbr/*` 且缺少有效已读时间的项目，以及按 `viewed_at` 过滤并倒序展示有子项的书籍：`complete`、`spine-no-back`、`custom-spine` 进入 3D 书脊书架，`no-spine` 与未配置贴图的书进入杂志架。通过项目菜单或 CoverFlow 详情栏的「设定已读」可为任意 `entity` 在浮层中输入已读时间（不再要求有子项），写入 `attributes.viewed_at`；留空确认则会移除该属性（取消已读）。阅读进度独立保存。
@@ -103,6 +106,15 @@ Library 是承载查询结果的核心浏览区，提供**网格（`grid`）**�
 - **贴图编辑对话框（`BookTextureDialog`）**：提供四种并列单选模式——`complete`（完整展开封皮裁切）、`spine-no-back`（正封+书脊裁切）、`custom-spine`（1–2 张封面源图 + 独立 `SpineEditor` 自定义书脊厚度、背景色、竖排/横排文字图层与圆/方/矩形裁切配图图层）、`no-spine`（1–2 张平铺封面源图，3D 模式下使用自动合成标题书脊）。在 `custom-spine` 与 `no-spine` 间切换且源图裁切未变时直接复用已有 `derived` 封面资产。书脊配图裁剪支持四角与四边缩放，并可对裁剪后的配图向右累计旋转 90°，旋转时原图和裁剪框保持不动；裁剪窗口还可【重新选图】，从当前项目、关联项目或本地文件单选替换**当前图片图层**引用的原图。换图后保留当前裁剪形状、旋转角度和裁剪结果宽高比，新图裁剪框居中并取最大可用范围；取消不改动图层，确定才作为一步可撤销编辑。封面【裁剪源图】同样提供四角与四边缩放，但不含旋转。书脊设置中的【隐藏 MR 标志】和【隐藏 ItemID】默认不勾选；隐藏后对应顶部 44 或底部 36 的保留区不再限制图层，书脊外边界、水平范围仍保留，已保存的图层坐标不会自动改写，重新显示时越界图层仅在显示上被夹回安全区。隐藏开关属于书脊草稿并支持撤销/重做，保存时随 `spine_design` 落盘。书脊标题栏的【复制书脊】打开二级选择窗口：横向书脊逐行向下排列；当前书 `sys/related/*` 关联的其他书脊不设 50 条上限、按当前标签顺序置顶，其余书脊按最近更新倒序最多取 50 条，书名搜索只筛选【其他书脊】。两段最终按 ItemID 去重，点选后整份 `spine_design`（包括两个隐藏开关）立即替换当前草稿并记为一步可撤销操作，保存时才落盘。
 - **3D 飞书交互（`FlyingBook`）**：书架点击书脊会抽出 3D 书本飞向视口中央，支持指针拖拽旋转与悬停倾斜，收起时沿归位、停顿、推入书架三阶段衔接相邻阴影。
 
+### 3.9 偏好设置（`/preferences`）
+
+从侧边栏「设置 → 偏好设置」进入，是普通分栏页面（见 2.2）。页面经 `getPreferences` 加载，分为「Pack 存储」与「说明」：
+
+- **Pack 文件大小**：只读输入框显示 `512 MiB`（由 `blob_pack_file_bytes` 换算），不可修改。
+- **单个 Blob 大小上限**：下拉只提供 `16`、`32`、`64`、`128`、`256` MiB，默认 `256` MiB；选择后点击「保存」调用 `setBlobPackThreshold`，成功后刷新偏好并显示「已保存：单个 Blob 大小上限为 X MiB」。提示明确该值只影响之后新增的物理副本，已有副本直接复用，不迁移已有数据。
+- **启用 Pack 的用途**：只读展示 YAML `blob_pack.purposes` 列表（`source` / `thumbnail` / `derived` 显示中文标签，其余显示原 purpose；空列表显示未启用任何用途），并提示由 YAML 控制、修改后需重启服务生效。
+- **错误处理**：读取失败显示错误与「重试」按钮；保存失败通过 `appAlert` 提示且不清空当前选择。
+
 ## 4. 客户端数据层与存储边界
 
 ### 4.1 共享缓存、写入变基与持锁门控
@@ -120,6 +132,7 @@ Library 是承载查询结果的核心浏览区，提供**网格（`grid`）**�
 |---|---|---|
 | 收藏条目、树关系、标签、文档正文与贴图配置 | SQLite + Blob 存储 | 经 `/action` 与 `/blobs` 读写，全局唯一事实源。 |
 | 一般查询列表、侧栏折叠/文档展开、内容策略、文档字号 | `repository-options` 单例 Item 的 `attributes` | 跨分栏、跨标签页持久化共享（`localStorage['content-policy']` 仅作首次升级前的历史种子）。 |
+| Pack 单个 Blob 大小上限、启用用途与 Pack 文件大小 | 阈值存于 SQLite `preferences` 表（经 `/action` 的 `getPreferences` / `setBlobPackThreshold`）；启用用途来自 `myrepository.local.yaml` 的 `blob_pack.purposes`；文件大小固定 512 MiB | 阈值保存后立即影响后续新增物理副本，无需重启，不迁移已有数据；启用用途修改 YAML 后需重启，偏好页只读展示。 |
 | 多栏布局（栏顺序、各栏路径、宽度比例、活动栏） | `sessionStorage['repository-workspace-v1']` | 当前浏览器标签页内刷新恢复，最左栏以当前 URL 为准。 |
 | 列表滚动恢复锚点 | `sessionStorage['library-listing-anchors-v2']` | 按分栏 ID、页面、查询 ID 与展示模式隔离；侧边栏真实切换当前分栏时清空该分栏的全部锚点，刷新仍按现有锚点恢复。 |
 | 临时列表筛选草稿 | `localStorage['listing']`（`LISTING_DATA_VERSION = 3`） | 本机草稿缓存，版本号不匹配时自动丢弃回退默认。 |
@@ -130,4 +143,4 @@ Library 是承载查询结果的核心浏览区，提供**网格（`grid`）**�
 - **路由与工作区外壳**：[app-routes.ts](../src/web/app-routes.ts)、[Frame.tsx](../src/web/Frame.tsx)、[App.tsx](../src/web/App.tsx)、[src/web/workspace/](../src/web/workspace)。
 - **客户端 API 与缓存协调**：[action.ts](../src/web/api/action.ts)、[action-response.ts](../src/web/api/action-response.ts)、[item-store.ts](../src/web/api/item-store.ts)、[repository-actions.ts](../src/web/api/repository-actions.ts)。
 - **通用交互基础设施**：[AppDialog/](../src/web/components/AppDialog)（可拖拽模态弹窗队列）、[Menu/](../src/web/components/Menu)（统一弹出菜单与 `MenuSelect` 选择器）、[TagSearchPicker.tsx](../src/web/components/TagSearchPicker.tsx)、[Detail/](../src/web/components/Detail)、[MangaViewer/](../src/web/components/MangaViewer)、[Spinner/](../src/web/components/Spinner)（支持 `mute` 静音）。
-- **各业务视图目录**：[Home/](../src/web/views/Home)、[Viewed/](../src/web/views/Viewed)、[RankQuery/](../src/web/views/RankQuery)、[QueryViews/](../src/web/views/QueryViews)、[Documents/](../src/web/views/Documents)、[Library/](../src/web/views/Library)、[Bookshelf/](../src/web/views/Bookshelf)、[TagManager/](../src/web/views/TagManager)、[BulkTransform/](../src/web/views/BulkTransform)、[Import/](../src/web/views/Import)。
+- **各业务视图目录**：[Home/](../src/web/views/Home)、[Viewed/](../src/web/views/Viewed)、[RankQuery/](../src/web/views/RankQuery)、[QueryViews/](../src/web/views/QueryViews)、[Documents/](../src/web/views/Documents)、[Library/](../src/web/views/Library)、[Bookshelf/](../src/web/views/Bookshelf)、[TagManager/](../src/web/views/TagManager)、[BulkTransform/](../src/web/views/BulkTransform)、[Import/](../src/web/views/Import)、[BlobClean/](../src/web/views/BlobClean)（含 `VerifyPanel.tsx`、`presentation.ts`、`Copy.tsx`）、[Preferences/](../src/web/views/Preferences)（视图与 `preferences.ts` 数据辅助）。

@@ -5,6 +5,7 @@ import { initialize_v3_database, check_v3_database } from '../../../src/server/d
 import { TEXT_SQL, V3_SCHEMA_SQL } from '../../../src/server/schema'
 import { GC_SQL } from '../../../src/server/gc/schema'
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
+import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { test_blob_storage } from './blob-storage-fixture'
 import { create_test_image_service } from './image-service-fixture'
@@ -37,6 +38,7 @@ test('upgrade existing items and relationships; index titles and roll back faile
   db.exec(V3_SCHEMA_SQL
     .replace(GC_SQL, '')
     .replace(BLOB_STATS_SQL, '')
+    .replace(PACK_SCHEMA_SQL, '')
     .replace(TEXT_SQL, '')
     .replace(", 'dir', 'doc'", ''))
   db.exec('PRAGMA user_version = 2')

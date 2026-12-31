@@ -15,13 +15,14 @@ const filter = z.strictObject({
 })
 
 export function gcActions(repo: V3Repository) {
-  function start(task: 'scan' | 'clean' | 'rebuild', selection?: GcSelection) {
+  function start(task: 'scan' | 'clean' | 'rebuild' | 'verify', selection?: GcSelection) {
     void repo.gc.run(task, selection).catch(error => console.error('Blob 管理任务失败', error))
     return { started: true }
   }
   return {
     getBlobGcStatus: () => repo.gc.status(),
     scanBlobGc: () => start('scan'),
+    verifyBlobPacks: () => start('verify'),
     rebuildBlobReferences: () => start('rebuild'),
     setBlobGcPolicy(input: { auto_cleanup_days: CleanupDays }) {
       const { auto_cleanup_days } = z.strictObject({

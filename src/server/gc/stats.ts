@@ -68,7 +68,7 @@ export const BLOB_STATS_TRIGGERS = Array.from(
 
 /** Recompute only the scan-inventory counters. Registered counters are trigger-maintained. */
 export function refresh_blob_gc_stats(db: V3Database): void {
-  const row = db.prepare(`SELECT
+  const loose = db.prepare(`SELECT
     COUNT(*) FILTER (WHERE root <> '') AS file_count,
     COALESCE(SUM(size) FILTER (WHERE root <> ''), 0) AS file_bytes,
     COUNT(candidate) AS unused_count,
@@ -81,14 +81,41 @@ export function refresh_blob_gc_stats(db: V3Database): void {
     unused_bytes: number
     issue_count: number
   }
+  // v4→v5 migration refreshes this summary before v7 creates the Pack GC
+  // tables. Treat their absence as zero rather than making old databases
+  // impossible to upgrade.
+  const has_pack_gc = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table'
+    AND name = 'blob_pack_gc_entries'`).get() !== undefined
+  const packs = has_pack_gc
+    ? db.prepare(`SELECT
+        COALESCE(COUNT(*) FILTER (WHERE present = 1), 0) AS file_count,
+        COALESCE(SUM(size) FILTER (WHERE present = 1), 0) AS file_bytes,
+        COALESCE(SUM(issue IS NOT NULL), 0) AS issue_count
+        FROM blob_pack_gc_files`).get() as {
+        file_count: number
+        file_bytes: number
+        issue_count: number
+      }
+    : { file_count: 0, file_bytes: 0, issue_count: 0 }
+  const pack_entries = has_pack_gc
+    ? db.prepare(`SELECT
+        COUNT(candidate) AS unused_count,
+        COALESCE(SUM(payload_length) FILTER (WHERE candidate IS NOT NULL), 0) AS unused_bytes,
+        COALESCE(SUM(issue IS NOT NULL), 0) AS issue_count
+        FROM blob_pack_gc_entries`).get() as {
+        unused_count: number
+        unused_bytes: number
+        issue_count: number
+      }
+    : { unused_count: 0, unused_bytes: 0, issue_count: 0 }
 
   db.prepare(`UPDATE blob_stats
     SET file_count = ?, file_bytes = ?, unused_count = ?, unused_bytes = ?, issue_count = ?
     WHERE id = 1`).run(
-    Number(row.file_count),
-    Number(row.file_bytes),
-    Number(row.unused_count),
-    Number(row.unused_bytes),
-    Number(row.issue_count),
+    Number(loose.file_count) + Number(packs.file_count),
+    Number(loose.file_bytes) + Number(packs.file_bytes),
+    Number(loose.unused_count) + Number(pack_entries.unused_count),
+    Number(loose.unused_bytes) + Number(pack_entries.unused_bytes),
+    Number(loose.issue_count) + Number(packs.issue_count) + Number(pack_entries.issue_count),
   )
 }

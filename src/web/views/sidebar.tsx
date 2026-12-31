@@ -52,8 +52,33 @@ function SideBarLogo() {
   return <div className="sidebar-logo">MyRepository <span className="logo-version">v{pkg.version}</span></div>
 }
 
+export function SidebarPreferencesEntry({
+  active,
+  onSelect,
+}: {
+  active: boolean
+  onSelect(): void
+}) {
+  return (
+    <div className="sidebar-preferences-section">
+      <div className="sidebar-preferences-header">设置</div>
+      <button
+        type="button"
+        className={`sidebar-preferences-entry${active ? ' active' : ''}`}
+        aria-current={active ? 'page' : undefined}
+        onClick={onSelect}
+      >
+        偏好设置
+      </button>
+    </div>
+  )
+}
+
 export default function SideBarView(props: {
   query_views?: ReactNode
+  documents?: ReactNode
+  preferences_active?: boolean
+  on_select_preferences?: () => void
 
   onSubmitTags(): void
   onDeleteTags(): void
@@ -67,6 +92,13 @@ export default function SideBarView(props: {
         <div className="sidebar-float">
           <SideBarLogo />
           {props.query_views}
+          {props.on_select_preferences !== undefined && (
+            <SidebarPreferencesEntry
+              active={props.preferences_active === true}
+              onSelect={props.on_select_preferences}
+            />
+          )}
+          {props.documents}
           <div className="sidebar-content-policy">
             {props.content_policy_unavailable
               ? (

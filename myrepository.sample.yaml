@@ -20,3 +20,15 @@ blob_storage_path: ./storage/blobs
 #   thumbnail: /Volumes/SSD/myrepository-thumbnails
 #   # 派生图（purpose=derived）
 #   derived: /Volumes/SSD/myrepository-derived
+
+# 可选：按用途启用 Blob Pack（第一版）。省略、空列表或未列出的用途，
+# 新写入仍使用旧的独立文件；列出的用途仅影响之后“尚无任何已有副本”的
+# 新物理副本是否可写入 Pack 文件（还须满足“偏好设置”里的单 Blob 大小上限）。
+# 已有任意可读副本（旧独立文件或 Pack）会全局复用，不受这里的开关和阈值影响；
+# 禁用不影响旧 Pack 的读取、扫描与清理，重新启用可继续复用旧 Pack 的可重用空间。
+# purposes 可包含 source，名称只能使用小写字母、数字、_、-，且不能重复；
+# 修改本项后需要重启服务才能生效。blob_storage_locations 的含义不变。
+# blob_pack:
+#   purposes:
+#     - source
+#     - thumbnail

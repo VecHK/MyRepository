@@ -352,6 +352,31 @@ function graph_error(
 }
 
 describe('import_repo_archive', () => {
+  it('writes newly imported source blobs into a Pack when configured and keeps the import timestamp', async () => {
+    const bytes = await make_png(3, 4)
+    const hash = sha256_hex(bytes)
+    const file_id = `$blob_${hash}`
+    const structure = small_tree_structure({ root_id: 10, child_id: 11, file_id })
+    const archive_path = await write_archive('packed.repo.tar', structure_entries(structure, { [file_id]: bytes }))
+    const storage_path = path.join(tmp_dir, 'packed-import')
+    const report = await import_repo_archive_raw({
+      archive_path,
+      storage_path,
+      now: NOW,
+      blob_storage: test_blob_storage(storage_path),
+      blob_pack: { purposes: ['source'] },
+    })
+    expect(report.new_blob_count).toBe(1)
+    const db = open_v3_database(path.join(storage_path, 'myrepository.db'))
+    try {
+      expect(db.prepare('SELECT count(*) AS n FROM blob_pack_entries').get()?.n).toBe(1)
+      expect(db.prepare('SELECT create_date FROM blobs WHERE id=?').get(hash)).toEqual({ create_date: NOW })
+    } finally { db.close() }
+    const packs = await fs.readdir(path.join(storage_path, 'blobs', 'source', '.packs'))
+    expect(packs).toHaveLength(1)
+    expect(packs[0]).toMatch(/\.pack$/)
+  })
+
   it('imports public Blob filenames, resolving shared original and custom attribute references', async () => {
     const bytes = await make_png(3, 4)
     const hash = sha256_hex(bytes)

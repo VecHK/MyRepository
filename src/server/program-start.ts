@@ -37,7 +37,7 @@ export default async function programStart(
   // directory look non-empty to open_v3_storage().
   assert_no_blob_location_conflicts(config)
   await assert_blob_storage_locations_available(config)
-  const repo = await open_v3_repository(config.storage_path, config, image_service)
+  const repo = await open_v3_repository(config.storage_path, config, image_service, config.blob_pack)
   await prepare_blob_storage(config)
   return { repo, config }
 }

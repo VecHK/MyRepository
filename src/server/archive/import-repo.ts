@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Attributes } from '../../shared/attributes'
 import type { BlobMeta, ItemRole } from '../../shared/item'
 import { blob_metadata_for_file, image_blob_metadata } from '../blobs'
+import { BlobService } from '../blob-service'
 import {
   BlobStore,
   assert_no_blob_location_conflicts,
@@ -20,6 +21,7 @@ import {
   type V3Database,
 } from '../db'
 import { V3_STORAGE_VERSION } from '../schema'
+import { EMPTY_BLOB_PACK_CONFIG, type BlobPackConfig } from '../pack/config'
 import {
   create_v3_storage,
   read_v3_version,
@@ -70,6 +72,8 @@ export type ImportRepoArchiveOptions = {
   log?: (message: string) => void
   /** Destination mapping for imported source blobs. */
   blob_storage: BlobStorageConfig
+  /** Newly written source blobs follow the same Pack config as the server. */
+  blob_pack?: BlobPackConfig
 }
 
 export type ImportRepoArchivesOptions = {
@@ -79,6 +83,7 @@ export type ImportRepoArchivesOptions = {
   now?: number
   log?: (message: string) => void
   blob_storage: BlobStorageConfig
+  blob_pack?: BlobPackConfig
 }
 
 /** Per-archive content metrics (independent of the target storage state). */
@@ -315,11 +320,12 @@ type IngestResult = {
 
 async function ingest_archive_files(
   archive: ScannedArchive,
-  blob_store: BlobStore,
+  blobs: BlobService,
   existing_blobs_by_id: ReadonlyMap<string, BlobMeta>,
   new_blobs_by_id: Map<string, BlobMeta>,
   log: (message: string) => void,
   label: string,
+  create_date: number,
 ): Promise<IngestResult> {
   const validated = archive.validated
   const image_owner_keys = new Map<string, string[]>()
@@ -372,7 +378,7 @@ async function ingest_archive_files(
       metadata = await blob_metadata_for_file(bytes, entry.file_id)
     }
 
-    const written = await blob_store.write_bytes(bytes, metadata, 'source')
+    const written = await blobs.write_bytes(bytes, metadata, 'source', { create_date })
     // A blob with this content hash may already exist in the target storage
     // (append mode) or in an earlier archive of this batch. Reuse the existing
     // row/metadata; never insert a second blob row.
@@ -704,7 +710,7 @@ function insert_batch_into_database(
   try {
     with_v3_transaction(db, () => {
       const insert_blob = db.prepare(
-        'INSERT INTO blobs (id, size, mime, width, height, create_date) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO blobs (id, size, mime, width, height, create_date) VALUES (?, ?, ?, ?, ?, ?)',
       )
       for (const blob of new_blobs) {
         insert_blob.run(
@@ -1157,6 +1163,11 @@ export async function import_repo_archives(
     }
 
     const existing = load_existing_db_state(db)
+    const staging_blobs = new BlobService(
+      db,
+      staging_blob_store,
+      options.blob_pack ?? EMPTY_BLOB_PACK_CONFIG,
+    )
     assert_no_existing_item_collisions(scanned, existing.item_ids)
     const resolved_tags = resolve_new_tags(merged_tags, existing, scanned)
 
@@ -1166,11 +1177,12 @@ export async function import_repo_archives(
       const archive = scanned[index]!
       ingest_results.push(await ingest_archive_files(
         archive,
-        staging_blob_store,
+        staging_blobs,
         existing.blobs_by_id,
         new_blobs_by_id,
         log,
         `[${index + 1}/${scanned.length}]`,
+        import_time,
       ))
     }
 
@@ -1330,6 +1342,7 @@ export async function import_repo_archive(
     now: options.now,
     log: options.log,
     blob_storage: options.blob_storage,
+    blob_pack: options.blob_pack,
   })
   const archive = batch.archives[0]!
   return {

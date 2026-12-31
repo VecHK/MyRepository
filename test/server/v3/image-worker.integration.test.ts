@@ -32,7 +32,12 @@ beforeAll(async () => {
   queue = new ImageConversionQueue({ availableParallelism: 2 })
   await queue.start()
   const storage_path = path.join(tmpdir, 'storage')
-  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path), queue)
+  repo = await open_v3_repository(
+    storage_path,
+    test_blob_storage(storage_path),
+    queue,
+    { purposes: ['source', 'thumbnail', 'derived'] },
+  )
   app = createApi(repo)
 }, 30_000)
 
@@ -99,6 +104,7 @@ test('API thumbnail and book-texture requests go through the real worker and per
     filename: 'source.png',
     purpose: 'source',
   })
+  expect(repo.db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=?').get(source.id)).toBeDefined()
 
   const add_response = await post_action('addItem', {
     role: 'image',
@@ -123,6 +129,8 @@ test('API thumbnail and book-texture requests go through the real worker and per
     height: 160,
     blob_id: item.cover.blob_id.slice('$blob_'.length),
   })
+  expect(repo.db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=?')
+    .get(item.cover.blob_id.slice('$blob_'.length))).toBeDefined()
 
   const texture_response = await post_action('generateBookTexture', {
     mode: 'no-spine',
@@ -145,6 +153,8 @@ test('API thumbnail and book-texture requests go through the real worker and per
     width: front.width,
     height: front.height,
   })
+  expect(repo.db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=?')
+    .get(front.file_id.slice('$blob_'.length))).toBeDefined()
   const thumb = texture.assets.thumbs.front
   expect(thumb.file_id).toMatch(/^\$blob_[0-9a-f]{64}$/)
   expect(repo.get_blob_meta(thumb.file_id)).toMatchObject({
