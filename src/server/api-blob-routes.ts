@@ -9,6 +9,7 @@ import formidable from 'formidable'
 
 import { formatBlobId, parseBlobId } from '../shared/blob-id'
 import { blob_etag, resolve_byte_range } from './blob-range'
+import { BlobStorageBlockedError, blob_blocked_response_body } from './blob-health'
 import type { V3Repository } from './repo/repository'
 
 export const BLOB_ROUTE_PREFIX = '/blobs'
@@ -146,6 +147,13 @@ function headers_for_blob(
  */
 export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindings }> {
   const router = new Hono<{ Bindings: ApiBindings }>()
+  const block_if_needed = async (c: Context<{ Bindings: ApiBindings }>, next: () => Promise<void>) => {
+    const fault = repo.blob_health.current_fault()
+    if (fault !== null) return json_response(blob_blocked_response_body(fault), 503)
+    await next()
+  }
+  router.use(BLOB_ROUTE_PREFIX, block_if_needed)
+  router.use(`${BLOB_ROUTE_PREFIX}/*`, block_if_needed)
 
   router.post(BLOB_ROUTE_PREFIX, async (c) => {
     // Give every request its own temp directory so any parser failure (too
@@ -169,6 +177,9 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
         })
         return json_response({ ...meta, id: formatBlobId(meta.id) })
       } catch (error) {
+        if (error instanceof BlobStorageBlockedError) {
+          return json_response(blob_blocked_response_body(error.fault), 503)
+        }
         return json_response({ message: error_message(error) }, 400)
       }
     } finally {

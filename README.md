@@ -76,8 +76,8 @@ blob_storage_path: ./storage/blobs
 
 ## 归档与数据迁移
 
-- **打开旧 SQLite 库**：SQLite schema `v1`–`v6` 在打开时自动升级至 `user_version = 7`，并建立 Blob 引用索引、统计汇总、`items_kind` 索引，以及 Pack 表、偏好与 GC 视图；旧独立 Blob 文件与数据不迁移、不改写。Storage `version.json` 仍为 `4`；升级前请做好冷备份，旧版本程序不要打开新库。
-- **Blob 管理**：首页显示已登记 Blob 数量与登记容量（服务端即时汇总，页面状态轮询刷新）；物理文件合计大小（每个 Pack 文件按一个文件、以文件大小计）和无引用数量来自最近一次成功扫描。可查 `$blob_<hash>` 的引用、手动扫描存储并勾选无引用位置清理；清理 Pack 条目只把空间还给 Pack 内可重用段，不会缩小 Pack 文件或自动删除空 Pack，只有清理旧独立文件才直接释放磁盘。服务不会自动或定时扫描；另外提供不自动执行、只读的「深度校验」（`verifyBlobPacks`），会整文件读取含存活记录的 Pack 与现有旧独立文件，并报告 Pack、旧独立文件缺失及内容异常等问题，不修复也不触发清理。用户可配置 7、30、365 天自动清理，到期项会在手动扫描完成后处理。详见[运维说明](docs/operations.md)。
+- **打开旧 SQLite 库**：SQLite schema `v1`–`v7` 在打开时自动升级至 `user_version = 8`，并建立 Blob 引用索引、统计汇总、`items_kind` 索引、Pack 表/偏好/GC 视图与静默损坏记录表；旧独立 Blob 文件与数据不迁移、不改写。Storage `version.json` 仍为 `4`；升级前请做好冷备份，旧版本程序不要打开新库。
+- **Blob 管理**：首页显示已登记 Blob 数量与登记容量（服务端即时汇总，页面状态轮询刷新）；物理文件合计大小（每个 Pack 文件按一个文件、以文件大小计）和无引用数量来自最近一次成功扫描。可查 `$blob_<hash>` 的引用、手动扫描存储并勾选无引用位置清理；清理 Pack 条目只把空间还给 Pack 内可重用段，不会缩小 Pack 文件或自动删除空 Pack，只有清理旧独立文件才直接释放磁盘。服务不会自动或定时扫描；另外提供不自动执行、只读的「深度校验」（`verifyBlobPacks`），会整文件读取含存活记录的 Pack 与现有旧独立文件，并报告 Pack、旧独立文件缺失及内容异常等问题，不修复也不触发清理。读取、写入或诊断发现已登记 Pack 损坏、截断、缺失后，服务会持久封锁并在 Web 显示故障页；封锁期间只有 `getStatus` 可用，封锁页可显式“跳过”当前封锁。深度校验发现的 Pack 头/记录头 CRC、payload 或旧独立文件哈希不符另记入 `blob_integrity_incidents` 表。用户可配置 7、30、365 天自动清理，到期项会在手动扫描完成后处理。详见[运维说明](docs/operations.md)。
 - **升级旧 Blob 布局**：若已有库的 `storage/version.json` 为 `3`，需先配置好 `myrepository.local.yaml` 中的 `blob_storage_path`，再执行 `npm run v3:migrate-blob-layout`。
 - **导入导出 `.repo.tar` 与迁移旧 v2 数据**：旧版 v2 存储需先通过 `v3:export-legacy` 导出为 archive v2，再通过 `v3:import` 经 staging 校验后原子导入。导入时新增的 `source` 物理副本同样遵循 YAML `blob_pack`，并以导入时间写入新增 Blob 行的 `create_date`。完整线格式与迁移细节见 [docs/migration-and-archive.md](docs/migration-and-archive.md)。
 

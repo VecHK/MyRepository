@@ -44,7 +44,12 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
         const entry = known.get(file.blob_id, file.root, file.blob_id, file.signature)!
         let issue = entry.issue === '哈希不符' ? '哈希不符' : null
         if (!entry.registered && !entry.issue && !blob_store.inUse(file.blob_id)) {
-          if (!await hashMatches(blob_store, file, signal)) issue = '哈希不符'
+          try {
+            if (!await hashMatches(blob_store, file, signal)) issue = '哈希不符'
+          } catch (error) {
+            if (signal.aborted) throw error
+            issue = `读取失败: ${error instanceof Error ? error.message : String(error)}`
+          }
         }
         insert.run(file.root, location.purpose, file.blob_id, file.signature, file.size, issue)
         if (++count % 128 === 0) {

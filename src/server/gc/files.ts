@@ -104,7 +104,24 @@ export async function verifyHash(target: string, hash: string, signal: AbortSign
   }
 }
 
-export function hasOtherCopy(store: BlobStore, roots: Root[], id: string) {
+/** Any physical loose path, including unreadable or symlinked entries. */
+export function hasAnyLoosePath(store: BlobStore, roots: Root[], id: string) {
+  for (const { root } of roots) {
+    try {
+      const target = shardPath(store, root, id)
+      if (fs.lstatSync(target, { throwIfNoEntry: false })) return true
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') continue
+      // If existence cannot be ruled out, retaining metadata is the safe choice.
+      return true
+    }
+  }
+  return false
+}
+
+/** Only a readable regular loose file counts as a last-readable-copy guard. */
+export function hasReadableLooseCopy(store: BlobStore, roots: Root[], id: string) {
   for (const { root } of roots) {
     try {
       // Follow read-path semantics: only a readable regular file counts as a

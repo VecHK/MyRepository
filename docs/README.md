@@ -29,7 +29,8 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
   ├─ items / item_tags / blobs / item_thumbnails         ├─ <blob_storage_path>/source/… 与 .packs/
   ├─ item_texts（文档正文+乐观锁） / item_fts（FTS5）     ├─ <blob_storage_path>/<purpose>/… 与 .packs/
   ├─ blob_packs / blob_pack_* / preferences / GC 视图     └─ blob_storage_locations[purpose]/… 与 .packs/
-  （version.json = 4，PRAGMA user_version = 7）
+  ├─ blob_integrity_incidents（静默损坏记录）
+  （version.json = 4，PRAGMA user_version = 8）
 
 离线管线：legacy v2 存储 / 前端导出 ──▶ archive v2 (.repo.tar) ──▶ staging 校验 ──▶ 原子切换 v3 storage
 ```
@@ -57,7 +58,7 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 | **blob / purpose** | `blob` 是以 64 位小写 SHA-256 命名的不可变内容；`purpose`（默认 `source`，另有 `thumbnail`、`derived` 等）决定旧独立文件与 Pack 所属的物理根目录，且只在完全无副本时决定新副本落点。 |
 | **Pack** | 固定 512 MiB 的 Blob 容器，位于 `<purpose 根>/.packs/<uuid>.pack`；布局与存活状态仅由 `blob_packs`、`blob_pack_entries`、可重用段/待回收段等数据库表决定，没有 Pack 内索引或记录级存活标记。第一版只为新的、尚无副本的内容创建物理记录，不迁入旧文件、不自动删除空 Pack，无副本/自动修复。 |
 | **archive v2** | 后缀为 `.repo.tar` 的外部交换归档格式，包含 `structure.json` 与 `file_pool/`，与内部 SQLite 表结构相互独立。 |
-| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **7**（含反向引用索引、清理记录、Blob 统计汇总、`items_kind` 索引，以及 Pack 表、偏好、深度校验状态与 GC 视图），二者独立演进。 |
+| **storage / schema 版本** | 存储目录的 `version.json` 当前为 **4**（多位置 Blob 布局）；SQLite 的 `PRAGMA user_version` 当前为 **8**（含反向引用索引、清理记录、Blob 统计汇总、`items_kind` 索引、Pack 表/偏好/深度校验状态/GC 视图，以及静默损坏记录表 `blob_integrity_incidents`），二者独立演进。 |
 
 ## 几条必须知道的约束
 
@@ -110,4 +111,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 
 ## 当前边界（摘要）
 
-当前使用 Storage v4 + SQLite Schema v7，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 筛选（含 kind 与空 attributes）、带 JS 表达式的批量步骤、多栏工作区、多位置 Blob 存储与 `Range` 下载、可选 Pack 容器与偏好设置、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片主数字是实时登记容量，物理文件合计大小（每个 Pack 文件按一个文件、以文件大小计）与无引用数量来自最近一次成功扫描；点击进入 `/blobs-clean` 分栏页面，提供引用查询、手动清理和独立只读的深度校验。清理 Pack 条目只回收 Pack 内可重用空间，Pack 文件不缩小、空 Pack 不自动删除，只有旧独立文件清理直接释放磁盘。扫描只在手动触发或重建引用索引后执行，可选 7、30、365 天自动回收，到期项在扫描完成时处理。偏好设置（`/preferences`）可修改单个 Blob 大小上限，保存后立即影响后续写入；启用 Pack 的用途由 YAML 控制并需重启。详见 [operations.md](./operations.md)。
+当前使用 Storage v4 + SQLite Schema v8，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 筛选（含 kind 与空 attributes）、带 JS 表达式的批量步骤、多栏工作区、多位置 Blob 存储与 `Range` 下载、可选 Pack 容器与偏好设置、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片主数字是实时登记容量，物理文件合计大小（每个 Pack 文件按一个文件、以文件大小计）与无引用数量来自最近一次成功扫描；点击进入 `/blobs-clean` 分栏页面，提供引用查询、手动清理和独立只读的深度校验。清理 Pack 条目只回收 Pack 内可重用空间，Pack 文件不缩小、空 Pack 不自动删除，只有旧独立文件清理直接释放磁盘。扫描只在手动触发或重建引用索引后执行，可选 7、30、365 天自动回收，到期项在扫描完成时处理。偏好设置（`/preferences`）可修改单个 Blob 大小上限，保存后立即影响后续写入；启用 Pack 的用途由 YAML 控制并需重启。已登记 Pack 异常会触发全局 Blob 存储封锁，Web 启动前与运行中均通过 `getStatus` 检查，只展示封锁页并允许显式跳过；静默损坏记录保存在 `blob_integrity_incidents`。详见 [operations.md](./operations.md)。

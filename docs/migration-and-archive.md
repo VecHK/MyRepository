@@ -128,24 +128,26 @@ npm run v3:import -- backups/archives/*.repo.tar --storage ./storage [--config m
 
 | 迁移场景 | 源状态 → 目标状态 | 触发方式 | 权威实现 |
 |---|---|---|---|
-| SQLite Schema v1 升级 | `user_version = 1`（独立 `tags` 表）→ `7` | 打开数据库时**自动原地事务升级**，后续步骤继续升级至 7 | [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) |
-| SQLite Schema v2 升级 | `user_version = 2`（无文档库/FTS5）→ `3` → … → `7` | 打开数据库时**自动原地事务升级** | [migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts) |
-| SQLite Schema v3 升级 | `user_version = 3` → `4` → `5` → `6` → `7` | 自动创建并回填 Blob 反向引用索引、汇总表、kind 索引与 Pack | [db.ts](../src/server/db.ts) |
+| SQLite Schema v1 升级 | `user_version = 1`（独立 `tags` 表）→ `8` | 打开数据库时**自动原地事务升级**，后续步骤继续升级至 8 | [migrations/v1-to-v2.ts](../src/server/migrations/v1-to-v2.ts) |
+| SQLite Schema v2 升级 | `user_version = 2`（无文档库/FTS5）→ `3` → … → `8` | 打开数据库时**自动原地事务升级** | [migrations/v2-to-v3.ts](../src/server/migrations/v2-to-v3.ts) |
+| SQLite Schema v3 升级 | `user_version = 3` → `4` → `5` → `6` → `7` → `8` | 自动创建并回填 Blob 反向引用索引、汇总表、kind 索引、Pack 与静默损坏记录表 | [db.ts](../src/server/db.ts) |
 | SQLite Schema v4 升级 | `user_version = 4` → `5` | 创建并回填 Blob 统计汇总 | [migrations/v4-to-v5.ts](../src/server/migrations/v4-to-v5.ts) |
 | SQLite Schema v5 升级 | `user_version = 5` → `6` | 创建 `items_kind` 部分索引 | [migrations/v5-to-v6.ts](../src/server/migrations/v5-to-v6.ts) |
 | SQLite Schema v6 升级 | `user_version = 6` → `7` | 创建 Pack 表、偏好、深度校验状态与 Pack GC 表/视图 | [migrations/v6-to-v7.ts](../src/server/migrations/v6-to-v7.ts) |
+| SQLite Schema v7 升级 | `user_version = 7` → `8` | 创建静默损坏记录表 `blob_integrity_incidents` 与索引 | [migrations/v7-to-v8.ts](../src/server/migrations/v7-to-v8.ts) |
 | Blob 物理目录升级 | Storage `version.json = 3` → `4` | **显式运行** `npm run v3:migrate-blob-layout` | [storage-migration.ts](../src/server/storage-migration.ts) |
 | 旧版 v2 文件池存储迁入 | `item-pool` / `tag-pool` / `files` → Storage v4 | **离线两步**：`v3:export-legacy` → `v3:import` | [archive/export-legacy-v2.ts](../src/server/archive/export-legacy-v2.ts) |
 | 前端查询与侧栏配置合并 | `sys/repository_query` + `saved-query` → `repository-options` (`v2`) | 浏览器首次打开应用时**惰性自动合并** | [query-view-data.ts](../src/web/views/QueryViews/query-view-data.ts) |
 | 图书自定义书脊模式归一 | `{ mode: 'no-spine', spine_design }` → `mode: 'custom-spine'` | 读取解析时**内存自动归一**（重存后落盘） | [shared/book-texture.ts](../src/shared/book-texture.ts) |
 
-### 4.1 SQLite Schema 自动升级（`v1 / v2 / v3 / v4 / v5 / v6 → v7`）
+### 4.1 SQLite Schema 自动升级（`v1 / v2 / v3 / v4 / v5 / v6 / v7 → v8`）
 
 - **`v1 → 当前版本`**：读取旧 `items` 与独立 `tags` 表，按当前 `V3_SCHEMA_SQL` 重建全部表、索引、统计表与触发器。保留内容 `ItemID`，将旧 Tag 按升序重分配至 `MAX(items.id) + 1` 起的新 ID（避开悬空引用），同步重写 `item_tags.tag_id` 及 `attributes` 内的标签引用，校验计数与完整性后置为当前 `user_version`。
 - **`v3 → v4`**：包括下述 v2 升级后的库。事务中建立反向索引和清理状态，扫描历史属性与文档，原文件继续使用裸哈希路径。首次默认「不定时清理」。
 - **`v4 → v5`**：事务中创建单行汇总表 `blob_stats`，从现有 `blobs` 与 `blob_gc_files` 回填登记与扫描统计，再创建触发器（覆盖 Blob 增删、size 更新及 candidate 清除），最后置 `user_version = 5`。
 - **`v5 → v6`**：事务中创建 `items_kind(kind) WHERE kind IS NOT NULL` 部分索引，随后置 `user_version = 6`；已有 kind 数据无需重写。
-- **`v6 → v7`**：事务中创建 `preferences`、`blob_packs`、`blob_pack_entries`、`blob_pack_available_segments`、`blob_pack_retired_segments`、`blob_pack_check_state`、`blob_pack_gc_files`、`blob_pack_gc_entries` 与视图 `blob_gc_locations`，随后置 `user_version = 7`。旧独立 Blob 文件及其数据不迁移、不改写，仍可按旧方式读取、扫描与清理；Storage `version.json` 保持 `4`。升级前请先做完整冷备份：`v1`–`v6` 都会自动升级到 `7`，旧版本程序不能打开 `user_version = 7` 的库，且不提供自动降级脚本。
+- **`v6 → v7`**：事务中创建 `preferences`、`blob_packs`、`blob_pack_entries`、`blob_pack_available_segments`、`blob_pack_retired_segments`、`blob_pack_check_state`、`blob_pack_gc_files`、`blob_pack_gc_entries` 与视图 `blob_gc_locations`，随后置 `user_version = 7`。旧独立 Blob 文件及其数据不迁移、不改写。
+- **`v7 → v8`**：事务中创建 `blob_integrity_incidents` 及索引，用于持久记录 Pack 头/记录头 CRC、payload 与旧独立文件哈希不符；随后置 `user_version = 8`。Blob/Pack 数据不改写；Storage `version.json` 保持 `4`。升级前请先做完整冷备份：`v1`–`v7` 都会自动升级到 `8`，旧版本程序不能打开 `user_version = 8` 的库，且不提供自动降级脚本。封锁标记是存储目录下的独立 JSON 文件，不随数据库迁移生成或删除。
 - **`v2 → v3`**：在关闭外键检查并开启 `BEGIN IMMEDIATE` 事务的保护下，仅重建 `items` 表以纳入 `dir`/`doc` 角色 `CHECK` 与 `items_document_root` 唯一索引（原位保留 `item_tags` 与 `item_thumbnails`，避免重复触发标签引用计数累加），随后创建 `item_texts`、`item_fts` 及同步触发器，将存量非 `tag` 条目的标题回填至 `item_fts` 并执行 FTS `integrity-check`、外键检查与数据库完整性检查，通过后置 `user_version = 3`。
 
 ### 4.2 Storage `v3 → v4` Blob 布局显式迁移

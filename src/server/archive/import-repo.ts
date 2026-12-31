@@ -6,6 +6,7 @@ import type { Attributes } from '../../shared/attributes'
 import type { BlobMeta, ItemRole } from '../../shared/item'
 import { blob_metadata_for_file, image_blob_metadata } from '../blobs'
 import { BlobService } from '../blob-service'
+import { BlobHealth } from '../blob-health'
 import {
   BlobStore,
   assert_no_blob_location_conflicts,
@@ -1247,6 +1248,7 @@ export async function import_repo_archives(
       db,
       staging_blob_store,
       options.blob_pack ?? EMPTY_BLOB_PACK_CONFIG,
+      new BlobHealth(db, staging_path),
     )
     assert_no_existing_item_collisions(scanned, existing.item_ids)
     const resolved_tags = resolve_new_tags(merged_tags, existing, scanned)

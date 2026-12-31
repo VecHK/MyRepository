@@ -15,6 +15,7 @@ export class RepositoryGate {
   private active = new Set<Promise<unknown>>()
 
   async run<T>(action: ActionName, send: () => Promise<T>): Promise<T> {
+    if (action === 'getStatus') return send()
     if (action === 'unlock') {
       try { return await send() } finally { this.resume() }
     }

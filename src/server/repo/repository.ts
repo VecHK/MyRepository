@@ -43,6 +43,7 @@ import { check_v3_database, with_v3_transaction } from '../db'
 import { blob_metadata_for_file, blob_metadata_for_path, sha256_stream } from '../blobs'
 import { BlobStore, type BlobStorageConfig, SOURCE_PURPOSE } from '../blob-store'
 import { BlobService } from '../blob-service'
+import { BlobHealth } from '../blob-health'
 import { EMPTY_BLOB_PACK_CONFIG, type BlobPackConfig } from '../pack/config'
 import { open_v3_storage } from '../storage'
 import { ensure_image_thumbnail, V3_THUMBNAIL_SIZES, type V3ThumbnailSize } from '../thumbnails'
@@ -154,6 +155,7 @@ export class V3Repository {
   readonly db: V3Database
   readonly storage_path: string
   readonly blob_store: BlobStore
+  readonly blob_health: BlobHealth
   readonly blobs: BlobService
   readonly pack_config: BlobPackConfig
   readonly image_service: ImageService
@@ -171,7 +173,8 @@ export class V3Repository {
     this.storage_path = storage_path
     this.blob_store = new BlobStore(blob_storage)
     this.pack_config = blob_pack
-    this.blobs = new BlobService(db, this.blob_store, blob_pack)
+    this.blob_health = new BlobHealth(db, storage_path)
+    this.blobs = new BlobService(db, this.blob_store, blob_pack, this.blob_health)
     this.image_service = image_service
   }
 

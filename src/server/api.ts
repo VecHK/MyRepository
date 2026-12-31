@@ -9,6 +9,7 @@ import type { BulkStep } from '../shared/bulk-transform-steps'
 import type { TagAttributesPatch, TagUserAttributes } from '../shared/quick-tags'
 import { ITEM_SORT_FIELDS, type FilterGroup } from '../shared/filter'
 import { ITEM_KIND_PATTERN } from '../shared/item'
+import type { BlobStorageStatus, GetStatusPayload } from '../shared/blob-health'
 import type {
   ItemAddInput,
   ItemAddWithDatesInput,
@@ -36,6 +37,7 @@ import {
   type FileID2BlobResult,
 } from './file-id2blob'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
+import { BlobStorageBlockedError, blob_blocked_response_body } from './blob-health'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
 import { packActions } from './pack/actions'
@@ -88,6 +90,7 @@ const get_items_ids_schema = z.array(item_id_schema).max(
   'getItems 最多接受 1,000,000 个 ItemID',
 )
 const tag_ids_schema = z.array(tag_id_schema)
+const get_status_payload_schema = z.strictObject({ skip_blocked: z.boolean().optional() })
 const attributes_schema = z.record(z.string(), z.unknown())
 const release_date_schema = z.string().nullable().optional()
 const required_item_date_schema = z.iso.datetime({ offset: true })
@@ -602,6 +605,12 @@ function ActionRoute(repo: V3Repository) {
       return repo.get_server_status()
     },
 
+    async getStatus(payload?: GetStatusPayload): Promise<BlobStorageStatus> {
+      const input = payload === undefined ? {} : get_status_payload_schema.parse(payload)
+      if (input.skip_blocked === true) repo.blob_health.skip_blocked()
+      return repo.blob_health.status()
+    },
+
     // ------------------------------------------------------------------ tools
     async generateBookTexture(payload: GenerateBookTexturePayload): Promise<GenerateBookTextureResult> {
       return render_book_texture(repo, payload)
@@ -626,6 +635,7 @@ const LOCK_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   'updateInLock',
   'unlock',
   'getItems',
+  'getStatus',
 ])
 
 export function isV3ApiLikePath(pathname: string): boolean {
@@ -638,6 +648,9 @@ export function createApi(repo: V3Repository): ApiApp {
   const app = new Hono<{ Bindings: ApiBindings }>()
 
   app.onError((error) => {
+    if (error instanceof BlobStorageBlockedError) {
+      return json_response(blob_blocked_response_body(error.fault), 503)
+    }
     const status = error_status(error)
     if (status >= 500) console.error(error)
     return json_response({ message: error_message(error) }, status)
@@ -648,19 +661,31 @@ export function createApi(repo: V3Repository): ApiApp {
   app.route('/', createBlobRouter(repo))
 
   app.post('/action', async (c) => {
+    const blocked_response = () => {
+      const fault = repo.blob_health.current_fault()
+      return fault === null
+        ? c.json({ message: 'Blob 存储已封锁' }, 503)
+        : json_response(blob_blocked_response_body(fault), 503)
+    }
     let body: unknown
     try {
       body = await c.req.json()
     } catch {
+      if (repo.blob_health.is_blocked()) return blocked_response()
       return c.json({ message: 'invalid action request body' }, 400)
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      if (repo.blob_health.is_blocked()) return blocked_response()
       return c.json({ message: 'invalid action request body' }, 400)
     }
     const request = body as Record<string, unknown>
     const action_name = request.action
     if (typeof action_name !== 'string' || action_name.length === 0) {
+      if (repo.blob_health.is_blocked()) return blocked_response()
       return c.json({ message: 'invalid action request: missing action name' }, 400)
+    }
+    if (repo.blob_health.is_blocked() && action_name !== 'getStatus') {
+      return blocked_response()
     }
     if (repo.is_locked() && !LOCK_ALLOWED_ACTIONS.has(action_name)) {
       return c.json({ message: 'repository is locked' }, 423)
@@ -675,6 +700,9 @@ export function createApi(repo: V3Repository): ApiApp {
       const result = await routes[action_name](request.payload)
       return json_response(publicActionResult(result))
     } catch (error) {
+      if (error instanceof BlobStorageBlockedError) {
+        return json_response(blob_blocked_response_body(error.fault), 503)
+      }
       if (error instanceof ZodError) {
         return c.json({ message: format_zod_error(error) }, 400)
       }

@@ -35,6 +35,7 @@ export class BlobGc {
 
   /** Startup recovery only; scans and retries are never scheduled automatically. */
   async start() {
+    if (this.repo.blob_health.is_blocked()) return
     try { await recoverCleanup(this.repo) } catch (error) { this.recordError(error) }
     try {
       with_v3_transaction(this.repo.db, () => refresh_blob_gc_stats(this.repo.db))
@@ -53,6 +54,7 @@ export class BlobGc {
   private update = (count: number) => { this.progress = count }
 
   run(task: Task, selection?: GcSelection) {
+    this.repo.blob_health.assert_available()
     if (this.running || this.repo.is_locked()) throw new Error('仓库正在执行其他任务')
     if (task === 'clean' && (!selection || selection.scan !== state(this.repo.db).scan)) {
       throw new Error('扫描结果已变更，请刷新列表')
@@ -71,7 +73,7 @@ export class BlobGc {
     return this.running
   }
 
-  private async rebuild() {
+  private async rebuild(signal: AbortSignal) {
     const db = this.repo.db
     db.exec(`UPDATE blob_gc_state SET ready=0;
       DELETE FROM blob_references WHERE source='document' AND NOT EXISTS
@@ -81,7 +83,7 @@ export class BlobGc {
       SELECT id,1,1 FROM items WHERE id>? AND id<=?`)
     let cursor = -1
     while (true) {
-      this.controller.signal.throwIfAborted()
+      signal.throwIfAborted()
       const rows = page.all(cursor)
       if (!rows.length) break
       const end = Number(rows[rows.length - 1].id)
@@ -95,7 +97,8 @@ export class BlobGc {
 
   private async execute(task: Task, selection?: GcSelection) {
     const { db } = this.repo
-    const signal = this.controller.signal
+    this.repo.blob_health.assert_available()
+    const signal = AbortSignal.any([this.controller.signal, this.repo.blob_health.signal])
     if (task === 'verify') {
       await verify_blob_storage(this.repo, signal, this.update)
       return
@@ -108,7 +111,7 @@ export class BlobGc {
     }
     with_v3_transaction(db, () => flushBlobReferences(db))
     if (task === 'clean' && selection) return cleanFiles(this.repo, selection, false, signal, this.update)
-    if (task === 'rebuild' || !state(db).ready) await this.rebuild()
+    if (task === 'rebuild' || !state(db).ready) await this.rebuild(signal)
     this.task = 'scan'
     this.progress = 0
     await scanFiles(this.repo, signal, this.update)

@@ -12,6 +12,7 @@ import { createApi, isV3ApiLikePath } from './api'
 import { createClientStatic } from './client-static'
 import diagnosis from './diagnosis'
 import { ImageConversionQueue } from './image-processing/image-queue'
+import type { BlobStorageFault } from '../shared/blob-health'
 
 const project_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const client_dir = path.join(project_root, 'build')
@@ -28,6 +29,28 @@ async function serverStart() {
   try {
     const started = await programStart(undefined, image_service)
     repo = started.repo
+    const blob_health = repo.blob_health
+    const print_block = (fault: BlobStorageFault) => {
+      console.error([
+        '================ Blob 存储已封锁 ================',
+        `时间: ${new Date(fault.detected_at).toISOString()}`,
+        `操作: ${fault.operation}`,
+        `类型: ${fault.kind}`,
+        `Pack: ${fault.pack_id ?? '—'}`,
+        `Blob: ${fault.blob_id === null ? '—' : `$blob_${fault.blob_id}`}`,
+        `文件: ${fault.path ?? '—'}`,
+        `错误: ${fault.message}`,
+        ...(fault.cause === null ? [] : [`原因: ${fault.cause}`]),
+        '当前仅允许 getStatus；修复 Pack 后可在 Web 封锁页“跳过”；静默损坏的 Pack 还需成功完成一次深度校验。',
+        '=================================================',
+      ].join('\n'))
+    }
+    blob_health.on_fault(print_block)
+    blob_health.on_skip(() => {
+      console.warn('已跳过 Blob 存储封锁；再次访问仍损坏的 Pack 会立即重新封锁。')
+    })
+    const loaded_block = blob_health.current_fault()
+    if (loaded_block !== null) print_block(loaded_block)
     await image_service.start()
     await repo.gc.start()
     gc_started = true

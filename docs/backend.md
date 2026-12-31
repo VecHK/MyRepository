@@ -16,11 +16,12 @@
 | [blob-store.ts](../src/server/blob-store.ts) | 管理 `purpose` 到物理目录的写入路由、旧独立文件的哈希分片写入、跨候选目录读取遍历及启动冲突检查；Pack 容器由 `BlobService`/`pack/` 处理。 |
 | [blob-service.ts](../src/server/blob-service.ts) | `BlobService`：统一 Blob 读写入口；写入前全局去重与同 Blob ID single-flight，按条件选择 Pack 或旧独立文件并登记 `blobs`；统一读取句柄与 Pack 读取租约；为图片服务返回路径或 Buffer。 |
 | [pack/](../src/server/pack) | Pack 第一版：`config.ts`（启用配置类型）、`schema.ts`（表与视图 DDL）、`format.ts`（4096 字节 Pack 头、64 字节记录头与 CRC32C）、`store.ts`（`PackStore`：创建/分配/写入、可重用段、待回收段与读取租约、逐 Pack 锁）、`preferences.ts`（阈值偏好）、`scan.ts`（轻量 Pack 盘点）、`verify.ts`（独立深度校验）、`actions.ts`（偏好与校验 Action）、`files.ts`、`lock.ts`。 |
-| [api.ts](../src/server/api.ts) | Hono 应用入口、CORS、`POST /action` 分发、Zod 输入校验、仓库锁门控与错误状态码映射。 |
+| [api.ts](../src/server/api.ts) | Hono 应用入口、CORS、`POST /action` 分发、Zod 输入校验、仓库锁/Blob 封锁门控、`getStatus` 与错误状态码映射。 |
 | [api-blob-routes.ts](../src/server/api-blob-routes.ts) / [blob-range.ts](../src/server/blob-range.ts) | `POST /blobs` 上传、`GET/HEAD /blobs/:id` 下载（经统一 Blob 读取句柄）、单段 `Range` 解析（`206`/`416`）与强 `ETag`。 |
 | [client-static.ts](../src/server/client-static.ts) | 生产模式静态资源托管、路径穿越防护、缓存头与 `build/index.html` SPA 回退。 |
-| [db.ts](../src/server/db.ts) / [storage.ts](../src/server/storage.ts) / [schema.ts](../src/server/schema.ts) | 打开 `DatabaseSync`、配置 PRAGMA、校验 `version.json`、初始化或升级 Schema、封装事务与完整性检查；`V3_SCHEMA_VERSION = 7`。 |
-| [migrations/](../src/server/migrations) | 打开旧库时按 `user_version` 逐级原地迁移至当前 Schema 版本（含 v1/v2 旧结构重建、GC 引用、Blob 汇总、`items_kind` 索引与 v6→v7 Pack 表/偏好/GC 视图）。 |
+| [db.ts](../src/server/db.ts) / [storage.ts](../src/server/storage.ts) / [schema.ts](../src/server/schema.ts) | 打开 `DatabaseSync`、配置 PRAGMA、校验 `version.json`、初始化或升级 Schema、封装事务与完整性检查；`V3_SCHEMA_VERSION = 8`。 |
+| [migrations/](../src/server/migrations) | 打开旧库时按 `user_version` 逐级原地迁移至当前 Schema 版本（含 v1/v2 旧结构重建、GC 引用、Blob 汇总、`items_kind` 索引、v6→v7 Pack 表/偏好/GC 视图与 v7→v8 静默损坏记录表）。 |
+| [blob-health.ts](../src/server/blob-health.ts) / [blob-integrity-schema.ts](../src/server/blob-integrity-schema.ts) | Blob/Pack 故障守卫、持久封锁标记、`getStatus` 状态与静默损坏事件落库。 |
 | [tag-id-rewrite.ts](../src/server/tag-id-rewrite.ts) | 收集并结构化重写 `listing`、`queries[*].listing` 与 `steps` 中内嵌的 TagID 及快照字段。 |
 | [repo/repository.ts](../src/server/repo/repository.ts) | `V3Repository`：组装 `ItemView`、事务写入与删除、标签接口、进程内锁与缩略图触发。 |
 | [repo/documents.ts](../src/server/repo/documents.ts) | 文档树延迟建根（`sys/document/root`）、`VISIBLE_ITEM_SQL`、目录移动与正文乐观锁读写。 |
@@ -32,7 +33,7 @@
 
 ## 2. 启动链路与请求分发
 
-1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml`（含 `blob_pack`）→ 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 7`）→ 准备默认存储目录、恢复清理日志并刷新 Blob 扫描汇总；不会自动启动扫描。打开仓库时按配置构造 `BlobService` 与 `PackStore`，重启时 `PackStore.recover()` 把上次残留的待回收段恢复为可重用段。仓库通过构造参数显式接收图片服务。
+1. `main.ts` 先创建 `ImageConversionQueue`，再调用 `programStart(config_path, image_service)`：解析 `myrepository.local.yaml`（含 `blob_pack`）→ 校验 Blob 位置冲突 → 打开 `<storage_path>`（校验 `version.json == 4`，初始化或迁移 `myrepository.db` 至 `user_version == 8`）→ 准备默认存储目录、恢复清理日志并刷新 Blob 扫描汇总；不会自动启动扫描。打开仓库时按配置构造 `BlobHealth`、`BlobService` 与 `PackStore`，重启时 `PackStore.recover()` 把上次残留的待回收段恢复为可重用段。仓库通过构造参数显式接收图片服务。持久封锁标记存在时仍会启动 HTTP 以提供 `getStatus` 和静态页面，但跳过 GC 启动/恢复并打印终端故障提示。
 2. 启动图片 worker（完成配置握手），随后启动 GC，再由 `diagnosis()` 打印存储路径、存储版本及当前 Item / Tag 统计数。首次 worker 启动失败会中止服务启动，不回退到主进程 Sharp。
 3. 构建 Hono 实例：挂载全局 `onError`、CORS、`createBlobRouter(repo)` 与 `POST /action`。监听 `http_port` 后，收到 `SIGINT` / `SIGTERM` 时依次关闭 Vite（若有）、HTTP server、GC 与图片服务，最后关闭 SQLite 连接。
 
@@ -45,11 +46,18 @@
 - **`200 OK`**：直接返回对应 Action 的 JSON 结果（不额外包裹 `{ data }` 信封）。Item 上的日期字段序列化为 ISO 字符串，前端在 `requestAction()` 边界还原为 `Date`。
 - **`400 Bad Request`**：请求体非合法 JSON 对象、缺失或未知 `action`、Zod 校验失败（格式化首条问题为 `<path>: <message>`）以及常规仓库领域校验错误，返回 `{ "message": "…" }`。
 - **`409 Conflict`**：携带 `status = 409` 的并发冲突错误（例如 `updateItemText` 的 `revision` 与数据库当前版本不一致且正文不同），返回 `{ "message": "文档已在其他窗口修改" }`。
-- **`423 Locked`**：当 `repo.is_locked()` 为真且请求不在白名单（仅放行 `updateInLock`、`unlock`、`getItems`）时，直接返回 `{ "message": "repository is locked" }`。
+- **`423 Locked`**：当 `repo.is_locked()` 为真且请求不在白名单（仅放行 `updateInLock`、`unlock`、`getItems`、`getStatus`）时，直接返回 `{ "message": "repository is locked" }`。
 - **`429 Too Many Requests`**：读取型图片 Action（如会懒生成缩略图的 `getItem` / 列表）或尚无数据库写入的 `generateBookTexture` 遇到图片队列 waiting 已满（`IMAGE_QUEUE_MAX_WAITING = 1024`）时，返回 `{ "message": "…" }` 与 `Retry-After: 1`。等待上限不随 Sharp 并发或 `capacity` 改变。
-- **`503 Service Unavailable`**：上述读取型图片 Action 或 `generateBookTexture` 在 worker 一次处理中退出、自动重启后同一任务再次因 worker 退出而失败，或图片服务不可用时返回 `{ "message": "…" }`。普通 Sharp 解码/编码错误与输入校验错误保持既有错误语义，不转为 503。
+- **`503 Service Unavailable`**：上述读取型图片 Action 或 `generateBookTexture` 在 worker 一次处理中退出、自动重启后同一任务再次因 worker 退出而失败，或图片服务不可用时返回 `{ "message": "…" }`。普通 Sharp 解码/编码错误与输入校验错误保持既有错误语义，不转为 503。另一类 503 是 **Blob 存储封锁**：检测到已登记 Pack 缺失、截断、不可读、头/记录头 CRC 或内容异常后，除 `getStatus` 外的所有 `/action` 与全部 `/blobs` 请求返回 `{ code: 'blob_storage_blocked', message, fault }`；`getStatus` 自身仍返回 200 供前端显示详情。
 - **写操作提交后的缩略图降级**：`addItem`、`addItemWithDates`、`setItemViewed` 等写操作会先提交事务再组装返回视图。若此时缩略图因 `429`/`503` 无法生成，Action 仍返回 `200`，但对应 `cover` 为 `null`；后续读取会重新懒生成。这样可重试的图片服务错误只会出现在无数据库副作用的请求上，避免客户端重试造成重复写入。
 - **`500 Internal Server Error`**：路由外未捕获的服务端异常由 `app.onError` 记录错误日志并返回 `{ "message": "…" }`。
+
+**Blob 存储封锁与 `getStatus`**
+
+- 故障守卫由 `BlobHealth` 在仓库进程内共享；首次检测到 Pack 故障时同步写入 `<storage_path>/.myrepository-blob-block.json`（原子 rename + fsync），并在终端打印详细故障。封锁不依赖 SQLite 事务，不能随业务事务回滚；服务进程不退出，HTTP 仍提供静态页面与 `getStatus`。
+- 封锁期间由 `/action` 与 `/blobs` 路由在入口拒绝其他请求，`getItems`、`getServerStatus` 等也不会执行。`getStatus` 接受可选 `{ skip_blocked: true }`：清除当前封锁标记、保留静默损坏记录并返回最新状态；删除标记失败则保持封锁并返回错误。跳过不会清除已知损坏 Pack 的隔离身份，再访问仍会立即重新封锁。
+- 结构故障（缺失、截断、不可读、Pack 头/记录头/布局异常）只进入封锁状态与终端/`fault`；内容不符（Pack 头 CRC、记录头 CRC、payload SHA-256、旧独立文件 SHA-256）另写入 `blob_integrity_incidents`。成功深度校验将对应未解决记录标为已解决；已知损坏 Pack 被跳过后只有完整深度校验通过才能重新正常访问。
+- `getStatus` 返回 `{ blocked, fault, active_pack_incidents, recent_integrity_incidents, persistence_error }`。`fault` 含时间、操作、类别、Pack/Blob ID、purpose、路径、消息与底层原因；前端封锁页据此展示详情并提供“跳过本次封锁并进入”。
 
 ### 3.2 Action 目录与可见性规则
 
@@ -60,6 +68,7 @@
 - `filterList` 按传入 `ids` 过滤时同样应用 `VISIBLE_ITEM_SQL`（保留传入顺序与重复项）。
 - `getItem` 与 `getItems` 按主键直读，可读取任意角色（含 `tag` 及顶层文档根 `dir`）。
 - `getServerStatus` 返回 `{ item_count, tag_count }`：其中 `item_count` 统计 `role <> 'tag'` 的全部行（文档树初始化后包含那 1 行顶层根 `dir`），`tag_count` 统计 `role = 'tag'` 的全部行（包含系统保留标签）。
+- 封锁期间 `getServerStatus` 与其他非 `getStatus` Action 一并返回 503；`getStatus` 不读取 Pack，并始终可查询。
 
 **Item、列表与锁**
 
@@ -106,16 +115,17 @@
 | `searchTagPage` | `{ query?, offset?, limit? }` → `{ tags, has_more }` | 大小写不敏感子串过滤，按 `zh-u-kn-true` 自然排序，`limit` 上限 100。 |
 | `getQuickTags` | 无 → `TagItemView[]` | 返回按 `quick_tag_order` 排序的快捷标签列表。 |
 | `getServerStatus` | 无 → `{ tag_count, item_count }` | 返回非 `tag` 行总数与 `tag` 行总数。 |
+| `getStatus` | `{ skip_blocked?: boolean }` 可省略 → `BlobStorageStatus` | 返回当前 Blob/Pack 封锁状态、故障详情、已知损坏 Pack 数和最近静默损坏记录；`skip_blocked: true` 显式跳过当前封锁（不清除损坏记录与已知损坏 Pack 身份）。封锁期间唯一可用的 Action。 |
 | `generateBookTexture` | `{ mode, direction, sources, crop? }` → 生成结果 | `mode` 支持 `'complete' \| 'spine-no-back' \| 'custom-spine' \| 'no-spine'`；校验源 `file_id`（即 `blob_id`），将裁切生成的贴图与缩略图按 `purpose='derived'` 经 `BlobService` 写入 Blob 池（`derived` 启用 Pack 且满足条件时新副本可进入 Pack）并回填新 `blob_id`，不创建 Item。 |
 
 `addItemWithDatesBatching` 只批量执行 `addItemWithDates`，不是任意 `requestAction` 的通用批量入口。每项仍是独立事务与独立缩略图任务，整批不原子；某项运行期失败会在对应结果槽返回错误，其余项继续提交。构造父项时引用的子项 ID 必须已经存在，因此父子层级必须分成不同批次。数组为空、超过 64 项或任意一项不满足输入 Schema 时整个请求返回 `400`，且不会创建任何 Item；仓库锁定状态沿用 `/action` 的统一门控返回 `423`。接口不保存幂等键，响应丢失时不能直接把整批自动重试当作无副作用操作。
 
-`FileID2Blob` 是给一次性迁移使用的本地信任边界接口：不复制源文件所有权，v3 以只读方式流式计算源文件 SHA-256，确认读取前后文件未变化，再经与上传相同的 `BlobService.write_staged_file` 流程写入 Blob 池——已有任意可读副本时全局复用；满足 `blob_pack` 条件时新副本可进入 Pack，否则走硬链接/临时文件原子发布旧独立文件（若源与目标在同一文件系统优先硬链接，否则流式复制）。图片 MIME 与宽高由内容探测得到，不依赖数值型或无语义的 `file_id` 扩展名；Pack 分支在复制时再次校验源文件长度与 SHA-256，源文件在等待锁期间变化不会提交错误记录。源文件保留。输入数组为空、超过 64 项或结构不合法时返回 `400`；路径不存在、非普通文件、非绝对路径等作为逐项 `failure` 返回，不阻止同批其他文件（迁移端会因任一失败主动停机）。
+`FileID2Blob` 是给一次性迁移使用的本地信任边界接口：不复制源文件所有权，v3 以只读方式流式计算源文件 SHA-256，确认读取前后文件未变化，再经与上传相同的 `BlobService.write_staged_file` 流程写入 Blob 池——已有任意可读副本时全局复用；满足 `blob_pack` 条件时新副本可进入 Pack，否则走硬链接/临时文件原子发布旧独立文件（若源与目标在同一文件系统优先硬链接，否则流式复制）。图片 MIME 与宽高由内容探测得到，不依赖数值型或无语义的 `file_id` 扩展名；Pack 分支在复制时再次校验源文件长度与 SHA-256，loose 分支在持有 Blob single-flight 锁后、发布前也重新校验长度、尾字节与 SHA-256，源文件在等待锁期间变化不会提交错误记录。源文件保留，迁移按源文件在导入期间及之后不再修改的前提设计；同一文件系统上的硬链接会让后续原地修改源文件直接影响 Blob 内容。输入数组为空、超过 64 项或结构不合法时返回 `400`；路径不存在、非普通文件、非绝对路径等作为逐项 `failure` 返回，不阻止同批其他文件（迁移端会因任一失败主动停机）。
 
 ### 3.3 `/blobs` 上传与断点续传
 
-- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝；`purpose` 在去重判断前校验，重复内容也不能绕过）。formidable 在接收文件数据流时按分片更新 SHA-256，并写入每次请求独立的 `os.tmpdir()` 临时目录（成功、解析失败或客户端中止都会整目录清理）；完整落盘后直接使用该哈希作为 Blob ID，并核对 formidable 累计的文件大小与实际落盘大小一致，随后优先按内容探测图片 MIME/宽高，失败才退回扩展名猜测。随后调用 `BlobService.write_staged_file`：先按 Blob ID 做进程内 single-flight，并检查该内容是否已有任意可读副本（完整可读的 Pack 条目或旧独立文件）——有则复用既有 `blobs` 元数据（若缺少登记则补登记；若旧行缺少图片尺寸而本次内容探测得到有效尺寸，会补全 MIME/宽高），不再产生新物理副本；无副本时，若当前 `purpose` 在 YAML `blob_pack.purposes` 中、大小不超过 `/preferences` 阈值且记录能装入 Pack，则通过 `PackStore.try_write` 写入 Pack（同一 purpose 的建包串行化；文件源写入限制在分配段内并在提交前复验尾字节与 SHA-256；写入 Pack 文件并 `fsync` 后再提交 Pack 条目与 `blobs` 元数据事务），否则走旧独立文件发布。旧文件发布先以硬链接尝试指向目标（临时目录与目标不在同一文件系统时退回 `copyFile` 到目标目录的临时文件），再通过同目录临时文件原子发布；失败不会在内容寻址名称下留下半成品。HTTP 上传路径不会把整个文件读入 JS 内存（Pack 源文件按 1 MiB 块流式复制）。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录；Pack 写入的 I/O 错误同样向上报错，不回退到旧独立文件。
-- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。经 `BlobService.open` 获取统一读取句柄：先尝试该 Blob ID 的 Pack 条目（按具体记录位置取得读取租约；只有 512 MiB 普通文件且当前进程可读才算可用），再按“所有非 `source` 候选目录、`source`”的顺序查找旧独立文件；Pack 缺失、大小异常或不可读时会回退下一个 Pack 或旧独立文件，无任何可读副本时返回 `404`。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
+- **`POST /blobs`**：接收 `multipart/form-data` 的 `file` 字段与可选 `purpose` 字段（省略时默认 `'source'`，非法字符或空串返回 `400`，0 字节空文件拒绝；`purpose` 在去重判断前校验，重复内容也不能绕过）。formidable 在接收文件数据流时按分片更新 SHA-256，并写入每次请求独立的 `os.tmpdir()` 临时目录（成功、解析失败或客户端中止都会整目录清理）；完整落盘后直接使用该哈希作为 Blob ID，并核对 formidable 累计的文件大小与实际落盘大小一致，随后优先按内容探测图片 MIME/宽高，失败才退回扩展名猜测。随后调用 `BlobService.write_staged_file`：先按 Blob ID 做进程内 single-flight，并检查该内容是否已有任意可读副本（完整可读的 Pack 条目或旧独立文件）——有则复用既有 `blobs` 元数据（若缺少登记则补登记；若旧行缺少图片尺寸而本次内容探测得到有效尺寸，会补全 MIME/宽高），不再产生新物理副本；无副本时，若当前 `purpose` 在 YAML `blob_pack.purposes` 中、大小不超过 `/preferences` 阈值且记录能装入 Pack，则通过 `PackStore.try_write` 写入 Pack（同一 purpose 的建包串行化；写入前校验整包结构；文件源写入限制在分配段内并在提交前复验尾字节与 SHA-256；写入 Pack 文件并 `fsync` 后再提交 Pack 条目与 `blobs` 元数据事务），否则走旧独立文件发布。旧文件发布先复验源长度/尾字节/SHA-256，再以硬链接尝试指向目标（临时目录与目标不在同一文件系统时退回 `copyFile` 到目标目录的临时文件），随后通过同目录临时文件原子发布；失败不会在内容寻址名称下留下半成品。HTTP 上传路径不会把整个文件读入 JS 内存（Pack 源文件按 1 MiB 块流式复制）。若某个自定义 `blob_storage_locations[purpose]` 目录不存在或不可写，直接报错而不静默回退默认目录。已登记 Pack 在读取/写入中被发现缺失、截断、不可读、结构或内容异常时不是普通 400，而是触发全局封锁；`/blobs` 请求返回 503。
+- **`GET /blobs/:id` 与 `HEAD /blobs/:id`**：接受 `$blob_<64 位小写十六进制哈希>` 和历史裸哈希，兼容 URL 编码的 `$`。经 `BlobService.open` 获取统一读取句柄：先检查该 Blob ID 的 Pack 条目（按具体记录位置取得读取租约，并校验 Pack 文件、头/CRC、目标记录头/CRC 与范围）；**任何已登记 Pack 的这些检查失败都会立即封锁并返回 503，不再回退到其它副本**。没有 Pack 条目（或条目已被并发 GC 正常删除）时，按“所有非 `source` 候选目录、`source`”的顺序查找旧独立文件；旧文件不可读/缺失仍是普通的读取失败/404，不触发 Pack 封锁。响应包含 `Accept-Ranges: bytes`、对应请求 ID 的强 `ETag`、`Cache-Control: public, max-age=31536000, immutable` 和 `Content-Type`。上传、Item、封面、图书贴图接口返回带前缀的 ID。
 
 - **单段 `Range` 支持**：支持 `bytes=start-end`、`bytes=start-`、`bytes=-suffix`。合法范围通过读取句柄的 `create_stream(start, end)` 切片流式返回 `206 Partial Content` 与 `Content-Range: bytes start-end/size`；旧独立文件直接按文件偏移切片，Pack 记录则映射到 `payload_offset + start..payload_offset + end`。范围越界返回 `416 Range Not Satisfiable` 与 `Content-Range: bytes */size`；多段或语法非法的 `Range` 以及不匹配的 `If-Range` 退化为完整 `200 OK`。读取句柄在流结束/出错或 `HEAD` 返回时释放，Pack 读取租约随之释放。
 
@@ -125,8 +135,8 @@
 |---|---|
 | `getBlobGcStatus` | 返回策略、扫描批次 `scan`、统计、进度、异常、最近任务与 `pack_check`。`registered` / `registered_bytes` 是实时登记数量与登记容量（由触发器维护的单行汇总）；`files` / `bytes` / `unused` / `unused_bytes` / `issues` 是最近一次扫描的物理清单快照（`files`/`bytes` 包含每个 present 的 Pack 文件按文件大小计一次，未登记 Pack 文件也计入；`unused_bytes` 为可回收字节，旧独立文件按文件大小、Pack 条目按 payload 长度计）。`task` 可为 `scan` / `rebuild` / `clean` / `verify`，`verify` 的 `progress` 是已读取字节数，其余为处理项数。`pack_check` 为最近一次深度校验 `{ checked_at, packs, files, bytes, issues, error, report }`（见 `verifyBlobPacks`）。接口不再对 `blobs` 或清单表做全表聚合。 |
 | `setBlobGcPolicy` | `{ auto_cleanup_days: 7 \| 30 \| 365 \| null }`，由服务器更新仓库选项及策略生效时间；自动清理同时适用于旧独立文件与 Pack 条目。 |
-| `scanBlobGc` / `rebuildBlobReferences` | 手动启动后台扫描 / 重建并扫描；通过状态接口查看进度。扫描同时生成旧独立文件清单与 Pack 文件/条目快照（按 Pack ID 审计 `.packs/`，未登记/缺失/异常仅报告，不读取已登记 Pack payload）。启动、失败和扫描完成都不会自动安排下一次扫描。 |
-| `verifyBlobPacks` | 无 payload / `{}` → `{ started: true }`。手动启动独立深度校验；结果通过 `getBlobGcStatus().pack_check` 查询。整文件顺序读取全部已登记 Pack（含空闲/待回收区；空 Pack 只读文件头）与全部现有旧独立文件，并报告未登记 Pack 文件、已登记旧独立文件缺失等；只读、不修复、不删除、不触发清理；与其它维护任务互斥，只暂停目标 Pack 的物理写入，不阻塞正常读取。 |
+| `scanBlobGc` / `rebuildBlobReferences` | 手动启动后台扫描 / 重建并扫描；通过状态接口查看进度。扫描同时生成旧独立文件清单与 Pack 文件/条目快照（按 Pack ID 审计 `.packs/`；已登记 Pack 的结构/头/布局异常会触发全局封锁并中止本次扫描，保留上次成功快照；未登记 Pack 文件只报告，不读取已登记 Pack payload）。启动、失败和扫描完成都不会自动安排下一次扫描；已封锁时不启动。 |
+| `verifyBlobPacks` | 无 payload / `{}` → `{ started: true }`。手动启动独立深度校验；结果通过 `getBlobGcStatus().pack_check` 查询。整文件顺序读取全部已登记 Pack（含空闲/待回收区；空 Pack 只读文件头）与全部现有旧独立文件，并报告未登记 Pack 文件、已登记旧独立文件缺失等；发现已登记 Pack 的结构/头/记录/内容故障时立即触发全局封锁并中止（静默损坏先写入 `blob_integrity_incidents`）；对成功校验且之前标记过静默损坏的 Pack 清除其已知损坏身份。不修改 Blob/Item 数据、不修复、不删除、不触发清理；会持久化封锁状态与静默损坏记录。与其它维护任务互斥，只暂停目标 Pack 的物理写入。 |
 | `listBlobGcCandidates` | `{ filter, page, as_of }`，按用途、登记状态、时长筛选并按大小或时间排序。`page` 从 0 开始，每页 50 条；`as_of` 为毫秒时间。无引用页签每行表示一个物理位置（旧独立文件或 Pack 条目）；异常页签还额外包含 Pack 文件级异常行。除 `blob_id` / `purpose` / `size` / `issue` / `registered` / `since` / `key` 外，新增 `kind`（`'loose' \| 'pack' \| 'pack-file'`）、`pack_id`、`location_id`、`record_length`。Pack 条目行的 `size` 为 payload 长度，`record_length` 为含 64 字节记录头的 Pack 记录长度；旧独立文件行的 `pack_id` / `location_id` / `record_length` 为 `null`；Pack 文件级异常行没有 `blob_id` / `key` / `since` / `location_id` / `record_length`，`size` 为实际文件大小，`registered` 来自 `blob_pack_gc_files`。 |
 | `getBlobReferences` | `{ blob_id, page }`，返回资源元数据、最近盘点位置（覆盖旧独立文件与 Pack 所在 purpose）及引用项目和来源。 |
 | `cleanBlobGcCandidates` | `{ scan, filter, as_of, all, keys }`，`all=false` 时 `keys` 为选中项，`true` 时为全选的例外。服务端校验快照和候选标识，按位置逐项复查：旧独立文件清理前校验哈希并使用 `.myrepository-gc` 暂存/恢复；Pack 条目在目标 Pack 锁与事务内移除并转为可重用空间（仍有读取时进入待回收段），不重读 payload。清理 Pack 条目不会缩小 Pack 文件或自动删除空 Pack；`blob_gc_history.bytes` 为可回收字节（旧独立文件为文件大小，Pack 条目为 payload 大小）。 |

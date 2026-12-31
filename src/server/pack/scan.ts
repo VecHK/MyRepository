@@ -1,9 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 
-import { PACK_FILE_BYTES, PACK_HEADER_BYTES } from '../../shared/blob-pack'
 import type { V3Repository } from '../repo/repository'
-import { decode_pack_header } from './format'
 import { signature_of } from './files'
 
 export type PackInventoryFile = {
@@ -40,31 +38,6 @@ type EntryRow = {
 
 const PACK_FILE_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.pack$/
 
-function layout_issue(repo: V3Repository, pack_id: string): string | null {
-  const extents: Array<{ offset: number; length: number }> = []
-  const entries = repo.db.prepare(
-    'SELECT record_offset AS offset, record_length AS length FROM blob_pack_entries WHERE pack_id = ?',
-  ).all(pack_id) as Array<{ offset: number; length: number }>
-  const available = repo.db.prepare(
-    'SELECT offset, length FROM blob_pack_available_segments WHERE pack_id = ?',
-  ).all(pack_id) as Array<{ offset: number; length: number }>
-  const retired = repo.db.prepare(
-    'SELECT offset, length FROM blob_pack_retired_segments WHERE pack_id = ?',
-  ).all(pack_id) as Array<{ offset: number; length: number }>
-  extents.push(...entries, ...available, ...retired)
-  extents.sort((left, right) => left.offset - right.offset || left.length - right.length)
-  let cursor = PACK_HEADER_BYTES
-  for (const extent of extents) {
-    if (!Number.isSafeInteger(extent.offset) || !Number.isSafeInteger(extent.length) || extent.length <= 0) {
-      return 'Pack 布局异常'
-    }
-    if (extent.offset !== cursor) return 'Pack 区间不连续或重叠'
-    cursor += extent.length
-    if (cursor > PACK_FILE_BYTES) return 'Pack 区间越界'
-  }
-  return cursor === PACK_FILE_BYTES ? null : 'Pack 区间未覆盖完整文件'
-}
-
 async function inspect_pack(repo: V3Repository, row: PackRow): Promise<PackInventoryFile> {
   const inventory: PackInventoryFile = {
     pack_id: row.id,
@@ -75,48 +48,38 @@ async function inspect_pack(repo: V3Repository, row: PackRow): Promise<PackInven
     signature: '',
     issue: null,
   }
-  let file_path: string
-  try {
-    file_path = repo.blobs.pack.pack_path(row.id)
-  } catch {
-    inventory.issue = 'Pack 路径无法解析'
-    return inventory
-  }
+  await repo.blobs.pack.assert_registered_pack_healthy(row.id, {
+    operation: 'scan',
+    require_layout: true,
+  })
+  const file_path = repo.blobs.pack.pack_path(row.id)
   let info
   try {
     info = await fsp.stat(file_path, { bigint: true })
-  } catch {
-    inventory.issue = 'Pack 文件缺失'
-    return inventory
+  } catch (error) {
+    throw repo.blob_health.block({
+      kind: 'pack-missing',
+      message: 'Pack 文件缺失',
+      operation: 'scan',
+      pack_id: row.id,
+      purpose: row.purpose,
+      path: file_path,
+      cause: error instanceof Error ? error.message : String(error),
+    })
   }
   if (!info.isFile()) {
-    inventory.issue = 'Pack 路径不是普通文件'
-    return inventory
+    throw repo.blob_health.block({
+      kind: 'pack-unreadable',
+      message: 'Pack 路径不是普通文件',
+      operation: 'scan',
+      pack_id: row.id,
+      purpose: row.purpose,
+      path: file_path,
+    })
   }
   inventory.present = true
   inventory.size = Number(info.size)
   inventory.signature = signature_of(info)
-  const issues: string[] = []
-  if (info.size !== BigInt(PACK_FILE_BYTES)) issues.push('Pack 大小异常')
-  let header = Buffer.alloc(0)
-  try {
-    const handle = await fsp.open(file_path, 'r')
-    try {
-      header = Buffer.alloc(PACK_HEADER_BYTES)
-      const read = await handle.read(header, 0, PACK_HEADER_BYTES, 0)
-      header = header.subarray(0, read.bytesRead)
-    } finally {
-      await handle.close()
-    }
-  } catch {
-    issues.push('Pack 头读取失败')
-  }
-  if (header.byteLength > 0) {
-    issues.push(...decode_pack_header(header, row.id).issues)
-  }
-  const layout = layout_issue(repo, row.id)
-  if (layout !== null) issues.push(layout)
-  inventory.issue = issues.length > 0 ? [...new Set(issues)].join('；') : null
   return inventory
 }
 

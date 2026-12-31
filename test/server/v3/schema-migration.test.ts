@@ -12,6 +12,7 @@ import {
 } from '../../../src/server/db'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
+import { BLOB_INTEGRITY_SCHEMA_SQL } from '../../../src/server/blob-integrity-schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { V1_SCHEMA_SQL } from './v1-schema-fixture'
 import { test_blob_storage } from './blob-storage-fixture'
@@ -241,12 +242,38 @@ test('v6 databases gain Pack tables, preferences and reusable-segment GC metadat
       .toBeUndefined()
 
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(7)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
     expect(db.prepare('SELECT 1 FROM blob_packs LIMIT 1').all()).toEqual([])
     expect(db.prepare('SELECT 1 FROM blob_pack_available_segments LIMIT 1').all()).toEqual([])
     expect(db.prepare('SELECT 1 FROM preferences LIMIT 1').all()).toEqual([])
     expect(db.prepare('SELECT blob_id FROM items WHERE id=1').get()).toEqual({ blob_id: id })
     expect(check_v3_database(db).foreign_key_violations).toEqual([])
+  } finally {
+    db.close()
+  }
+})
+
+test('v7 databases gain the silent Blob corruption incident table while preserving data', () => {
+  const db_file = path.join(tmpdir, 'integrity-migration.db')
+  const db = open_v3_database(db_file)
+  try {
+    db.exec(V3_SCHEMA_SQL.replace(BLOB_INTEGRITY_SCHEMA_SQL, ''))
+    db.exec('PRAGMA user_version = 7')
+    const id = 'e'.repeat(64)
+    db.prepare(`INSERT INTO blobs(id,size,mime,width,height,create_date)
+      VALUES (?, 9, 'text/plain', NULL, NULL, 1)`).run(id)
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='blob_integrity_incidents'").get())
+      .toBeUndefined()
+
+    initialize_v3_database(db)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(V3_SCHEMA_VERSION)
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='blob_integrity_incidents'").get())
+      .toEqual({ name: 'blob_integrity_incidents' })
+    expect(db.prepare('SELECT id FROM blobs WHERE id=?').get(id)).toEqual({ id })
+    db.prepare(`INSERT INTO blob_integrity_incidents(
+      detected_at, kind, source, pack_id, blob_id, message
+    ) VALUES (1, 'payload-hash', 'verify', 'pack', ?, 'mismatch')`).run(id)
+    expect(db.prepare('SELECT count(*) AS n FROM blob_integrity_incidents').get()).toEqual({ n: 1 })
   } finally {
     db.close()
   }

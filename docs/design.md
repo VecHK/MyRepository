@@ -171,7 +171,7 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 
 **已实现能力**：
 
-- Storage v4 多位置 Blob 存储、SQLite Schema v7、增量 Blob 引用索引、实时登记容量汇总、可配置的手动与自动回收、全局内容去重与可选 512 MiB Pack 容器、偏好设置与独立只读深度校验。
+- Storage v4 多位置 Blob 存储、SQLite Schema v8、增量 Blob 引用索引、实时登记容量汇总、可配置的手动与自动回收、全局内容去重与可选 512 MiB Pack 容器、偏好设置与独立只读深度校验。已登记 Pack 的结构/内容故障会持久封锁 Blob API 与 Web（仅 `getStatus`/封锁页可用），静默内容损坏另记入 `blob_integrity_incidents`。
 - 泛用 `Item` 六种角色（`entity` / `image` / `file` / `dir` / `doc` / `tag`）、独立文档库与 FTS5 全文搜索。
 - SQL-only 筛选器、keyset 游标分页、递归 CTE 批量转换预览、进程内仓库锁。
 - 单端口 Hono 服务、Blob 单段 `Range` 断点续传、384 封面缩略图懒生成、四种图书贴图模式（含 `custom-spine` 自定义书脊）。

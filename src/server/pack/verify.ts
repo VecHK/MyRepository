@@ -5,6 +5,7 @@ import path from 'node:path'
 import { PACK_FILE_BYTES, PACK_HEADER_BYTES, PACK_RECORD_HEADER_BYTES } from '../../shared/blob-pack'
 import type { V3Repository } from '../repo/repository'
 import { inventoryRoots, shards, verifyHash } from '../gc/files'
+import { BlobStorageBlockedError } from '../blob-health'
 import { decode_pack_header, decode_record_header } from './format'
 import { signature_of } from './files'
 
@@ -137,7 +138,6 @@ type VerifyExtent =
 async function verify_pack(
   repo: V3Repository,
   pack_row: { id: string; purpose: string },
-  issues: PackCheckIssue[],
   counter: { bytes: number; files: number },
   signal: AbortSignal,
   progress: (bytes: number) => void,
@@ -145,6 +145,11 @@ async function verify_pack(
   const db = repo.db
   const pack_store = repo.blobs.pack
   await pack_store.with_lock(pack_row.id, async () => {
+    await pack_store.assert_registered_pack_healthy(pack_row.id, {
+      operation: 'verify',
+      require_layout: true,
+      bypass_known_bad: true,
+    })
     // The layout snapshot must be taken while writers are excluded, otherwise
     // a concurrently committed record could move between extents mid-read.
     const entries = db.prepare(`SELECT e.id, e.blob_id, e.record_offset, e.record_length,
@@ -173,32 +178,59 @@ async function verify_pack(
     }
     if (cursor !== PACK_FILE_BYTES) layout_valid = false
     if (!layout_valid) {
-      issues.push({ kind: 'pack', pack_id: pack_row.id, message: 'Pack 布局不连续、越界或未覆盖完整文件，未进行深度内容校验' })
-      return
+      throw repo.blob_health.block({
+        kind: 'pack-layout',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        message: 'Pack 布局不连续、越界或未覆盖完整文件，未进行深度内容校验',
+      })
     }
 
     let file_path: string
     try {
       file_path = pack_store.pack_path(pack_row.id)
     } catch (error) {
-      issues.push({ kind: 'pack-file', pack_id: pack_row.id, message: `无法解析 Pack 路径: ${String(error)}` })
-      return
+      throw repo.blob_health.block({
+        kind: 'pack-missing',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        message: `无法解析 Pack 路径: ${String(error)}`,
+      })
     }
     let info
     try {
       info = await fsp.stat(file_path, { bigint: true })
-    } catch {
-      issues.push({ kind: 'pack-file', pack_id: pack_row.id, path: file_path, message: 'Pack 文件缺失' })
-      return
+    } catch (error) {
+      throw repo.blob_health.block({
+        kind: 'pack-missing',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        path: file_path,
+        message: 'Pack 文件缺失',
+        cause: error instanceof Error ? error.message : String(error),
+      })
     }
     if (!info.isFile()) {
-      issues.push({ kind: 'pack-file', pack_id: pack_row.id, path: file_path, message: 'Pack 路径不是普通文件' })
-      return
+      throw repo.blob_health.block({
+        kind: 'pack-unreadable',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        path: file_path,
+        message: 'Pack 路径不是普通文件',
+      })
     }
     counter.files += 1
     if (info.size !== BigInt(PACK_FILE_BYTES)) {
-      issues.push({
-        kind: 'pack-file', pack_id: pack_row.id, path: file_path,
+      throw repo.blob_health.block({
+        kind: 'pack-size',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        path: file_path,
         message: `Pack 大小为 ${info.size} 字节，预期 ${PACK_FILE_BYTES}`,
       })
     }
@@ -212,19 +244,56 @@ async function verify_pack(
           const read = await handle.read(header, 0, PACK_HEADER_BYTES, 0)
           counter.bytes += read.bytesRead
           progress(counter.bytes)
-          for (const issue of decode_pack_header(header.subarray(0, read.bytesRead), pack_row.id).issues) {
-            issues.push({ kind: 'pack', pack_id: pack_row.id, path: file_path, message: issue })
+          if (read.bytesRead !== PACK_HEADER_BYTES) {
+            throw repo.blob_health.block({
+              kind: 'pack-size',
+              operation: 'verify',
+              pack_id: pack_row.id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message: `Pack 头读取不完整: ${read.bytesRead}/${PACK_HEADER_BYTES} 字节`,
+            })
+          }
+          const header_issues = decode_pack_header(header, pack_row.id).issues
+          if (header_issues.length > 0) {
+            const message = `Pack 头异常: ${header_issues.join('；')}`
+            throw repo.blob_health.block(
+              {
+                kind: 'pack-header',
+                operation: 'verify',
+                pack_id: pack_row.id,
+                purpose: pack_row.purpose,
+                path: file_path,
+                message,
+              },
+              {
+                kind: 'pack-header',
+                source: 'verify',
+                pack_id: pack_row.id,
+                purpose: pack_row.purpose,
+                path: file_path,
+                message,
+                detail: JSON.stringify({ issues: header_issues }),
+              },
+            )
           }
         } finally {
           await handle.close()
         }
       } catch (error) {
         if (signal.aborted) throw error
-        issues.push({
-          kind: 'pack-file', pack_id: pack_row.id, path: file_path,
-          message: `读取失败: ${error instanceof Error ? error.message : String(error)}`,
+        if (error instanceof BlobStorageBlockedError) throw error
+        throw repo.blob_health.block({
+          kind: 'pack-size',
+          operation: 'verify',
+          pack_id: pack_row.id,
+          purpose: pack_row.purpose,
+          path: file_path,
+          message: '读取 Pack 头失败',
+          cause: error instanceof Error ? error.message : String(error),
         })
       }
+      repo.blob_health.resolve_pack_incidents(pack_row.id)
       return
     }
     let handle: fsp.FileHandle
@@ -232,11 +301,15 @@ async function verify_pack(
       handle = await fsp.open(file_path, 'r')
     } catch (error) {
       if (signal.aborted) throw error
-      issues.push({
-        kind: 'pack-file', pack_id: pack_row.id, path: file_path,
-        message: `读取失败: ${error instanceof Error ? error.message : String(error)}`,
+      throw repo.blob_health.block({
+        kind: 'pack-unreadable',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        path: file_path,
+        message: 'Pack 文件无法打开',
+        cause: error instanceof Error ? error.message : String(error),
       })
-      return
     }
     try {
       const reader = new SequentialReader(handle, Number(info.size), signal)
@@ -244,8 +317,28 @@ async function verify_pack(
         counter.bytes += count
         progress(counter.bytes)
       })
-      for (const issue of decode_pack_header(header, pack_row.id).issues) {
-        issues.push({ kind: 'pack', pack_id: pack_row.id, path: file_path, message: issue })
+      const header_issues = decode_pack_header(header, pack_row.id).issues
+      if (header_issues.length > 0) {
+        const message = `Pack 头异常: ${header_issues.join('；')}`
+        throw repo.blob_health.block(
+          {
+            kind: 'pack-header',
+            operation: 'verify',
+            pack_id: pack_row.id,
+            purpose: pack_row.purpose,
+            path: file_path,
+            message,
+          },
+          {
+            kind: 'pack-header',
+            source: 'verify',
+            pack_id: pack_row.id,
+            purpose: pack_row.purpose,
+            path: file_path,
+            message,
+            detail: JSON.stringify({ issues: header_issues }),
+          },
+        )
       }
       for (const extent of extents) {
         signal.throwIfAborted()
@@ -262,22 +355,63 @@ async function verify_pack(
           progress(counter.bytes)
         })
         const decoded = decode_record_header(raw)
-        for (const issue of decoded.issues) {
-          issues.push({ kind: 'record', pack_id: pack_row.id, blob_id: entry.blob_id, message: issue })
-        }
+        const record_issues = [...decoded.issues]
         const header = decoded.header
         if (header !== null) {
           if (header.blob_id !== entry.blob_id) {
-            issues.push({ kind: 'record', pack_id: pack_row.id, blob_id: entry.blob_id, message: '记录头 Blob ID 与数据库不一致' })
+            record_issues.push('记录头 Blob ID 与数据库不一致')
           }
           if (header.payload_bytes !== entry.payload_length) {
-            issues.push({ kind: 'record', pack_id: pack_row.id, blob_id: entry.blob_id, message: '记录头 payload 长度与数据库不一致' })
+            record_issues.push('记录头 payload 长度与数据库不一致')
+          }
+          if (header.record_bytes !== entry.record_length) {
+            record_issues.push('记录头记录长度与数据库不一致')
           }
         }
+        if (record_issues.length > 0) {
+          const message = `Pack 记录头异常: ${[...new Set(record_issues)].join('；')}`
+          throw repo.blob_health.block(
+            {
+              kind: 'record-header',
+              operation: 'verify',
+              pack_id: pack_row.id,
+              blob_id: entry.blob_id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message,
+            },
+            {
+              kind: 'record-header',
+              source: 'verify',
+              pack_id: pack_row.id,
+              blob_id: entry.blob_id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message,
+              detail: JSON.stringify({ issues: record_issues, record_offset: entry.record_offset }),
+            },
+          )
+        }
         if (entry.blob_size === null) {
-          issues.push({ kind: 'content', pack_id: pack_row.id, blob_id: entry.blob_id, message: 'Blob 元数据缺失' })
+          throw repo.blob_health.block({
+            kind: 'record-header',
+            operation: 'verify',
+            pack_id: pack_row.id,
+            blob_id: entry.blob_id,
+            purpose: pack_row.purpose,
+            path: file_path,
+            message: 'Blob 元数据缺失',
+          })
         } else if (entry.blob_size !== entry.payload_length) {
-          issues.push({ kind: 'content', pack_id: pack_row.id, blob_id: entry.blob_id, message: '登记大小与 Pack 记录不一致' })
+          throw repo.blob_health.block({
+            kind: 'record-header',
+            operation: 'verify',
+            pack_id: pack_row.id,
+            blob_id: entry.blob_id,
+            purpose: pack_row.purpose,
+            path: file_path,
+            message: '登记大小与 Pack 记录不一致',
+          })
         }
         const hash = crypto.createHash('sha256')
         await reader.consume(entry.payload_length, chunk => hash.update(chunk), count => {
@@ -293,24 +427,58 @@ async function verify_pack(
         }
         const digest = hash.digest('hex')
         if (digest !== entry.blob_id) {
-          issues.push({ kind: 'content', pack_id: pack_row.id, blob_id: entry.blob_id, message: 'payload 的 SHA-256 与 Blob ID 不一致' })
+          const message = 'payload 的 SHA-256 与 Blob ID 不一致'
+          throw repo.blob_health.block(
+            {
+              kind: 'payload-hash',
+              operation: 'verify',
+              pack_id: pack_row.id,
+              blob_id: entry.blob_id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message,
+            },
+            {
+              kind: 'payload-hash',
+              source: 'verify',
+              pack_id: pack_row.id,
+              blob_id: entry.blob_id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message,
+              detail: JSON.stringify({
+                expected: entry.blob_id,
+                actual: digest,
+                payload_offset: entry.record_offset + PACK_RECORD_HEADER_BYTES,
+                payload_length: entry.payload_length,
+              }),
+            },
+          )
         }
       }
     } catch (error) {
       if (signal.aborted) throw error
-      issues.push({
-        kind: 'pack-file', pack_id: pack_row.id, path: file_path,
-        message: `读取失败: ${error instanceof Error ? error.message : String(error)}`,
+      if (error instanceof BlobStorageBlockedError) throw error
+      throw repo.blob_health.block({
+        kind: 'pack-size',
+        operation: 'verify',
+        pack_id: pack_row.id,
+        purpose: pack_row.purpose,
+        path: file_path,
+        message: '读取 Pack 内容失败',
+        cause: error instanceof Error ? error.message : String(error),
       })
     } finally {
       await handle.close()
     }
+    repo.blob_health.resolve_pack_incidents(pack_row.id)
   })
 }
 
 async function verify_loose(
   repo: V3Repository,
   registered_pack_ids: ReadonlySet<string>,
+  missing_candidates: readonly string[],
   seen_loose: Set<string>,
   issues: PackCheckIssue[],
   counter: { bytes: number; files: number },
@@ -348,7 +516,19 @@ async function verify_loose(
       let message: string | null = null
       try {
         ok = await verifyHash(file_path, file.blob_id, signal)
-        if (!ok) message = '文件的 SHA-256 与 Blob ID 不一致'
+        if (!ok) {
+          message = '文件的 SHA-256 与 Blob ID 不一致'
+          repo.blob_health.record_incident({
+            kind: 'loose-hash',
+            source: 'verify',
+            blob_id: file.blob_id,
+            path: file_path,
+            message,
+            detail: JSON.stringify({ expected: file.blob_id }),
+          })
+        } else {
+          repo.blob_health.resolve_loose_incidents(file.blob_id, file_path)
+        }
       } catch (error) {
         if (signal.aborted) throw error
         message = `读取失败: ${error instanceof Error ? error.message : String(error)}`
@@ -364,12 +544,11 @@ async function verify_loose(
   // Existing files are hashed above; also account for registered Blobs whose
   // only expected copy is a loose file that is no longer present. Without this,
   // a repository missing a loose file can still show a clean deep-check result.
-  const missing_loose = repo.db.prepare(`SELECT b.id FROM blobs b
-    WHERE NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id = b.id)
-    ORDER BY b.id`).all() as Array<{ id: string }>
-  for (const row of missing_loose) {
-    if (!seen_loose.has(row.id)) {
-      issues.push({ kind: 'loose', blob_id: row.id, message: '旧独立文件缺失' })
+  // Compare against the candidate snapshot taken at the start of verification,
+  // not against Blobs registered while verification was running.
+  for (const blob_id of missing_candidates) {
+    if (!seen_loose.has(blob_id)) {
+      issues.push({ kind: 'loose', blob_id, message: '旧独立文件缺失' })
     }
   }
 }
@@ -386,6 +565,9 @@ export async function verify_blob_storage(
   const issues: PackCheckIssue[] = []
   const counter = { bytes: 0, files: 0 }
   const seen_loose = new Set<string>()
+  const missing_candidates = (repo.db.prepare(`SELECT b.id FROM blobs b
+    WHERE NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id = b.id)
+    ORDER BY b.id`).all() as Array<{ id: string }>).map(row => row.id)
   let packs: Array<{ id: string; purpose: string }> = []
   const registered_pack_ids = new Set<string>()
   try {
@@ -394,9 +576,9 @@ export async function verify_blob_storage(
     for (const pack of packs) registered_pack_ids.add(pack.id)
     for (const pack of packs) {
       signal.throwIfAborted()
-      await verify_pack(repo, pack, issues, counter, signal, progress)
+      await verify_pack(repo, pack, counter, signal, progress)
     }
-    await verify_loose(repo, registered_pack_ids, seen_loose, issues, counter, signal, progress)
+    await verify_loose(repo, registered_pack_ids, missing_candidates, seen_loose, issues, counter, signal, progress)
     const view: PackCheckView = {
       checked_at: Date.now(),
       packs: packs.length,

@@ -5,7 +5,7 @@ import { with_v3_transaction } from '../db'
 import { pack_file_readable_sync } from '../pack/files'
 import type { V3Repository } from '../repo/repository'
 import {
-  checkRoots, hashMatches, hasOtherCopy, inventoryRoots, shardPath, stagedPath,
+  checkRoots, hashMatches, hasAnyLoosePath, hasReadableLooseCopy, inventoryRoots, shardPath, stagedPath,
   unchangedShard, verifyHash, type DiskFile, type Root,
 } from './files'
 import { matchingFiles, state } from './inventory'
@@ -24,11 +24,26 @@ type Candidate = DiskFile & {
 }
 type Pending = { root: string; candidate: string; blob_id: string; size: number; job: number; committed: number }
 
-function pack_file_readable(repo: V3Repository, pack_id: string): boolean {
+function assert_pack_file(repo: V3Repository, pack_id: string): void {
+  let file_path: string
   try {
-    return pack_file_readable_sync(repo.blobs.pack.pack_path(pack_id))
-  } catch {
-    return false
+    file_path = repo.blobs.pack.pack_path(pack_id)
+  } catch (error) {
+    throw repo.blob_health.block({
+      kind: 'pack-missing',
+      operation: 'clean',
+      pack_id,
+      message: `无法解析 Pack 路径: ${error instanceof Error ? error.message : String(error)}`,
+    })
+  }
+  if (!pack_file_readable_sync(file_path)) {
+    throw repo.blob_health.block({
+      kind: 'pack-unreadable',
+      operation: 'clean',
+      pack_id,
+      path: file_path,
+      message: '清理时 Pack 文件不可用',
+    })
   }
 }
 
@@ -91,13 +106,21 @@ export async function recoverCleanup(repo: V3Repository) {
 
 /** No asynchronous I/O between the final reference check and the rename.
  * A committed journal entry means finish unlinking; an uncommitted one means restore. */
-function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: number, automatic: boolean) {
+async function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: number, automatic: boolean) {
   const { db, blob_store } = repo
   const { candidate, root, blob_id, size } = file
   checkRoots(roots)
   if (!roots.some(entry => entry.root === root)) throw new Error('未知存储位置')
   const staged = stagedPath(root, candidate)
   if (fs.lstatSync(staged, { throwIfNoEntry: false })) throw new Error('暂存位置冲突')
+  const pack_entries = repo.blobs.pack.entries_for_blob(blob_id)
+  for (const entry of pack_entries) {
+    await repo.blobs.pack.assert_registered_pack_healthy(entry.pack_id, {
+      operation: 'clean',
+      blob_id,
+      entry,
+    })
+  }
   db.prepare('INSERT INTO blob_gc_pending(candidate,root,blob_id,size,job) VALUES(?,?,?,?,?)')
     .run(candidate, root, blob_id, size, job)
   let committed = false
@@ -108,20 +131,15 @@ function commitFile(repo: V3Repository, roots: Root[], file: Candidate, job: num
         WHERE f.candidate=? AND o.since=? AND ${unreferenced_blob_predicate('f.blob_id')}
         AND (SELECT ready FROM blob_gc_state)=1`).get(candidate, file.since)
       if (!current || !allowed(repo, file, automatic)) return false
-      const pack_entries = repo.blobs.pack.entries_for_blob(blob_id)
-      const readable_pack_copy = pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
-      const other_loose_copy = hasOtherCopy(
-        blob_store,
-        roots.filter(entry => entry.root !== root),
-        blob_id,
-      )
-      // Never remove the last readable copy while unreadable Pack records
-      // remain. Restoring those Packs is safer than creating a dangling Blob.
-      if (pack_entries.length > 0 && !readable_pack_copy && !other_loose_copy) return false
+      for (const entry of pack_entries) assert_pack_file(repo, entry.pack_id)
+      const other_loose_roots = roots.filter(entry => entry.root !== root)
+      if (pack_entries.length === 0
+        && hasAnyLoosePath(blob_store, other_loose_roots, blob_id)
+        && !hasReadableLooseCopy(blob_store, other_loose_roots, blob_id)) return false
       fs.renameSync(unchangedShard(blob_store, file), staged)
       db.prepare('DELETE FROM blob_gc_files WHERE candidate=?').run(candidate)
       const has_pack_copy = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(blob_id)
-      if (!hasOtherCopy(blob_store, roots, blob_id) && !has_pack_copy) {
+      if (!hasAnyLoosePath(blob_store, roots, blob_id) && !has_pack_copy) {
         db.prepare('DELETE FROM blobs WHERE id=?').run(blob_id)
         db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(blob_id)
       }
@@ -152,6 +170,30 @@ async function commitPackEntry(
   const pack = repo.blobs.pack
   return pack.with_lock(pack_id, async () => {
     checkRoots(roots)
+    const target = db.prepare(`SELECT blob_id, record_offset, record_length, payload_length
+      FROM blob_pack_entries WHERE id=? AND pack_id=?`)
+      .get(location_id, pack_id) as {
+      blob_id: string
+      record_offset: number
+      record_length: number
+      payload_length: number
+    } | undefined
+    if (target === undefined) return false
+    await pack.assert_registered_pack_healthy(pack_id, {
+      operation: 'clean',
+      blob_id: file.blob_id,
+      entry: target,
+      require_layout: true,
+    })
+    const other_pack_entries = pack.entries_for_blob(file.blob_id)
+      .filter(entry => entry.id !== location_id)
+    for (const entry of other_pack_entries) {
+      await pack.assert_registered_pack_healthy(entry.pack_id, {
+        operation: 'clean',
+        blob_id: file.blob_id,
+        entry,
+      })
+    }
     return with_v3_transaction(db, () => {
       flushBlobReferences(db)
       const current = db.prepare(`SELECT 1 FROM blob_pack_gc_entries g
@@ -163,16 +205,15 @@ async function commitPackEntry(
         file.candidate, location_id, pack_id, file.since,
       )
       if (!current || !allowed(repo, file, automatic, true)) return false
-      if (!pack_file_readable(repo, pack_id)) return false
-      const other_pack_entries = pack.entries_for_blob(file.blob_id)
-        .filter(entry => entry.id !== location_id)
-      const readable_other_pack = other_pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
-      const other_loose_copy = hasOtherCopy(blob_store, roots, file.blob_id)
-      if (other_pack_entries.length > 0 && !readable_other_pack && !other_loose_copy) return false
+      assert_pack_file(repo, pack_id)
+      for (const entry of other_pack_entries) assert_pack_file(repo, entry.pack_id)
+      if (other_pack_entries.length === 0
+        && hasAnyLoosePath(blob_store, roots, file.blob_id)
+        && !hasReadableLooseCopy(blob_store, roots, file.blob_id)) return false
       pack.remove_entry_in_transaction(location_id)
       db.prepare('DELETE FROM blob_pack_gc_entries WHERE candidate=?').run(file.candidate)
       const other_pack = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(file.blob_id)
-      if (!other_pack && !hasOtherCopy(blob_store, roots, file.blob_id)) {
+      if (!other_pack && !hasAnyLoosePath(blob_store, roots, file.blob_id)) {
         db.prepare('DELETE FROM blobs WHERE id=?').run(file.blob_id)
         db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(file.blob_id)
       }
@@ -185,6 +226,7 @@ async function commitPackEntry(
 export async function cleanFiles(repo: V3Repository, selection: GcSelection, automatic: boolean,
   signal: AbortSignal, progress: (count: number) => void) {
   const { db, blob_store } = repo
+  repo.blob_health.assert_available()
   const roots = await inventoryRoots(blob_store)
   const snapshot = state(db)
   if (!snapshot.ready || snapshot.error || !selection.scan || selection.scan !== snapshot.scan
@@ -236,7 +278,9 @@ export async function cleanFiles(repo: V3Repository, selection: GcSelection, aut
           if (!committed) skipped++
         } catch (error) {
           failed++
-          if (signal.aborted || db.prepare('SELECT 1 FROM blob_gc_pending').get()) throw error
+          if (repo.blob_health.is_blocked()
+            || signal.aborted
+            || db.prepare('SELECT 1 FROM blob_gc_pending').get()) throw error
           if (file.kind === 'loose') checkRoots(roots)
         }
       }

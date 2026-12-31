@@ -252,6 +252,50 @@ test('recovery restores uncommitted renames and completes committed removals onc
   expect(repo.gc.status().latest?.removed).toBe(1)
 })
 
+const can_test_unreadable_loose_copy = process.platform !== 'win32'
+  && (typeof process.getuid !== 'function' || process.getuid() !== 0)
+test.skipIf(!can_test_unreadable_loose_copy)(
+  'cleanup protects the last readable loose copy and keeps metadata when another loose copy is unreadable',
+  async () => {
+    const bytes = Buffer.from('unreadable-loose-sibling')
+    const meta = await upload(bytes.toString(), 'source')
+    await repo.blob_store.write_bytes(
+      bytes,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'derived',
+    )
+    const unreadable_path = repo.blob_store.path_for_blob(
+      repo.blob_store.write_root('derived'),
+      meta.id,
+    )
+    await fs.chmod(unreadable_path, 0o000)
+    try {
+      await repo.gc.run('scan')
+      const candidates = list()
+      const readable = candidates.rows.find(row => row.kind === 'loose' && row.purpose === 'source')!
+      expect(readable).toBeDefined()
+      await repo.gc.run('clean', {
+        scan: candidates.scan,
+        filter,
+        as_of: Date.now(),
+        all: false,
+        keys: [readable.key!],
+      })
+      expect(repo.gc.status().latest).toMatchObject({ removed: 0, skipped: 1, failed: 0 })
+      expect(repo.get_blob_meta(meta.id)).not.toBeNull()
+      expect(repo.db.prepare('SELECT 1 FROM blob_unreferenced WHERE blob_id=?').get(meta.id))
+        .toBeDefined()
+      expect(await repo.blob_store.resolve_path(meta.id)).not.toBeNull()
+
+      await repo.gc.run('scan')
+      expect(repo.gc.status().error).toBeNull()
+      expect(repo.get_blob_meta(meta.id)).not.toBeNull()
+    } finally {
+      await fs.chmod(unreadable_path, 0o600).catch(() => undefined)
+    }
+  },
+)
+
 test('opening schema 3 upgrades once and protects pre-existing attribute and text references', () => {
   const db = new DatabaseSync(':memory:')
   try {
@@ -264,7 +308,7 @@ test('opening schema 3 upgrades once and protects pre-existing attribute and tex
     db.prepare('INSERT INTO item_texts VALUES(2,?,?)').run(formatBlobId(id), 'revision')
     initialize_v3_database(db)
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(7)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
     expect(db.prepare('SELECT count(*) AS n FROM blob_uses WHERE blob_id=?').get(id)?.n).toBe(2)
     db.exec(`UPDATE items SET attributes='{}' WHERE id=2`)
     with_v3_transaction(db, () => undefined)

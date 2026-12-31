@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import crypto, { randomUUID } from 'node:crypto'
 
 import type { BlobMeta } from '../../shared/item'
+import type { BlobStorageFaultOperation } from '../../shared/blob-health'
 import {
   PACK_FILE_BYTES,
   PACK_HEADER_BYTES,
@@ -12,15 +13,18 @@ import {
 } from '../../shared/blob-pack'
 import { is_blob_id } from '../blobs'
 import type { BlobStore } from '../blob-store'
+import type { BlobHealth } from '../blob-health'
 import { with_v3_transaction, type V3Database } from '../db'
 import { renewBlob } from '../gc/references'
 import type { BlobPackConfig } from './config'
 import {
   decode_pack_header,
+  decode_record_header,
   encode_pack_header,
   encode_record_header,
   record_length,
 } from './format'
+import { pack_layout_issue } from './layout'
 import { KeyedMutex } from './lock'
 import { getPackThresholdBytes } from './preferences'
 
@@ -157,6 +161,7 @@ export class PackStore {
     private readonly db: V3Database,
     private readonly blob_store: BlobStore,
     config: BlobPackConfig,
+    private readonly health: BlobHealth,
   ) {
     this.enabled = new Set(config.purposes)
   }
@@ -238,6 +243,236 @@ export class PackStore {
     return this.locks.run(pack_id, async () => await fn())
   }
 
+  private missing_error(error: unknown): boolean {
+    return (error as NodeJS.ErrnoException | null | undefined)?.code === 'ENOENT'
+  }
+
+  private error_text(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+  }
+
+  /**
+   * Structural fail-stop check for a registered Pack.
+   *
+   * Reads verify the file, Pack header/CRC and, when an entry is supplied, the
+   * target record header/CRC and its range. Writes additionally require the DB
+   * extent layout to be complete before any byte is changed. Payload hashes are
+   * deliberately not recomputed here; deep verification owns that check.
+   */
+  async assert_registered_pack_healthy(
+    pack_id: string,
+    options: {
+      operation: BlobStorageFaultOperation
+      blob_id?: string | null
+      entry?: {
+        blob_id: string
+        record_offset: number
+        record_length: number
+        payload_length: number
+      } | null
+      require_layout?: boolean
+      bypass_known_bad?: boolean
+    },
+  ): Promise<void> {
+    const {
+      operation,
+      blob_id = null,
+      entry = null,
+      require_layout = false,
+      bypass_known_bad = false,
+    } = options
+    this.health.assert_pack_not_known_bad(pack_id, operation, { bypass: bypass_known_bad })
+
+    const pack_row = this.db.prepare('SELECT purpose FROM blob_packs WHERE id = ?')
+      .get(pack_id) as { purpose: string } | undefined
+    if (pack_row === undefined) {
+      throw this.health.block({
+        kind: 'pack-missing',
+        message: `Pack 登记不存在: ${pack_id}`,
+        operation,
+        pack_id,
+        blob_id,
+      })
+    }
+    let file_path: string
+    try {
+      file_path = this.pack_path(pack_id)
+    } catch (error) {
+      throw this.health.block({
+        kind: 'pack-unreadable',
+        message: `无法解析 Pack 路径: ${this.error_text(error)}`,
+        operation,
+        pack_id,
+        blob_id,
+        purpose: pack_row.purpose,
+        cause: this.error_text(error),
+      })
+    }
+    const base = { operation, pack_id, blob_id, purpose: pack_row.purpose, path: file_path }
+
+    let info
+    try {
+      info = await fsp.stat(file_path)
+    } catch (error) {
+      throw this.health.block({
+        ...base,
+        kind: this.missing_error(error) ? 'pack-missing' : 'pack-unreadable',
+        message: this.missing_error(error) ? 'Pack 文件缺失' : 'Pack 文件无法读取',
+        cause: this.error_text(error),
+      })
+    }
+    if (!info.isFile()) {
+      throw this.health.block({ ...base, kind: 'pack-unreadable', message: 'Pack 路径不是普通文件' })
+    }
+    if (info.size !== PACK_FILE_BYTES) {
+      throw this.health.block({
+        ...base,
+        kind: 'pack-size',
+        message: `Pack 大小为 ${info.size} 字节，预期 ${PACK_FILE_BYTES}`,
+      })
+    }
+    try {
+      await fsp.access(file_path, fs.constants.R_OK)
+    } catch (error) {
+      throw this.health.block({
+        ...base,
+        kind: 'pack-unreadable',
+        message: 'Pack 文件不可读',
+        cause: this.error_text(error),
+      })
+    }
+
+    let handle: fsp.FileHandle
+    try {
+      handle = await fsp.open(file_path, 'r')
+    } catch (error) {
+      throw this.health.block({
+        ...base,
+        kind: this.missing_error(error) ? 'pack-missing' : 'pack-unreadable',
+        message: this.missing_error(error) ? 'Pack 文件缺失' : 'Pack 文件无法打开',
+        cause: this.error_text(error),
+      })
+    }
+    try {
+      const header = Buffer.alloc(PACK_HEADER_BYTES)
+      let header_read: number
+      try {
+        header_read = (await handle.read(header, 0, PACK_HEADER_BYTES, 0)).bytesRead
+      } catch (error) {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-unreadable',
+          message: '读取 Pack 头失败',
+          cause: this.error_text(error),
+        })
+      }
+      if (header_read !== PACK_HEADER_BYTES) {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-size',
+          message: `Pack 头读取不完整: ${header_read}/${PACK_HEADER_BYTES} 字节`,
+        })
+      }
+      const header_issues = decode_pack_header(header, pack_id).issues
+      if (header_issues.length > 0) {
+        const message = `Pack 头异常: ${header_issues.join('；')}`
+        throw this.health.block(
+          { ...base, kind: 'pack-header', message },
+          {
+            kind: 'pack-header',
+            source: operation,
+            pack_id,
+            blob_id,
+            purpose: pack_row.purpose,
+            path: file_path,
+            message,
+            detail: JSON.stringify({ issues: header_issues }),
+          },
+        )
+      }
+
+      if (require_layout) {
+        const layout = pack_layout_issue(this.db, pack_id)
+        if (layout !== null) {
+          throw this.health.block({
+            ...base,
+            kind: 'pack-layout',
+            message: `Pack 布局异常: ${layout}`,
+          })
+        }
+      }
+
+      if (entry !== null) {
+        const layout_valid = Number.isSafeInteger(entry.record_offset)
+          && Number.isSafeInteger(entry.record_length)
+          && Number.isSafeInteger(entry.payload_length)
+          && entry.record_offset >= PACK_HEADER_BYTES
+          && entry.record_length >= PACK_RECORD_HEADER_BYTES
+          && entry.payload_length >= 0
+          && entry.record_length === entry.payload_length + PACK_RECORD_HEADER_BYTES
+          && entry.record_offset + entry.record_length <= PACK_FILE_BYTES
+        if (!layout_valid) {
+          throw this.health.block({
+            ...base,
+            kind: 'pack-layout',
+            message: 'Pack 记录范围与文件布局不一致',
+          })
+        }
+        const raw = Buffer.alloc(PACK_RECORD_HEADER_BYTES)
+        let record_read: number
+        try {
+          record_read = (await handle.read(raw, 0, PACK_RECORD_HEADER_BYTES, entry.record_offset)).bytesRead
+        } catch (error) {
+          throw this.health.block({
+            ...base,
+            kind: 'pack-unreadable',
+            message: '读取 Pack 记录头失败',
+            cause: this.error_text(error),
+          })
+        }
+        if (record_read !== PACK_RECORD_HEADER_BYTES) {
+          throw this.health.block({
+            ...base,
+            kind: 'pack-size',
+            message: `Pack 记录头读取不完整: ${record_read}/${PACK_RECORD_HEADER_BYTES} 字节`,
+          })
+        }
+        const decoded = decode_record_header(raw)
+        const record_issues = [...decoded.issues]
+        if (decoded.header !== null) {
+          if (decoded.header.blob_id !== entry.blob_id) {
+            record_issues.push('记录头 Blob ID 与数据库不一致')
+          }
+          if (decoded.header.payload_bytes !== entry.payload_length) {
+            record_issues.push('记录头 payload 长度与数据库不一致')
+          }
+          if (decoded.header.record_bytes !== entry.record_length) {
+            record_issues.push('记录头记录长度与数据库不一致')
+          }
+        }
+        if (record_issues.length > 0) {
+          const message = `Pack 记录头异常: ${[...new Set(record_issues)].join('；')}`
+          throw this.health.block(
+            { ...base, kind: 'record-header', message },
+            {
+              kind: 'record-header',
+              source: operation,
+              pack_id,
+              blob_id: entry.blob_id,
+              purpose: pack_row.purpose,
+              path: file_path,
+              message,
+              detail: JSON.stringify({ issues: record_issues, record_offset: entry.record_offset }),
+            },
+          )
+        }
+      }
+      this.health.assert_available()
+    } finally {
+      await handle.close()
+    }
+  }
+
   /**
    * Remove a live record and return its extent to the correct state. The
    * caller must hold this Pack's lock and be inside a database transaction.
@@ -316,6 +551,7 @@ export class PackStore {
         })
         continue
       }
+      this.health.assert_pack_not_known_bad(candidate.pack_id, 'write')
       const meta = await this.locks.run(candidate.pack_id, async () => {
         const segment = this.db.prepare(
           'SELECT id, pack_id, offset, length FROM blob_pack_available_segments WHERE id = ?',
@@ -375,15 +611,55 @@ export class PackStore {
     const file_path = this.pack_path(segment.pack_id)
     const total = record_length(input.payload_size)
     const header = encode_record_header(input.id, input.payload_size)
-    const handle = await fsp.open(file_path, 'r+')
+    const base = {
+      operation: 'write' as const,
+      pack_id: segment.pack_id,
+      blob_id: input.id,
+      purpose: input.purpose,
+      path: file_path,
+    }
+    await this.assert_registered_pack_healthy(segment.pack_id, {
+      operation: 'write',
+      blob_id: input.id,
+      require_layout: true,
+    })
+    let handle: fsp.FileHandle
+    try {
+      handle = await fsp.open(file_path, 'r+')
+    } catch (error) {
+      throw this.health.block({
+        ...base,
+        kind: this.missing_error(error) ? 'pack-missing' : 'pack-unreadable',
+        message: this.missing_error(error) ? 'Pack 文件缺失' : 'Pack 文件无法打开写入',
+        cause: this.error_text(error),
+      })
+    }
     try {
       const info = await handle.stat()
-      if (info.size !== PACK_FILE_BYTES) throw new Error(`Pack 文件大小异常: ${file_path}`)
-      await write_all_at(handle, header, segment.offset)
+      if (info.size !== PACK_FILE_BYTES) {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-size',
+          message: `Pack 文件大小异常: ${file_path}`,
+        })
+      }
+      const write_pack = async (data: Uint8Array, position: number) => {
+        try {
+          await write_all_at(handle, data, position)
+        } catch (error) {
+          throw this.health.block({
+            ...base,
+            kind: 'pack-io',
+            message: '写入 Pack 文件失败',
+            cause: this.error_text(error),
+          })
+        }
+      }
+      await write_pack(header, segment.offset)
       const payload_position = segment.offset + PACK_RECORD_HEADER_BYTES
       if (input.source.kind === 'bytes') {
         const payload = to_buffer(input.source.bytes)
-        await write_all_at(handle, payload, payload_position)
+        await write_pack(payload, payload_position)
       } else {
         // A local source may still be changed while this write waits for a
         // lock. Copy at most the allocated payload length, then prove there is
@@ -405,7 +681,7 @@ export class PackStore {
             if (result.bytesRead === 0) break
             const chunk = buffer.subarray(0, result.bytesRead)
             hash.update(chunk)
-            await write_all_at(handle, chunk, destination_offset)
+            await write_pack(chunk, destination_offset)
             source_offset += result.bytesRead
             destination_offset += result.bytesRead
           }
@@ -423,12 +699,38 @@ export class PackStore {
           await source.close()
         }
       }
-      await handle.sync()
+      try {
+        await handle.sync()
+      } catch (error) {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-io',
+          message: '同步 Pack 文件失败',
+          cause: this.error_text(error),
+        })
+      }
+      const after = await handle.stat().catch(error => {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-unreadable',
+          message: '写入后无法读取 Pack 文件状态',
+          cause: this.error_text(error),
+        })
+      })
+      if (after.size !== PACK_FILE_BYTES) {
+        throw this.health.block({
+          ...base,
+          kind: 'pack-size',
+          message: `写入后 Pack 文件大小为 ${after.size} 字节，预期 ${PACK_FILE_BYTES}`,
+        })
+      }
     } finally {
       await handle.close()
     }
 
     return with_v3_transaction(this.db, () => {
+      this.health.assert_available()
+      this.health.assert_pack_not_known_bad(segment.pack_id, 'write')
       const current = this.db.prepare(
         'SELECT id, pack_id, offset, length FROM blob_pack_available_segments WHERE id = ?',
       ).get(segment.id) as SegmentRow | undefined

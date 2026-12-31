@@ -25,6 +25,7 @@ src/server/                 服务端运行时与离线数据命令
   config.ts                 myrepository.local.yaml 解析与严格 Zod 校验（含 blob_pack）
   blob-store.ts             BlobStore：purpose 写入路由、旧独立文件分片写入、候选目录读取遍历、冲突检测
   blob-service.ts           BlobService：全局去重、同 Blob ID single-flight、Pack/旧文件落点、统一读取句柄、读取租约、图片源解析
+  blob-health.ts            Blob/Pack 故障守卫、持久封锁标记与 getStatus 状态；静默损坏记录落入 blob_integrity_incidents
   pack/                     Pack 第一版：格式编解码、PackStore 分配/段/租约/逐 Pack 锁、阈值偏好、轻量盘点、深度校验与 Action
   api.ts                    Hono 路由、POST /action、Zod 校验、423 锁门控、400/409/429/500/503 映射
   api-blob-routes.ts        POST /blobs 上传、GET/HEAD /blobs/:id 与 Range 流式响应
@@ -33,7 +34,7 @@ src/server/                 服务端运行时与离线数据命令
   db.ts / storage.ts        DatabaseSync 连接配置、version.json 检查、Schema 初始化、事务封装
   schema.ts                 数据表、虚表、约束、索引与触发器定义
   gc/                       Blob 增量引用索引、旧独立文件与 Pack 盘点、策略、按位置清理和恢复
-  migrations/               历史库升级；db.ts 接续升级至 user_version = 7（含 v6→v7 Pack 表/偏好/GC 视图）
+  migrations/               历史库升级；db.ts 接续升级至 user_version = 8（含 v6→v7 Pack 表/偏好/GC 视图与 v7→v8 静默损坏记录表）
   storage-migration.ts      Storage v3 → v4 Blob 目录迁移实现
   tag-id-rewrite.ts         listing / queries[*].listing / steps 的结构化 TagID 重写与收集
   repo/repository.ts        V3Repository：ItemView 拼装、写入/删除、Tag 接口、锁与缩略图触发
@@ -87,6 +88,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | Schema 与自动迁移 | `test/server/v3/schema-migration.test.ts`、`tag-items.test.ts`、`blob-gc.test.ts`、`blob-stats.test.ts` | `v1/v2/v3/v4/v5/v6 → v7` 原地迁移、Tag 唯一键、引用计数、角色约束、Blob 汇总、回收和恢复。 |
 | 文档库与全文检索 | `test/server/v3/documents.test.ts`、`test/web/documents.test.ts` | 隐藏文档根保护、节点移动防环、`409` 正文乐观锁、FTS5 `trigram` 索引与前端草稿协调。 |
 | Blob 多位置、Pack 与偏好 | `test/server/v3/blob-storage.test.ts`、`pack-config.test.ts`、`blob-pack.test.ts`、`test/web/preferences.test.ts`、`test/web/blob-pack-ui.test.ts`、`storage-migration.test.ts`、`program-start.test.ts` | YAML 严格校验（含 `blob_pack`）、`purpose` 路由、全局去重与阈值、512 MiB Pack 写入/Range/读取租约/待回收、轻量盘点与深度校验、偏好页与深度校验 UI、启动冲突硬失败、Storage `v3 → v4`。 |
+| Blob 故障封锁与静默损坏 | `test/server/v3/blob-blockade.test.ts`、`blob-gc.test.ts`、`blob-pack.test.ts`、`schema-migration.test.ts`、`test/web/blob-blocked-view.test.ts` | Pack 缺失/截断/头或记录头损坏/内容不符的全局封锁、持久标记与跳过、仅 `getStatus` 可用、已知损坏 Pack 再封锁与深度校验解锁、静默损坏记录表与迁移、旧独立文件哈希只记录不封锁、Web 封锁页。 |
 | Blob Range 与静态服务 | `test/server/v3/blob-range*.test.ts`、`client-static.test.ts` | 单段 `Range` `206`/`416`、`If-Range`、`HEAD`、静态资源防护与 SPA 回退。 |
 | API、排序与过滤编译器 | `test/server/v3/server-api.test.ts`、`add-item-with-dates-batching.test.ts`、`item-batching.test.ts`、`file-id2blob.test.ts`、`listing-sort.test.ts`、`filter-sql.test.ts` | Action 输入校验、批量创建与本地直读的并发上限和逐项结果、`423` 锁门控、keyset 日期/NULL 游标、SQL 过滤与旧 oracle 一致性。 |
 | 批量步骤、表达式与导入并发 | `test/web/bulk-transform.test.ts`、`bulk-transform-steps.test.ts`、`bulk-step-editor.test.ts`、`bulk-transform-scan.test.ts`、`import-option-data.test.ts`、`import-upload.test.ts` | 有序字段/标签步骤、`$item` 克隆、同步与返回值校验、表达式错误定位、客户端计划、导入选项格式与上传并发/失败清理。 |
@@ -110,7 +112,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 
 1. 配置项与校验规则统一收敛在 [src/server/config.ts](../src/server/config.ts) 与 [src/shared/blob-pack.ts](../src/shared/blob-pack.ts)；保持 `source` 内置不可重配、`purpose` 满足 `^[a-z0-9_-]+$`、`blob_pack` 严格校验。
 2. 所有 Blob 读写必须经过 `BlobService`（[src/server/blob-service.ts](../src/server/blob-service.ts)），旧独立文件物理写入由其调用 `BlobStore`（[src/server/blob-store.ts](../src/server/blob-store.ts)），Pack 写入/读取由 `pack/store.ts` 负责；切勿在业务代码中硬编码拼接 `<storage_path>/blobs` 或直接打开 Pack/旧文件。
-3. 保持全局去重与同 Blob ID single-flight；读取按“Pack 条目 → 非 `source` 旧文件位置 → `source`”解析，以及启动时“自定义 `location` 与默认子目录并存即硬失败”的保护。
+3. 保持全局去重与同 Blob ID single-flight；有 Pack 条目时先做结构校验，已登记 Pack 故障立即持久封锁且不回退；只有没有 Pack 条目时才按旧文件位置 → `source` 解析。同时保持启动时“自定义 `location` 与默认子目录并存即硬失败”的保护。
 4. Pack 第一版以数据库布局为唯一事实源：`[4096, 512 MiB)` 必须由存活记录、待回收段与可重用段完整覆盖；不得从 Pack 文件头连续扫描判断存活，也不得跳过逐 Pack 锁与读取租约。格式或表结构变化时递增 Pack 格式版本/`V3_SCHEMA_VERSION`，同步更新 [operations.md](./operations.md)、[data-model.md](./data-model.md) 与 [migration-and-archive.md](./migration-and-archive.md)。
 5. 若目录分片规则变化，递增 `V3_STORAGE_VERSION` 并提供显式迁移命令，同步更新 [operations.md](./operations.md) 与 [migration-and-archive.md](./migration-and-archive.md)。Pack 与旧独立文件都位于各 purpose 根目录，备份/恢复文档必须包含 `.packs/` 且与 SQLite 成组。
 
