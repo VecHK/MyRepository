@@ -27,8 +27,8 @@ import {
   TagStickerIcon,
   type TagStickerTone,
 } from './sidebar-tag-sticker'
+import SidebarBrand from './SidebarBrand'
 import './sidebar.scss'
-import pkg from '../../../package.json'
 
 const TAG_EDITOR_REVEAL_DURATION_MS = 260
 function editor_bottom(editor: HTMLElement): number {
@@ -48,37 +48,9 @@ const TAG_ADD_POPOVER_MIN_HEIGHT_PX = 80
 const COPIED_TAG_TOOLTIP_MS = 1500
 const VISIBLE_STICKER_ROW_COUNT = 5
 
-function SideBarLogo() {
-  return <div className="sidebar-logo">MyRepository <span className="logo-version">v{pkg.version}</span></div>
-}
-
-export function SidebarPreferencesEntry({
-  active,
-  onSelect,
-}: {
-  active: boolean
-  onSelect(): void
-}) {
-  return (
-    <div className="sidebar-preferences-section">
-      <div className="sidebar-preferences-header">设置</div>
-      <button
-        type="button"
-        className={`sidebar-preferences-entry${active ? ' active' : ''}`}
-        aria-current={active ? 'page' : undefined}
-        onClick={onSelect}
-      >
-        偏好设置
-      </button>
-    </div>
-  )
-}
-
 export default function SideBarView(props: {
   query_views?: ReactNode
   documents?: ReactNode
-  preferences_active?: boolean
-  on_select_preferences?: () => void
 
   onSubmitTags(): void
   onDeleteTags(): void
@@ -90,14 +62,8 @@ export default function SideBarView(props: {
   return (
     <aside className="sidebar-view">
         <div className="sidebar-float">
-          <SideBarLogo />
+          <SidebarBrand />
           {props.query_views}
-          {props.on_select_preferences !== undefined && (
-            <SidebarPreferencesEntry
-              active={props.preferences_active === true}
-              onSelect={props.on_select_preferences}
-            />
-          )}
           {props.documents}
           <div className="sidebar-content-policy">
             {props.content_policy_unavailable

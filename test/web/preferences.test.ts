@@ -18,7 +18,6 @@ import {
   savePackThresholdAndRefresh,
   type PreferencesData,
 } from '../../src/web/views/Preferences/preferences'
-import { SidebarPreferencesEntry } from '../../src/web/views/sidebar'
 
 vi.mock('../../src/web/api/action', () => ({
   requestAction: vi.fn(),
@@ -133,23 +132,6 @@ test('threshold helpers stay limited to the five supported values', () => {
   expect(resolveThreshold(48, [16, 64])).toBe(64)
   expect(resolveThreshold(64, [16, 64])).toBe(64)
   expect(resolveThreshold(undefined, [16, 64])).toBe(64)
-})
-
-test('sidebar entry marks the active preferences page', () => {
-  const active = markup(createElement(SidebarPreferencesEntry, {
-    active: true,
-    onSelect: () => {},
-  }))
-  expect(active).toContain('偏好设置')
-  expect(active).toContain('aria-current="page"')
-  expect(active).toContain('active')
-
-  const inactive = markup(createElement(SidebarPreferencesEntry, {
-    active: false,
-    onSelect: () => {},
-  }))
-  expect(inactive).toContain('偏好设置')
-  expect(inactive).not.toContain('aria-current')
 })
 
 describe('preferences actions', () => {

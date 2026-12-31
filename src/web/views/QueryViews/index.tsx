@@ -11,11 +11,16 @@ import { CSS } from '@dnd-kit/utilities'
 import type { ItemID } from '../../../shared/item'
 import { SidebarMenu } from '../../workspace/SplitMenu'
 import { menuClickPoint, useContextMenuTrigger, type MenuAnchor, type MenuPoint } from '../../components/Menu'
-import { buildComponentPlaygroundPath, buildQueryViewPath } from '../../app-routes'
+import {
+  buildComponentPlaygroundPath,
+  buildPreferencesPath,
+  buildQueryViewPath,
+} from '../../app-routes'
 import SidebarChevronIcon from '../../components/SidebarChevronIcon'
 import ItemDeleteConfirmPopover from '../Library/shared/ItemDeleteConfirmPopover'
 import { TextInputPopover } from '../Library/shared/ItemRenamePopover'
 import type { FrameQuery } from '../RankQuery/query'
+import NavIcon, { type NavIconName } from './NavIcon'
 import type { QueryView } from './query-view-data'
 import './index.scss'
 
@@ -33,6 +38,8 @@ type Props = {
   on_select_tags: () => void
   on_select_bulk_transform: () => void
   on_select_import: () => void
+  preferences_active?: boolean
+  on_select_preferences: () => void
   component_playground_active?: boolean
   on_select_component_playground?: () => void
   on_add_view: (name: string) => void | Promise<void>
@@ -62,6 +69,7 @@ function SortableQuery({ id, children }: { id: ItemID; children: ReactNode }) {
 function QueryViewRow({
   path,
   name,
+  icon,
   active,
   deletable,
   confirming_delete = false,
@@ -70,6 +78,7 @@ function QueryViewRow({
 }: {
   path: string
   name: string
+  icon?: NavIconName
   active: boolean
   deletable: boolean
   confirming_delete?: boolean
@@ -88,9 +97,11 @@ function QueryViewRow({
   return (
     <div
       className={row_class_name}
+      data-nav-icon={icon}
       {...contextMenu}
       role="button"
       tabIndex={0}
+      aria-current={active ? 'page' : undefined}
       onClick={on_select}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -99,6 +110,7 @@ function QueryViewRow({
         }
       }}
     >
+      {icon !== undefined && <NavIcon name={icon} />}
       <span className="query-view-name">{name}</span>
       {menu && <SidebarMenu path={path} anchor={menu} open={on_select} close={() => setMenu(null)} />}
 
@@ -138,6 +150,8 @@ export default function QueryViews({
   on_select_tags,
   on_select_bulk_transform,
   on_select_import,
+  preferences_active = false,
+  on_select_preferences,
   component_playground_active = false,
   on_select_component_playground,
   on_add_view,
@@ -178,6 +192,7 @@ export default function QueryViews({
         <QueryViewRow
           name="主页"
           path="/home"
+          icon="home"
           active={active_query.kind === 'home'}
           deletable={false}
           on_select={on_select_home}
@@ -185,6 +200,7 @@ export default function QueryViews({
         <QueryViewRow
           name="漫画角"
           path="/manga-corner"
+          icon="manga"
           active={active_query.kind === 'viewed'}
           deletable={false}
           on_select={on_select_viewed}
@@ -192,6 +208,7 @@ export default function QueryViews({
         <QueryViewRow
           name="依作者Rank查询"
           path="/rank"
+          icon="rank"
           active={active_query.kind === 'rank'}
           deletable={false}
           on_select={on_select_rank}
@@ -199,6 +216,7 @@ export default function QueryViews({
         <QueryViewRow
           name="标签管理"
           path="/tags"
+          icon="tags"
           active={active_query.kind === 'tags'}
           deletable={false}
           on_select={on_select_tags}
@@ -206,6 +224,7 @@ export default function QueryViews({
         <QueryViewRow
           name="批量转换"
           path="/bulk-transform"
+          icon="bulk_transform"
           active={active_query.kind === 'bulk_transform'}
           deletable={false}
           on_select={on_select_bulk_transform}
@@ -213,6 +232,7 @@ export default function QueryViews({
         <QueryViewRow
           name="导入"
           path="/import"
+          icon="import"
           active={active_query.kind === 'import'}
           deletable={false}
           on_select={on_select_import}
@@ -221,11 +241,20 @@ export default function QueryViews({
           <QueryViewRow
             name="组件展台"
             path={buildComponentPlaygroundPath()}
+            icon="component_playground"
             active={component_playground_active}
             deletable={false}
             on_select={on_select_component_playground}
           />
         )}
+        <QueryViewRow
+          name="偏好设置"
+          path={buildPreferencesPath()}
+          icon="preferences"
+          active={preferences_active}
+          deletable={false}
+          on_select={on_select_preferences}
+        />
       </div>
 
       <div className="query-views-section">

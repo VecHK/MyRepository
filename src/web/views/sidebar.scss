@@ -33,88 +33,41 @@
 }
 
 .sidebar-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  height: var(--top-bar-height);
-  line-height: var(--top-bar-height);
-  padding: 0;
-  padding-left: var(--screen-edge-gutter);
-  padding-right: 0;
+  height: var(--sidebar-brand-height);
+  padding: 0px 4px;
   color: #306785;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 1px;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.sidebar-logo-truck {
+  display: block;
+  width: 72px;
+  height: auto;
+  margin-left: 0;
+}
+
+.sidebar-logo-wordmark {
+  display: block;
+  margin-top: -23px;
+  margin-left: 26px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 .logo-version {
   font-size: 0.618em;
   opacity: 0.618;
-}
-
-.sidebar-preferences-section {
-  flex-shrink: 0;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 5px 0 6px;
-  color: #222;
-  font-size: 14px;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.sidebar-preferences-header {
-  padding: 3px 12px 2px;
-  color: #6b6b6b;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-.sidebar-preferences-entry {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 36px;
-  padding: 3px 24px;
-  border: 0;
-  border-top: 1px solid transparent;
-  border-bottom: 1px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: #222;
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.35;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-
-  &:hover {
-    background: rgba(0, 0, 0, 0.055);
-  }
-
-  &.active {
-    color: white;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.14);
-    background: linear-gradient(to bottom, hsla(209, 66%, 68%, 1), hsla(220, 55%, 58%, 1));
-    text-shadow: 0 2px 2px rgba(0, 0, 0, 0.382);
-    font-weight: 500;
-    z-index: 100;
-  }
-
-  &:focus-visible {
-    outline: 2px solid #0b57d0;
-    outline-offset: -2px;
-  }
 }
 
 .selected-content {

@@ -1,6 +1,7 @@
 .app {
   --side-bar-width: 264px;
   --top-bar-height: 56px;
+  --sidebar-brand-height: 60px;
   --screen-edge-gutter: 24px;
   --coverflow-sidebar-width: 280px;
 }

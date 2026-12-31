@@ -108,7 +108,7 @@ Pack 是可选的小 Blob 容器，只影响“尚无任何可读副本”的新
 ### 4.1 启用、阈值与全局去重
 
 - **按用途启用**：YAML `blob_pack.purposes` 是唯一总开关（按 purpose 生效），`source` 可列入；未列出、缺省或空列表的 purpose 新写入走旧独立文件。修改后需重启服务。禁用或移除某个 purpose 不影响旧 Pack 的读取、扫描与清理；重新启用后，可继续使用旧 Pack 中已有的可重用段（Pack 的 purpose 归属仍以创建时为准）。
-- **大小阈值**：侧边栏「设置 → 偏好设置」（`/preferences`）提供全局的「单个 Blob 大小上限」，可选 16、32、64、128、256 MiB，默认 256 MiB。满足 `blob.size <= 阈值`（包含边界）才算通过尺寸条件。阈值保存在服务端 SQLite 的 `preferences` 表（`blob_pack.threshold_mib`），经 `setBlobPackThreshold` 保存后对后续写入立即生效，无需重启；不迁移、不重写、不删除已有数据。页面上的「启用 Pack 的用途」来自 YAML，只读显示；Pack 文件大小固定 512 MiB 也只读显示。
+- **大小阈值**：侧边栏主导航的「偏好设置」（`/preferences`，位于「导入/组件展台」下方；生产构建没有「组件展台」，位于「导入」下方）提供全局的「单个 Blob 大小上限」，可选 16、32、64、128、256 MiB，默认 256 MiB。满足 `blob.size <= 阈值`（包含边界）才算通过尺寸条件。阈值保存在服务端 SQLite 的 `preferences` 表（`blob_pack.threshold_mib`），经 `setBlobPackThreshold` 保存后对后续写入立即生效，无需重启；不迁移、不重写、不删除已有数据。页面上的「启用 Pack 的用途」来自 YAML，只读显示；Pack 文件大小固定 512 MiB 也只读显示。
 - **何时进入 Pack**：只有同时满足「purpose 在 `blob_pack.purposes` 中」「大小不超过阈值」「单条记录（64 字节记录头 + payload）能装入 Pack 数据区」的新内容，才会尝试分配 Pack 记录；否则走旧独立文件。修改阈值只影响之后新增的物理副本。
 - **全局去重优先**：无论 purpose 是否启用、阈值是多少、请求的 purpose 是什么，只要该内容已有任意可读副本（旧独立文件或任一 Pack 条目），就直接复用既有 Blob 元数据（若只有可读文件而缺少 `blobs` 行，则补登记元数据），不产生新物理副本；`purpose` 只在完全没有副本时决定新副本落在哪个根（Pack 的 purpose 或旧文件目录）。同一 Blob ID 的并发上传由进程内 single-flight 串行，同一内容只会提交一份新物理副本。空文件仍拒绝上传。
 - **归档导入**：`v3:import` 读取 YAML 的 `blob_pack`，新增的 `source` 内容同样按上述规则落点；新增 Blob 行的 `create_date` 取导入时间（`now` 选项，CLI 使用任务开始时间；追加到已有库时沿用目标库阈值），已有副本复用原行。

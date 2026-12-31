@@ -1565,6 +1565,8 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
         flushViewSave()
         navigate('/import')
       }}
+      preferences_active={on_preferences}
+      on_select_preferences={selectPreferences}
       on_add_view={addQueryView}
       on_delete_view={deleteQueryView}
       on_move_view={(sourceId, targetId) => {
@@ -1584,8 +1586,6 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
     <PaneContext.Provider value={{ pane, active: true, split: controls.split, canSplit: controls.canSplit, busy: () => {} }}>
       <SideBarView
         query_views={query_views_node}
-        preferences_active={on_preferences}
-        on_select_preferences={selectPreferences}
         documents={<DocumentSidebar documents={documents} activeId={document_id}
           collapsed={sidebar_options.documents_collapsed}
           onCollapsedChange={collapsed => void updateSidebarOptions({ documents_collapsed: collapsed })}
