@@ -772,7 +772,7 @@ function LayoutDialogShowcase() {
             复用重命名确认、删除确认的显示位置；点击按钮时把 <code>anchorPoint</code>
             设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画，
             <code>position</code> 决定左右或上下布局，默认 <code>bottom</code>。内容统一包裹为
-            body，padding 固定为 8px 16px。
+            body：bottom 布局 padding 为 14px 16px 8px，right 布局为 8px 16px。
           </p>
           <div className="playground-layout-dialog-stage">
             <span className="playground-layout-dialog-stage-label">fixed：按点击位置显示</span>

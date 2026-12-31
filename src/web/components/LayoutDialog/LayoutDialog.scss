@@ -21,6 +21,10 @@
   flex-direction: column;
   min-width: 0;
   box-sizing: border-box;
+  padding: 14px 16px 8px;
+}
+
+.layout-dialog--actions-right > .layout-dialog-body {
   padding: 8px 16px;
 }
 
