@@ -1,0 +1,46 @@
+.app-flat-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--flat-button-border-color);
+  border-radius: 6px;
+  background-color: var(--flat-button-background);
+  background-image: none;
+  color: var(--flat-button-font-color);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  appearance: none;
+  box-shadow: none;
+  text-shadow: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.app-flat-button:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.app-flat-button:focus-visible {
+  outline: 2px solid hsl(216, 90%, 43%);
+  outline-offset: 2px;
+}
+
+.app-flat-button[data-active='true']:not(:disabled),
+.app-flat-button:active:not(:disabled) {
+  background-color: var(--flat-button-pressed-background);
+  filter: none;
+  transform: translateY(1px);
+}
+
+.app-flat-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}

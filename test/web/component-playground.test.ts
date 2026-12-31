@@ -23,6 +23,8 @@ function render(id?: ComponentPlaygroundId): string {
 
 const LABELS = [
   'Button',
+  'FlatButton',
+  'TextButton',
   'Spinner',
   'TabularNumber',
   'LedIndicator',
@@ -56,11 +58,15 @@ describe('component playground', () => {
     expect(html).not.toContain('aria-label="示例菜单选项"')
     expect(html).not.toContain('class="playground-range"')
     expect(html).not.toContain('class="playground-leds"')
+    expect(html).not.toContain('class="app-flat-button"')
+    expect(html).not.toContain('class="app-text-button"')
     expect(html).not.toContain('危险确认')
   })
 
   test.each<[ComponentPlaygroundId, string, string, string]>([
     ['button', 'Button', '预设主题', 'aria-label="示例菜单选项"'],
+    ['flat-button', 'FlatButton', 'class="app-flat-button"', 'class="app-text-button"'],
+    ['text-button', 'TextButton', 'class="app-text-button"', 'class="app-flat-button"'],
     ['spinner', 'Spinner', '<h3>加载指示</h3>', 'aria-label="示例刻度滑块"'],
     ['tabular-number', 'TabularNumber', '<h3>等宽数字</h3>', 'class="playground-leds"'],
     ['led-indicator', 'LedIndicator', 'playground-leds', 'class="playground-number"'],
@@ -87,5 +93,29 @@ describe('component playground', () => {
     expect(html).toContain('每 100 毫秒自增一次')
     expect(html).toContain('padLeft')
     expect(html).toContain('padChar')
+  })
+
+  test('shows the warning preset in Button and FlatButton showcases', () => {
+    const button = render('button')
+    expect(button).toContain('警告操作')
+    expect(button).toContain('--button-gradient-bottom:hsl(42, 90%, 47%)')
+    expect(button).toContain('--button-border-color:hsl(37, 84%, 39%)')
+    expect(button).toContain('--button-font-color:hsl(0, 0%, 100%)')
+
+    const flat = render('flat-button')
+    expect(flat).toContain('--flat-button-background:hsl(42, 90%, 47%)')
+    expect(flat).toContain('--flat-button-border-color:hsl(37, 84%, 39%)')
+    expect(flat).toContain('--flat-button-font-color:hsl(0, 0%, 100%)')
+  })
+
+  test('shows FlatButton borderColor and TextButton click-burst demos', () => {
+    const flat = render('flat-button')
+    expect(flat).toContain('borderColor 自定义')
+    expect(flat).toContain('--flat-button-border-color:hsl(220, 55%, 30%)')
+
+    const text = render('text-button')
+    expect(text).toContain('点击次数：0')
+    expect(text).toContain('prefers-reduced-motion')
+    expect(text).not.toContain('app-text-button-burst')
   })
 })

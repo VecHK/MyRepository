@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 
 import Button, { type ButtonColorTheme } from '../../components/Button'
+import FlatButton from '../../components/FlatButton'
 import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import SegmentLCDProgress from '../../components/SegmentLCDProgress'
 import Spinner from '../../components/Spinner'
 import TabularNumber from '../../components/TabularNumber'
+import TextButton from '../../components/TextButton'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
 import { appAlert, appConfirm, appPrompt } from '../../components/AppDialog'
 import './index.scss'
 
 export type ComponentPlaygroundId =
   | 'button'
+  | 'flat-button'
+  | 'text-button'
   | 'spinner'
   | 'tabular-number'
   | 'led-indicator'
@@ -28,7 +32,7 @@ type ComponentPlaygroundEntry = {
   showcase: ComponentType
 }
 
-type LiveThemeKey = 'primary' | 'danger' | 'normal' | 'leaf' | 'violet'
+type LiveThemeKey = 'primary' | 'danger' | 'warning' | 'normal' | 'leaf' | 'violet'
 
 const LIVE_THEMES: ReadonlyArray<{
   value: LiveThemeKey
@@ -37,6 +41,7 @@ const LIVE_THEMES: ReadonlyArray<{
 }> = [
   { value: 'primary', label: 'primary', theme: 'primary' },
   { value: 'danger', label: 'danger', theme: 'danger' },
+  { value: 'warning', label: 'warning', theme: 'warning' },
   { value: 'normal', label: 'normal', theme: 'normal' },
   {
     value: 'leaf',
@@ -81,16 +86,18 @@ function ButtonShowcase() {
       <div className="playground-card playground-card--wide">
         <h3>预设主题</h3>
         <p className="playground-card-note">
-          primary / danger 沿用参考按钮的 HSL 渐变与光照；normal 是浅色中性按钮。
+          primary / danger / warning 沿用参考按钮的 HSL 渐变与光照；normal 是浅色中性按钮。
         </p>
         <div className="playground-demo-surface playground-row">
           <Button color-theme="primary">主要操作</Button>
           <Button color-theme="danger">危险操作</Button>
+          <Button color-theme="warning">警告操作</Button>
           <Button color-theme="normal">普通操作</Button>
         </div>
         <div className="playground-demo-surface playground-row">
           <Button color-theme="primary" showShadow={false}>主要操作 · 无阴影</Button>
           <Button color-theme="danger" showShadow={false}>危险操作 · 无阴影</Button>
+          <Button color-theme="warning" showShadow={false}>警告操作 · 无阴影</Button>
           <Button color-theme="normal" showShadow={false}>普通操作 · 无阴影</Button>
         </div>
       </div>
@@ -216,6 +223,7 @@ function ButtonShowcase() {
         <h3>用法</h3>
         <pre className="playground-code"><code>{`<Button color-theme="primary" showShadow>保存</Button>
 <Button color-theme="danger" showShadow={false} hoverCursor="pointer">删除</Button>
+<Button color-theme="warning">警告</Button>
 <Button
   color-theme={{ backgroundColor: 'hsl(148, 55%, 38%)', fontColor: 'hsl(0, 0%, 100%)' }}
   active={false}
@@ -224,6 +232,102 @@ function ButtonShowcase() {
         <p className="playground-card-note">
           默认：<code>color-theme="normal"</code>、<code>showShadow</code>、<code>type="button"</code>、
           <code>hoverCursor="pointer"</code>。只接受 <code>hsl()</code>；非法颜色会抛出错误。
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function FlatButtonShowcase() {
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>预设主题</h3>
+        <p className="playground-card-note">
+          沿用 Button 的 color-theme，但使用纯色背景、无外阴影、无内高光，也没有 text-shadow。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton color-theme="primary">主要操作</FlatButton>
+          <FlatButton color-theme="danger">危险操作</FlatButton>
+          <FlatButton color-theme="warning">警告操作</FlatButton>
+          <FlatButton color-theme="normal">普通操作</FlatButton>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>borderColor 自定义</h3>
+        <p className="playground-card-note">
+          borderColor 覆盖由 color-theme 推导出的边框，也用作按下时的纯色背景；未传时使用主题边框色。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton color-theme="primary" borderColor="hsl(220, 55%, 30%)">深色边框</FlatButton>
+          <FlatButton color-theme="normal" borderColor="hsl(216, 70%, 45%)">蓝色边框</FlatButton>
+          <FlatButton color-theme="warning" borderColor="hsl(32, 82%, 30%)">警告深边框</FlatButton>
+          <FlatButton
+            color-theme={{ backgroundColor: 'hsl(148, 55%, 38%)', fontColor: 'hsl(0, 0%, 100%)' }}
+            borderColor="hsl(148, 55%, 24%)"
+          >森林绿</FlatButton>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>状态与指针</h3>
+        <p className="playground-card-note">
+          active 使用 borderColor 作为按下背景并下移 1px；禁用、hoverCursor 与 Button 一致。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton color-theme="primary" active>按下状态</FlatButton>
+          <FlatButton color-theme="danger" active>危险按下</FlatButton>
+          <FlatButton color-theme="warning" active>警告按下</FlatButton>
+          <FlatButton color-theme="normal" disabled>禁用状态</FlatButton>
+        </div>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton color-theme="normal" hoverCursor="grab">grab</FlatButton>
+          <FlatButton color-theme="normal" hoverCursor="help">help</FlatButton>
+          <FlatButton color-theme="normal" hoverCursor="grab" disabled>禁用时仍为拒绝指针</FlatButton>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>用法</h3>
+        <pre className="playground-code"><code>{`<FlatButton color-theme="primary" borderColor="hsl(220, 55%, 30%)">保存</FlatButton>
+<FlatButton color-theme="warning">警告</FlatButton>`}</code></pre>
+        <p className="playground-card-note">
+          支持原生 button 属性、<code>ref</code>、<code>active</code>、<code>disabled</code> 与{' '}
+          <code>hoverCursor</code>；<code>borderColor</code> 只接受 <code>hsl()</code>。
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function TextButtonShowcase() {
+  const [clicks, setClicks] = useState(0)
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>交互演示</h3>
+        <p className="playground-card-note">
+          无边框、无背景、无阴影；hover 显示下划线，点击时复制文字放大并渐隐。
+          颜色继承当前文字色，也可通过 style 或 className 指定。
+        </p>
+        <div className="playground-demo-surface playground-demo-row">
+          <TextButton onClick={() => setClicks(count => count + 1)}>纯文字按钮</TextButton>
+          <TextButton style={{ color: 'hsl(216, 68%, 42%)' }}>蓝色文字</TextButton>
+          <TextButton style={{ color: 'hsl(2, 68%, 44%)' }}>危险文字</TextButton>
+          <TextButton disabled>禁用状态</TextButton>
+        </div>
+        <p className="playground-result" role="status">点击次数：{clicks}（观察文字放大渐隐）</p>
+      </div>
+
+      <div className="playground-card playground-card--wide">
+        <h3>用法</h3>
+        <pre className="playground-code"><code>{`<TextButton onClick={save}>保存</TextButton>
+<TextButton style={{ color: 'hsl(216, 68%, 42%)' }}>查看详情</TextButton>`}</code></pre>
+        <p className="playground-card-note">
+          支持原生 button 属性、<code>ref</code>、<code>disabled</code> 与 <code>hoverCursor</code>；
+          点击动效遵循 <code>prefers-reduced-motion</code>。
         </p>
       </div>
     </div>
@@ -457,6 +561,20 @@ const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
     short: '统一动作按钮',
     description: '统一动作按钮的预设主题、自定义 HSL、阴影、按下与禁用状态。',
     showcase: ButtonShowcase,
+  },
+  {
+    id: 'flat-button',
+    name: 'FlatButton',
+    short: '无阴影纯色按钮',
+    description: '纯色背景、无阴影、无 text-shadow，并使用 borderColor 控制边框。',
+    showcase: FlatButtonShowcase,
+  },
+  {
+    id: 'text-button',
+    name: 'TextButton',
+    short: '文字按钮',
+    description: '无框纯文字按钮，hover 下划线，点击时复制文字放大渐隐。',
+    showcase: TextButtonShowcase,
   },
   {
     id: 'spinner',

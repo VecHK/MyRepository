@@ -1,0 +1,78 @@
+.app-text-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  appearance: none;
+  box-shadow: none;
+  text-shadow: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.app-text-button:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.app-text-button:focus-visible {
+  outline: 2px solid hsl(216, 90%, 43%);
+  outline-offset: 2px;
+}
+
+.app-text-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-text-button-burst {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: inherit;
+  color: inherit;
+  font: inherit;
+  text-decoration: inherit;
+  text-underline-offset: inherit;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: center;
+  animation: app-text-button-burst 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes app-text-button-burst {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-text-button-burst {
+    display: none;
+    animation: none;
+  }
+}

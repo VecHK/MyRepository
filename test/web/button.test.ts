@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import Button from '../../src/web/components/Button'
 import {
+  BUTTON_PRESET_HSL,
   parseHslColor,
   resolveButtonTheme,
   type HslColor,
@@ -73,6 +74,22 @@ describe('Button HSL theme', () => {
     })
     expect(normal.textShadow).toContain('hsla(0, 0%, 100%, 0.8)')
     expect(normal.boxShadow).toContain('hsla(0, 0%, 100%, 0.9)')
+  })
+
+  test('the warning preset uses a yellow gradient with a white label', () => {
+    const warning = resolveButtonTheme('warning', true)
+    expect(warning).toMatchObject({
+      gradientTop: 'hsl(47, 95%, 57%)',
+      gradientBottom: 'hsl(42, 90%, 47%)',
+      borderColor: 'hsl(37, 84%, 39%)',
+      fontColor: 'hsl(0, 0%, 100%)',
+    })
+    expect(warning.textShadow).toContain('hsla(0, 0%, 0%, 0.382)')
+    expect(warning.boxShadow).toContain('0 6px 8px -8px')
+    expect(BUTTON_PRESET_HSL.warning).toEqual({
+      backgroundColor: 'hsl(42, 90%, 47%)',
+      fontColor: 'hsl(0, 0%, 100%)',
+    })
   })
 
   test('custom colors derive top, border, text lighting and pressed tones from HSL', () => {
@@ -170,5 +187,13 @@ describe('Button rendering', () => {
     expect(() => markup({
       'color-theme': { backgroundColor: '#336699', fontColor: 'hsl(0, 0%, 100%)' },
     })).toThrow(/只接受 hsl/)
+  })
+
+  test('renders the warning preset with yellow stops and a white label', () => {
+    const html = markup({ 'color-theme': 'warning' })
+    expect(html).toContain('--button-gradient-top:hsl(47, 95%, 57%)')
+    expect(html).toContain('--button-gradient-bottom:hsl(42, 90%, 47%)')
+    expect(html).toContain('--button-border-color:hsl(37, 84%, 39%)')
+    expect(html).toContain('--button-font-color:hsl(0, 0%, 100%)')
   })
 })

@@ -1,9 +1,9 @@
 export type HslColor = `hsl(${string})`
 
+export type ButtonPreset = 'primary' | 'danger' | 'warning' | 'normal'
+
 export type ButtonColorTheme =
-  | 'primary'
-  | 'danger'
-  | 'normal'
+  | ButtonPreset
   | {
       backgroundColor: HslColor
       fontColor: HslColor
@@ -41,7 +41,7 @@ const INNER_SHADE_LIGHT = 'hsla(0, 0%, 0%, 0.08)'
 const OUTER_SHADOW = '0 6px 8px -8px hsla(0, 0%, 0%, 0.382)'
 const PRESSED_SHADOW = 'inset 0 2px 4px hsla(0, 0%, 0%, 0.4)'
 
-const PRESETS: Readonly<Record<'primary' | 'danger' | 'normal', {
+const PRESETS: Readonly<Record<ButtonPreset, {
   top: string
   bottom: string
   border: string
@@ -57,6 +57,12 @@ const PRESETS: Readonly<Record<'primary' | 'danger' | 'normal', {
     top: 'hsl(4, 72%, 62%)',
     bottom: 'hsl(2, 68%, 50%)',
     border: 'hsl(2, 68%, 44%)',
+    font: WHITE,
+  },
+  warning: {
+    top: 'hsl(47, 95%, 57%)',
+    bottom: 'hsl(42, 90%, 47%)',
+    border: 'hsl(37, 84%, 39%)',
     font: WHITE,
   },
   normal: {
@@ -106,6 +112,13 @@ export function parseHslColor(value: string, path: string): HslChannels {
   return { h: normalizeHue(hue), s: saturation, l: lightness }
 }
 
+function isButtonPreset(theme: string): theme is ButtonPreset {
+  return theme === 'primary'
+    || theme === 'danger'
+    || theme === 'warning'
+    || theme === 'normal'
+}
+
 function withLighting(
   top: string,
   bottom: string,
@@ -141,7 +154,7 @@ export function resolveButtonTheme(
   show_shadow: boolean,
 ): ButtonThemeTokens {
   if (typeof theme === 'string') {
-    if (theme === 'primary' || theme === 'danger' || theme === 'normal') {
+    if (isButtonPreset(theme)) {
       const preset = PRESETS[theme]
       const background = parseHslColor(preset.bottom as HslColor, 'color-theme')
       const font = parseHslColor(preset.font as HslColor, 'color-theme')
@@ -155,7 +168,7 @@ export function resolveButtonTheme(
         show_shadow,
       )
     }
-    throw new TypeError('Button color-theme 必须是 primary、danger、normal 或自定义 hsl() 主题')
+    throw new TypeError('Button color-theme 必须是 primary、danger、warning、normal 或自定义 hsl() 主题')
   }
   if (theme === null || typeof theme !== 'object') {
     throw new TypeError('Button color-theme 必须是预设名称或自定义 hsl() 主题')
@@ -184,6 +197,10 @@ export const BUTTON_PRESET_HSL = {
   },
   danger: {
     backgroundColor: 'hsl(2, 68%, 50%)' as HslColor,
+    fontColor: 'hsl(0, 0%, 100%)' as HslColor,
+  },
+  warning: {
+    backgroundColor: 'hsl(42, 90%, 47%)' as HslColor,
     fontColor: 'hsl(0, 0%, 100%)' as HslColor,
   },
   normal: {
