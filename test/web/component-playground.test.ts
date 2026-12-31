@@ -105,6 +105,32 @@ describe('component playground', () => {
     expect(html).toContain('padChar')
   })
 
+  test('shows rule, effect, slashedZero, minWidth and innerAlign examples', () => {
+    const html = render('tabular-number')
+    expect(html).toContain('<h3>规则与效果</h3>')
+    for (const label of ['rule', 'effect', 'slashedZero', 'minWidth / innerAlign']) {
+      expect(html).toContain(`<p class="playground-demo-caption">${label}</p>`)
+    }
+    expect(html).toContain('commas：')
+    expect(html).toContain('direct：')
+    expect(html).toContain('padleft：')
+    expect(html).toContain('use_font：')
+    expect(html).toContain('font-family:ui-monospace')
+    expect(html).toContain('font-variant-numeric:tabular-nums slashed-zero')
+    expect(html).toContain('min-width:8ch')
+    expect(html).toContain('display:inline-block')
+    expect(html).toContain('text-align:center')
+    expect(html).toContain('text-align:left')
+    expect(html).toContain('text-align:right')
+  })
+
+  test('shows the TicksSlider current value with TabularNumber minWidth', () => {
+    const html = render('ticks-slider')
+    expect(html).toContain('当前值：<span')
+    expect(html).toContain('min-width:2.5ch')
+    expect(html).toContain('text-align:center')
+  })
+
   test('shows the warning preset in Button and FlatButton showcases', () => {
     const button = render('button')
     expect(button).toContain('警告操作')

@@ -6,7 +6,7 @@ import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import SegmentLCDProgress from '../../components/SegmentLCDProgress'
 import Spinner from '../../components/Spinner'
-import TabularNumber, { formatGroupedNumber } from '../../components/TabularNumber'
+import TabularNumber from '../../components/TabularNumber'
 import TextButton from '../../components/TextButton'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
 import { appAlert, appConfirm, appPrompt } from '../../components/AppDialog'
@@ -408,7 +408,7 @@ function TabularNumberShowcase() {
         <div className="playground-demo-surface playground-demo-lines">
           <div className="playground-demo-block">
             <p className="playground-demo-caption">如果不使用等宽字体，显示不断变化的数字的时候，会出现抖动的情况，如：</p>
-            <p>这是一个自增演示字段，当前经过了<span className="playground-jitter-number">{formatGroupedNumber(demo_value)}</span>毫秒。</p>
+            <p>这是一个自增演示字段，当前经过了<span className="playground-jitter-number">{demo_value}</span>毫秒。</p>
           </div>
           <div className="playground-demo-block">
             <p className="playground-demo-caption">使用了TabularNumber后将会是：</p>
@@ -416,7 +416,40 @@ function TabularNumberShowcase() {
           </div>
           <div className="playground-demo-block">
             <p className="playground-demo-caption">还支持padLeft和padChar：</p>
-            <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} padLeft={4} padChar="0" />毫秒。</p>
+            <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} rule={{ scene: 'padleft', padLength: 4, padChar: '0' }} />毫秒。</p>
+          </div>
+        </div>
+      </div>
+      <div className="playground-card playground-card--wide">
+        <h3>规则与效果</h3>
+        <p className="playground-card-note">
+          <code>rule</code> 决定显示规则，<code>effect</code> 选择等宽数字的实现方式，
+          <code>slashedZero</code> 追加斜线零，<code>minWidth</code> 设置最小宽度，
+          <code>innerAlign</code> 控制最小宽度内的对齐。
+        </p>
+        <div className="playground-demo-surface playground-demo-lines">
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">rule</p>
+            <p>commas：<TabularNumber value={1234567} rule={{ scene: 'commas' }} /></p>
+            <p>direct：<TabularNumber value={1234567} rule={{ scene: 'direct' }} /></p>
+            <p>padleft：<TabularNumber value={40} rule={{ scene: 'padleft', padLength: 4, padChar: '0' }} /></p>
+          </div>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">effect</p>
+            <p>use_css：<TabularNumber value={1234567890} effect="use_css" /></p>
+            <p>use_font：<TabularNumber value={1234567890} effect="use_font" /></p>
+          </div>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">slashedZero</p>
+            <p>默认：<TabularNumber value={1002003} rule={{ scene: 'direct' }} /></p>
+            <p>slashedZero：<TabularNumber value={1002003} rule={{ scene: 'direct' }} slashedZero /></p>
+          </div>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">minWidth / innerAlign</p>
+            <p>默认：<TabularNumber value={40} rule={{ scene: 'direct' }} />|</p>
+            <p>minWidth="8ch"（center 默认）：<TabularNumber value={40} rule={{ scene: 'direct' }} minWidth="8ch" />|</p>
+            <p>innerAlign="left"：<TabularNumber value={40} rule={{ scene: 'direct' }} minWidth="8ch" innerAlign="left" />|</p>
+            <p>innerAlign="right"：<TabularNumber value={40} rule={{ scene: 'direct' }} minWidth="8ch" innerAlign="right" />|</p>
           </div>
         </div>
       </div>
@@ -508,7 +541,7 @@ function TicksSliderShowcase() {
             renderLabel={tick => (tick > 0 ? `+${tick}` : String(tick))}
             ariaLabel="示例刻度滑块"
           />
-          <span>当前值：{slider_value}</span>
+          <span>当前值：<TabularNumber value={slider_value} minWidth="2.5ch" /></span>
         </div>
       </div>
     </div>
