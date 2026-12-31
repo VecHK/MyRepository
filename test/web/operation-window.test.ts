@@ -29,7 +29,9 @@ test('renders ReactNode title, titleRight and a clamped progress bar', () => {
     percentage: 42.5,
     progressLabel: '导出进度',
   })
-  expect(html).toContain('class="operation-window"')
+  expect(html).toContain(
+    'class="operation-window operation-window--without-concurrent-actions"',
+  )
   expect(html).toContain('<span class="operation-window-title"><strong>正在导出</strong></span>')
   expect(html).toContain('<span class="operation-window-title-right"><span>3 / 37 个文件</span></span>')
   expect(html).toContain('role="progressbar"')
@@ -57,6 +59,8 @@ test('uses the default concurrency label and delegates slider props to TicksSlid
       },
     },
   })
+  expect(html).toContain('class="operation-window"')
+  expect(html).not.toContain('operation-window--without-concurrent-actions')
   expect(html).toContain('<span class="operation-window-concurrency-label">并发量</span>')
   expect(html).toContain('type="range"')
   expect(html).toContain('aria-label="测试并发"')
@@ -91,7 +95,9 @@ test('forwards native div props and the optional close button', () => {
     onClose: () => {},
     closeLabel: '取消导出',
   })
-  expect(html).toContain('class="operation-window export-window"')
+  expect(html).toContain(
+    'class="operation-window operation-window--without-concurrent-actions export-window"',
+  )
   expect(html).toContain('id="operation"')
   expect(html).toContain('role="dialog"')
   expect(html).toContain('aria-label="导出"')

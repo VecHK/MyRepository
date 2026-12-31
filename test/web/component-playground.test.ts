@@ -158,7 +158,10 @@ describe('component playground', () => {
     const html = render('operation-window')
     expect(html).toContain('<h3>操作进度窗口</h3>')
     expect(html).toContain('<h3>并发区域</h3>')
-    expect((html.match(/class="operation-window"/g) ?? []).length).toBe(3)
+    expect((html.match(/class="operation-window(?:\s|")/g) ?? []).length).toBe(3)
+    expect(html).toContain(
+      'class="operation-window operation-window--without-concurrent-actions"',
+    )
     expect(html).toContain('class="operation-window-close"')
     expect(html).toContain('aria-label="取消导出"')
     expect(html).toContain('aria-label="导出进度"')

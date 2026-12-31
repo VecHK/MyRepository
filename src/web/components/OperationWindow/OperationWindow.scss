@@ -19,6 +19,10 @@
   text-shadow: 0 1px white;
 }
 
+.operation-window--without-concurrent-actions {
+  padding-bottom: 4px;
+}
+
 .operation-window-header {
   display: flex;
   align-items: center;

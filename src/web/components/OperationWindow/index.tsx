@@ -67,7 +67,13 @@ function OperationWindowInner<Value>(
       ?? (slider_slot_dimensions.width === null
         ? undefined
         : Math.floor(slider_slot_dimensions.width))
-  const window_class_name = ['operation-window', className]
+  const window_class_name = [
+    'operation-window',
+    concurrentActions === undefined
+      ? 'operation-window--without-concurrent-actions'
+      : '',
+    className,
+  ]
     .filter(Boolean)
     .join(' ')
 
