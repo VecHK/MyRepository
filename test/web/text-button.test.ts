@@ -2,7 +2,9 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 
-import TextButton from '../../src/web/components/TextButton'
+import TextButton, {
+  resolveTextButtonBurstScale,
+} from '../../src/web/components/TextButton'
 
 function markup(props: Record<string, unknown> = {}, children = '文字按钮') {
   return renderToStaticMarkup(createElement(TextButton, props, children))
@@ -52,5 +54,18 @@ describe('TextButton rendering', () => {
     expect(html).not.toContain('cursor:grab')
     expect(html).toContain('>保存</button>')
     expect((html.match(/app-text-button-burst/g) ?? []).length).toBe(0)
+  })
+})
+
+describe('TextButton burst scale', () => {
+  test('stretches the shorter side to the button longest side without proportional scaling', () => {
+    expect(resolveTextButtonBurstScale({ width: 100, height: 40 })).toEqual({ x: 1, y: 2.5 })
+    expect(resolveTextButtonBurstScale({ width: 40, height: 100 })).toEqual({ x: 2.5, y: 1 })
+    expect(resolveTextButtonBurstScale({ width: 60, height: 60 })).toEqual({ x: 1, y: 1 })
+  })
+
+  test('keeps both scales at 1 for a zero-sized button', () => {
+    expect(resolveTextButtonBurstScale({ width: 0, height: 0 })).toEqual({ x: 1, y: 1 })
+    expect(resolveTextButtonBurstScale({ width: 0, height: 36 })).toEqual({ x: 1, y: 1 })
   })
 })

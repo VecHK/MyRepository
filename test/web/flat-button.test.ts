@@ -79,6 +79,50 @@ describe('FlatButton rendering', () => {
     expect(html).toContain('cursor:pointer')
   })
 
+  test('outline variant uses a transparent background and a readable border-colored label', () => {
+    const normal = markup({ variant: 'outline' })
+    expect(normal).toContain('--flat-button-background:transparent')
+    expect(normal).toContain('--flat-button-border-color:hsl(210, 12%, 76%)')
+    expect(normal).toContain('--flat-button-font-color:hsl(210, 14%, 20%)')
+    expect(normal).toContain('--flat-button-active-font-color:hsl(210, 14%, 20%)')
+    expect(normal).toContain('--flat-button-pressed-background:hsl(210, 12%, 76%)')
+
+    const primary = markup({ variant: 'outline', 'color-theme': 'primary' })
+    expect(primary).toContain('--flat-button-background:transparent')
+    expect(primary).toContain('--flat-button-border-color:hsl(220, 55%, 48%)')
+    expect(primary).toContain('--flat-button-font-color:hsl(220, 55%, 48%)')
+    expect(primary).toContain('--flat-button-active-font-color:hsl(0, 0%, 100%)')
+    expect(primary).toContain('--flat-button-pressed-background:hsl(220, 55%, 48%)')
+
+    const warning = markup({ variant: 'outline', 'color-theme': 'warning' })
+    expect(warning).toContain('--flat-button-font-color:hsl(37, 84%, 39%)')
+  })
+
+  test('outline text follows a darker custom font or border color', () => {
+    const light = markup({
+      variant: 'outline',
+      'color-theme': {
+        backgroundColor: 'hsl(50, 90%, 94%)',
+        fontColor: 'hsl(20, 20%, 15%)',
+      },
+    })
+    expect(light).toContain('--flat-button-background:transparent')
+    expect(light).toContain('--flat-button-border-color:hsl(50, 90%, 82%)')
+    expect(light).toContain('--flat-button-font-color:hsl(20, 20%, 15%)')
+
+    const dark_border = markup({
+      variant: 'outline',
+      'color-theme': 'primary',
+      borderColor: 'hsl(220, 55%, 30%)',
+    })
+    expect(dark_border).toContain('--flat-button-font-color:hsl(220, 55%, 30%)')
+    expect(dark_border).toContain('--flat-button-active-font-color:hsl(0, 0%, 100%)')
+  })
+
+  test('rejects an unknown variant at runtime', () => {
+    expect(() => markup({ variant: 'ghost' })).toThrow(/variant/)
+  })
+
   test('uses inline cursor for enabled buttons and forces not-allowed while disabled', () => {
     expect(markup({ hoverCursor: 'help' })).toContain('cursor:help')
     const disabled = markup({ disabled: true, hoverCursor: 'grab', active: true })

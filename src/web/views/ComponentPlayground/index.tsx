@@ -255,6 +255,25 @@ function FlatButtonShowcase() {
       </div>
 
       <div className="playground-card playground-card--wide">
+        <h3>透明背景 + 边框</h3>
+        <p className="playground-card-note">
+          <code>variant="outline"</code> 时背景透明、保留边框；文字取主题字色与边框色中较深者，按下时填充边框色并切回主题字色。
+        </p>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton variant="outline" color-theme="primary">主要操作 · 描边</FlatButton>
+          <FlatButton variant="outline" color-theme="danger">危险操作 · 描边</FlatButton>
+          <FlatButton variant="outline" color-theme="warning">警告操作 · 描边</FlatButton>
+          <FlatButton variant="outline" color-theme="normal">普通操作 · 描边</FlatButton>
+        </div>
+        <div className="playground-demo-surface playground-row">
+          <FlatButton variant="outline" color-theme="primary" borderColor="hsl(220, 55%, 30%)">描边深色边框</FlatButton>
+          <FlatButton variant="outline" color-theme="normal" borderColor="hsl(216, 70%, 45%)">描边蓝色边框</FlatButton>
+          <FlatButton variant="outline" color-theme="primary" active>按下状态 · 描边</FlatButton>
+          <FlatButton variant="outline" color-theme="normal" disabled>禁用状态 · 描边</FlatButton>
+        </div>
+      </div>
+
+      <div className="playground-card playground-card--wide">
         <h3>borderColor 自定义</h3>
         <p className="playground-card-note">
           borderColor 覆盖由 color-theme 推导出的边框，也用作按下时的纯色背景；未传时使用主题边框色。
@@ -291,10 +310,12 @@ function FlatButtonShowcase() {
       <div className="playground-card playground-card--wide">
         <h3>用法</h3>
         <pre className="playground-code"><code>{`<FlatButton color-theme="primary" borderColor="hsl(220, 55%, 30%)">保存</FlatButton>
+<FlatButton variant="outline" color-theme="primary">取消</FlatButton>
 <FlatButton color-theme="warning">警告</FlatButton>`}</code></pre>
         <p className="playground-card-note">
           支持原生 button 属性、<code>ref</code>、<code>active</code>、<code>disabled</code> 与{' '}
-          <code>hoverCursor</code>；<code>borderColor</code> 只接受 <code>hsl()</code>。
+          <code>hoverCursor</code>；<code>variant</code> 取 <code>solid</code> 或 <code>outline</code>，
+          <code>borderColor</code> 只接受 <code>hsl()</code>。
         </p>
       </div>
     </div>
@@ -309,8 +330,8 @@ function TextButtonShowcase() {
       <div className="playground-card playground-card--wide">
         <h3>交互演示</h3>
         <p className="playground-card-note">
-          无边框、无背景、无阴影；hover 显示下划线，点击时复制文字放大并渐隐。
-          颜色继承当前文字色，也可通过 style 或 className 指定。
+          无边框、无背景、无阴影；hover 显示下划线。点击时复制文字，以按钮中心为 transform-origin，
+          非等比拉伸到按钮最长边并渐隐。颜色继承当前文字色，也可通过 style 或 className 指定。
         </p>
         <div className="playground-demo-surface playground-demo-row">
           <TextButton onClick={() => setClicks(count => count + 1)}>纯文字按钮</TextButton>
@@ -318,7 +339,7 @@ function TextButtonShowcase() {
           <TextButton style={{ color: 'hsl(2, 68%, 44%)' }}>危险文字</TextButton>
           <TextButton disabled>禁用状态</TextButton>
         </div>
-        <p className="playground-result" role="status">点击次数：{clicks}（观察文字放大渐隐）</p>
+        <p className="playground-result" role="status">点击次数：{clicks}（观察拉伸渐隐）</p>
       </div>
 
       <div className="playground-card playground-card--wide">
@@ -327,7 +348,7 @@ function TextButtonShowcase() {
 <TextButton style={{ color: 'hsl(216, 68%, 42%)' }}>查看详情</TextButton>`}</code></pre>
         <p className="playground-card-note">
           支持原生 button 属性、<code>ref</code>、<code>disabled</code> 与 <code>hoverCursor</code>；
-          点击动效遵循 <code>prefers-reduced-motion</code>。
+          迸发以按钮中心为 transform-origin；长边方向不放大，短边拉伸到最长边；点击动效遵循 <code>prefers-reduced-motion</code>。
         </p>
       </div>
     </div>
@@ -565,15 +586,15 @@ const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
   {
     id: 'flat-button',
     name: 'FlatButton',
-    short: '无阴影纯色按钮',
-    description: '纯色背景、无阴影、无 text-shadow，并使用 borderColor 控制边框。',
+    short: '实心 / 描边按钮',
+    description: '纯色或透明描边、无阴影、无 text-shadow，并使用 borderColor 控制边框。',
     showcase: FlatButtonShowcase,
   },
   {
     id: 'text-button',
     name: 'TextButton',
     short: '文字按钮',
-    description: '无框纯文字按钮，hover 下划线，点击时复制文字放大渐隐。',
+    description: '无框纯文字按钮，hover 下划线，点击时非等比拉伸并渐隐。',
     showcase: TextButtonShowcase,
   },
   {
