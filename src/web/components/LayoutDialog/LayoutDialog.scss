@@ -21,7 +21,7 @@
   flex-direction: column;
   min-width: 0;
   box-sizing: border-box;
-  padding: var(--layout-dialog-body-gap, 8px);
+  padding: 8px 16px;
 }
 
 .layout-dialog-actions {
@@ -33,12 +33,12 @@
 }
 
 .layout-dialog--actions-right > .layout-dialog-actions {
-  padding-right: var(--layout-dialog-body-gap, 8px);
+  padding-right: 8px;
 }
 
 .layout-dialog--actions-bottom > .layout-dialog-actions {
   gap: 2px;
-  padding: 0 var(--layout-dialog-body-gap, 8px) var(--layout-dialog-body-gap, 8px);
+  padding: 0 8px 8px;
 }
 
 .layout-dialog-action-slot {

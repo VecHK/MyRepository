@@ -29,20 +29,10 @@ test('uses fixed positioning by default', () => {
   expect(html).toContain(
     '<div class="layout-dialog-body"><span>浮层内容</span></div>',
   )
-  expect(html).toContain('data-body-gap="8"')
-  expect(html).toContain('--layout-dialog-body-gap:8px')
+  expect(html).not.toContain('data-body-gap')
+  expect(html).not.toContain('--layout-dialog-body-gap')
   expect(html).not.toContain('layout-dialog-actions')
   expect(html).not.toContain('layout-dialog--center-bottom')
-})
-
-test('uses bodyGap for the shared body spacing', () => {
-  const custom = render({ bodyGap: 14 })
-  expect(custom).toContain('data-body-gap="14"')
-  expect(custom).toContain('--layout-dialog-body-gap:14px')
-  expect(custom).toContain('class="layout-dialog-body"')
-
-  expect(render({ bodyGap: -6 })).toContain('--layout-dialog-body-gap:0px')
-  expect(render({ bodyGap: Number.NaN })).toContain('--layout-dialog-body-gap:8px')
 })
 
 test('uses absolute positioning in absolute mode', () => {

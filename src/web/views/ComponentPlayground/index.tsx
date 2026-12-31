@@ -754,7 +754,6 @@ function LayoutDialogShowcase() {
           ? () => finish_demo('自动关闭完成')
           : undefined}
         autoCloseDurationMs={dialog.kind === 'auto-close' ? 2600 : undefined}
-        bodyGap={dialog.kind === 'custom' ? 12 : undefined}
         role="dialog"
         aria-label={`${LAYOUT_DIALOG_DEMO_NAMES[dialog.kind]}示例浮层`}
       >
@@ -773,8 +772,7 @@ function LayoutDialogShowcase() {
             复用重命名确认、删除确认的显示位置；点击按钮时把 <code>anchorPoint</code>
             设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画，
             <code>position</code> 决定左右或上下布局，默认 <code>bottom</code>。内容统一包裹为
-            body，默认 padding 为 8px；<code>bodyGap</code> 可同时调整 body padding 及它与
-            actions 的间距（custom 示例使用 12）。
+            body，padding 固定为 8px 16px。
           </p>
           <div className="playground-layout-dialog-stage">
             <span className="playground-layout-dialog-stage-label">fixed：按点击位置显示</span>
@@ -829,7 +827,6 @@ function LayoutDialogShowcase() {
   anchorPoint={{ x: event.clientX, y: event.clientY }}
   actions={{ scene: 'actions', position: 'right', actions: [{ type: 'yes' }, { type: 'no' }] }}
   onAction={action => handleAction(action)}
-  bodyGap={12}
 >
   ...
 </LayoutDialog>`}</code></pre>
