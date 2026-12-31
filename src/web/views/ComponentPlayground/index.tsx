@@ -65,6 +65,7 @@ const MENU_OPTIONS = [
 const SLIDER_TICKS = [-2, -1, 0, 1, 2] as const
 const HOVER_CURSORS = ['pointer', 'grab', 'help', 'crosshair'] as const
 const LED_COLORS = ['green', 'red', 'blue', 'yellow', 'purple', 'amber'] as const
+const TABULAR_NUMBER_DEMO_INTERVAL_MS = 100
 
 function ButtonShowcase() {
   const [theme, setTheme] = useState<LiveThemeKey>('primary')
@@ -263,8 +264,27 @@ function SpinnerShowcase() {
 }
 
 function TabularNumberShowcase() {
+  const [demo_value, setDemoValue] = useState(1)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setDemoValue(value => value + 1)
+    }, TABULAR_NUMBER_DEMO_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [])
+
   return (
     <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>自增演示</h3>
+        <p className="playground-card-note">
+          每 100 毫秒自增一次；第二行使用 <code>padLeft</code> 与 <code>padChar</code> 在左侧补零到 4 位。
+        </p>
+        <div className="playground-demo-surface playground-demo-lines">
+          <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} />毫秒。</p>
+          <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} padLeft={4} padChar="0" />毫秒。</p>
+        </div>
+      </div>
       <div className="playground-card playground-card--wide">
         <h3>等宽数字</h3>
         <p className="playground-card-note">

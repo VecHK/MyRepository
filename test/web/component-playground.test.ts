@@ -78,4 +78,14 @@ describe('component playground', () => {
       `class="component-playground-list-item active" aria-current="true"><span class="component-playground-list-name">${label}</span>`,
     )
   })
+
+  test('shows the 100ms auto-increment demo with and without left padding', () => {
+    const html = render('tabular-number')
+    expect((html.match(/这是一个自增演示字段，当前经过了/g) ?? []).length).toBe(2)
+    expect(html).toMatch(/这是一个自增演示字段，当前经过了<span style="[^"]*">1<\/span>毫秒。/)
+    expect(html).toMatch(/这是一个自增演示字段，当前经过了<span style="[^"]*">0001<\/span>毫秒。/)
+    expect(html).toContain('每 100 毫秒自增一次')
+    expect(html).toContain('padLeft')
+    expect(html).toContain('padChar')
+  })
 })

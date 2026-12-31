@@ -369,6 +369,19 @@
   gap: 14px 18px;
 }
 
+.playground-demo-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: hsl(216, 18%, 26%);
+  font-size: 14px;
+  line-height: 1.6;
+
+  p {
+    margin: 0;
+  }
+}
+
 .playground-result {
   margin: 0;
   padding-top: 10px;
