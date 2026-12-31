@@ -24,6 +24,7 @@ const VIEWED_AT_ATTRIBUTE = 'viewed_at'
 const MAX_MIGRATION_DATE_MS = 8_640_000_000_000_000
 const RUNTIME_CONFIG_ATTRIBUTES = ['queries', 'listing', 'steps', 'import_whiteboard'] as const
 const V3_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
+const SYSTEM_TAG_PREFIX = 'sys/'
 const GALLERY_CHILD_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: 'base',
@@ -41,6 +42,8 @@ export type MigrationExecutionOptions = {
   file_concurrency?: number
   /** Number of file leaves / Items sent in one migration batch. */
   item_batch_size?: number
+  /** Additional tag names applied to every migrated source and target Item. */
+  extra_tag_names?: readonly string[]
 }
 
 export type V2FileID2PathResult =
@@ -91,6 +94,7 @@ export type MigrationReport = {
   tag_count: number
   tagged_count: number
   migrated_tag_id: number
+  extra_tag_names: string[]
   created_items: { source_id: number; target_id: number; title: string }[]
   migrating_cleanup_warning?: string
 }
@@ -101,6 +105,41 @@ export type CompleteMigrationReport = MigrationReport & {
 
 function error_text(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Normalize optional extra migration tag names while they are still only
+ * labels. Existing tags are resolved later, only when migration starts.
+ */
+export function normalize_extra_migration_tags(
+  names: readonly string[],
+): string[] {
+  const normalized: string[] = []
+  const seen = new Set<string>()
+  for (const raw_name of names) {
+    if (typeof raw_name !== 'string') {
+      throw new Error('本次额外迁移标签名必须是字符串')
+    }
+    const name = raw_name.trim()
+    if (name.length === 0) {
+      throw new Error('本次额外迁移标签名不能为空')
+    }
+    const name_key = name.toLowerCase()
+    if (name_key === MIGRATED_TAG_NAME.toLowerCase()) {
+      throw new Error(
+        `${MIGRATED_TAG_NAME} 已由系统自动添加，无需作为本次额外迁移标签填写`,
+      )
+    }
+    if (name_key.startsWith(SYSTEM_TAG_PREFIX)) {
+      throw new Error(
+        `标签「${name}」使用了系统保留前缀 ${SYSTEM_TAG_PREFIX}，不能作为本次额外迁移标签`,
+      )
+    }
+    if (seen.has(name_key)) continue
+    seen.add(name_key)
+    normalized.push(name)
+  }
+  return normalized
 }
 
 /**
@@ -381,6 +420,9 @@ async function execute_v3_migration_steps(
   if (!V3_MIGRATION_ITEM_BATCH_SIZES.includes(item_batch_size as V3MigrationItemBatchSize)) {
     throw new Error('文件批次大小必须是 8、16、24、32、64 之一')
   }
+  const extra_tag_names = normalize_extra_migration_tags(
+    options.extra_tag_names ?? [],
+  )
 
   // Direct callers can supply a plan without using build_migration_plan, so
   // repeat the date preflight before even the read-only target handshake.
@@ -439,6 +481,20 @@ async function execute_v3_migration_steps(
       total: unique_tag_names.length,
     })
   }
+  // Resolve extra batch labels before creating any Item, exactly like the
+  // copied tags and the two fixed migration markers. A tag-ID duplicate with a
+  // copied tag is harmless and removed when each Item payload is assembled.
+  const extra_tag_ids: number[] = []
+  for (const name of extra_tag_names) {
+    try {
+      extra_tag_ids.push((await target.get_or_create_tag(name)).id)
+    } catch (error) {
+      throw new Error(
+        `无法在 v3 创建或获取本次额外迁移标签 ${JSON.stringify(name)}: ${error_text(error)}`,
+      )
+    }
+  }
+  const unique_extra_tag_ids = [...new Set(extra_tag_ids)]
   // Both the final v3_migrated tag and the temporary marker are obtained before
   // creating any Item, then included directly in every creation payload. A
   // failure therefore leaves created items carrying both tags, and the marker
@@ -502,6 +558,7 @@ async function execute_v3_migration_steps(
         return target_id
       }),
       migrated_tag_id,
+      ...unique_extra_tag_ids,
       migrating_tag_id,
     ])]
     const dates = explicit_item_dates(item)
@@ -912,6 +969,7 @@ async function execute_v3_migration_steps(
       tag_count: unique_tag_names.length,
       tagged_count: created_items.length,
       migrated_tag_id,
+      extra_tag_names,
       created_items,
     },
     migrating_tag_id,
@@ -998,24 +1056,41 @@ export async function execute_v3_migration(
 /**
  * Mark the original v2 Items with the same migration tag. v2 has the same
  * lock / updateInLock / unlock mechanism, so adding the tag does not change
- * the source Items' update_date.
+ * the source Items' update_date. Extra batch labels are appended in the same
+ * updateInLock write as v3_migrated.
  */
 export async function mark_v2_items_migrated(
   source_ids: readonly ItemID[],
   marker: V2MigrationMarker,
   on_progress?: (progress: MigrationProgress) => void,
+  extra_tag_names_input: readonly string[] = [],
 ): Promise<number> {
   const ids = [...new Set(source_ids.map(id => Number(id)))] as ItemID[]
+  const extra_tag_names = normalize_extra_migration_tags(extra_tag_names_input)
   if (ids.length === 0) return 0
-  const migrated_tag = await marker.get_or_create_tag(MIGRATED_TAG_NAME)
-  const retained_note = `；v3 中本轮已创建的 Item 会保留 ${MIGRATING_TAG_NAME} 标签，` +
+  const tag_names = [MIGRATED_TAG_NAME, ...extra_tag_names]
+  const tag_names_label = tag_names.join('、')
+  const retained_note = `；v3 中本轮已创建的 Item 会保留 ${tag_names_label} 与 ${MIGRATING_TAG_NAME} 标签，` +
     '如要重试，请先在目标库按该标签筛选并清理'
+
+  const required_tags: Tag[] = []
+  try {
+    for (const name of tag_names) {
+      required_tags.push(await marker.get_or_create_tag(name))
+    }
+  } catch (error) {
+    throw new Error(
+      `v3 迁移数据已创建，但无法在 v2 创建或获取迁移标签 ${tag_names_label}: ` +
+      `${error_text(error)}${retained_note}`,
+    )
+  }
+  const required_tag_ids = [...new Set(required_tags.map(tag => tag.id))]
 
   try {
     await marker.lock()
   } catch (error) {
     throw new Error(
-      `v3 迁移数据已创建，但无法锁定 v2 repository 以添加 ${MIGRATED_TAG_NAME} 标签: ` +
+      `v3 迁移数据已创建，但无法锁定 v2 repository 以添加 ${tag_names_label} 标签: ` +
       `${error_text(error)}${retained_note}`,
     )
   }
@@ -1029,8 +1104,8 @@ export async function mark_v2_items_migrated(
       const id = ids[i]!
       const current = by_id.get(Number(id))
       if (current === undefined) throw new Error(`getItems 未返回 v2 Item(id=${String(id)})`)
-      if (!current.tags.includes(migrated_tag.id)) {
-        const tags = [...new Set([...current.tags, migrated_tag.id])]
+      if (required_tag_ids.some(tag_id => !current.tags.includes(tag_id))) {
+        const tags = [...new Set([...current.tags, ...required_tag_ids])]
         await marker.update_in_lock(id, tags)
       }
       on_progress?.({ phase: 'source_marking', done: i + 1, total: ids.length })
@@ -1038,13 +1113,15 @@ export async function mark_v2_items_migrated(
     const verified = await marker.get_items(ids)
     if (
       verified.length !== ids.length
-      || verified.some(item => !item.tags.includes(migrated_tag.id))
+      || verified.some(item => (
+        required_tag_ids.some(tag_id => !item.tags.includes(tag_id))
+      ))
     ) {
-      throw new Error(`添加 ${MIGRATED_TAG_NAME} 标签后校验失败`)
+      throw new Error(`添加 ${tag_names_label} 标签后校验失败`)
     }
   } catch (error) {
     throw new Error(
-      `v3 迁移数据已创建，但 v2 原 Item 添加 ${MIGRATED_TAG_NAME} 标签失败: ` +
+      `v3 迁移数据已创建，但 v2 原 Item 添加 ${tag_names_label} 标签失败: ` +
       `${error_text(error)}${retained_note}`,
     )
   } finally {
@@ -1056,10 +1133,11 @@ export async function mark_v2_items_migrated(
 
 /**
  * Complete v2→v3 migration: create v3 Items (already carrying v3_migrated and
- * sys/migrating), mark the original v2 Items with v3_migrated, then remove the
- * temporary target-side marker without locking the target. Only resolving this
- * function counts as data migration success; a cleanup failure still resolves
- * with a report and a migrating_cleanup_warning.
+ * sys/migrating plus any selected extra tags), mark the original v2 Items with
+ * v3_migrated and the extra tags, then remove the temporary target-side marker
+ * without locking the target. Only resolving this function counts as data
+ * migration success; a cleanup failure still resolves with a report and a
+ * migrating_cleanup_warning.
  */
 export async function execute_v2_to_v3_migration(
   plan: MigrationPlan,
@@ -1073,6 +1151,7 @@ export async function execute_v2_to_v3_migration(
     plan.nodes.map(node => node.item.id),
     source,
     on_progress,
+    pending.report.extra_tag_names,
   )
   const report: CompleteMigrationReport = { ...pending.report, source_tagged_count }
   const warning = await remove_migrating_tag_from_target(

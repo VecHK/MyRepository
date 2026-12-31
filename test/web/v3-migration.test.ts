@@ -11,6 +11,7 @@ import {
   execute_v2_to_v3_migration,
   execute_v3_migration,
   mark_v2_items_migrated,
+  normalize_extra_migration_tags,
   V3_MIGRATION_ITEM_BATCH_SIZES,
   type MigrationPlan,
   type V2MigrationMarker,
@@ -402,10 +403,11 @@ describe('v3 migration execution', () => {
       async verify() { calls.push('verify') },
       async get_or_create_tag(name) {
         calls.push(`tag:${name}`)
-        let id = target_tag_by_name.get(name)
+        const key = name.toLowerCase()
+        let id = target_tag_by_name.get(key)
         if (id === undefined) {
           id = next_tag++
-          target_tag_by_name.set(name, id)
+          target_tag_by_name.set(key, id)
         }
         return { id, title: name }
       },
@@ -482,16 +484,37 @@ describe('v3 migration execution', () => {
         // Deliberately keep update_date unchanged.
       },
     }
-    return { target, calls, payloads, stored }
+    return { target, calls, payloads, stored, tag_ids_by_name: target_tag_by_name }
   }
 
-  function make_v2_marker(initial: Item[], fail?: 'lock' | 'update', migrated_tag_id = 77) {
+  function make_v2_marker(
+    initial: Item[],
+    fail?: 'lock' | 'update',
+    migrated_tag_id = 77,
+    known_tags: readonly Tag[] = [],
+  ) {
     const calls: string[] = []
     const stored = new Map(initial.map(row => [Number(row.id), { ...row, tags: [...row.tags] }]))
     const migrated_tag = { id: tagID(migrated_tag_id), name: 'v3_migrated', attributes: {} }
+    const tags_by_name = new Map<string, Tag>(
+      known_tags.map(tag => [tag.name.toLowerCase(), tag] as const),
+    )
+    tags_by_name.set(migrated_tag.name.toLowerCase(), migrated_tag)
+    let next_tag_id = 1000
     let locked = false
     const marker: V2MigrationMarker = {
-      async get_or_create_tag(name) { calls.push(`tag:${name}`); return { ...migrated_tag, name } },
+      async get_or_create_tag(name) {
+        calls.push(`tag:${name}`)
+        const existing = tags_by_name.get(name.toLowerCase())
+        if (existing !== undefined) return existing
+        const created: Tag = {
+          id: tagID(next_tag_id++),
+          name,
+          attributes: {},
+        }
+        tags_by_name.set(name.toLowerCase(), created)
+        return created
+      },
       async lock() {
         calls.push('lock')
         if (fail === 'lock' || locked) throw new Error('repository is already locked')
@@ -521,7 +544,13 @@ describe('v3 migration execution', () => {
         locked = false
       },
     }
-    return { marker, calls, stored, is_locked: () => locked }
+    return {
+      marker,
+      calls,
+      stored,
+      tag_ids_by_name: tags_by_name,
+      is_locked: () => locked,
+    }
   }
 
   test('verifies first, reuses tag names, uploads leaves, and builds children in original order', async () => {
@@ -1221,6 +1250,148 @@ describe('v3 migration execution', () => {
         .rejects.toThrow(/文件批次大小必须是 8、16、24、32、64 之一/)
     }
     expect(fake.calls).toEqual([])
+  })
+
+  test('normalizes extra migration tag names and rejects reserved names', () => {
+    expect(normalize_extra_migration_tags([
+      ' 批次/一 ',
+      'Batch',
+      ' batch ',
+      '批次/二',
+    ])).toEqual(['批次/一', 'Batch', '批次/二'])
+    expect(normalize_extra_migration_tags([])).toEqual([])
+    for (const name of ['', '   ', 'v3_migrated', 'V3_MIGRATED', 'sys/migrating', 'SYS/other']) {
+      expect(() => normalize_extra_migration_tags([name])).toThrow()
+    }
+    expect(() => normalize_extra_migration_tags([1 as unknown as string]))
+      .toThrow(/必须是字符串/)
+  })
+
+  test('rejects invalid extra tags before verifying or writing', async () => {
+    const fake = make_target()
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    for (const extra_tag_names of [[''], ['v3_migrated'], ['sys/migrating'], ['SYS/batch']]) {
+      await expect(execute_v3_migration(plan, source, fake.target, undefined, {
+        extra_tag_names,
+      })).rejects.toThrow(/额外迁移标签/)
+    }
+    expect(fake.calls).toEqual([])
+  })
+
+  test('adds extra tags to new v3 Items at creation and keeps them through cleanup', async () => {
+    const fake = make_target()
+    const source = source_from(rows, files, tags)
+    const plan = await build_migration_plan([itemID(1)], source)
+    const report = await execute_v3_migration(plan, source, fake.target, undefined, {
+      extra_tag_names: [' 批次/一 ', '批次/二', '批次/一'],
+    })
+    const first_extra = fake.tag_ids_by_name.get('批次/一')
+    const second_extra = fake.tag_ids_by_name.get('批次/二')
+    if (first_extra === undefined || second_extra === undefined) {
+      throw new Error('extra tags were not prepared')
+    }
+    const migrating_tag = fake.tag_ids_by_name.get('sys/migrating')
+    expect(report.extra_tag_names).toEqual(['批次/一', '批次/二'])
+    expect(report.tag_count).toBe(2)
+    expect(fake.calls.filter(call => call === 'tag:批次/一')).toHaveLength(1)
+    expect(fake.payloads).toHaveLength(4)
+    for (const payload of fake.payloads) {
+      expect(payload.tags).toEqual(expect.arrayContaining([first_extra, second_extra]))
+      expect(new Set(payload.tags).size).toBe(payload.tags.length)
+    }
+    expect(fake.calls.filter(call => call.startsWith('remove-tags:')).every(call => (
+      migrating_tag !== undefined && call.endsWith(`:${migrating_tag}`)
+    ))).toBe(true)
+    expect([...fake.stored.values()].every(row => (
+      row.tags.includes(first_extra)
+      && row.tags.includes(second_extra)
+      && (migrating_tag === undefined || !row.tags.includes(migrating_tag))
+    ))).toBe(true)
+  })
+
+  test('adds every extra tag to v2 and v3 Items and writes the source once per Item', async () => {
+    const fake = make_target()
+    const v2fake = make_v2_marker(rows)
+    const source = { ...source_from(rows, files, tags), ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+    const before = new Map(
+      [...v2fake.stored].map(([id, row]) => [id, row.update_date.getTime()]),
+    )
+
+    const report = await execute_v2_to_v3_migration(plan, source, fake.target, undefined, {
+      extra_tag_names: ['批次/一', '批次/二'],
+    })
+
+    const target_first = fake.tag_ids_by_name.get('批次/一')
+    const target_second = fake.tag_ids_by_name.get('批次/二')
+    const target_migrating = fake.tag_ids_by_name.get('sys/migrating')
+    const source_first = v2fake.tag_ids_by_name.get('批次/一')?.id
+    const source_second = v2fake.tag_ids_by_name.get('批次/二')?.id
+    if (
+      target_first === undefined || target_second === undefined
+      || target_migrating === undefined
+      || source_first === undefined || source_second === undefined
+    ) {
+      throw new Error('extra tags were not prepared')
+    }
+
+    expect(report).toMatchObject({
+      item_count: 4,
+      tagged_count: 4,
+      source_tagged_count: 4,
+      extra_tag_names: ['批次/一', '批次/二'],
+    })
+    expect(v2fake.calls.filter(call => call.startsWith('mark:'))).toEqual([
+      'mark:4:77,1000,1001',
+      'mark:2:10,77,1000,1001',
+      'mark:3:11,77,1000,1001',
+      'mark:1:10,77,1000,1001',
+    ])
+    expect(v2fake.calls.filter(call => call === 'lock')).toHaveLength(1)
+    expect(v2fake.calls.filter(call => call === 'unlock')).toHaveLength(1)
+    expect([...v2fake.stored.values()].every(row => (
+      row.tags.includes(77)
+      && row.tags.includes(source_first)
+      && row.tags.includes(source_second)
+    ))).toBe(true)
+    expect(v2fake.calls).not.toContain('tag:sys/migrating')
+    expect([...v2fake.stored].every(([id, row]) => (
+      row.update_date.getTime() === before.get(id)
+    ))).toBe(true)
+    expect([...fake.stored.values()].every(row => (
+      row.tags.includes(target_first)
+      && row.tags.includes(target_second)
+      && !row.tags.includes(target_migrating)
+    ))).toBe(true)
+    expect(fake.calls.filter(call => call.startsWith('remove-tags:')).every(call => (
+      call.endsWith(`:${target_migrating}`)
+    ))).toBe(true)
+  })
+
+  test('reuses an extra tag that is already copied and avoids duplicate tag links', async () => {
+    const fake = make_target()
+    const v2fake = make_v2_marker(rows, undefined, 77, [...tags.values()])
+    const source = { ...source_from(rows, files, tags), ...v2fake.marker }
+    const plan = await build_migration_plan([itemID(1)], source)
+
+    const report = await execute_v2_to_v3_migration(plan, source, fake.target, undefined, {
+      extra_tag_names: ['type/manga'],
+    })
+
+    expect(report.extra_tag_names).toEqual(['type/manga'])
+    expect(fake.tag_ids_by_name.get('type/manga')).toBe(700)
+    expect(fake.calls.filter(call => call === 'tag:type/manga')).toHaveLength(2)
+    expect(fake.payloads.every(payload => (
+      new Set(payload.tags).size === payload.tags.length
+      && payload.tags.includes(700)
+    ))).toBe(true)
+    expect([...v2fake.stored.values()].every(row => (
+      new Set(row.tags).size === row.tags.length
+      && row.tags.includes(10)
+      && row.tags.includes(77)
+    ))).toBe(true)
+    expect(v2fake.calls.filter(call => call.startsWith('mark:'))).toHaveLength(4)
   })
 
   test('creates a type/author Item as entity kind author with its rank, tags and dates', async () => {
