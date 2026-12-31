@@ -8,7 +8,7 @@ import { useFailureLayout } from './components/FailureLayout'
 import './App.css'
 import Frame from './Frame'
 import { normalizeRouterBasename } from './app-routes'
-import AppDialogLayer from './components/AppDialog'
+import WindowDialog from './components/WindowDialog'
 import TarDownloadLayer from './views/Library/shared/TarDownloadLayer'
 import ItemChildrenWindowLayer from './views/Library/shared/ItemChildrenWindowLayer'
 
@@ -53,7 +53,7 @@ function AppInner() {
 
     <TarDownloadLayer />
     <ItemChildrenWindowLayer />
-    <AppDialogLayer />
+    <WindowDialog />
 
     {/* <GalleryHome /> */}
 

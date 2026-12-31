@@ -1,0 +1,13 @@
+.layout-dialog {
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 16px));
+  padding: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.99);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}

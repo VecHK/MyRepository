@@ -16,14 +16,14 @@ import {
   appConfirm,
   appPrompt,
   clampDialogPosition,
-  useAppDialogStore,
+  useWindowDialogStore,
   type AppAlertOptions,
   type AppConfirmOptions,
   type AppConfirmTone,
-  type AppDialogEntry,
+  type WindowDialogEntry,
   type AppPromptOptions,
 } from './store'
-import './AppDialog.scss'
+import './WindowDialog.scss'
 
 export {
   appAlert,
@@ -35,14 +35,14 @@ export {
   type AppPromptOptions,
 }
 
-const DRAG_BODY_CLASS = 'is-app-dialog-dragging'
+const DRAG_BODY_CLASS = 'is-window-dialog-dragging'
 
-function AppDialogModal({
+function WindowDialogModal({
   entry,
   onConfirm,
   onCancel,
 }: {
-  entry: AppDialogEntry
+  entry: WindowDialogEntry
   onConfirm: (inputValue?: string) => void
   onCancel: () => void
 }) {
@@ -222,14 +222,14 @@ function AppDialogModal({
 
   const confirm_tone = entry.kind === 'confirm' ? entry.tone : 'primary'
   const window_classes = [
-    'app-dialog-window',
+    'window-dialog-window',
     position !== null ? 'is-positioned' : '',
     is_dragging ? 'is-dragging' : '',
   ].filter(Boolean).join(' ')
 
   return createPortal(
     <div
-      className="app-dialog-backdrop"
+      className="window-dialog-backdrop"
       role="presentation"
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
@@ -245,7 +245,7 @@ function AppDialogModal({
         tabIndex={-1}
       >
         <div
-          className="app-dialog-titlebar"
+          className="window-dialog-titlebar"
           onPointerDown={on_titlebar_pointer_down}
           onPointerMove={on_titlebar_pointer_move}
           onPointerUp={end_titlebar_drag}
@@ -254,32 +254,32 @@ function AppDialogModal({
         >
           <button
             type="button"
-            className="app-dialog-close"
+            className="window-dialog-close"
             aria-label="关闭对话框"
             title="关闭"
             onClick={onCancel}
           >
             <span aria-hidden="true">×</span>
           </button>
-          <div className="app-dialog-heading">
+          <div className="window-dialog-heading">
             <h2 id={title_id}>{entry.title}</h2>
           </div>
         </div>
 
         <form
-          className="app-dialog-form"
+          className="window-dialog-form"
           onSubmit={event => {
             event.preventDefault()
             onConfirm(entry.kind === 'prompt' ? input_value : undefined)
           }}
         >
-          <div className="app-dialog-body">
-            <p id={message_id} className="app-dialog-message">{entry.message}</p>
+          <div className="window-dialog-body">
+            <p id={message_id} className="window-dialog-message">{entry.message}</p>
             {entry.kind === 'prompt' && (
               <input
                 ref={input_ref}
                 type="text"
-                className="app-dialog-input"
+                className="window-dialog-input"
                 aria-label={entry.message}
                 value={input_value}
                 placeholder={entry.placeholder || undefined}
@@ -295,11 +295,11 @@ function AppDialogModal({
             )}
           </div>
 
-          <div className="app-dialog-footer">
+          <div className="window-dialog-footer">
             {entry.kind !== 'alert' && (
               <Button
                 type="button"
-                className="app-dialog-btn is-cancel"
+                className="window-dialog-btn is-cancel"
                 color-theme="normal"
                 showShadow={false}
                 onClick={onCancel}
@@ -310,7 +310,7 @@ function AppDialogModal({
             <Button
               ref={confirm_btn_ref}
               type="submit"
-              className={`app-dialog-btn is-${confirm_tone}`}
+              className={`window-dialog-btn is-${confirm_tone}`}
               color-theme={confirm_tone}
               showShadow={false}
             >
@@ -324,10 +324,10 @@ function AppDialogModal({
   )
 }
 
-export default function AppDialogLayer() {
-  const entry = useAppDialogStore(state => state.queue[0] ?? null)
-  const confirmCurrent = useAppDialogStore(state => state.confirmCurrent)
-  const cancelCurrent = useAppDialogStore(state => state.cancelCurrent)
+export default function WindowDialog() {
+  const entry = useWindowDialogStore(state => state.queue[0] ?? null)
+  const confirmCurrent = useWindowDialogStore(state => state.confirmCurrent)
+  const cancelCurrent = useWindowDialogStore(state => state.cancelCurrent)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const is_open = entry !== null
 
@@ -354,7 +354,7 @@ export default function AppDialogLayer() {
   }
 
   return (
-    <AppDialogModal
+    <WindowDialogModal
       key={entry.id}
       entry={entry}
       onConfirm={confirmCurrent}

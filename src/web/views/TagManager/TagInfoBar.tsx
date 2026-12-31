@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
-import { appConfirm } from 'web/components/AppDialog'
+import { appConfirm } from 'web/components/WindowDialog'
 import Button from '../../components/Button'
 import {
   getQuickTagOrder,

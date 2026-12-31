@@ -6,7 +6,7 @@ import { item_tag_ids } from '../../../shared/item'
 import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { Tag } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
-import { appAlert } from 'web/components/AppDialog'
+import { appAlert } from 'web/components/WindowDialog'
 
 import type { LibraryViewId } from './display'
 import Library from './index'

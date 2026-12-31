@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom'
 
 import type { Tag, TagSnapshot } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
-import { appAlert } from 'web/components/AppDialog'
+import { appAlert } from 'web/components/WindowDialog'
 import TagSearchPicker from 'web/components/TagSearchPicker'
 
 import { computePopoverPosition } from '../../utils/menu-position'

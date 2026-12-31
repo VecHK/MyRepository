@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react'
 
 import Button, { type ButtonColorTheme } from '../../components/Button'
 import FlatButton from '../../components/FlatButton'
+import LayoutDialog from '../../components/LayoutDialog'
 import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import SegmentLCDProgress from '../../components/SegmentLCDProgress'
@@ -9,7 +10,7 @@ import Spinner from '../../components/Spinner'
 import TabularNumber from '../../components/TabularNumber'
 import TextButton from '../../components/TextButton'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
-import { appAlert, appConfirm, appPrompt } from '../../components/AppDialog'
+import { appAlert, appConfirm, appPrompt } from '../../components/WindowDialog'
 import './index.scss'
 
 export type ComponentPlaygroundId =
@@ -22,7 +23,8 @@ export type ComponentPlaygroundId =
   | 'segment-lcd-progress'
   | 'ticks-slider'
   | 'menu-select'
-  | 'app-dialog'
+  | 'window-dialog'
+  | 'layout-dialog'
 
 type ComponentPlaygroundEntry = {
   id: ComponentPlaygroundId
@@ -570,13 +572,13 @@ function MenuSelectShowcase() {
   )
 }
 
-function AppDialogShowcase() {
+function WindowDialogShowcase() {
   const [dialog_result, setDialogResult] = useState('尚未打开弹窗')
 
   return (
     <div className="playground-card-grid">
       <div className="playground-card playground-card--wide">
-        <h3>模态弹窗</h3>
+        <h3>模态窗口</h3>
         <p className="playground-card-note">
           通用弹窗通过全局层呈现；确认/取消按钮与 Button 共用同一套外观。
         </p>
@@ -615,6 +617,90 @@ function AppDialogShowcase() {
         <p className="playground-result" role="status">最近结果：{dialog_result}</p>
       </div>
     </div>
+  )
+}
+
+function LayoutDialogShowcase() {
+  const [fixed_open, setFixedOpen] = useState(false)
+  const [layout_result, setLayoutResult] = useState('尚未操作')
+
+  return (
+    <>
+      <div className="playground-card-grid">
+        <div className="playground-card playground-card--wide">
+          <h3>定位模式</h3>
+          <p className="playground-card-note">
+            <code>mode</code> 决定定位方式：<code>absolute</code> 相对最近的定位祖先，
+            <code>fixed</code> 相对视口；未传时默认为 <code>fixed</code>。
+          </p>
+          <div className="playground-layout-dialog-stage">
+            <span className="playground-layout-dialog-stage-label">position: relative 容器</span>
+            <LayoutDialog
+              mode="absolute"
+              className="playground-layout-dialog-absolute"
+              role="dialog"
+              aria-label="absolute 模式示例浮层"
+            >
+              <p>删除这个示例对象？</p>
+              <div className="playground-layout-dialog-actions">
+                <button
+                  type="button"
+                  className="playground-layout-dialog-action playground-layout-dialog-action--confirm"
+                  aria-label="确认 absolute 示例"
+                  title="确认"
+                  onClick={() => setLayoutResult('absolute 已确认')}
+                >✓</button>
+                <button
+                  type="button"
+                  className="playground-layout-dialog-action playground-layout-dialog-action--cancel"
+                  aria-label="取消 absolute 示例"
+                  title="取消"
+                  onClick={() => setLayoutResult('absolute 已取消')}
+                >✕</button>
+              </div>
+            </LayoutDialog>
+          </div>
+          <div className="playground-demo-surface playground-row">
+            <Button
+              color-theme="primary"
+              showShadow={false}
+              onClick={() => setFixedOpen(true)}
+            >打开 fixed 浮层</Button>
+            <span>fixed 示例固定在视口右下角。</span>
+          </div>
+          <p className="playground-result" role="status">最近结果：{layout_result}</p>
+        </div>
+        <div className="playground-card playground-card--wide">
+          <h3>浮层外壳</h3>
+          <p className="playground-card-note">
+            删除确认、重命名确认已经使用 LayoutDialog 作为外壳；消息、输入框和操作按钮仍由调用方提供。
+          </p>
+          <pre className="playground-code"><code>{`<LayoutDialog mode="absolute">...</LayoutDialog>
+<LayoutDialog mode="fixed">...</LayoutDialog>`}</code></pre>
+        </div>
+      </div>
+      {fixed_open && (
+        <LayoutDialog
+          mode="fixed"
+          className="playground-layout-dialog-fixed"
+          role="dialog"
+          aria-label="fixed 模式示例浮层"
+        >
+          <div className="playground-layout-dialog-copy">
+            <strong>fixed：固定在视口右下角</strong>
+            <span>滚动页面时仍停留在视口内。</span>
+          </div>
+          <button
+            type="button"
+            className="playground-layout-dialog-close"
+            onClick={() => {
+              setFixedOpen(false)
+              setLayoutResult('fixed 已关闭')
+            }}
+          >关闭</button>
+        </LayoutDialog>
+      )}
+    </>
   )
 }
 
@@ -683,11 +769,18 @@ const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
     showcase: MenuSelectShowcase,
   },
   {
-    id: 'app-dialog',
-    name: 'AppDialog',
-    short: '模态弹窗',
-    description: '可拖拽的全局模态弹窗队列及确认、取消按钮。',
-    showcase: AppDialogShowcase,
+    id: 'window-dialog',
+    name: 'WindowDialog',
+    short: '全局模态窗',
+    description: '可拖拽的全局模态窗队列，appAlert / appConfirm / appPrompt 共用此层。',
+    showcase: WindowDialogShowcase,
+  },
+  {
+    id: 'layout-dialog',
+    name: 'LayoutDialog',
+    short: '布局浮层',
+    description: '删除确认、重命名确认使用的白色浮层外壳，支持 absolute 与 fixed。',
+    showcase: LayoutDialogShowcase,
   },
 ]
 

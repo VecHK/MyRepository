@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { MenuPoint } from '../types'
+import LayoutDialog from '../../../components/LayoutDialog'
 import { useConfirmActionArm } from './confirm-action-arm'
 import { computeDeleteConfirmPosition } from './delete-confirm-position'
 import './ItemRenamePopover.scss'
@@ -90,7 +91,7 @@ export default function ItemDeleteConfirmPopover({
       window.removeEventListener('resize', update_position)
       window.removeEventListener('scroll', update_position, true)
     }
-  }, [point.x, point.y])
+  }, [point])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
@@ -120,9 +121,10 @@ export default function ItemDeleteConfirmPopover({
     : { left: position.left, top: position.top }
 
   return createPortal(
-    <div
+    <LayoutDialog
       ref={popover_ref}
-      className="item-rename-popover item-delete-popover"
+      mode="fixed"
+      className="item-delete-popover"
       role="alertdialog"
       aria-modal="true"
       aria-label={`确认${action_label}`}
@@ -157,7 +159,7 @@ export default function ItemDeleteConfirmPopover({
           onClick={on_cancel}
         >✕</button>
       </div>
-    </div>,
+    </LayoutDialog>,
     document.body,
   )
 }

@@ -22,7 +22,7 @@ export type AppPromptOptions = {
   cancelLabel?: string
 }
 
-export type AppDialogEntry =
+export type WindowDialogEntry =
   | {
     id: number
     kind: 'alert'
@@ -53,22 +53,22 @@ export type AppDialogEntry =
     resolve: (value: string | null) => void
   }
 
-type AppDialogStore = {
-  queue: AppDialogEntry[]
-  enqueue: (entry: AppDialogEntry) => void
+type WindowDialogStore = {
+  queue: WindowDialogEntry[]
+  enqueue: (entry: WindowDialogEntry) => void
   confirmCurrent: (inputValue?: string) => void
   cancelCurrent: () => void
   resetForTests: () => void
 }
 
-export const APP_DIALOG_VIEWPORT_MARGIN_PX = 8
+export const WINDOW_DIALOG_VIEWPORT_MARGIN_PX = 8
 
 export function clampDialogPosition(
   rect: { width: number; height: number },
   viewport: { width: number; height: number },
   left: number,
   top: number,
-  margin: number = APP_DIALOG_VIEWPORT_MARGIN_PX,
+  margin: number = WINDOW_DIALOG_VIEWPORT_MARGIN_PX,
 ): { left: number; top: number } {
   const max_left = Math.max(margin, viewport.width - margin - rect.width)
   const max_top = Math.max(margin, viewport.height - margin - rect.height)
@@ -80,7 +80,7 @@ export function clampDialogPosition(
 
 let next_dialog_id = 1
 
-export const useAppDialogStore = create<AppDialogStore>((set, get) => ({
+export const useWindowDialogStore = create<WindowDialogStore>((set, get) => ({
   queue: [],
 
   enqueue(entry) {
@@ -142,7 +142,7 @@ export function appAlert(
 ): Promise<void> {
   return new Promise<void>(resolve => {
     const id = next_dialog_id++
-    useAppDialogStore.getState().enqueue({
+    useWindowDialogStore.getState().enqueue({
       id,
       kind: 'alert',
       title: options?.title ?? '提示',
@@ -159,7 +159,7 @@ export function appConfirm(
 ): Promise<boolean> {
   return new Promise<boolean>(resolve => {
     const id = next_dialog_id++
-    useAppDialogStore.getState().enqueue({
+    useWindowDialogStore.getState().enqueue({
       id,
       kind: 'confirm',
       title: options?.title ?? '确认',
@@ -178,7 +178,7 @@ export function appPrompt(
 ): Promise<string | null> {
   return new Promise<string | null>(resolve => {
     const id = next_dialog_id++
-    useAppDialogStore.getState().enqueue({
+    useWindowDialogStore.getState().enqueue({
       id,
       kind: 'prompt',
       title: options?.title ?? '输入',

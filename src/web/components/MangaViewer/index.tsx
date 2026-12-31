@@ -4,7 +4,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { itemID } from '../../../shared/item'
 import type { Item, ItemID } from '../../../shared/item'
 import { blobUrl, requestAction } from 'web/api/action'
-import { appAlert } from 'web/components/AppDialog'
+import { appAlert } from 'web/components/WindowDialog'
 import { concurrentMap } from 'vait/legacy'
 
 import {

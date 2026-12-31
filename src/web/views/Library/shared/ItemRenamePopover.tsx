@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { Item } from '../../../../shared/item'
+import LayoutDialog from '../../../components/LayoutDialog'
 
 import type { MenuPoint } from '../types'
 import { useConfirmActionArm } from './confirm-action-arm'
@@ -50,7 +51,7 @@ export function TextInputPopover({
   on_submit: (value: string) => void
   on_cancel: () => void
 }) {
-  const popover_ref = useRef<HTMLFormElement>(null)
+  const popover_ref = useRef<HTMLDivElement>(null)
   const input_ref = useRef<HTMLInputElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [value, setValue] = useState(initial_value)
@@ -217,52 +218,57 @@ export function TextInputPopover({
   }
 
   return createPortal(
-    <form
+    <LayoutDialog
       ref={popover_ref}
+      mode="fixed"
       className="item-rename-popover"
       role="dialog"
       aria-modal="true"
       aria-label={dialog_label}
       style={style}
-      onSubmit={event => {
-        event.preventDefault()
-        submit()
-      }}
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
     >
-      <input
-        ref={input_ref}
-        className="item-rename-input"
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        aria-label={input_label}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={event => setValue(event.currentTarget.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && event.nativeEvent.isComposing) {
-            event.preventDefault()
-          }
+      <form
+        className="item-rename-form"
+        onSubmit={event => {
+          event.preventDefault()
+          submit()
         }}
-      />
-      <button
-        type="submit"
-        className="item-rename-confirm"
-        aria-label={confirm_label}
-        aria-disabled={!is_armed}
-        title="确认"
-        disabled={trimmed === ''}
-      >✓</button>
-      <button
-        type="button"
-        className="item-rename-cancel"
-        aria-label={cancel_label}
-        title="取消"
-        onClick={on_cancel}
-      >✕</button>
-    </form>,
+      >
+        <input
+          ref={input_ref}
+          className="item-rename-input"
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          aria-label={input_label}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={event => setValue(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && event.nativeEvent.isComposing) {
+              event.preventDefault()
+            }
+          }}
+        />
+        <button
+          type="submit"
+          className="item-rename-confirm"
+          aria-label={confirm_label}
+          aria-disabled={!is_armed}
+          title="确认"
+          disabled={trimmed === ''}
+        >✓</button>
+        <button
+          type="button"
+          className="item-rename-cancel"
+          aria-label={cancel_label}
+          title="取消"
+          onClick={on_cancel}
+        >✕</button>
+      </form>
+    </LayoutDialog>,
     document.body,
   )
 }

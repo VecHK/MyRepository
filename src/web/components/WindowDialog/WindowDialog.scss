@@ -1,4 +1,4 @@
-.app-dialog-backdrop {
+.window-dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 10000010;
@@ -10,7 +10,7 @@
   background: rgba(18, 24, 32, 0.36);
 }
 
-.app-dialog-window {
+.window-dialog-window {
   display: flex;
   flex-direction: column;
   width: min(420px, calc(100vw - 24px));
@@ -32,11 +32,11 @@
     0 20px 56px rgba(0, 0, 0, 0.28);
 }
 
-.app-dialog-window.is-positioned {
+.window-dialog-window.is-positioned {
   position: fixed;
 }
 
-.app-dialog-titlebar {
+.window-dialog-titlebar {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -49,23 +49,23 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
-.app-dialog-titlebar::after {
+.window-dialog-titlebar::after {
   content: '';
   flex: 0 0 16px;
   width: 16px;
 }
 
-.app-dialog-window.is-dragging .app-dialog-titlebar {
+.window-dialog-window.is-dragging .window-dialog-titlebar {
   cursor: grabbing;
 }
 
-body.is-app-dialog-dragging,
-body.is-app-dialog-dragging * {
+body.is-window-dialog-dragging,
+body.is-window-dialog-dragging * {
   cursor: grabbing !important;
   user-select: none !important;
 }
 
-.app-dialog-close {
+.window-dialog-close {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -82,7 +82,7 @@ body.is-app-dialog-dragging * {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
-.app-dialog-close::before {
+.window-dialog-close::before {
   content: '';
   display: block;
   position: absolute;
@@ -91,7 +91,7 @@ body.is-app-dialog-dragging * {
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
-.app-dialog-close::after {
+.window-dialog-close::after {
   content: '';
   display: block;
   position: absolute;
@@ -111,7 +111,7 @@ body.is-app-dialog-dragging * {
   );
 }
 
-.app-dialog-close > span {
+.window-dialog-close > span {
   color: rgba(62, 0, 0, 0.5);
   font: inherit;
   font-size: 16px;
@@ -121,27 +121,27 @@ body.is-app-dialog-dragging * {
   pointer-events: none;
 }
 
-.app-dialog-close:hover > span,
-.app-dialog-close:focus-visible > span {
+.window-dialog-close:hover > span,
+.window-dialog-close:focus-visible > span {
   opacity: 1;
 }
 
-.app-dialog-close:active {
+.window-dialog-close:active {
   background: #c72f2b;
 }
 
-.app-dialog-close:focus-visible {
+.window-dialog-close:focus-visible {
   outline: 2px solid #0b57d0;
   outline-offset: 1px;
 }
 
-.app-dialog-heading {
+.window-dialog-heading {
   flex: 1 1 auto;
   min-width: 0;
   text-align: center;
 }
 
-.app-dialog-heading h2 {
+.window-dialog-heading h2 {
   margin: 0;
   overflow: hidden;
   font-size: 14px;
@@ -152,14 +152,14 @@ body.is-app-dialog-dragging * {
   white-space: nowrap;
 }
 
-.app-dialog-form {
+.window-dialog-form {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.app-dialog-body {
+.window-dialog-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -172,7 +172,7 @@ body.is-app-dialog-dragging * {
   overscroll-behavior: contain;
 }
 
-.app-dialog-message {
+.window-dialog-message {
   margin: 0;
   color: #222;
   font-size: 13.5px;
@@ -182,7 +182,7 @@ body.is-app-dialog-dragging * {
   user-select: text;
 }
 
-.app-dialog-input {
+.window-dialog-input {
   display: block;
   width: 100%;
   height: 34px;
@@ -198,12 +198,12 @@ body.is-app-dialog-dragging * {
   outline: none;
 }
 
-.app-dialog-input:focus {
+.window-dialog-input:focus {
   border-color: #0b57d0;
   box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.16);
 }
 
-.app-dialog-footer {
+.window-dialog-footer {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -215,6 +215,6 @@ body.is-app-dialog-dragging * {
   text-shadow: none;
 }
 
-.app-dialog-btn {
+.window-dialog-btn {
   min-width: 68px;
 }

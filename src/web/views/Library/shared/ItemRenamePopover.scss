@@ -1,16 +1,9 @@
-.item-rename-popover {
-  position: fixed;
-  z-index: 1100;
+.item-rename-form {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 5px;
-  box-sizing: border-box;
-  width: min(360px, calc(100vw - 16px));
-  padding: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.99);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  min-width: 0;
 }
 
 .item-rename-input {
@@ -108,6 +101,14 @@
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+}
+
+.item-viewed-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
 .item-viewed-field {

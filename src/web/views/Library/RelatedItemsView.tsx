@@ -7,7 +7,7 @@ import type { Item, ItemID, Item_raw } from '../../../shared/item'
 import type { FilterGroup } from '../../../shared/filter'
 import type { Tag, TagID } from '../../../shared/tag'
 import { requestAction } from 'web/api/action'
-import { appAlert } from 'web/components/AppDialog'
+import { appAlert } from 'web/components/WindowDialog'
 
 import { withContentPolicyFilter } from '../../content-policy'
 import type { LibraryViewId } from './display'

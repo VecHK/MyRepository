@@ -28,8 +28,8 @@ import {
   type BulkStep,
 } from '../../../shared/bulk-transform-steps'
 import { blobUrl, requestAction } from 'web/api/action'
-import { appAlert, appConfirm } from 'web/components/AppDialog'
-import { useAppDialogStore } from 'web/components/AppDialog/store'
+import { appAlert, appConfirm } from 'web/components/WindowDialog'
+import { useWindowDialogStore } from 'web/components/WindowDialog/store'
 import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
 import {
   MARQUEE_DRAG_THRESHOLD_PX,
@@ -1614,7 +1614,7 @@ export default function ImportView({
         || menu_delete_state !== null
         || menu_viewed_state !== null
         || raw_data_item !== null
-        || useAppDialogStore.getState().queue.length > 0
+        || useWindowDialogStore.getState().queue.length > 0
       ) {
         return
       }

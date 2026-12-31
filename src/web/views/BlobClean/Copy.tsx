@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { appAlert } from '../../components/AppDialog'
+import { appAlert } from '../../components/WindowDialog'
 
 export default function Copy({ id }: { id: string }) {
   const [copied, setCopied] = useState(false)

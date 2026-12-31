@@ -31,7 +31,8 @@ const LABELS = [
   'SegmentLCDProgress',
   'TicksSlider',
   'MenuSelect',
-  'AppDialog',
+  'WindowDialog',
+  'LayoutDialog',
 ]
 
 describe('component playground', () => {
@@ -73,7 +74,8 @@ describe('component playground', () => {
     ['segment-lcd-progress', 'SegmentLCDProgress', 'class="playground-range"', 'aria-label="示例刻度滑块"'],
     ['ticks-slider', 'TicksSlider', 'aria-label="示例刻度滑块"', 'class="playground-range"'],
     ['menu-select', 'MenuSelect', 'aria-label="示例菜单选项"', 'aria-label="示例刻度滑块"'],
-    ['app-dialog', 'AppDialog', '<h3>模态弹窗</h3>', 'aria-label="示例菜单选项"'],
+    ['window-dialog', 'WindowDialog', '<h3>模态窗口</h3>', 'aria-label="absolute 模式示例浮层"'],
+    ['layout-dialog', 'LayoutDialog', '<h3>定位模式</h3>', 'aria-label="示例菜单选项"'],
   ])('selecting %s shows only its showcase', (id, label, marker, absent) => {
     const html = render(id)
     expect(html).toContain(`<h2 id="component-playground-detail-title">${label}</h2>`)
@@ -129,6 +131,19 @@ describe('component playground', () => {
     expect(html).toContain('当前值：<span')
     expect(html).toContain('min-width:2.5ch')
     expect(html).toContain('text-align:center')
+  })
+
+  test('shows LayoutDialog absolute preview and fixed launcher', () => {
+    const html = render('layout-dialog')
+    expect(html).toContain(
+      'class="layout-dialog layout-dialog--absolute playground-layout-dialog-absolute"',
+    )
+    expect(html).toContain('data-mode="absolute"')
+    expect(html).toContain('position:absolute')
+    expect(html).toContain('aria-label="absolute 模式示例浮层"')
+    expect(html).not.toContain('aria-label="fixed 模式示例浮层"')
+    expect(html).toContain('打开 fixed 浮层')
+    expect(html).toContain('删除确认、重命名确认已经使用 LayoutDialog 作为外壳')
   })
 
   test('shows the warning preset in Button and FlatButton showcases', () => {

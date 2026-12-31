@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PackThresholdMiB } from '../../../shared/blob-pack'
-import { appAlert } from '../../components/AppDialog'
+import { appAlert } from '../../components/WindowDialog'
 import Button from '../../components/Button'
 import {
   formatPackFileSize,

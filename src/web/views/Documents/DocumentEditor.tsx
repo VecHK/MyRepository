@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import type { DocumentNode, ItemID } from '../../../shared/item'
-import { appAlert, appConfirm } from '../../components/AppDialog'
+import { appAlert, appConfirm } from '../../components/WindowDialog'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
 import type { MenuPoint } from '../Library/types'
 import ItemRenamePopover from '../Library/shared/ItemRenamePopover'

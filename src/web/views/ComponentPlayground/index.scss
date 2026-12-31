@@ -403,6 +403,122 @@
   font-variant-numeric: proportional-nums;
 }
 
+.playground-layout-dialog-stage {
+  position: relative;
+  min-height: 136px;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px dashed hsla(214, 24%, 38%, 0.28);
+  border-radius: 10px;
+  background:
+    linear-gradient(hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, hsla(214, 30%, 45%, 0.045) 1px, transparent 1px),
+    hsla(214, 30%, 80%, 0.2);
+  background-size: 18px 18px;
+}
+
+.playground-layout-dialog-stage-label {
+  color: hsl(216, 12%, 42%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.playground-layout-dialog-absolute {
+  right: 14px;
+  bottom: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+
+  p {
+    margin: 0;
+    padding: 6px 8px 2px;
+    color: #333;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+}
+
+.playground-layout-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.playground-layout-dialog-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(0, 0, 0, 0.06);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #0b57d0;
+    outline-offset: 1px;
+  }
+}
+
+.playground-layout-dialog-action--confirm {
+  color: #2e7d32;
+}
+
+.playground-layout-dialog-action--cancel {
+  color: #d93025;
+}
+
+.playground-layout-dialog-fixed {
+  right: 24px;
+  bottom: 24px;
+  align-items: center;
+  gap: 16px;
+}
+
+.playground-layout-dialog-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: #333;
+  font-size: 13px;
+
+  strong {
+    font-size: 14px;
+  }
+}
+
+.playground-layout-dialog-close {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #b8c0ca;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid #0b57d0;
+    outline-offset: 1px;
+  }
+}
+
 .playground-result {
   margin: 0;
   padding-top: 10px;
