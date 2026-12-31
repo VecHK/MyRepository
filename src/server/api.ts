@@ -82,6 +82,11 @@ export type GenerateBookTexturePayload = {
 const item_id_schema = z.number().int()
 const tag_id_schema = z.number().int()
 const item_ids_schema = z.array(item_id_schema)
+const GET_ITEMS_MAX_ID_COUNT = 1_000_000
+const get_items_ids_schema = z.array(item_id_schema).max(
+  GET_ITEMS_MAX_ID_COUNT,
+  'getItems 最多接受 1,000,000 个 ItemID',
+)
 const tag_ids_schema = z.array(tag_id_schema)
 const attributes_schema = z.record(z.string(), z.unknown())
 const release_date_schema = z.string().nullable().optional()
@@ -467,7 +472,7 @@ function ActionRoute(repo: V3Repository) {
     },
 
     async getItems(ids: ItemID[]): Promise<ItemView[]> {
-      return repo.get_items(item_ids_schema.parse(ids) as ItemID[])
+      return repo.get_items(get_items_ids_schema.parse(ids) as ItemID[])
     },
 
     async deleteItem(will_del_id: ItemID): Promise<{ message: 'done' }> {

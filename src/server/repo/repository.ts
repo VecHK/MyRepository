@@ -115,6 +115,11 @@ function placeholders(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ')
 }
 
+// SQLite limits the number of bound variables in one statement. Queries built
+// for getItems expand one placeholder per ID, including the child and tag
+// lookups in build_item_views, so each chunk must finish the whole read path.
+const GET_ITEMS_QUERY_CHUNK_SIZE = 16_384
+
 function parse_attributes(text: string): Attributes {
   const value = JSON.parse(text) as unknown
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -368,8 +373,13 @@ export class V3Repository {
   }
 
   async get_items(ids: readonly ItemID[]): Promise<ItemView[]> {
-    const rows = this.query_item_rows(ids)
-    return this.build_item_views(rows)
+    const views: ItemView[] = []
+    for (let offset = 0; offset < ids.length; offset += GET_ITEMS_QUERY_CHUNK_SIZE) {
+      const chunk = ids.slice(offset, offset + GET_ITEMS_QUERY_CHUNK_SIZE)
+      const chunk_views = await this.build_item_views(this.query_item_rows(chunk))
+      views.push(...chunk_views)
+    }
+    return views
   }
 
   private async get_item_views_for_ids(ids: readonly number[]): Promise<ItemView[]> {

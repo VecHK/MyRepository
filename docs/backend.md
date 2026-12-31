@@ -66,7 +66,7 @@
 | Action | Payload → 返回值 | 关键语义 |
 |---|---|---|
 | `getItem` | `{ item_id }` → `ItemView` | 读取单个内容 Item 或 Tag Item；不存在抛 400。 |
-| `getItems` | `ItemID[]` → `ItemView[]` | 按请求数组顺序（含重复 ID）返回；持锁期间仍允许调用。 |
+| `getItems` | `ItemID[]` → `ItemView[]` | 按请求数组顺序（含重复 ID）返回；一次最多 1,000,000 个 ID，超过返回 400；内部以 16,384 个 ID 为一片分别查询并构造视图，再按请求顺序合并；持锁期间仍允许调用。 |
 | `filterList` | `{ ids, filter_groups }` → `ItemView[]` | 用同一套 SQL 编译器过滤给定 `ids`，排除隐藏文档根，保留原顺序与重复项。 |
 | `listingItemAdvanced` | `{ sort_by?, after_id?, desc?, limit, filter_groups }` → `ItemView[]` | 主列表查询；排除 `tag` 与隐藏文档根；keyset 分页，`limit = 0` 表示不限条数。 |
 | `listingItemAdvancedIds` | 同上 + `steps?` → `ItemID[]` | 仅返回 ID；传入纯标签 `steps` 时额外筛选“执行批量标签步骤后实际会改变”的条目。含字段修改或 JS 表达式的步骤由浏览器计算，服务端会拒绝这类 `steps`。 |
