@@ -73,7 +73,11 @@ export default function SidebarBrand() {
 
 function VersionLabelCh({ fixedWidth, ch }: { fixedWidth: boolean, ch: string }) {
   return (
-    <span style={{ fontFamily: fixedWidth ? 'Courier' : 'Arial' }}>
+    <span style={
+      fixedWidth ?
+        { fontFamily: 'Courier', letterSpacing: '1px' }:
+        { fontFamily: 'Arial', letterSpacing: 0}}
+    >
       {ch}
     </span>
   )
