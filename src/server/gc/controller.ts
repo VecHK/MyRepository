@@ -8,6 +8,7 @@ import { gcPolicy } from './policy'
 import { flushBlobReferences } from './references'
 import { GC_TRIGGERS } from './schema'
 import { refresh_blob_gc_stats } from './stats'
+import { PACK_GC_TRIGGERS } from '../pack/schema'
 import { pack_check_view, verify_blob_storage } from '../pack/verify'
 
 type Task = 'scan' | 'rebuild' | 'clean' | 'verify'
@@ -101,7 +102,7 @@ export class BlobGc {
     }
     await recoverCleanup(this.repo)
     const triggers = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name))
-    if (GC_TRIGGERS.some(name => !triggers.has(name))) {
+    if ([...GC_TRIGGERS, ...PACK_GC_TRIGGERS].some(name => !triggers.has(name))) {
       db.exec('UPDATE blob_gc_state SET ready=0')
       throw new Error('Blob 引用触发器缺失，已暂停清理，请检查数据库结构')
     }

@@ -15,13 +15,13 @@ export default function VerifyPanel({ check, inspect }: { check: PackCheck; insp
     <p className="gc-verify-summary">
       上次校验：{check.checked_at === null ? '尚未校验' : formatTime(check.checked_at)}
       {' · '}Pack {check.packs.toLocaleString('zh-CN')} 个
-      {' · '}物理文件 {check.files.toLocaleString('zh-CN')} 个
+      {' · '}已打开文件 {check.files.toLocaleString('zh-CN')} 个
       {' · '}读取字节 {sizeText(check.bytes)}
       {' · '}问题 {check.issues.toLocaleString('zh-CN')} 个
     </p>
-    <p className="gc-note">深度校验会完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除。</p>
+    <p className="gc-note">深度校验会完整读取含存活记录的 Pack（整文件顺序读取，空 Pack 仅读文件头）与现有旧独立文件，并检查已登记旧文件是否缺失；只读校验，不修复也不删除。</p>
     {check.error && <p role="alert">{packCheckErrorText(check.error)}</p>}
-    {passed && <p className="gc-pass">校验通过，未发现问题。</p>}
+    {passed && <p className="gc-pass">本次校验通过，未发现问题。</p>}
     {check.report.length > 0 && <>
       <div className="gc-table">
         <table><thead><tr>

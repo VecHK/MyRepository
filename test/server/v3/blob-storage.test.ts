@@ -154,6 +154,38 @@ describe('YAML runtime config', () => {
   })
 })
 
+test('Blob image metadata follows content and dedup repairs legacy missing geometry', async () => {
+  const config = configWithLocations({})
+  await prepare_blob_storage(config)
+  const repo = await open_v3_repository(
+    path.join(tmpdir, 'meta-metadata'),
+    config,
+    create_test_image_service(),
+  )
+  try {
+    const png = await sharp({
+      create: { width: 3, height: 4, channels: 3, background: '#123456' },
+    }).png().toBuffer()
+    // Opaque FileIDs/filenames must not hide an image from metadata probing.
+    const first = await repo.upload_blob({ bytes: png, filename: '12' })
+    expect(first).toMatchObject({ mime: 'image/png', width: 3, height: 4 })
+
+    // Simulate a row written by the old filename-based probe, then re-upload
+    // the same content with an image extension: dedup should repair the row.
+    repo.db.prepare(
+      `UPDATE blobs SET mime='application/octet-stream', width=NULL, height=NULL WHERE id=?`,
+    ).run(first.id)
+    const repaired = await repo.upload_blob({ bytes: png, filename: 'photo.jfif' })
+    expect(repaired).toMatchObject({ id: first.id, mime: 'image/png', width: 3, height: 4 })
+    expect(repo.db.prepare('SELECT mime, width, height FROM blobs WHERE id=?').get(first.id))
+      .toEqual({ mime: 'image/png', width: 3, height: 4 })
+    const item = await repo.add_item({ role: 'image', blob_id: first.id, title: 'opaque image' })
+    expect(item.blob).toMatchObject({ mime: 'image/png', width: 3, height: 4 })
+  } finally {
+    repo.close()
+  }
+})
+
 describe('BlobStore purpose locations', () => {
   test('writes source to the built-in source dir, custom purposes to their mapped root, and unmapped purposes to the default', async () => {
     const custom_root = path.join(tmpdir, 'ssd-thumbnails')
@@ -462,6 +494,17 @@ describe('HTTP blob purpose handling', () => {
         .field('purpose', '')
         .attach('file', Buffer.from('empty-purpose'), 'empty.txt')
       expect(empty.status).toBe(400)
+      // Deduplication must not bypass purpose validation for existing content.
+      const duplicate_bad = await hono_request(app)
+        .post('/blobs')
+        .field('purpose', 'Bad')
+        .attach('file', bytes, 'note.txt')
+      expect(duplicate_bad.status).toBe(400)
+      const duplicate_empty = await hono_request(app)
+        .post('/blobs')
+        .field('purpose', '')
+        .attach('file', bytes, 'note.txt')
+      expect(duplicate_empty.status).toBe(400)
     } finally {
       repo.close()
     }

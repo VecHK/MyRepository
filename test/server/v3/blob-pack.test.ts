@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import sharp from 'sharp'
 
@@ -141,6 +142,23 @@ describe('Pack first version', () => {
     expect(repo.db.prepare('SELECT count(*) AS n FROM blob_packs').get()?.n).toBe(1)
   })
 
+  test('concurrent writes of different content share one newly created Pack', async () => {
+    const inputs = Array.from({ length: 8 }, (_, index) => {
+      const bytes = Buffer.from(`concurrent-different-${index}-${'x'.repeat(128)}`)
+      return {
+        id: createHash('sha256').update(bytes).digest('hex'),
+        payload_size: bytes.length,
+        metadata: { mime: 'application/octet-stream', width: null, height: null },
+        purpose: 'source',
+        source: { kind: 'bytes' as const, bytes },
+      }
+    })
+    await Promise.all(inputs.map(input => repo.blobs.pack.try_write(input)))
+    expect(repo.db.prepare('SELECT count(*) AS n FROM blob_packs').get()?.n).toBe(1)
+    expect(repo.db.prepare('SELECT count(*) AS n FROM blob_pack_entries').get()?.n).toBe(8)
+    expect(repo.db.prepare('SELECT count(DISTINCT pack_id) AS n FROM blob_pack_entries').get()?.n).toBe(1)
+  })
+
   test('duplicate-upload reuse and GC deletion of the same content are serialized', async () => {
     const bytes = Buffer.from('dedup-versus-clean')
     const existing = await upload(repo, bytes, 'preview')
@@ -261,6 +279,152 @@ describe('Pack first version', () => {
     expect(await repo.blob_exists(replacement.id)).toBe(true)
     expect(repo.db.prepare('SELECT record_offset FROM blob_pack_entries WHERE blob_id=?').get(replacement.id))
       .toEqual({ record_offset: PACK_HEADER_BYTES })
+  })
+
+  test('a file source that grows or changes cannot overwrite adjacent Pack records', async () => {
+    await upload(repo, 'A'.repeat(100))
+    const b = await upload(repo, 'B'.repeat(100))
+    const c = await upload(repo, 'C'.repeat(100))
+    await repo.gc.run('scan')
+    const candidates = listCandidates(repo.db, { tab: 'unused', order: 'largest' }, 0, Date.now())
+    const b_row = candidates.rows.find(row => row.blob_id === `$blob_${b.id}`)!
+    await repo.gc.run('clean', {
+      scan: candidates.scan,
+      filter: { tab: 'unused', order: 'largest' },
+      as_of: Date.now(),
+      all: false,
+      keys: [b_row.key!],
+    })
+
+    const source = path.join(tmp, 'mutable-source.bin')
+    const initial = Buffer.from('0123456789')
+    await fs.writeFile(source, initial)
+    const id = createHash('sha256').update(initial).digest('hex')
+    let release_lock!: () => void
+    const lock_held = new Promise<void>(resolve => { release_lock = resolve })
+    let lock_entered!: () => void
+    const entered = new Promise<void>(resolve => { lock_entered = resolve })
+    const holder = repo.blobs.with_blob_lock(id, async () => {
+      lock_entered()
+      await lock_held
+    })
+    await entered
+    const pending = repo.blobs.write_staged_file(
+      source,
+      id,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'source',
+      initial.length,
+    )
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await fs.writeFile(source, Buffer.alloc(1000, 0x44))
+    release_lock()
+    await holder
+    await expect(pending).rejects.toThrow(/源文件大小变化/)
+    expect(await repo.blobs.read_all(c.id)).toEqual(Buffer.from('C'.repeat(100)))
+
+    // Same-size content mutation must not be committed under the old Blob ID.
+    await fs.writeFile(source, Buffer.from('MUTATED000'))
+    await expect(repo.blobs.write_staged_file(
+      source,
+      id,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'source',
+      initial.length,
+    )).rejects.toThrow(/内容与 Blob ID 不一致/)
+    expect(await repo.blobs.read_all(c.id)).toEqual(Buffer.from('C'.repeat(100)))
+    await repo.gc.run('verify')
+    expect(repo.gc.status().pack_check.issues).toBe(0)
+  })
+
+  test('a truncated Pack falls back to a readable loose copy and is reported', async () => {
+    const bytes = Buffer.from('truncated-pack-fallback')
+    const packed = await upload(repo, bytes)
+    await repo.blob_store.write_bytes(
+      bytes,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'preview',
+    )
+    const entry = repo.db.prepare('SELECT pack_id FROM blob_pack_entries WHERE blob_id=?')
+      .get(packed.id) as { pack_id: string }
+    await fs.truncate(repo.blobs.pack.pack_path(entry.pack_id), 100)
+
+    expect(await repo.blob_exists(packed.id)).toBe(true)
+    const handle = await repo.open_blob(packed.id)
+    expect(handle?.storage).toBe('loose')
+    handle?.release()
+    expect(await repo.blobs.read_all(packed.id)).toEqual(bytes)
+    await repo.gc.run('verify')
+    expect(repo.gc.status().pack_check.report).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'pack-file', message: expect.stringContaining('Pack 大小') }),
+    ]))
+  })
+
+  test('a dangling symlink is not counted as the last readable copy', async () => {
+    const bytes = Buffer.from('protected-loose-copy')
+    const packed = await upload(repo, bytes)
+    await repo.blob_store.write_bytes(
+      bytes,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'preview',
+    )
+    const entry = repo.db.prepare('SELECT pack_id FROM blob_pack_entries WHERE blob_id=?')
+      .get(packed.id) as { pack_id: string }
+    await fs.rm(repo.blobs.pack.pack_path(entry.pack_id))
+    const link = repo.blob_store.path_for_blob(repo.blob_store.write_root('derived'), packed.id)
+    await fs.mkdir(path.dirname(link), { recursive: true })
+    await fs.symlink(path.join(tmp, 'dangling-target'), link)
+
+    await repo.gc.run('scan')
+    const candidates = listCandidates(repo.db, { tab: 'unused', order: 'largest' }, 0, Date.now())
+    const loose = candidates.rows.find(row => row.kind === 'loose')!
+    expect(loose).toBeDefined()
+    await repo.gc.run('clean', {
+      scan: candidates.scan,
+      filter: { tab: 'unused', order: 'largest' },
+      as_of: Date.now(),
+      all: false,
+      keys: [loose.key!],
+    })
+    expect(repo.gc.status().latest).toMatchObject({ removed: 0, skipped: 1, failed: 0 })
+    expect(await repo.blob_exists(packed.id)).toBe(true)
+    expect(await repo.blobs.read_all(packed.id)).toEqual(bytes)
+  })
+
+  const can_test_unreadable_pack = process.platform !== 'win32'
+    && (typeof process.getuid !== 'function' || process.getuid() !== 0)
+  test.skipIf(!can_test_unreadable_pack)('an unreadable Pack falls back and stays protected from loose cleanup', async () => {
+    const bytes = Buffer.from('unreadable-pack-fallback')
+    const packed = await upload(repo, bytes)
+    await repo.blob_store.write_bytes(
+      bytes,
+      { mime: 'application/octet-stream', width: null, height: null },
+      'preview',
+    )
+    const entry = repo.db.prepare('SELECT pack_id FROM blob_pack_entries WHERE blob_id=?')
+      .get(packed.id) as { pack_id: string }
+    const pack_path = repo.blobs.pack.pack_path(entry.pack_id)
+    await fs.chmod(pack_path, 0o000)
+    try {
+      expect((await repo.open_blob(packed.id))?.storage).toBe('loose')
+      expect(await repo.blobs.read_all(packed.id)).toEqual(bytes)
+      await repo.gc.run('scan')
+      expect(repo.gc.status().issues).toBeGreaterThan(0)
+      const candidates = listCandidates(repo.db, { tab: 'unused', order: 'largest' }, 0, Date.now())
+      const loose = candidates.rows.find(row => row.kind === 'loose')!
+      await repo.gc.run('clean', {
+        scan: candidates.scan,
+        filter: { tab: 'unused', order: 'largest' },
+        as_of: Date.now(),
+        all: false,
+        keys: [loose.key!],
+      })
+      expect(repo.gc.status().latest).toMatchObject({ removed: 0, skipped: 1, failed: 0 })
+      expect(await repo.blob_exists(packed.id)).toBe(true)
+      expect(await repo.blobs.read_all(packed.id)).toEqual(bytes)
+    } finally {
+      await fs.chmod(pack_path, 0o600)
+    }
   })
 
   test('re-referencing a blob clears its Pack candidate before another scan', async () => {
@@ -401,6 +565,11 @@ describe('Pack first version', () => {
     expect(repo.db.prepare('SELECT registered, issue FROM blob_pack_gc_files WHERE pack_id=?').get(id))
       .toEqual({ registered: 0, issue: '未登记 Pack' })
     expect(repo.gc.status().issues).toBe(1)
+    const issues = listCandidates(repo.db, { tab: 'issues', order: 'largest' }, 0, Date.now())
+    expect(issues.total).toBe(1)
+    expect(issues.rows).toEqual([expect.objectContaining({
+      kind: 'pack-file', pack_id: id, blob_id: null, registered: false, issue: '未登记 Pack',
+    })])
     expect((await fs.stat(file)).size).toBe(PACK_FILE_BYTES)
     await repo.gc.run('verify')
     expect(repo.gc.status().pack_check.report).toEqual([
@@ -442,6 +611,14 @@ describe('Pack first version', () => {
     expect(repo.gc.status()).toMatchObject({ files: 0, bytes: 0, issues: 1 })
     expect(repo.db.prepare('SELECT present, issue FROM blob_pack_gc_files WHERE pack_id=?').get(pack.id))
       .toEqual({ present: 0, issue: 'Pack 文件缺失' })
+    const issues = listCandidates(repo.db, { tab: 'issues', order: 'largest' }, 0, Date.now())
+    expect(issues.total).toBe(1)
+    expect(issues.rows[0]).toMatchObject({
+      kind: 'pack-file', pack_id: pack.id, blob_id: null, registered: true, issue: 'Pack 文件缺失',
+    })
+    expect(listCandidates(
+      repo.db, { tab: 'issues', order: 'largest', registered: false }, 0, Date.now(),
+    ).total).toBe(0)
     expect(repo.get_blob_meta(meta.id)).toBeNull()
   })
 
@@ -492,6 +669,22 @@ describe('Pack first version', () => {
     expect(await repo.blob_store.resolve_path(loose.id)).not.toBeNull()
     expect(await repo.blobs.read_all(loose.id)).toEqual(bytes)
     expect(repo.gc.status().latest).toMatchObject({ removed: 0, skipped: 1, failed: 0 })
+  })
+
+  test('deep verification reports a missing loose-only Blob', async () => {
+    const meta = await upload(repo, 'missing-loose-copy', 'preview')
+    await repo.gc.run('scan')
+    expect(repo.gc.status().issues).toBe(0)
+    const file_path = (await repo.blob_store.resolve_path(meta.id))!
+    await fs.rm(file_path)
+    await repo.gc.run('scan')
+    expect(repo.gc.status().issues).toBe(1)
+    await repo.gc.run('verify')
+    const check = repo.gc.status().pack_check
+    expect(check.issues).toBe(1)
+    expect(check.report).toEqual([
+      expect.objectContaining({ kind: 'loose', blob_id: meta.id, message: '旧独立文件缺失' }),
+    ])
   })
 
   test('deep verification reports a Pack entry whose Blob metadata row is missing', async () => {

@@ -132,11 +132,14 @@ function Files({ tab, status, inspect }: { tab: GcFilter['tab']; status: GcStatu
           {data.rows.map(row => {
             const location = candidateLocation(row)
             const size_note = candidateSizeNote(row)
+            const blob_id = row.blob_id
             return <tr key={candidateRowKey(row)}>
-              {unused && <td><input type="checkbox" disabled={disabled} aria-label={`选择 ${row.blob_id} ${row.purpose} ${location.text}`}
+              {unused && <td><input type="checkbox" disabled={disabled} aria-label={`选择 ${row.blob_id ?? row.pack_id ?? '项'} ${row.purpose} ${location.text}`}
                 checked={selected.all !== selected.keys.has(row.key!)} onChange={() => toggle(row.key!, row.size)} /></td>}
-              <td><button className="gc-id" title={row.blob_id} onClick={() => inspect(row.blob_id)}>{shortId(row.blob_id)}</button>
-                <Copy id={row.blob_id} /></td>
+              <td>{blob_id === null
+                ? '—'
+                : <><button className="gc-id" title={blob_id} onClick={() => inspect(blob_id)}>{shortId(blob_id)}</button>
+                  <Copy id={blob_id} /></>}</td>
               <td><span className={location.pack ? 'gc-pack' : undefined} title={location.title ?? undefined}>{location.text}</span></td>
               <td>{purposes[row.purpose] ?? row.purpose}{unused && !row.registered && ' · 未登记'}</td>
               <td>{sizeText(row.size)}{size_note && <small>{size_note}</small>}</td>
@@ -232,7 +235,7 @@ function Panel({ status, open }: Open & { status: GcStatus }) {
       <Button color-theme="normal" showShadow={false}
         disabled={!!status.task} onClick={() => run(() => requestAction('rebuildBlobReferences'))}>重建引用索引</Button>
       <Button color-theme="normal" showShadow={false}
-        disabled={!!status.task} title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"
+        disabled={!!status.task} title="完整读取含存活记录的 Pack 文件与旧独立文件（含缺失检查）；只读校验，不修复也不删除"
         onClick={() => run(() => requestAction('verifyBlobPacks'))}>深度校验</Button>
       <span aria-live="polite">{status.task ? taskStatusText(status.task, status.progress) : status.scanned_at ? `上次扫描 ${formatTime(status.scanned_at)}` : '等待首次扫描'}</span>
     </div>

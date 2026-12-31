@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { GC_SQL } from './gc/schema'
 import { BLOB_STATS_TRIGGERS } from './gc/stats'
 import { flushBlobReferences, rebuildBlobReferences } from './gc/references'
+import { PACK_GC_TRIGGERS } from './pack/schema'
 import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from './schema'
 import { migrate_v3_schema_v1_to_v2 } from './migrations/v1-to-v2'
 import { migrate_v2_to_v3 } from './migrations/v2-to-v3'
@@ -113,7 +114,7 @@ export function ensure_schema_objects(db: V3Database): void {
       (db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>)
         .map(row => row.name),
     )
-    const missing = ['gc_pack_reset', 'blob_pack_stats_candidate_clear'].filter(name => !triggers.has(name))
+    const missing = PACK_GC_TRIGGERS.filter(name => !triggers.has(name))
     if (missing.length > 0) throw new Error(`v3 数据库缺少 Pack GC 触发器: ${missing.join(', ')}`)
   }
 }

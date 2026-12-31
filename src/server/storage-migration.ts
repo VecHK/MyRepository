@@ -7,7 +7,11 @@ import { assert_no_blob_location_conflicts } from './blob-store'
 import { sha256_stream } from './blobs'
 import { initialize_v3_database, open_v3_database } from './db'
 import { V3_STORAGE_VERSION } from './schema'
-import { read_v3_version, v3_paths, write_v3_version } from './storage'
+import {
+  assert_existing_v3_database_file,
+  read_v3_version,
+  write_v3_version,
+} from './storage'
 
 export type BlobLayoutMigrationReport = {
   storage_path: string
@@ -77,12 +81,16 @@ export async function migrate_v3_blob_layout(options: {
 
   const old_blob_root = path.join(storage_path, 'blobs')
   const source_root = path.join(blob_storage.blob_storage_path, 'source')
-  const db_path = v3_paths(storage_path).db_path
+  const db_path = assert_existing_v3_database_file(storage_path)
   await fsp.mkdir(blob_storage.blob_storage_path, { recursive: true })
 
   let blobs: BlobRow[] = []
   const db = open_v3_database(db_path)
   try {
+    const schema_version = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+    if (schema_version === 0) {
+      throw new Error(`存储库数据库为空或未初始化: ${db_path}，已拒绝执行 Blob 布局迁移。`)
+    }
     initialize_v3_database(db)
     blobs = db.prepare('SELECT id, size FROM blobs ORDER BY id').all() as unknown as BlobRow[]
   } finally {

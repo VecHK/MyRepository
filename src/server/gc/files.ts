@@ -107,7 +107,18 @@ export async function verifyHash(target: string, hash: string, signal: AbortSign
 export function hasOtherCopy(store: BlobStore, roots: Root[], id: string) {
   for (const { root } of roots) {
     try {
-      if (fs.lstatSync(shardPath(store, root, id))) return true
+      // Follow read-path semantics: only a readable regular file counts as a
+      // copy. A dangling symlink, directory or special file at the shard name
+      // must not trick last-copy protection into deleting the only good copy.
+      const target = shardPath(store, root, id)
+      if (!fs.statSync(target).isFile()) continue
+      try {
+        fs.accessSync(target, fs.constants.R_OK)
+        return true
+      } catch {
+        // Existing but unreadable is not a readable copy either.
+        continue
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }

@@ -18,6 +18,8 @@ import {
 } from '../../../src/server/archive'
 import { check_v3_database, open_v3_database } from '../../../src/server/db'
 import { test_blob_path, test_blob_storage, write_test_runtime_config } from './blob-storage-fixture'
+import { create_test_image_service } from './image-service-fixture'
+import { open_v3_repository } from '../../../src/server/repo/repository'
 import { create_v3_storage } from '../../../src/server/storage'
 import {
   parse_import_repo_cli_args,
@@ -1392,6 +1394,52 @@ describe('multi-archive imports and append', () => {
       expect(check_v3_database(db).integrity).toEqual(['ok'])
     } finally {
       db.close()
+    }
+  })
+
+  it('preserves GC root identities and unreferenced clocks when appending into the default internal blob root', async () => {
+    const storage_path = path.join(tmp_dir, 'append-gc-state')
+    const repo = await open_v3_repository(
+      storage_path,
+      test_blob_storage(storage_path),
+      create_test_image_service(),
+    )
+    let unreferenced_id: string
+    try {
+      await fs.mkdir(repo.blob_store.write_root('source'), { recursive: true })
+      const meta = await repo.upload_blob({
+        bytes: await make_png(1, 1), filename: 'old.png', purpose: 'preview',
+      })
+      unreferenced_id = meta.id
+      await repo.gc.run('scan')
+      repo.db.prepare('UPDATE blob_unreferenced SET since = ? WHERE blob_id = ?')
+        .run(123_456_789, unreferenced_id)
+    } finally {
+      await repo.gc.stop()
+      repo.close()
+    }
+
+    const archive = await write_small_tree_archive('append-gc-state.repo.tar', {
+      root_id: 60, child_id: 61, file_id: 'new.png', file_bytes: await make_png(2, 2),
+    })
+    const report = await import_repo_archives({
+      archive_paths: [archive], storage_path, now: NOW,
+    })
+    expect(report.mode).toBe('append')
+
+    const reopened = await open_v3_repository(
+      storage_path,
+      test_blob_storage(storage_path),
+      create_test_image_service(),
+    )
+    try {
+      await reopened.gc.run('scan')
+      expect(reopened.db.prepare(
+        'SELECT since FROM blob_unreferenced WHERE blob_id = ?',
+      ).get(unreferenced_id)).toEqual({ since: 123_456_789 })
+    } finally {
+      await reopened.gc.stop()
+      reopened.close()
     }
   })
 

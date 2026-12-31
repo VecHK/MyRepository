@@ -102,6 +102,19 @@ test('imports local paths in order and hashes the exact source file bytes', asyn
   await expect(fs.stat(image_path)).resolves.toBeDefined()
 })
 
+test('FileID2Blob detects image metadata without relying on the FileID extension', async () => {
+  const response = await post_action('FileID2Blob', [
+    { file_id: 'opaque-local-file-id', path: image_path },
+  ])
+  expect(response.status, response.text).toBe(200)
+  expect(response.body).toEqual([
+    expect.objectContaining({
+      result: 'done',
+      blob: expect.objectContaining({ mime: 'image/png', width: 120, height: 160 }),
+    }),
+  ])
+})
+
 test('reports per-file failures without discarding other successful imports', async () => {
   const missing_path = path.join(tmpdir, 'missing.bin')
   const response = await post_action('FileID2Blob', [

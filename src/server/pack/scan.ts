@@ -180,6 +180,11 @@ export async function collect_pack_inventory(repo: V3Repository): Promise<{
   files: PackInventoryFile[]
   entries: PackInventoryEntry[]
 }> {
+  // Take the entry snapshot before enumerating Pack files. A Pack created and
+  // committed while the scan awaits file I/O may then appear as an extra file
+  // row with no entries, but entries can never reference a Pack row that was
+  // missing from the file snapshot.
+  const entries = await registered_pack_entries(repo)
   const packs = repo.db.prepare('SELECT id, purpose, create_date FROM blob_packs ORDER BY id').all() as PackRow[]
   const files = new Map<string, PackInventoryFile>()
   for (const pack of packs) {
@@ -188,7 +193,6 @@ export async function collect_pack_inventory(repo: V3Repository): Promise<{
   const unregistered = await unregistered_pack_files(repo, new Set(files.keys()))
   for (const file of unregistered) files.set(file.pack_id, file)
 
-  const entries = await registered_pack_entries(repo)
   for (const entry of entries) {
     const pack = files.get(entry.pack_id)
     if (pack?.issue) {

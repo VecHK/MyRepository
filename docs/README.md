@@ -110,4 +110,4 @@ MyRepository 是一个本地、单用户的资料库。它用一棵泛用的 `It
 
 ## 当前边界（摘要）
 
-当前使用 Storage v4 + SQLite Schema v7，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 筛选（含 kind 与空 attributes）、带 JS 表达式的批量步骤、多栏工作区、多位置 Blob 存储与 `Range` 下载、可选 Pack 容器与偏好设置、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片主数字是实时登记容量，实际物理文件大小（每个 Pack 文件按一个文件、以文件大小计）与无引用数量来自最近一次成功扫描；点击进入 `/blobs-clean` 分栏页面，提供引用查询、手动清理和独立只读的深度校验。清理 Pack 条目只回收 Pack 内可重用空间，Pack 文件不缩小、空 Pack 不自动删除，只有旧独立文件清理直接释放磁盘。扫描只在手动触发或重建引用索引后执行，可选 7、30、365 天自动回收，到期项在扫描完成时处理。偏好设置（`/preferences`）可修改单个 Blob 大小上限，保存后立即影响后续写入；启用 Pack 的用途由 YAML 控制并需重启。详见 [operations.md](./operations.md)。
+当前使用 Storage v4 + SQLite Schema v7，支持泛用 Item/Tag 模型、文档库与 FTS5 全文检索、SQL-only 筛选（含 kind 与空 attributes）、带 JS 表达式的批量步骤、多栏工作区、多位置 Blob 存储与 `Range` 下载、可选 Pack 容器与偏好设置、图书贴图、archive v2 导入导出及旧库升级。首页 Blob 摘要卡片主数字是实时登记容量，物理文件合计大小（每个 Pack 文件按一个文件、以文件大小计）与无引用数量来自最近一次成功扫描；点击进入 `/blobs-clean` 分栏页面，提供引用查询、手动清理和独立只读的深度校验。清理 Pack 条目只回收 Pack 内可重用空间，Pack 文件不缩小、空 Pack 不自动删除，只有旧独立文件清理直接释放磁盘。扫描只在手动触发或重建引用索引后执行，可选 7、30、365 天自动回收，到期项在扫描完成时处理。偏好设置（`/preferences`）可修改单个 Blob 大小上限，保存后立即影响后续写入；启用 Pack 的用途由 YAML 控制并需重启。详见 [operations.md](./operations.md)。

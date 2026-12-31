@@ -4,12 +4,13 @@ import type { Readable } from 'node:stream'
 
 import type { BlobMeta } from '../shared/item'
 import { is_blob_id, sha256_buffer } from './blobs'
-import type { BlobStore } from './blob-store'
+import { assert_valid_purpose, type BlobStore } from './blob-store'
 import { with_v3_transaction, type V3Database } from './db'
 import { renewBlob } from './gc/references'
 import { KeyedMutex } from './pack/lock'
 import { PackStore } from './pack/store'
 import type { BlobPackConfig } from './pack/config'
+import { pack_file_readable } from './pack/files'
 
 export type OpenBlobHandle = {
   id: string
@@ -50,6 +51,14 @@ export class BlobService {
     return this.per_blob.run(blob_id, fn)
   }
 
+  /** Fill missing image geometry once content-based metadata becomes available. */
+  private upgrade_metadata(id: string, metadata: BlobMetadata): void {
+    if (!metadata.mime.startsWith('image/') || metadata.width === null || metadata.height === null) return
+    this.db.prepare(`UPDATE blobs SET mime = ?, width = ?, height = ?
+      WHERE id = ? AND width IS NULL AND height IS NULL`)
+      .run(metadata.mime, metadata.width, metadata.height, id)
+  }
+
   private register_blob(
     id: string,
     size: number,
@@ -57,6 +66,7 @@ export class BlobService {
     create_date: number = Date.now(),
   ): BlobMeta {
     return with_v3_transaction(this.db, () => {
+      this.upgrade_metadata(id, metadata)
       this.db.prepare(`INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
         VALUES (?, ?, ?, ?, ?, ?)`).run(id, size, metadata.mime, metadata.width, metadata.height, create_date)
       const meta = this.db.prepare(
@@ -70,8 +80,7 @@ export class BlobService {
   private async readable_location(id: string): Promise<'pack' | 'loose' | null> {
     for (const location of this.pack.entries_for_blob(id)) {
       try {
-        const file = await fsp.stat(this.pack.pack_path(location.pack_id))
-        if (file.isFile()) return 'pack'
+        if (await pack_file_readable(this.pack.pack_path(location.pack_id))) return 'pack'
       } catch {
         // Missing or temporarily unavailable Pack: another copy may still exist.
       }
@@ -85,8 +94,13 @@ export class BlobService {
       'SELECT id, size, mime, width, height FROM blobs WHERE id = ?',
     ).get(id) as BlobMeta | undefined
     if (row === undefined) return null
-    with_v3_transaction(this.db, () => renewBlob(this.db, id))
-    return row
+    return with_v3_transaction(this.db, () => {
+      this.upgrade_metadata(id, metadata)
+      renewBlob(this.db, id)
+      return this.db.prepare(
+        'SELECT id, size, mime, width, height FROM blobs WHERE id = ?',
+      ).get(id) as BlobMeta
+    })
   }
 
   async write_bytes(
@@ -95,6 +109,7 @@ export class BlobService {
     purpose: string,
     options: { create_date?: number } = {},
   ): Promise<BlobMeta> {
+    assert_valid_purpose(purpose)
     if (bytes.byteLength === 0) throw new Error('不能上传空文件')
     const id = await sha256_buffer(bytes)
     return this.per_blob.run(id, async () => {
@@ -125,6 +140,7 @@ export class BlobService {
     expected_size: number,
     options: { create_date?: number } = {},
   ): Promise<BlobMeta> {
+    assert_valid_purpose(purpose)
     if (!is_blob_id(id)) throw new Error(`非法 Blob ID: ${id}`)
     const source = await fsp.stat(source_path)
     if (!source.isFile()) throw new Error(`上传临时文件不是普通文件: ${source_path}`)
@@ -184,8 +200,7 @@ export class BlobService {
       }
       try {
         const file_path = this.pack.pack_path(location.pack_id)
-        const info = await fsp.stat(file_path)
-        if (!info.isFile()) throw new Error('not a file')
+        if (!(await pack_file_readable(file_path))) throw new Error('Pack 文件不可用')
         return {
           id: blob_id,
           size: location.payload_length,

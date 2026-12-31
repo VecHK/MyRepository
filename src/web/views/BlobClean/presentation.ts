@@ -16,9 +16,10 @@ export function displayBlobId(value: string) {
 
 /** One row per physical location: same blob may live in a loose file and in Packs. */
 export function candidateRowKey(row: Pick<GcRow, 'kind' | 'pack_id' | 'location_id' | 'purpose' | 'blob_id'>) {
+  if (row.kind === 'pack-file') return `pack-file:${row.pack_id ?? ''}`
   return row.kind === 'pack'
-    ? `pack:${row.pack_id ?? ''}:${row.location_id ?? ''}:${row.blob_id}`
-    : `loose:${row.purpose}:${row.blob_id}`
+    ? `pack:${row.pack_id ?? ''}:${row.location_id ?? ''}:${row.blob_id ?? ''}`
+    : `loose:${row.purpose}:${row.blob_id ?? ''}`
 }
 
 export function candidateLocation(row: Pick<GcRow, 'kind' | 'pack_id'>): {
@@ -26,6 +27,11 @@ export function candidateLocation(row: Pick<GcRow, 'kind' | 'pack_id'>): {
   title: string | null
   pack: boolean
 } {
+  if (row.kind === 'pack-file') {
+    return row.pack_id
+      ? { text: `Pack 文件 ${shortId(row.pack_id)}`, title: row.pack_id, pack: true }
+      : { text: 'Pack 文件', title: null, pack: true }
+  }
   if (row.kind !== 'pack') return { text: '旧文件', title: null, pack: false }
   return row.pack_id
     ? { text: `Pack ${shortId(row.pack_id)}`, title: row.pack_id, pack: true }

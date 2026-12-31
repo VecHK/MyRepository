@@ -311,6 +311,7 @@ async function verify_pack(
 async function verify_loose(
   repo: V3Repository,
   registered_pack_ids: ReadonlySet<string>,
+  seen_loose: Set<string>,
   issues: PackCheckIssue[],
   counter: { bytes: number; files: number },
   signal: AbortSignal,
@@ -341,6 +342,7 @@ async function verify_loose(
   for (const root of roots) {
     for await (const file of shards(repo.blob_store, root, signal)) {
       signal.throwIfAborted()
+      seen_loose.add(file.blob_id)
       const file_path = repo.blob_store.path_for_blob(file.root, file.blob_id)
       let ok = false
       let message: string | null = null
@@ -359,6 +361,17 @@ async function verify_loose(
       }
     }
   }
+  // Existing files are hashed above; also account for registered Blobs whose
+  // only expected copy is a loose file that is no longer present. Without this,
+  // a repository missing a loose file can still show a clean deep-check result.
+  const missing_loose = repo.db.prepare(`SELECT b.id FROM blobs b
+    WHERE NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id = b.id)
+    ORDER BY b.id`).all() as Array<{ id: string }>
+  for (const row of missing_loose) {
+    if (!seen_loose.has(row.id)) {
+      issues.push({ kind: 'loose', blob_id: row.id, message: '旧独立文件缺失' })
+    }
+  }
 }
 
 /**
@@ -372,14 +385,18 @@ export async function verify_blob_storage(
 ): Promise<PackCheckView> {
   const issues: PackCheckIssue[] = []
   const counter = { bytes: 0, files: 0 }
-  const packs = repo.db.prepare('SELECT id, purpose FROM blob_packs ORDER BY create_date, id').all() as Array<{ id: string; purpose: string }>
-  const registered_pack_ids = new Set(packs.map(pack => pack.id))
+  const seen_loose = new Set<string>()
+  let packs: Array<{ id: string; purpose: string }> = []
+  const registered_pack_ids = new Set<string>()
   try {
+    packs = repo.db.prepare('SELECT id, purpose FROM blob_packs ORDER BY create_date, id')
+      .all() as Array<{ id: string; purpose: string }>
+    for (const pack of packs) registered_pack_ids.add(pack.id)
     for (const pack of packs) {
       signal.throwIfAborted()
       await verify_pack(repo, pack, issues, counter, signal, progress)
     }
-    await verify_loose(repo, registered_pack_ids, issues, counter, signal, progress)
+    await verify_loose(repo, registered_pack_ids, seen_loose, issues, counter, signal, progress)
     const view: PackCheckView = {
       checked_at: Date.now(),
       packs: packs.length,

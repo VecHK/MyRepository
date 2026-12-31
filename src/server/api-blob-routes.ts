@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises'
 import os from 'node:os'
+import path from 'node:path'
 import { Readable } from 'node:stream'
 
 import { Hono, type Context } from 'hono'
@@ -84,9 +85,9 @@ type UploadedRequest = {
   purpose: string | undefined
 }
 
-async function parse_upload(req: HttpBindings['incoming']): Promise<UploadedRequest> {
+async function parse_upload(req: HttpBindings['incoming'], upload_dir: string): Promise<UploadedRequest> {
   const form = formidable({
-    uploadDir: os.tmpdir(),
+    uploadDir: upload_dir,
     maxFileSize: Infinity,
     maxTotalFileSize: Infinity,
     multiples: false,
@@ -147,25 +148,31 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
   const router = new Hono<{ Bindings: ApiBindings }>()
 
   router.post(BLOB_ROUTE_PREFIX, async (c) => {
-    let parsed: UploadedRequest
+    // Give every request its own temp directory so any parser failure (too
+    // many files/fields, aborted client, malformed multipart) can remove all
+    // partially written uploads instead of leaking them into os.tmpdir().
+    const upload_dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'myrepository-upload-'))
     try {
-      parsed = await parse_upload(c.env.incoming)
-    } catch (error) {
-      return json_response({ message: `upload failure: ${error_message(error)}` }, 400)
-    }
-    try {
-      const meta = await repo.upload_staged_blob({
-        file_path: parsed.file.filepath,
-        hash: parsed.file.hash,
-        size: parsed.file.size,
-        filename: parsed.file.originalFilename ?? '',
-        ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
-      })
-      return json_response({ ...meta, id: formatBlobId(meta.id) })
-    } catch (error) {
-      return json_response({ message: error_message(error) }, 400)
+      let parsed: UploadedRequest
+      try {
+        parsed = await parse_upload(c.env.incoming, upload_dir)
+      } catch (error) {
+        return json_response({ message: `upload failure: ${error_message(error)}` }, 400)
+      }
+      try {
+        const meta = await repo.upload_staged_blob({
+          file_path: parsed.file.filepath,
+          hash: parsed.file.hash,
+          size: parsed.file.size,
+          filename: parsed.file.originalFilename ?? '',
+          ...(parsed.purpose === undefined ? {} : { purpose: parsed.purpose }),
+        })
+        return json_response({ ...meta, id: formatBlobId(meta.id) })
+      } catch (error) {
+        return json_response({ message: error_message(error) }, 400)
+      }
     } finally {
-      await remove_temp_file(parsed.file.filepath)
+      await fsp.rm(upload_dir, { recursive: true, force: true }).catch(() => undefined)
     }
   })
 

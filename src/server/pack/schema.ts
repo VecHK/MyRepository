@@ -1,4 +1,6 @@
 /** SQLite objects for the fixed-size Pack container and runtime preferences. */
+export const PACK_GC_TRIGGERS = ['gc_pack_reset', 'blob_pack_stats_candidate_clear'] as const
+
 export const PACK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS preferences (
   key TEXT PRIMARY KEY,

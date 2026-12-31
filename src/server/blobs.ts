@@ -100,13 +100,15 @@ async function blob_metadata_for_source(
   filename: string,
 ): Promise<Pick<BlobMeta, 'mime' | 'width' | 'height'>> {
   const guessed = mime_from_filename(filename)
-  if (guessed.startsWith('image/')) {
-    try {
-      return await image_blob_metadata_from(source)
-    } catch {
-      // Fall through to extension-based MIME for unknown/broken images; an
-      // archive role 'image' will fail its own image validation later.
-    }
+  // Probe content first. Local imports use an opaque FileID as the filename,
+  // uploads may omit a filename or use extensions outside the MIME table
+  // (for example .jfif), and content addressing should not make MIME and image
+  // dimensions depend on how the first upload happened to be named.
+  try {
+    return await image_blob_metadata_from(source)
+  } catch {
+    // Fall through to extension-based MIME for non-images or unreadable
+    // images; an archive role 'image' will fail its own image validation later.
   }
   return { mime: guessed, width: null, height: null }
 }

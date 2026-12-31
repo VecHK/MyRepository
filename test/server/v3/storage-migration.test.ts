@@ -109,4 +109,16 @@ describe('storage v3 -> v4 blob layout migration', () => {
     expect(await read_v3_version(storage_path)).toBe(4)
     await expect(fs.stat(path.join(storage_path, 'blobs'))).rejects.toThrow()
   })
+
+  test('refuses blob layout migration when the database file is missing', async () => {
+    const storage_path = path.join(tmpdir, 'migration-missing-db')
+    await fs.mkdir(storage_path, { recursive: true })
+    await fs.writeFile(path.join(storage_path, 'version.json'), '3')
+    await expect(migrate_v3_blob_layout({
+      storage_path,
+      blob_storage: test_blob_storage(storage_path),
+    })).rejects.toThrow(/缺少数据库文件/)
+    expect(await read_v3_version(storage_path)).toBe(3)
+    await expect(fs.stat(path.join(storage_path, 'myrepository.db'))).rejects.toThrow()
+  })
 })

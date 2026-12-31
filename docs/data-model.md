@@ -124,7 +124,7 @@ item_thumbnails (STRICT)
 
 - `blob_uses` 合并 `items.blob_id`、`item_thumbnails.blob_id` 和 `blob_references(blob_id, item_id, source)`。属性与文档引用按来源去重，允许跟踪目标已缺失的引用。`blob_dirty` 与 `blob_changed` 记录待处理的来源和哈希，写事务提交前增量更新。
 - `blob_unreferenced.since` 记录失去最后一个引用的毫秒时间。`blob_gc_state` 保存扫描批次与目录身份；`blob_gc_files` 保存旧独立文件快照，Pack 文件/条目快照另存于 `blob_pack_gc_files` 与 `blob_pack_gc_entries`，并由视图 `blob_gc_locations` 合并为统一的物理位置集合（`kind = 'loose' | 'pack'`）。`blob_gc_history` 与 `blob_gc_pending` 保存清理任务结果及旧独立文件中断恢复所需的移动日志。
-- `blob_stats` 是单行派生汇总：`registered_count` / `registered_bytes` 由 `blobs` 的 INSERT、DELETE、size UPDATE 触发器实时维护；`file_count` / `file_bytes` / `unused_count` / `unused_bytes` / `issue_count` 由扫描提交、清理结束和启动恢复时重算：物理文件数与字节含旧独立文件和每个 `present` 的 Pack 文件（按 Pack 文件大小计一次）；无引用/可回收字节为旧独立文件大小与 Pack 候选条目的 payload 长度之和；异常数含旧独立文件、Pack 文件（含未登记 Pack）与 Pack 条目的问题。旧独立文件候选被引用恢复清除时由触发器即时扣减；清理结束与扫描提交时整体重算。`getBlobGcStatus` 只读该行，不聚合大表；深度校验结果另存于 `blob_pack_check_state`，不随扫描更新。
+- `blob_stats` 是单行派生汇总：`registered_count` / `registered_bytes` 由 `blobs` 的 INSERT、DELETE、size UPDATE 触发器实时维护；`file_count` / `file_bytes` / `unused_count` / `unused_bytes` / `issue_count` 由扫描提交、清理结束和启动恢复时重算：物理文件数与字节含旧独立文件和每个 `present` 的 Pack 文件（按 Pack 文件大小计一次）；无引用/可回收字节为旧独立文件大小与 Pack 候选条目的 payload 长度之和；异常数含旧独立文件、Pack 文件（含未登记 Pack）与 Pack 条目的问题。旧独立文件与 Pack 条目候选被引用恢复清除时分别由 `gc_reset` / `gc_pack_reset` 及对应统计触发器即时扣减；清理结束与扫描提交时整体重算。`getBlobGcStatus` 只读该行，不聚合大表；深度校验结果另存于 `blob_pack_check_state`，不随扫描更新。
 
 ### 2.5 `item_texts`
 

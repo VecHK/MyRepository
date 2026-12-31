@@ -215,6 +215,23 @@ test('offline disks, concurrent jobs, stale snapshots, replaced files and active
   expect(await fs.readFile(target, 'utf8')).toBe('new content')
 })
 
+test('scan rejects a replaced root directory and preserves the previous snapshot', async () => {
+  await upload('root-identity', 'derived')
+  await repo.gc.run('scan')
+  const before = repo.gc.status()
+  expect(before).toMatchObject({ files: 1, issues: 0, error: null })
+
+  await fs.rename(ssd, ssd + '-replaced')
+  await fs.mkdir(ssd)
+  await expect(repo.gc.run('scan')).rejects.toThrow(/存储位置缺失或已被替换/)
+
+  const after = repo.gc.status()
+  expect(after.files).toBe(before.files)
+  expect(after.bytes).toBe(before.bytes)
+  expect(after.scanned_at).toBe(before.scanned_at)
+  expect(after.error).toContain('存储位置缺失或已被替换')
+})
+
 test('recovery restores uncommitted renames and completes committed removals once', async () => {
   await upload('recover')
   await repo.gc.run('scan')
@@ -226,6 +243,7 @@ test('recovery restores uncommitted renames and completes committed removals onc
   repo.db.exec(`INSERT INTO blob_gc_history(id,mode,started_at) VALUES(1,'manual',1)`)
   for (const committed of [0, 1]) {
     await fs.rename(original, staged)
+    if (committed === 1) await fs.writeFile(staged, 'changed-after-commit')
     repo.db.prepare('INSERT INTO blob_gc_pending VALUES(?,?,?,?,1,?)').run(row.key, root, id, row.size, committed)
     await recoverCleanup(repo)
     expect(await repo.blob_exists(id)).toBe(!committed)
@@ -304,6 +322,15 @@ test('a missing reference trigger blocks even a previously approved snapshot', a
   const { id } = await upload('protected')
   await repo.gc.run('scan')
   repo.db.exec('DROP TRIGGER gc_content_update')
+  await expect(repo.gc.run('clean', selection())).rejects.toThrow('引用触发器缺失')
+  expect(repo.gc.status().ready).toBe(false)
+  expect(await repo.blob_exists(id)).toBe(true)
+})
+
+test('a missing Pack candidate trigger blocks GC maintenance as well', async () => {
+  const { id } = await upload('protected-pack-trigger')
+  await repo.gc.run('scan')
+  repo.db.exec('DROP TRIGGER gc_pack_reset')
   await expect(repo.gc.run('clean', selection())).rejects.toThrow('引用触发器缺失')
   expect(repo.gc.status().ready).toBe(false)
   expect(await repo.blob_exists(id)).toBe(true)

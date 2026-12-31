@@ -63,7 +63,7 @@ export function decode_pack_header(buffer: Buffer, expected_pack_id: string): {
   issues: string[]
 } {
   const issues: string[] = []
-  if (buffer.byteLength < 40) return { header: null, issues: ['Pack 头不足'] }
+  if (buffer.byteLength < PACK_HEADER_BYTES) return { header: null, issues: ['Pack 头不足'] }
   if (!buffer.subarray(0, 8).equals(PACK_MAGIC)) issues.push('Pack 魔数不匹配')
   const version = buffer.readUInt16LE(8)
   const header_bytes = buffer.readUInt16LE(10)
@@ -74,7 +74,7 @@ export function decode_pack_header(buffer: Buffer, expected_pack_id: string): {
   if (version !== PACK_FORMAT_VERSION) issues.push(`不支持的 Pack 格式版本 ${version}`)
   if (header_bytes !== PACK_HEADER_BYTES) issues.push('Pack 头长度不匹配')
   if (pack_id !== expected_pack_id) issues.push('Pack ID 与文件名不一致')
-  if (file_bytes !== PACK_FILE_BYTES) issues.push('Pack 声明大小不一致')
+  if (!Number.isSafeInteger(file_bytes) || file_bytes !== PACK_FILE_BYTES) issues.push('Pack 声明大小不一致')
   return { header: { pack_id, version, header_bytes, file_bytes }, issues }
 }
 

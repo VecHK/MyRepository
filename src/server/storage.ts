@@ -56,7 +56,35 @@ export function open_v3_storage(storage_path: string): V3Database {
   if (version !== V3_STORAGE_VERSION) {
     throw new Error(`不支持的存储版本 v${version}；当前支持 v4`)
   }
-  const db = open_v3_database(v3_paths(storage_path).db_path)
-  initialize_v3_database(db)
-  return db
+  const db_path = assert_existing_v3_database_file(storage_path)
+  const db = open_v3_database(db_path)
+  try {
+    // A missing/empty database must never be silently replaced by a brand-new
+    // empty schema: the Blob/Pack files would remain on disk while all Item,
+    // Blob and Pack metadata disappears.
+    const schema_version = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+    if (schema_version === 0) {
+      throw new Error(`存储库数据库为空或未初始化: ${db_path}。请从冷备份恢复，程序不会按新存储自动初始化。`)
+    }
+    initialize_v3_database(db)
+    return db
+  } catch (error) {
+    try { db.close() } catch { /* best-effort */ }
+    throw error
+  }
+}
+
+export function assert_existing_v3_database_file(storage_path: string): string {
+  const db_path = v3_paths(storage_path).db_path
+  let info: fs.Stats
+  try {
+    info = fs.statSync(db_path)
+  } catch (error) {
+    throw new Error(
+      `存储库缺少数据库文件: ${db_path}。请从冷备份恢复，程序不会把它当作新存储初始化。`,
+      { cause: error },
+    )
+  }
+  if (!info.isFile()) throw new Error(`存储库数据库路径不是普通文件: ${db_path}`)
+  return db_path
 }

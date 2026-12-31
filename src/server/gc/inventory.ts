@@ -24,8 +24,13 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
   const { db, blob_store } = repo
   const roots = await inventoryRoots(blob_store)
   const previous: Root[] = JSON.parse(state(db).roots)
-  if (previous.some(old => !roots.some(current => current.root === old.root || current.purpose === old.purpose))) {
-    throw new Error('上次扫描的存储位置缺失，请检查磁盘和存储配置')
+  const root_replaced = previous.some(old => {
+    const same_path = roots.find(current => current.root === old.root)
+    if (same_path !== undefined) return same_path.identity !== old.identity
+    return !roots.some(current => current.purpose === old.purpose)
+  })
+  if (root_replaced) {
+    throw new Error('上次扫描的存储位置缺失或已被替换，请检查磁盘和存储配置')
   }
   db.exec(`CREATE TEMP TABLE gc_scan(root TEXT, purpose TEXT, blob_id TEXT, signature TEXT, size INTEGER, issue TEXT,
     PRIMARY KEY(root,blob_id)); CREATE INDEX temp.gc_scan_hash ON gc_scan(blob_id)`)
@@ -144,15 +149,37 @@ export function matchingFiles(db: V3Database, filter: GcFilter, asOf: number) {
     where.push('f.purpose=?')
     params.push(filter.purpose)
   }
-  if (filter.registered !== undefined) where.push(filter.registered ? 'b.id IS NOT NULL' : 'b.id IS NULL')
+  if (filter.registered !== undefined) {
+    if (filter.tab === 'issues') {
+      where.push(`(CASE WHEN f.kind='pack-file' THEN f.file_registered ELSE b.id IS NOT NULL END)=?`)
+      params.push(filter.registered ? 1 : 0)
+    } else {
+      where.push(filter.registered ? 'b.id IS NOT NULL' : 'b.id IS NULL')
+    }
+  }
   if (filter.min_days) {
     where.push('o.since<=?')
     params.push(asOf - filter.min_days * GC_DAY)
   }
-  const from = `FROM blob_gc_locations f LEFT JOIN blob_unreferenced o USING(blob_id)
+  // Pack file-level anomalies (unregistered/missing/size/header/layout) are
+  // counted in issue_count; include them in the issues list too so the badge
+  // and the rows agree. They have no Blob ID or cleanup candidate.
+  const locations = filter.tab === 'issues'
+    ? `(SELECT kind, location_key, root, purpose, blob_id, size, signature, issue, candidate,
+          pack_id, location_id, record_length, NULL AS file_registered
+        FROM blob_gc_locations
+      UNION ALL
+      SELECT 'pack-file', 'pack-file:' || pack_id, '', purpose, NULL, size, signature, issue,
+        NULL, pack_id, NULL, NULL, registered
+        FROM blob_pack_gc_files WHERE issue IS NOT NULL)`
+    : 'blob_gc_locations'
+  const registered_expr = filter.tab === 'issues'
+    ? `(CASE WHEN f.kind='pack-file' THEN f.file_registered ELSE b.id IS NOT NULL END)`
+    : 'b.id IS NOT NULL'
+  const from = `FROM ${locations} f LEFT JOIN blob_unreferenced o USING(blob_id)
     LEFT JOIN blobs b ON b.id=f.blob_id WHERE ${where.join(' AND ')}`
   const order = { largest: 'f.size DESC', smallest: 'f.size', oldest: 'o.since', newest: 'o.since DESC' }[filter.order]
-  const select = `SELECT f.*,o.since,b.id IS NOT NULL AS registered ${from}
+  const select = `SELECT f.*,o.since,${registered_expr} AS registered ${from}
     ORDER BY ${order}, f.blob_id,f.location_key`
   return {
     rows: db.prepare(select + ' LIMIT ? OFFSET ?'), params, from,
@@ -166,7 +193,8 @@ export function listCandidates(db: V3Database, filter: GcFilter, page: number, a
   return {
     scan: state(db).scan, ...summary,
     rows: rows.all(...params, 50, page * 50).map(row => ({
-      blob_id: formatBlobId(String(row.blob_id)), purpose: String(row.purpose), size: Number(row.size),
+      blob_id: row.blob_id === null || row.blob_id === undefined ? null : formatBlobId(String(row.blob_id)),
+      purpose: String(row.purpose), size: Number(row.size),
       issue: row.issue as string | null, registered: !!row.registered, since: row.since as number | null,
       key: row.candidate as string | null, kind: String(row.kind),
       pack_id: row.pack_id as string | null, location_id: row.location_id as number | null,

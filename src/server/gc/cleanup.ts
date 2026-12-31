@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { cleanupAt, type GcSelection } from '../../shared/blob-gc'
-import { PACK_FILE_BYTES } from '../../shared/blob-pack'
 import { with_v3_transaction } from '../db'
+import { pack_file_readable_sync } from '../pack/files'
 import type { V3Repository } from '../repo/repository'
 import {
   checkRoots, hashMatches, hasOtherCopy, inventoryRoots, shardPath, stagedPath,
@@ -26,8 +26,7 @@ type Pending = { root: string; candidate: string; blob_id: string; size: number;
 
 function pack_file_readable(repo: V3Repository, pack_id: string): boolean {
   try {
-    const info = fs.statSync(repo.blobs.pack.pack_path(pack_id))
-    return info.isFile() && info.size === PACK_FILE_BYTES
+    return pack_file_readable_sync(repo.blobs.pack.pack_path(pack_id))
   } catch {
     return false
   }
@@ -72,7 +71,15 @@ export async function recoverCleanup(repo: V3Repository) {
       }
       const staged = stagedPath(record.root, record.candidate)
       const info = fs.lstatSync(staged, { throwIfNoEntry: false })
-      if (info && (!info.isFile() || !await verifyHash(staged, record.blob_id, new AbortController().signal))) {
+      // A committed deletion only needs the staged file removed; its bytes are
+      // no longer referenced and may legitimately have changed since the crash.
+      // Only an uncommitted rename must be hash-verified before restoring it.
+      if (
+        info
+        && (!info.isFile()
+          || (!record.committed
+            && !await verifyHash(staged, record.blob_id, new AbortController().signal)))
+      ) {
         throw new Error('清理暂存文件校验失败，请检查存储位置')
       }
       checkRoots(roots)
@@ -143,33 +150,36 @@ async function commitPackEntry(
   const location_id = file.location_id
   const { db, blob_store } = repo
   const pack = repo.blobs.pack
-  return pack.with_lock(pack_id, async () => with_v3_transaction(db, () => {
-    flushBlobReferences(db)
-    const current = db.prepare(`SELECT 1 FROM blob_pack_gc_entries g
-      JOIN blob_pack_entries e ON e.id=g.location_id AND e.pack_id=g.pack_id AND e.blob_id=g.blob_id
-      JOIN blob_unreferenced o ON o.blob_id=e.blob_id
-      WHERE g.candidate=? AND g.location_id=? AND g.pack_id=? AND g.issue IS NULL
-        AND o.since=? AND ${unreferenced_blob_predicate('e.blob_id')}
-        AND (SELECT ready FROM blob_gc_state)=1`).get(
-      file.candidate, location_id, pack_id, file.since,
-    )
-    if (!current || !allowed(repo, file, automatic, true)) return false
-    if (!pack_file_readable(repo, pack_id)) return false
-    const other_pack_entries = pack.entries_for_blob(file.blob_id)
-      .filter(entry => entry.id !== location_id)
-    const readable_other_pack = other_pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
-    const other_loose_copy = hasOtherCopy(blob_store, roots, file.blob_id)
-    if (other_pack_entries.length > 0 && !readable_other_pack && !other_loose_copy) return false
-    pack.remove_entry_in_transaction(location_id)
-    db.prepare('DELETE FROM blob_pack_gc_entries WHERE candidate=?').run(file.candidate)
-    const other_pack = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(file.blob_id)
-    if (!other_pack && !hasOtherCopy(blob_store, roots, file.blob_id)) {
-      db.prepare('DELETE FROM blobs WHERE id=?').run(file.blob_id)
-      db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(file.blob_id)
-    }
-    db.prepare('UPDATE blob_gc_history SET removed=removed+1,bytes=bytes+? WHERE id=?').run(file.size, job)
-    return true
-  }))
+  return pack.with_lock(pack_id, async () => {
+    checkRoots(roots)
+    return with_v3_transaction(db, () => {
+      flushBlobReferences(db)
+      const current = db.prepare(`SELECT 1 FROM blob_pack_gc_entries g
+        JOIN blob_pack_entries e ON e.id=g.location_id AND e.pack_id=g.pack_id AND e.blob_id=g.blob_id
+        JOIN blob_unreferenced o ON o.blob_id=e.blob_id
+        WHERE g.candidate=? AND g.location_id=? AND g.pack_id=? AND g.issue IS NULL
+          AND o.since=? AND ${unreferenced_blob_predicate('e.blob_id')}
+          AND (SELECT ready FROM blob_gc_state)=1`).get(
+        file.candidate, location_id, pack_id, file.since,
+      )
+      if (!current || !allowed(repo, file, automatic, true)) return false
+      if (!pack_file_readable(repo, pack_id)) return false
+      const other_pack_entries = pack.entries_for_blob(file.blob_id)
+        .filter(entry => entry.id !== location_id)
+      const readable_other_pack = other_pack_entries.some(entry => pack_file_readable(repo, entry.pack_id))
+      const other_loose_copy = hasOtherCopy(blob_store, roots, file.blob_id)
+      if (other_pack_entries.length > 0 && !readable_other_pack && !other_loose_copy) return false
+      pack.remove_entry_in_transaction(location_id)
+      db.prepare('DELETE FROM blob_pack_gc_entries WHERE candidate=?').run(file.candidate)
+      const other_pack = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(file.blob_id)
+      if (!other_pack && !hasOtherCopy(blob_store, roots, file.blob_id)) {
+        db.prepare('DELETE FROM blobs WHERE id=?').run(file.blob_id)
+        db.prepare('DELETE FROM blob_unreferenced WHERE blob_id=?').run(file.blob_id)
+      }
+      db.prepare('UPDATE blob_gc_history SET removed=removed+1,bytes=bytes+? WHERE id=?').run(file.size, job)
+      return true
+    })
+  })
 }
 
 export async function cleanFiles(repo: V3Repository, selection: GcSelection, automatic: boolean,

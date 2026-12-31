@@ -40,7 +40,7 @@ function format_yaml_errors(text: string, config_path: string): string {
 /** Parse already-decoded YAML data. Exported for focused config tests. */
 export function parse_v3_config(raw: unknown, config_dir: string): V3ServerConfig {
   const parsed = config_schema.parse(raw)
-  const blob_storage_locations: Record<string, string> = {}
+  const locations: Array<[string, string]> = []
   for (const [purpose, location] of Object.entries(parsed.blob_storage_locations ?? {})) {
     if (purpose === 'source') {
       throw new Error('blob_storage_locations 不能配置 source；source 固定在 <blob_storage_path>/source')
@@ -48,8 +48,11 @@ export function parse_v3_config(raw: unknown, config_dir: string): V3ServerConfi
     if (!is_valid_purpose(purpose)) {
       throw new Error(`blob_storage_locations 的 purpose 非法: ${JSON.stringify(purpose)}；只能使用小写字母、数字、_、-`)
     }
-    blob_storage_locations[purpose] = path.resolve(config_dir, location)
+    locations.push([purpose, path.resolve(config_dir, location)])
   }
+  // fromEntries defines own properties even for names such as "__proto__",
+  // instead of invoking Object.prototype setters and silently dropping a map.
+  const blob_storage_locations: Record<string, string> = Object.fromEntries(locations)
   let blob_pack: BlobPackConfig | undefined
   if (parsed.blob_pack !== undefined) {
     const purposes: string[] = []

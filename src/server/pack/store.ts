@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import crypto, { randomUUID } from 'node:crypto'
 
 import type { BlobMeta } from '../../shared/item'
 import {
@@ -67,6 +67,13 @@ type Lease = { count: number; pack_id: string }
 
 const DATA_AREA_BYTES = PACK_FILE_BYTES - PACK_HEADER_BYTES
 
+type AvailableCandidate = {
+  segment_id: number
+  pack_id: string
+  offset: number
+  length: number
+}
+
 function assert_pack_path_safe(pack_id: string): void {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(pack_id)) {
     throw new Error(`非法 Pack ID: ${pack_id}`)
@@ -98,6 +105,11 @@ function ensure_blob_row(
   metadata: Pick<BlobMeta, 'mime' | 'width' | 'height'>,
   create_date: number = Date.now(),
 ): BlobMeta {
+  if (metadata.mime.startsWith('image/') && metadata.width !== null && metadata.height !== null) {
+    db.prepare(`UPDATE blobs SET mime = ?, width = ?, height = ?
+      WHERE id = ? AND width IS NULL AND height IS NULL`)
+      .run(metadata.mime, metadata.width, metadata.height, id)
+  }
   db.prepare(`INSERT OR IGNORE INTO blobs(id, size, mime, width, height, create_date)
     VALUES (?, ?, ?, ?, ?, ?)`).run(id, payload_size, metadata.mime, metadata.width, metadata.height, create_date)
   const current = db.prepare('SELECT id, size, mime, width, height FROM blobs WHERE id = ?').get(id) as BlobMeta
@@ -136,6 +148,7 @@ async function reserve_pack_extent(file_path: string): Promise<void> {
 
 export class PackStore {
   private readonly locks = new KeyedMutex()
+  private readonly creation_locks = new KeyedMutex()
   private readonly leases = new Map<number, Lease>()
   private readonly enabled: ReadonlySet<string>
   private readonly creating = new Set<string>()
@@ -292,14 +305,15 @@ export class PackStore {
     }
 
     for (;;) {
-      const candidate = this.db.prepare(`
-        SELECT s.id AS segment_id, s.pack_id, s.offset, s.length
-        FROM blob_pack_available_segments s JOIN blob_packs p ON p.id = s.pack_id
-        WHERE p.purpose = ? AND s.length >= ?
-        ORDER BY p.create_date, p.id, s.offset LIMIT 1
-      `).get(input.purpose, total) as { segment_id: number; pack_id: string; offset: number; length: number } | undefined
+      const candidate = this.find_available_segment(input.purpose, total)
       if (candidate === undefined) {
-        await this.create_pack(input.purpose)
+        // Multiple different-content writes can see an empty purpose at once.
+        // Serialize the "still no segment -> create" decision per purpose so
+        // they share one new Pack instead of leaving N-1 empty 512MiB files.
+        await this.creation_locks.run(input.purpose, async () => {
+          if (this.find_available_segment(input.purpose, total) !== undefined) return
+          await this.create_pack(input.purpose)
+        })
         continue
       }
       const meta = await this.locks.run(candidate.pack_id, async () => {
@@ -316,6 +330,15 @@ export class PackStore {
       })
       if (meta !== null) return meta
     }
+  }
+
+  private find_available_segment(purpose: string, total: number): AvailableCandidate | undefined {
+    return this.db.prepare(`
+      SELECT s.id AS segment_id, s.pack_id, s.offset, s.length
+      FROM blob_pack_available_segments s JOIN blob_packs p ON p.id = s.pack_id
+      WHERE p.purpose = ? AND s.length >= ?
+      ORDER BY p.create_date, p.id, s.offset LIMIT 1
+    `).get(purpose, total) as AvailableCandidate | undefined
   }
 
   /** Register a fresh 512MiB Pack and expose its entire data area as reusable space. */
@@ -362,21 +385,39 @@ export class PackStore {
         const payload = to_buffer(input.source.bytes)
         await write_all_at(handle, payload, payload_position)
       } else {
+        // A local source may still be changed while this write waits for a
+        // lock. Copy at most the allocated payload length, then prove there is
+        // no trailing data and that the copied bytes still match the Blob ID.
+        // Without both checks an oversized source could overwrite adjacent
+        // live records and a same-size mutation would be committed as content
+        // that does not match its content address.
+        const hash = crypto.createHash('sha256')
         const source = await fsp.open(input.source.path, 'r')
         try {
           const buffer = Buffer.allocUnsafe(1024 * 1024)
           let source_offset = 0
           let destination_offset = payload_position
-          for (;;) {
-            const result = await source.read(buffer, 0, buffer.byteLength, source_offset)
+          while (source_offset < input.payload_size) {
+            const remaining = input.payload_size - source_offset
+            const result = await source.read(
+              buffer, 0, Math.min(buffer.byteLength, remaining), source_offset,
+            )
             if (result.bytesRead === 0) break
             const chunk = buffer.subarray(0, result.bytesRead)
+            hash.update(chunk)
             await write_all_at(handle, chunk, destination_offset)
             source_offset += result.bytesRead
             destination_offset += result.bytesRead
           }
           if (source_offset !== input.payload_size) {
             throw new Error(`Pack 写入源文件大小变化: expected=${input.payload_size}, actual=${source_offset}`)
+          }
+          const trailing = await source.read(buffer, 0, 1, input.payload_size)
+          if (trailing.bytesRead > 0) {
+            throw new Error(`Pack 写入源文件大小变化: expected=${input.payload_size}, actual>${input.payload_size}`)
+          }
+          if (hash.digest('hex') !== input.id) {
+            throw new Error('Pack 写入源文件内容与 Blob ID 不一致')
           }
         } finally {
           await source.close()

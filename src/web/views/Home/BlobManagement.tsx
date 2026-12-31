@@ -24,7 +24,7 @@ export default function BlobManagement({ onOpen }: { onOpen(): void }) {
         ? <span>尚未扫描物理文件　管理 ›</span>
         : (
           <span>
-            上次扫描：实际 {sizeText(status.bytes)} · {status.files.toLocaleString()} 个文件 · {status.unused} 个无引用
+            上次扫描：物理文件合计 {sizeText(status.bytes)} · {status.files.toLocaleString()} 个文件 · {status.unused} 个无引用
             / 可回收 {sizeText(status.unused_bytes)}（Pack 空间仅复用，不自动删除整包）　管理 ›
           </span>
         )}

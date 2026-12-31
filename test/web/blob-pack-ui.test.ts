@@ -86,7 +86,7 @@ test('home card shows verify byte progress and describes Pack space as reusable'
 test('maintenance toolbar exposes verify action, byte progress and the stored pack-check error', () => {
   // MenuSelect uses useLayoutEffect, which React warns about during server rendering.
   const error_spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const verify_button_pattern = /<button[^>]*title="完整读取所有存活 Pack 记录和旧独立文件；只读校验，不修复也不删除"[^>]*>深度校验<\/button>/
+  const verify_button_pattern = /<button[^>]*title="完整读取含存活记录的 Pack 文件与旧独立文件（含缺失检查）；只读校验，不修复也不删除"[^>]*>深度校验<\/button>/
   try {
     vi.mocked(useBlobGc).mockReturnValue(makeStatus())
     const idle = renderToStaticMarkup(createElement(BlobCleanView, { onOpenReference: () => {} }))
@@ -116,13 +116,15 @@ test('candidate row keys are unique per physical location', () => {
   const loose = { kind: 'loose', pack_id: null, location_id: null, purpose: 'source', blob_id: blob }
   const first = { kind: 'pack', pack_id, location_id: 1, purpose: 'source', blob_id: blob }
   const second = { kind: 'pack', pack_id, location_id: 2, purpose: 'source', blob_id: blob }
-  const keys = [candidateRowKey(loose), candidateRowKey(first), candidateRowKey(second)]
+  const pack_file = { kind: 'pack-file', pack_id, location_id: null, purpose: 'source', blob_id: null }
+  const keys = [candidateRowKey(loose), candidateRowKey(first), candidateRowKey(second), candidateRowKey(pack_file)]
   expect(keys).toEqual([
     `loose:source:${blob}`,
     `pack:${pack_id}:1:${blob}`,
     `pack:${pack_id}:2:${blob}`,
+    `pack-file:${pack_id}`,
   ])
-  expect(new Set(keys).size).toBe(3)
+  expect(new Set(keys).size).toBe(4)
   expect(candidateRowKey(first)).toBe(keys[1])
 })
 
@@ -130,9 +132,13 @@ test('Pack rows expose a short Pack id and separate payload from Pack record len
   expect(candidateLocation({ kind: 'loose', pack_id: null })).toEqual({ text: '旧文件', title: null, pack: false })
   expect(candidateLocation({ kind: 'pack', pack_id })).toEqual({ text: `Pack ${shortId(pack_id)}`, title: pack_id, pack: true })
   expect(candidateLocation({ kind: 'pack', pack_id: null })).toEqual({ text: 'Pack', title: null, pack: true })
+  expect(candidateLocation({ kind: 'pack-file', pack_id })).toEqual({
+    text: `Pack 文件 ${shortId(pack_id)}`, title: pack_id, pack: true,
+  })
   expect(candidateSizeNote({ kind: 'loose', record_length: null })).toBeNull()
   expect(candidateSizeNote({ kind: 'pack', record_length: null })).toBe('payload')
   expect(candidateSizeNote({ kind: 'pack', record_length: 1088 })).toBe('payload · Pack 记录（含头）1.06 KiB')
+  expect(candidateSizeNote({ kind: 'pack-file', record_length: null })).toBeNull()
 })
 
 test('cleanup copy explains Pack semantics without promising immediate release', () => {
@@ -167,7 +173,7 @@ test('verify panel shows every summary field and only passes after a clean compl
   const never = renderVerify(makeCheck())
   expect(never).toContain('尚未校验')
   expect(never).toContain('Pack 0 个')
-  expect(never).toContain('物理文件 0 个')
+  expect(never).toContain('已打开文件 0 个')
   expect(never).toContain('读取字节 0 B')
   expect(never).toContain('问题 0 个')
   expect(never).not.toContain('校验通过')
@@ -176,10 +182,11 @@ test('verify panel shows every summary field and only passes after a clean compl
   const passed = renderVerify(makeCheck({ checked_at, packs: 2, files: 5, bytes: 2048, issues: 0 }))
   expect(passed).toContain(new Date(checked_at).toLocaleString('zh-CN', { hour12: false }))
   expect(passed).toContain('Pack 2 个')
-  expect(passed).toContain('物理文件 5 个')
+  expect(passed).toContain('已打开文件 5 个')
   expect(passed).toContain('读取字节 2 KiB')
   expect(passed).toContain('问题 0 个')
   expect(passed).toContain('校验通过')
+  expect(passed).toContain('整文件顺序读取')
   expect(passed).not.toContain('role="alert"')
 })
 

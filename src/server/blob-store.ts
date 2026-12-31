@@ -148,8 +148,10 @@ export class BlobStore {
     if (purpose === SOURCE_PURPOSE) {
       return path.join(this.config.blob_storage_path, SOURCE_PURPOSE)
     }
-    return this.config.blob_storage_locations[purpose]
-      ?? path.join(this.config.blob_storage_path, purpose)
+    if (this.has_custom_location(purpose)) {
+      return this.config.blob_storage_locations[purpose]!
+    }
+    return path.join(this.config.blob_storage_path, purpose)
   }
 
   /** Whether a purpose has an explicit configured location. */
@@ -369,7 +371,7 @@ export function create_blob_store(config: BlobStorageConfig): BlobStore {
   return new BlobStore(config)
 }
 
-function is_path_inside(parent: string, child: string): boolean {
+export function is_path_inside(parent: string, child: string): boolean {
   const relative = path.relative(path.resolve(parent), path.resolve(child))
   return relative === '' || (
     relative !== '..'

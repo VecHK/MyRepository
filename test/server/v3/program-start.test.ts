@@ -71,3 +71,26 @@ test('programStart can initialize a fresh storage whose blob base is inside it',
     await fs.rm(tmpdir, { recursive: true, force: true })
   }
 })
+
+test('programStart refuses a versioned storage whose database file is missing', async () => {
+  const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-program-start-missing-db-'))
+  try {
+    const storage_path = path.join(tmpdir, 'storage')
+    const blob_storage_path = path.join(tmpdir, 'blobs')
+    await fs.mkdir(storage_path, { recursive: true })
+    await fs.writeFile(path.join(storage_path, 'version.json'), '4')
+    const config_path = path.join(tmpdir, 'myrepository.yaml')
+    await fs.writeFile(config_path, [
+      'http_port: 45001',
+      `storage_path: ${JSON.stringify(storage_path)}`,
+      `blob_storage_path: ${JSON.stringify(blob_storage_path)}`,
+    ].join('\n'))
+
+    await expect(programStart(config_path, create_test_image_service()))
+      .rejects.toThrow(/缺少数据库文件/)
+    await expect(fs.stat(path.join(storage_path, 'myrepository.db'))).rejects.toThrow()
+    expect(JSON.parse(await fs.readFile(path.join(storage_path, 'version.json'), 'utf8'))).toBe(4)
+  } finally {
+    await fs.rm(tmpdir, { recursive: true, force: true })
+  }
+})

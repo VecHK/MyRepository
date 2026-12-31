@@ -9,6 +9,7 @@ import { BlobService } from '../blob-service'
 import {
   BlobStore,
   assert_no_blob_location_conflicts,
+  is_path_inside,
   rebase_blob_storage_for_staging,
   type BlobStorageConfig,
 } from '../blob-store'
@@ -22,6 +23,7 @@ import {
 } from '../db'
 import { V3_STORAGE_VERSION } from '../schema'
 import { EMPTY_BLOB_PACK_CONFIG, type BlobPackConfig } from '../pack/config'
+import { signature_of } from '../pack/files'
 import {
   create_v3_storage,
   read_v3_version,
@@ -1000,11 +1002,89 @@ async function clone_v3_storage_for_append(
   try {
     // Re-creates/validates the schema for the copied database.
     initialize_v3_database(db)
+    await refresh_copied_gc_state(db, target_storage_path, staging_storage_path)
   } catch (error) {
     try { db.close() } catch {}
     throw error
   }
   return db
+}
+
+/**
+ * Internal Blob roots are copied into staging and renamed into place, so their
+ * directory identities change while the stored GC snapshot still points at the
+ * final root paths. Re-map identities and file signatures to the copied tree;
+ * otherwise the next scan sees "storage location replaced" (or resets every
+ * unreferenced clock) after an otherwise successful append.
+ */
+async function refresh_copied_gc_state(
+  db: V3Database,
+  storage_path: string,
+  staging_path: string,
+): Promise<void> {
+  const state_row = db.prepare('SELECT roots FROM blob_gc_state WHERE id = 1').get() as
+    { roots?: string } | undefined
+  if (typeof state_row?.roots === 'string') {
+    let roots: Array<{ root: string; purpose: string; identity: string }> | null = null
+    try {
+      roots = JSON.parse(state_row.roots) as Array<{ root: string; purpose: string; identity: string }>
+    } catch {
+      roots = null
+    }
+    if (Array.isArray(roots)) {
+      let changed = false
+      const next: typeof roots = []
+      for (const entry of roots) {
+        if (!is_path_inside(storage_path, entry.root)) {
+          next.push(entry)
+          continue
+        }
+        const staged_root = path.join(
+          staging_path,
+          path.relative(path.resolve(storage_path), path.resolve(entry.root)),
+        )
+        try {
+          const info = await fs.lstat(staged_root, { bigint: true })
+          if (!info.isDirectory()) {
+            next.push(entry)
+            continue
+          }
+          const identity = `${info.dev}:${info.ino}`
+          if (identity !== entry.identity) changed = true
+          next.push({ ...entry, identity })
+        } catch {
+          next.push(entry)
+        }
+      }
+      if (changed) {
+        db.prepare('UPDATE blob_gc_state SET roots = ? WHERE id = 1').run(JSON.stringify(next))
+      }
+    }
+  }
+
+  const files = db.prepare('SELECT root, blob_id, signature FROM blob_gc_files')
+    .all() as Array<{ root: string; blob_id: string; signature: string }>
+  const update = db.prepare('UPDATE blob_gc_files SET signature = ? WHERE root = ? AND blob_id = ?')
+  for (const file of files) {
+    if (file.root === '' || !is_path_inside(storage_path, file.root)) continue
+    const staged_root = path.join(
+      staging_path,
+      path.relative(path.resolve(storage_path), path.resolve(file.root)),
+    )
+    const staged_file = path.join(
+      staged_root,
+      file.blob_id.slice(0, 2),
+      file.blob_id.slice(2, 4),
+      file.blob_id,
+    )
+    try {
+      const info = await fs.lstat(staged_file, { bigint: true })
+      if (!info.isFile()) continue
+      update.run(signature_of(info), file.root, file.blob_id)
+    } catch {
+      // Leave the stale signature; the next scan will classify the missing file.
+    }
+  }
 }
 
 function pick_backup_path(storage_path: string): string {
