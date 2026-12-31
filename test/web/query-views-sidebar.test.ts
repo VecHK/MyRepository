@@ -101,7 +101,7 @@ function expect_icon_before_name(row: SidebarRow) {
 
 const FIXED_NAV_NAMES = [
   '主页',
-  '漫画角',
+  '阅读角',
   '依作者Rank查询',
   '标签管理',
   '批量转换',
@@ -227,7 +227,7 @@ describe('main navigation icons', () => {
     const rows = parse_rows(html)
     expect(rows.map(row => row.name)).toEqual([
       '主页',
-      '漫画角',
+      '阅读角',
       '依作者Rank查询',
       '标签管理',
       '批量转换',

@@ -198,8 +198,8 @@ export default function QueryViews({
           on_select={on_select_home}
         />
         <QueryViewRow
-          name="漫画角"
-          path="/manga-corner"
+          name="阅读角"
+          path="/reading-corner"
           icon="manga"
           active={active_query.kind === 'viewed'}
           deletable={false}

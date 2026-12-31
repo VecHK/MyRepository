@@ -1526,7 +1526,7 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
           gallery_item_id !== null
         ) {
           flushViewSave()
-          navigate('/manga-corner')
+          navigate('/reading-corner')
         }
       }}
       on_select_rank={() => {

@@ -105,7 +105,7 @@ export function buildBasePath(base: AppBaseRoute): string {
     return '/home'
   }
   if (base.kind === 'viewed') {
-    return '/manga-corner'
+    return '/reading-corner'
   }
   if (base.kind === 'rank') {
     return '/rank'
@@ -162,7 +162,7 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   if (value === '/home') {
     return { kind: 'home' }
   }
-  if (value === '/manga-corner') {
+  if (value === '/reading-corner') {
     return { kind: 'viewed' }
   }
   if (value === '/rank') {
@@ -294,9 +294,9 @@ export function parseAppRoute(
         }
   }
 
-  const manga_corner_manga = path.match(/^\/manga-corner\/manga-viewer\/([^/]+)$/)
-  if (manga_corner_manga !== null) {
-    const manga_item_id = parseItemId(manga_corner_manga[1])
+  const reading_corner_manga = path.match(/^\/reading-corner\/manga-viewer\/([^/]+)$/)
+  if (reading_corner_manga !== null) {
+    const manga_item_id = parseItemId(reading_corner_manga[1])
     return manga_item_id === null
       ? { kind: 'invalid-manga', base: { kind: 'viewed' } }
       : {
@@ -340,7 +340,7 @@ export function parseAppRoute(
 
   if (
     path === '/home/manga-viewer' ||
-    path === '/manga-corner/manga-viewer' ||
+    path === '/reading-corner/manga-viewer' ||
     path === '/rank/manga-viewer' ||
     path === '/query/manga-viewer'
   ) {

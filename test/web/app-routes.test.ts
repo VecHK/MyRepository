@@ -16,7 +16,7 @@ import {
 } from '../../src/web/app-routes'
 
 test('parses base routes', () => {
-  expect(parseAppRoute('/manga-corner', '')).toEqual({
+  expect(parseAppRoute('/reading-corner', '')).toEqual({
     kind: 'route',
     route: { base: { kind: 'viewed' }, manga_item_id: null, related_item_id: null },
   })
@@ -148,7 +148,7 @@ test('parses nested manga viewer routes', () => {
       related_item_id: null,
     },
   })
-  expect(parseAppRoute('/manga-corner/manga-viewer/867', '')).toEqual({
+  expect(parseAppRoute('/reading-corner/manga-viewer/867', '')).toEqual({
     kind: 'route',
     route: {
       base: { kind: 'viewed' },
@@ -191,8 +191,9 @@ test('handles root, query index, trailing slash and invalid routes', () => {
   })
   expect(parseAppRoute('/unknown', '')).toEqual({ kind: 'invalid' })
   expect(parseAppRoute('/viewed', '')).toEqual({ kind: 'invalid' })
+  expect(parseAppRoute('/manga-corner', '')).toEqual({ kind: 'invalid' })
   expect(parseAppRoute('/query/not-a-number', '')).toEqual({ kind: 'invalid' })
-  expect(parseAppRoute('/manga-corner/manga-viewer/oops', '')).toEqual({
+  expect(parseAppRoute('/reading-corner/manga-viewer/oops', '')).toEqual({
     kind: 'invalid-manga',
     base: { kind: 'viewed' },
   })
@@ -228,7 +229,7 @@ test('builds paths and normalizes rank/base URL', () => {
     kind: 'component_playground',
     component: 'layout-dialog',
   })).toBe('/component-playground/layout-dialog')
-  expect(buildBasePath({ kind: 'viewed' })).toBe('/manga-corner')
+  expect(buildBasePath({ kind: 'viewed' })).toBe('/reading-corner')
   expect(buildBlobCleanPath()).toBe('/blobs-clean')
   expect(buildPreferencesPath()).toBe('/preferences')
   expect(buildComponentPlaygroundPath()).toBe('/component-playground')
@@ -252,7 +253,7 @@ test('parses related-items overlay routes under every base', () => {
       related_item_id: itemID(867),
     },
   })
-  expect(parseAppRoute('/manga-corner/related-items/867', '')).toEqual({
+  expect(parseAppRoute('/reading-corner/related-items/867', '')).toEqual({
     kind: 'route',
     route: {
       base: { kind: 'viewed' },
