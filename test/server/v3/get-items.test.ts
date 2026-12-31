@@ -1,11 +1,10 @@
-import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { createApi } from '../../../src/server/api'
-import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
+import { initialize_v3_database } from '../../../src/server/db'
+import { V3Repository } from '../../../src/server/repo/repository'
 import type { ItemID } from '../../../src/shared/item'
 import { test_blob_storage } from './blob-storage-fixture'
 import { create_test_image_service } from './image-service-fixture'
@@ -14,14 +13,14 @@ import { hono_request } from './hono-test-client'
 const MAX_GET_ITEMS_IDS = 1_000_000
 const GET_ITEMS_CHUNK_SIZE = 16_384
 
-let tmpdir: string
+let db: DatabaseSync
 let repo: V3Repository
 let app: ReturnType<typeof createApi>
 
-beforeAll(async () => {
-  tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'repository-v3-get-items-'))
-  const storage_path = path.join(tmpdir, 'storage')
-  repo = await open_v3_repository(storage_path, test_blob_storage(storage_path), create_test_image_service())
+beforeAll(() => {
+  db = new DatabaseSync(':memory:')
+  initialize_v3_database(db)
+  repo = new V3Repository(db, '.', test_blob_storage('.'), create_test_image_service())
   app = createApi(repo)
 })
 
@@ -29,9 +28,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-afterAll(async () => {
+afterAll(() => {
   repo.close()
-  await fs.rm(tmpdir, { recursive: true, force: true })
 })
 
 function post_get_items(ids: unknown) {
