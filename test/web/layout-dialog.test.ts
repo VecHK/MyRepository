@@ -26,9 +26,23 @@ test('uses fixed positioning by default', () => {
   expect(html).toContain('class="layout-dialog layout-dialog--fixed"')
   expect(html).toContain('data-mode="fixed"')
   expect(html).toContain('position:fixed')
-  expect(html).toContain('>浮层内容</span>')
+  expect(html).toContain(
+    '<div class="layout-dialog-body"><span>浮层内容</span></div>',
+  )
+  expect(html).toContain('data-body-gap="8"')
+  expect(html).toContain('--layout-dialog-body-gap:8px')
   expect(html).not.toContain('layout-dialog-actions')
   expect(html).not.toContain('layout-dialog--center-bottom')
+})
+
+test('uses bodyGap for the shared body spacing', () => {
+  const custom = render({ bodyGap: 14 })
+  expect(custom).toContain('data-body-gap="14"')
+  expect(custom).toContain('--layout-dialog-body-gap:14px')
+  expect(custom).toContain('class="layout-dialog-body"')
+
+  expect(render({ bodyGap: -6 })).toContain('--layout-dialog-body-gap:0px')
+  expect(render({ bodyGap: Number.NaN })).toContain('--layout-dialog-body-gap:8px')
 })
 
 test('uses absolute positioning in absolute mode', () => {
@@ -97,6 +111,9 @@ test('renders built-in yes/no and custom actions inside the action bar', () => {
   expect(html).toContain('data-actions-scene="actions"')
   expect(html).toContain('data-actions-position="bottom"')
   expect(html).toContain('class="layout-dialog layout-dialog--fixed layout-dialog--actions-bottom"')
+  expect(html).toMatch(
+    /<div class="layout-dialog-body"><span>浮层内容<\/span><\/div><div class="layout-dialog-actions"/,
+  )
   expect(html).toContain('data-layout-dialog-action="yes"')
   expect(html).toContain('data-layout-dialog-action="custom"')
   expect(html).toContain('data-layout-dialog-action="no"')

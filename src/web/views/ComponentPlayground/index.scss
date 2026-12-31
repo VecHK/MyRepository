@@ -436,7 +436,6 @@
 }
 
 .playground-layout-dialog-input {
-  flex: 1 1 auto;
   min-width: 0;
   height: 32px;
   box-sizing: border-box;
@@ -455,15 +454,8 @@
   box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.16);
 }
 
-.playground-layout-dialog-message {
+.playground-layout-dialog-text {
   margin: 0;
-  padding: 6px 8px 2px;
-  color: #333;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.playground-layout-dialog-copy {
   color: #333;
   font-size: 13px;
   line-height: 1.45;

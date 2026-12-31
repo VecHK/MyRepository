@@ -2,10 +2,8 @@
   z-index: 1100;
   display: flex;
   align-items: center;
-  gap: 5px;
   box-sizing: border-box;
   width: min(360px, calc(100% - 16px));
-  padding: 6px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.99);
@@ -15,7 +13,15 @@
 .layout-dialog--actions-bottom {
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
+}
+
+.layout-dialog-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--layout-dialog-body-gap, 8px);
 }
 
 .layout-dialog-actions {
@@ -26,12 +32,13 @@
   gap: 5px;
 }
 
-.layout-dialog:not(.layout-dialog--actions-bottom) > .layout-dialog-actions {
-  margin-left: auto;
+.layout-dialog--actions-right > .layout-dialog-actions {
+  padding-right: var(--layout-dialog-body-gap, 8px);
 }
 
 .layout-dialog--actions-bottom > .layout-dialog-actions {
   gap: 2px;
+  padding: 0 var(--layout-dialog-body-gap, 8px) var(--layout-dialog-body-gap, 8px);
 }
 
 .layout-dialog-action-slot {

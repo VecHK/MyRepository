@@ -19,6 +19,7 @@ import './LayoutDialog.scss'
 
 const DEFAULT_AUTO_CLOSE_DURATION_MS = 3000
 const DEFAULT_AUTO_CLOSE_LABEL = '自动关闭'
+const DEFAULT_BODY_GAP_PX = 8
 const DEFAULT_YES_LABEL = '确认'
 const DEFAULT_NO_LABEL = '取消'
 
@@ -65,6 +66,11 @@ export type LayoutDialogProps = HTMLAttributes<HTMLDivElement> & {
   anchorPoint?: LayoutDialogPoint
   /** Action bar contents, or an auto-close countdown ring. */
   actions?: LayoutDialogActions
+  /**
+   * Body padding in pixels. This also controls the distance between the
+   * body content and its actions. Defaults to `8`.
+   */
+  bodyGap?: number
   onAction?: (action: 'yes' | 'no') => void
   /** Called after the `auto-close` ring animation completes. */
   onAutoClose?: () => void
@@ -81,12 +87,17 @@ function normalize_auto_close_duration(duration: number | undefined): number {
   return Math.max(0, duration)
 }
 
+function normalize_body_gap(gap: number): number {
+  return Number.isFinite(gap) ? Math.max(0, gap) : DEFAULT_BODY_GAP_PX
+}
+
 export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
   function LayoutDialog({
     mode = 'fixed',
     showRule,
     anchorPoint,
     actions,
+    bodyGap = DEFAULT_BODY_GAP_PX,
     onAction,
     onAutoClose,
     autoCloseDurationMs,
@@ -140,6 +151,7 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
     )
     const is_auto_close = actions?.scene === 'auto-close'
     const auto_close_duration_ms = normalize_auto_close_duration(autoCloseDurationMs)
+    const body_gap_px = normalize_body_gap(bodyGap)
     const action_position: 'right' | 'bottom' | undefined = actions === undefined
       ? undefined
       : actions.scene === 'auto-close'
@@ -242,7 +254,15 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
         window.removeEventListener('scroll', update_position, true)
         observer?.disconnect()
       }
-    }, [action_position, action_signature, anchor_x, anchor_y, mode, show_scene])
+    }, [
+      action_position,
+      action_signature,
+      anchor_x,
+      anchor_y,
+      body_gap_px,
+      mode,
+      show_scene,
+    ])
 
     useEffect(() => {
       if (!is_auto_close) {
@@ -254,10 +274,13 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
       return () => window.clearTimeout(timer)
     }, [auto_close_duration_ms, is_auto_close])
 
-    const merged_style: CSSProperties = {
+    const merged_style: CSSProperties & {
+      '--layout-dialog-body-gap': string
+    } = {
       ...style,
       // mode 是定位的唯一来源，避免 style.position 让 absolute/fixed 失效。
       position: mode,
+      '--layout-dialog-body-gap': `${body_gap_px}px`,
     }
     if (is_auto_positioned) {
       merged_style.visibility = computed_position === null
@@ -358,9 +381,10 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
         data-show-rule={show_scene}
         data-actions-scene={actions?.scene}
         data-actions-position={action_position}
+        data-body-gap={body_gap_px}
         style={merged_style}
       >
-        {children}
+        <div className="layout-dialog-body">{children}</div>
         {action_bar}
       </div>
     )
