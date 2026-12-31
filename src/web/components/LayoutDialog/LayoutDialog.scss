@@ -11,3 +11,126 @@
   background: rgba(255, 255, 255, 0.99);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
+
+.layout-dialog--show-on-no {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.layout-dialog-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.layout-dialog:not(.layout-dialog--show-on-no) > .layout-dialog-actions {
+  margin-left: auto;
+}
+
+.layout-dialog--show-on-no > .layout-dialog-actions {
+  gap: 2px;
+}
+
+.layout-dialog-action-slot {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.layout-dialog-action-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.layout-dialog-action-button--yes {
+  color: #2e7d32;
+}
+
+.layout-dialog-action-button--no {
+  color: #d93025;
+}
+
+.layout-dialog-action-button:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.layout-dialog-action-button:disabled {
+  color: rgba(46, 125, 50, 0.38);
+  cursor: default;
+}
+
+.layout-dialog-action-button--no:disabled {
+  color: rgba(217, 48, 37, 0.38);
+}
+
+.layout-dialog-action-button:disabled:hover {
+  background: transparent;
+}
+
+.layout-dialog-action-button:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 1px;
+}
+
+.layout-dialog-auto-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: hsl(214, 72%, 48%);
+}
+
+.layout-dialog-auto-close svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.layout-dialog-auto-close circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.layout-dialog-auto-close-track {
+  stroke: rgba(0, 0, 0, 0.14);
+}
+
+.layout-dialog-auto-close-progress {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: layout-dialog-auto-close-countdown
+    var(--layout-dialog-auto-close-duration, 3000ms)
+    linear forwards;
+}
+
+@keyframes layout-dialog-auto-close-countdown {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-dialog-auto-close-progress {
+    animation: none;
+  }
+}

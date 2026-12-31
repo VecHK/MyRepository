@@ -93,7 +93,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 | 图片 worker、队列与并发 | `test/server/image-processing/*.test.ts`、`test/server/v3/image-worker.integration.test.ts`、`image-errors-api.test.ts` | 独立子进程握手与崩溃重启、Conveyor 溢出与单次重试、`C` 升降冷却策略、每管线 Sharp 计数、`429`/`503` 映射与落库一致性。 |
 | 归档导入导出与贴图引用 | `test/server/v3/archive-import.test.ts`、`export-legacy-v2.test.ts`、`test/server/book-texture-references.test.ts` | `.repo.tar` 校验、staging 回滚、多包合并、TagID 重写、`custom-spine` 等贴图引用重写。 |
 | 前端数据层与多栏工作区 | `test/web/item-store.test.ts`、`workspace.test.ts`、`query-views.test.ts`、`app-routes.test.ts` | `ItemCache` 读写竞态与 `rebasePatch`、分栏布局增删换位、`repository-options` 读写与懒迁移。 |
-| 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`spine-library.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`window-dialog.test.ts`、`layout-dialog.test.ts`、`operation-window.test.ts` | 网格/白板框选几何、自定义书脊复制与装订判定、卷曲翻页布局、模态对话框队列、浮层定位模式、操作窗口内容与菜单交互。 |
+| 前端交互、阅读器与书架 | `test/web/marquee-selection.test.ts`、`spine-design.test.ts`、`spine-library.test.ts`、`rack-book-binding.test.ts`、`page-turn*.test.ts`、`window-dialog.test.ts`、`layout-dialog.test.ts`、`layout-dialog-position.test.ts`、`operation-window.test.ts` | 网格/白板框选几何、自定义书脊复制与装订判定、卷曲翻页布局、模态对话框队列、浮层显示规则与操作栏、操作窗口内容与菜单交互。 |
 | 自动化测试外的手工验证 | 真实副本演练 / 浏览器实测 | 完整服务启停、备份副本上的 CLI 迁移检查（`--help` / `--json`）、视觉动效与触控手势核验。 |
 
 ## 3. 分场景改动检查清单
@@ -130,7 +130,7 @@ npm run build-front       # 验证 Vite 生产前端打包
 ### 3.5 新增或修改前端页面、工作区与领域 `attributes`
 
 1. 新路由先在 [src/web/app-routes.ts](../src/web/app-routes.ts) 定义解析与构造纯函数，再接入 [Frame.tsx](../src/web/Frame.tsx) 与多栏工作区（考虑分栏开启、单例限制与目标删除后的回退路由）。
-2. 弹窗提示/确认/输入统一调用 `appAlert` / `appConfirm` / `appPrompt`（[WindowDialog](../src/web/components/WindowDialog)），删除确认、重命名确认等小浮层使用 [LayoutDialog](../src/web/components/LayoutDialog) 作为外壳；下拉与右键菜单复用 [Menu](../src/web/components/Menu)，不使用原生 `window.alert/confirm/prompt`。
+2. 弹窗提示/确认/输入统一调用 `appAlert` / `appConfirm` / `appPrompt`（[WindowDialog](../src/web/components/WindowDialog)），删除确认、重命名确认等小浮层使用 [LayoutDialog](../src/web/components/LayoutDialog) 的 `showRule` 与 `actions` 表达位置和操作栏；下拉与右键菜单复用 [Menu](../src/web/components/Menu)，不使用原生 `window.alert/confirm/prompt`。
 3. 若新增跨栏共享的界面偏好，评估放入 `repository-options` 单例还是带版本号的 `localStorage`/`sessionStorage`，并在 [data-model.md](./data-model.md) 第 6 节与 [frontend.md](./frontend.md) 第 4.2 节同步记录。
 4. 涉及交互反馈、过渡样式或音效时，对照 [ui-ux.md](./ui-ux.md) 的「精确 / 有趣 / 克制」准则：常规状态一律瞬时切换，不引入第三方动画库，破例保留的叙事动效必须兼容 `prefers-reduced-motion: reduce`。
 

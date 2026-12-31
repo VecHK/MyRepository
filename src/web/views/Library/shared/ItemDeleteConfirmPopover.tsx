@@ -3,15 +3,12 @@ import {
   useId,
   useLayoutEffect,
   useRef,
-  useState,
-  type CSSProperties,
 } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { MenuPoint } from '../types'
 import LayoutDialog from '../../../components/LayoutDialog'
 import { useConfirmActionArm } from './confirm-action-arm'
-import { computeDeleteConfirmPosition } from './delete-confirm-position'
 import './ItemRenamePopover.scss'
 
 export default function ItemDeleteConfirmPopover({
@@ -30,11 +27,9 @@ export default function ItemDeleteConfirmPopover({
   const message_id = useId()
   const popover_ref = useRef<HTMLDivElement>(null)
   const confirm_ref = useRef<HTMLButtonElement>(null)
-  const cancel_ref = useRef<HTMLButtonElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const { is_armed, restart: restart_confirm_arm } = useConfirmActionArm(
-    position !== null,
+    true,
     `${point.x}:${point.y}:${message}`,
   )
 
@@ -56,42 +51,6 @@ export default function ItemDeleteConfirmPopover({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [])
-
-  useLayoutEffect(() => {
-    const popover = popover_ref.current
-    if (popover === null) {
-      return
-    }
-    function update_position() {
-      if (popover === null) {
-        return
-      }
-      const cancel = cancel_ref.current
-      if (cancel === null) {
-        return
-      }
-      const { left, top } = computeDeleteConfirmPosition({
-        point,
-        panel: popover.getBoundingClientRect(),
-        cancel: cancel.getBoundingClientRect(),
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-      })
-      setPosition(current => (
-        current !== null
-        && current.left === left
-        && current.top === top
-          ? current
-          : { left, top }
-      ))
-    }
-    update_position()
-    window.addEventListener('resize', update_position)
-    window.addEventListener('scroll', update_position, true)
-    return () => {
-      window.removeEventListener('resize', update_position)
-      window.removeEventListener('scroll', update_position, true)
-    }
-  }, [point])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
@@ -116,49 +75,53 @@ export default function ItemDeleteConfirmPopover({
     }
   }, [on_cancel])
 
-  const style: CSSProperties = position === null
-    ? { visibility: 'hidden' }
-    : { left: position.left, top: position.top }
-
   return createPortal(
     <LayoutDialog
       ref={popover_ref}
       mode="fixed"
+      showRule={{ scene: 'show-on-no' }}
+      anchorPoint={point}
       className="item-delete-popover"
       role="alertdialog"
       aria-modal="true"
       aria-label={`确认${action_label}`}
       aria-describedby={message_id}
-      style={style}
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
+      onAction={action => {
+        if (action === 'no') {
+          on_cancel()
+        }
+      }}
+      noLabel={`取消${action_label}`}
+      actions={{
+        scene: 'actions',
+        actions: [
+          {
+            type: 'custom',
+            node: (
+              <button
+                ref={confirm_ref}
+                type="button"
+                className="item-rename-confirm"
+                aria-label={`确认${action_label}`}
+                aria-disabled={!is_armed}
+                title="确认"
+                onClick={() => {
+                  if (!is_armed) {
+                    restart_confirm_arm()
+                    return
+                  }
+                  on_confirm()
+                }}
+              >✓</button>
+            ),
+          },
+          { type: 'no' },
+        ],
+      }}
     >
       <div id={message_id} className="item-delete-message">{message}</div>
-      <div className="item-delete-actions">
-        <button
-          ref={confirm_ref}
-          type="button"
-          className="item-rename-confirm"
-          aria-label={`确认${action_label}`}
-          aria-disabled={!is_armed}
-          title="确认"
-          onClick={() => {
-            if (!is_armed) {
-              restart_confirm_arm()
-              return
-            }
-            on_confirm()
-          }}
-        >✓</button>
-        <button
-          ref={cancel_ref}
-          type="button"
-          className="item-rename-cancel"
-          aria-label={`取消${action_label}`}
-          title="取消"
-          onClick={on_cancel}
-        >✕</button>
-      </div>
     </LayoutDialog>,
     document.body,
   )

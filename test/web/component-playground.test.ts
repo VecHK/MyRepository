@@ -76,7 +76,7 @@ describe('component playground', () => {
     ['ticks-slider', 'TicksSlider', 'aria-label="示例刻度滑块"', 'class="playground-range"'],
     ['menu-select', 'MenuSelect', 'aria-label="示例菜单选项"', 'aria-label="示例刻度滑块"'],
     ['window-dialog', 'WindowDialog', '<h3>模态窗口</h3>', 'aria-label="absolute 模式示例浮层"'],
-    ['layout-dialog', 'LayoutDialog', '<h3>定位模式</h3>', 'aria-label="示例菜单选项"'],
+    ['layout-dialog', 'LayoutDialog', '<h3>显示位置与操作栏</h3>', 'aria-label="示例菜单选项"'],
     ['operation-window', 'OperationWindow', '<h3>操作进度窗口</h3>', 'aria-label="示例菜单选项"'],
   ])('selecting %s shows only its showcase', (id, label, marker, absent) => {
     const html = render(id)
@@ -135,17 +135,21 @@ describe('component playground', () => {
     expect(html).toContain('text-align:center')
   })
 
-  test('shows LayoutDialog absolute preview and fixed launcher', () => {
+  test('shows LayoutDialog show rules, actions and absolute launcher', () => {
     const html = render('layout-dialog')
-    expect(html).toContain(
-      'class="layout-dialog layout-dialog--absolute playground-layout-dialog-absolute"',
-    )
-    expect(html).toContain('data-mode="absolute"')
-    expect(html).toContain('position:absolute')
-    expect(html).toContain('aria-label="absolute 模式示例浮层"')
-    expect(html).not.toContain('aria-label="fixed 模式示例浮层"')
-    expect(html).toContain('打开 fixed 浮层')
-    expect(html).toContain('删除确认、重命名确认已经使用 LayoutDialog 作为外壳')
+    expect(html).toContain('<h3>显示位置与操作栏</h3>')
+    expect(html).toContain('<h3>局部容器内的 absolute</h3>')
+    expect(html).toContain('<h3>actions 写法</h3>')
+    expect(html).toContain('重命名 · center-bottom')
+    expect(html).toContain('删除 · show-on-no')
+    expect(html).toContain('自动关闭 · auto-close')
+    expect(html).toContain('自定义 · custom')
+    expect(html).toContain('绝对定位 · absolute')
+    expect(html).toContain('showRule')
+    expect(html).toContain('anchorPoint')
+    expect(html).toContain('actions')
+    expect(html).not.toContain('class="layout-dialog ')
+    expect(html).not.toContain('data-show-rule=')
   })
 
   test('shows OperationWindow progress, custom labels and optional concurrency area', () => {

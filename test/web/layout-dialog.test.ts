@@ -1,9 +1,17 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { afterAll, expect, test, vi } from 'vitest'
 
 import LayoutDialog, {
   type LayoutDialogProps,
 } from '../../src/web/components/LayoutDialog'
+
+// LayoutDialog measures its anchor and action elements in useLayoutEffect.
+const error_spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+afterAll(() => {
+  error_spy.mockRestore()
+})
 
 function render(props: LayoutDialogProps = {}): string {
   return renderToStaticMarkup(createElement(
@@ -19,6 +27,8 @@ test('uses fixed positioning by default', () => {
   expect(html).toContain('data-mode="fixed"')
   expect(html).toContain('position:fixed')
   expect(html).toContain('>浮层内容</span>')
+  expect(html).not.toContain('layout-dialog-actions')
+  expect(html).not.toContain('layout-dialog--center-bottom')
 })
 
 test('uses absolute positioning in absolute mode', () => {
@@ -26,6 +36,28 @@ test('uses absolute positioning in absolute mode', () => {
   expect(html).toContain('class="layout-dialog layout-dialog--absolute"')
   expect(html).toContain('data-mode="absolute"')
   expect(html).toContain('position:absolute')
+})
+
+test('expresses center-bottom and show-on-no show rules', () => {
+  const center = render({
+    showRule: { scene: 'center-bottom' },
+    anchorPoint: { x: 120, y: 80 },
+  })
+  expect(center).toContain(
+    'class="layout-dialog layout-dialog--fixed layout-dialog--center-bottom"',
+  )
+  expect(center).toContain('data-show-rule="center-bottom"')
+  expect(center).toContain('visibility:hidden')
+
+  const on_no = render({
+    showRule: { scene: 'show-on-no' },
+    anchorPoint: { x: 120, y: 80 },
+  })
+  expect(on_no).toContain(
+    'class="layout-dialog layout-dialog--fixed layout-dialog--show-on-no"',
+  )
+  expect(on_no).toContain('data-show-rule="show-on-no"')
+  expect(on_no).toContain('visibility:hidden')
 })
 
 test('merges native div props, className and coordinates while mode owns position', () => {
@@ -47,7 +79,74 @@ test('merges native div props, className and coordinates while mode owns positio
   expect(html).not.toContain('position:relative')
 })
 
-test('rejects an unknown mode at runtime', () => {
+test('renders built-in yes/no and custom actions inside the action bar', () => {
+  const html = render({
+    actions: {
+      scene: 'actions',
+      actions: [
+        { type: 'yes' },
+        { type: 'custom', node: createElement('span', null, '稍后处理') },
+        { type: 'no' },
+      ],
+    },
+    onAction: () => {},
+    yesLabel: '确认导出',
+    noLabel: '取消导出',
+  })
+  expect(html).toContain('class="layout-dialog-actions"')
+  expect(html).toContain('data-actions-scene="actions"')
+  expect(html).toContain('data-layout-dialog-action="yes"')
+  expect(html).toContain('data-layout-dialog-action="custom"')
+  expect(html).toContain('data-layout-dialog-action="no"')
+  expect(html).toContain('layout-dialog-action-button--yes')
+  expect(html).toContain('layout-dialog-action-button--no')
+  expect(html).toContain('aria-label="确认导出"')
+  expect(html).toContain('title="确认导出"')
+  expect(html).toContain('aria-label="取消导出"')
+  expect(html).toContain('title="取消导出"')
+  expect(html).toContain('>✓</button>')
+  expect(html).toContain('>✕</button>')
+  expect(html).toContain('class="layout-dialog-action-slot" data-layout-dialog-action="custom">'
+    + '<span>稍后处理</span></span>')
+})
+
+test('built-in action buttons are disabled without an onAction handler', () => {
+  const html = render({
+    actions: {
+      scene: 'actions',
+      actions: [{ type: 'yes' }],
+    },
+  })
+  expect(html).toContain('class="layout-dialog-action-button layout-dialog-action-button--yes"')
+  expect(html).toContain('aria-label="确认"')
+  expect(html).toContain('disabled=""')
+})
+
+test('renders the auto-close countdown ring and its duration', () => {
+  const html = render({
+    actions: { scene: 'auto-close' },
+    autoCloseDurationMs: 2500,
+    autoCloseLabel: '即将自动关闭',
+  })
+  expect(html).toContain('class="layout-dialog-actions"')
+  expect(html).toContain('data-actions-scene="auto-close"')
+  expect(html).not.toContain('layout-dialog-action-button')
+  expect(html).toContain('class="layout-dialog-auto-close"')
+  expect(html).toContain('role="timer"')
+  expect(html).toContain('aria-label="即将自动关闭"')
+  expect(html).toContain('--layout-dialog-auto-close-duration:2500ms')
+  expect(html).toContain('layout-dialog-auto-close-progress')
+  expect(html).toContain('pathLength="1"')
+  expect(html).toContain('transform="rotate(-90 10 10)"')
+})
+
+test('rejects unknown runtime scenes', () => {
   expect(() => render({ mode: 'sticky' as LayoutDialogProps['mode'] }))
     .toThrow(/LayoutDialog mode/)
+  expect(() => render({
+    showRule: { scene: 'floating' } as unknown as LayoutDialogProps['showRule'],
+  })).toThrow(/showRule scene/)
+  expect(() => render({
+    actions: { scene: 'timer' } as unknown as LayoutDialogProps['actions'],
+  })).toThrow(/actions scene/)
 })

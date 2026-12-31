@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -12,7 +11,6 @@ import { viewedAt } from '../../../../shared/attributes'
 import type { Item } from '../../../../shared/item'
 import type { MenuPoint } from '../types'
 import LayoutDialog from '../../../components/LayoutDialog'
-import { computeDeleteConfirmPosition } from './delete-confirm-position'
 import { viewedAtInputIsValid, viewedAtInputTimestamp, viewedAtInputValue } from './viewed-time'
 import './ItemRenamePopover.scss'
 
@@ -30,12 +28,10 @@ export default function ItemViewedAtPopover({
   const input_id = useId()
   const popover_ref = useRef<HTMLDivElement>(null)
   const input_ref = useRef<HTMLInputElement>(null)
-  const cancel_ref = useRef<HTMLButtonElement>(null)
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [value, setValue] = useState(() => viewedAtInputValue(viewedAt(item.attributes), Date.now()))
   const timestamp = viewedAtInputTimestamp(value)
   const valid = viewedAtInputIsValid(value)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
   useLayoutEffect(() => {
     previous_focus_ref.current = document.activeElement instanceof HTMLElement
@@ -56,36 +52,6 @@ export default function ItemViewedAtPopover({
     return () => window.clearTimeout(timer)
   }, [])
 
-  useLayoutEffect(() => {
-    const popover = popover_ref.current
-    if (popover === null) return
-    function update_position() {
-      if (popover === null) return
-      const cancel = cancel_ref.current
-      if (cancel === null) return
-      const { left, top } = computeDeleteConfirmPosition({
-        point,
-        panel: popover.getBoundingClientRect(),
-        cancel: cancel.getBoundingClientRect(),
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-      })
-      setPosition(current => (
-        current !== null
-        && current.left === left
-        && current.top === top
-          ? current
-          : { left, top }
-      ))
-    }
-    update_position()
-    window.addEventListener('resize', update_position)
-    window.addEventListener('scroll', update_position, true)
-    return () => {
-      window.removeEventListener('resize', update_position)
-      window.removeEventListener('scroll', update_position, true)
-    }
-  }, [point])
-
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
       if (popover_ref.current?.contains(event.target as Node)) return
@@ -105,21 +71,46 @@ export default function ItemViewedAtPopover({
     }
   }, [on_cancel])
 
-  const style: CSSProperties = position === null
-    ? { visibility: 'hidden' }
-    : { left: position.left, top: position.top }
-
   return createPortal(
     <LayoutDialog
       ref={popover_ref}
       mode="fixed"
+      showRule={{ scene: 'show-on-no' }}
+      anchorPoint={point}
       className="item-viewed-popover"
       role="dialog"
       aria-modal="true"
       aria-label="设定已读"
-      style={style}
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
+      onAction={action => {
+        if (action === 'no') {
+          on_cancel()
+        }
+      }}
+      noLabel="取消设定已读"
+      actions={{
+        scene: 'actions',
+        actions: [
+          {
+            type: 'custom',
+            node: (
+              <button
+                type="button"
+                className="item-rename-confirm"
+                aria-label="确认设定已读"
+                title="确认"
+                disabled={!valid}
+                onClick={() => {
+                  if (!valid) return
+                  on_submit(timestamp)
+                }}
+              >✓</button>
+            ),
+          },
+          { type: 'no' },
+        ],
+      }}
     >
       <form
         className="item-viewed-form"
@@ -142,23 +133,6 @@ export default function ItemViewedAtPopover({
           />
           <span className="item-viewed-hint">留空则取消已读</span>
         </label>
-        <div className="item-viewed-actions">
-          <button
-            type="submit"
-            className="item-rename-confirm"
-            aria-label="确认设定已读"
-            title="确认"
-            disabled={!valid}
-          >✓</button>
-          <button
-            ref={cancel_ref}
-            type="button"
-            className="item-rename-cancel"
-            aria-label="取消设定已读"
-            title="取消"
-            onClick={on_cancel}
-          >✕</button>
-        </div>
       </form>
     </LayoutDialog>,
     document.body,

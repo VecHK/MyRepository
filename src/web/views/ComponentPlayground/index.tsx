@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 
 import Button, { type ButtonColorTheme } from '../../components/Button'
 import FlatButton from '../../components/FlatButton'
-import LayoutDialog from '../../components/LayoutDialog'
+import LayoutDialog, {
+  type LayoutDialogActions,
+  type LayoutDialogPoint,
+  type LayoutDialogShowRule,
+} from '../../components/LayoutDialog'
 import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import OperationWindow from '../../components/OperationWindow'
@@ -74,6 +84,19 @@ const MENU_OPTIONS = [
 const SLIDER_TICKS = [-2, -1, 0, 1, 2] as const
 const OPERATION_WINDOW_TICKS = [1, 2, 4, 8, 16] as const
 const OPERATION_WINDOW_TOTAL_FILES = 37
+type LayoutDialogDemoKind = 'rename' | 'delete' | 'auto-close' | 'custom' | 'absolute'
+type LayoutDialogDemo = {
+  kind: LayoutDialogDemoKind
+  mode: 'absolute' | 'fixed'
+  point: LayoutDialogPoint
+}
+const LAYOUT_DIALOG_DEMO_NAMES: Record<LayoutDialogDemoKind, string> = {
+  rename: '重命名确认',
+  delete: '删除确认',
+  'auto-close': '自动关闭',
+  custom: '自定义操作',
+  absolute: '绝对定位',
+}
 const HOVER_CURSORS = ['pointer', 'grab', 'help', 'crosshair'] as const
 const LED_COLORS = ['green', 'red', 'blue', 'yellow', 'purple', 'amber'] as const
 const TABULAR_NUMBER_DEMO_INTERVAL_MS = 100
@@ -625,85 +648,192 @@ function WindowDialogShowcase() {
 }
 
 function LayoutDialogShowcase() {
-  const [fixed_open, setFixedOpen] = useState(false)
+  const [dialog, setDialog] = useState<LayoutDialogDemo | null>(null)
+  const [rename_value, setRenameValue] = useState('示例名称')
   const [layout_result, setLayoutResult] = useState('尚未操作')
+
+  function open_demo(
+    kind: LayoutDialogDemoKind,
+    mode: LayoutDialogDemo['mode'],
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) {
+    if (kind === 'rename') {
+      setRenameValue('示例名称')
+    }
+    setDialog({
+      kind,
+      mode,
+      point: { x: event.clientX, y: event.clientY },
+    })
+  }
+
+  function finish_demo(result: string) {
+    setDialog(null)
+    setLayoutResult(result)
+  }
+
+  function handle_action(action: 'yes' | 'no') {
+    if (dialog === null) {
+      return
+    }
+    if (dialog.kind === 'rename') {
+      finish_demo(action === 'yes'
+        ? `重命名结果：${rename_value.trim() || '（未填写）'}`
+        : '重命名已取消')
+      return
+    }
+    if (dialog.kind === 'delete') {
+      finish_demo(action === 'yes' ? '删除已确认' : '删除已取消')
+      return
+    }
+    if (dialog.kind === 'absolute') {
+      finish_demo(action === 'yes' ? 'absolute 已确认' : 'absolute 已取消')
+      return
+    }
+    finish_demo(action === 'yes' ? '自定义操作已确认' : '自定义操作已取消')
+  }
+
+  function render_dialog() {
+    if (dialog === null) {
+      return null
+    }
+    const show_rule: LayoutDialogShowRule = {
+      scene: dialog.kind === 'delete' ? 'show-on-no' : 'center-bottom',
+    }
+    const actions: LayoutDialogActions = dialog.kind === 'auto-close'
+      ? { scene: 'auto-close' }
+      : {
+        scene: 'actions',
+        actions: dialog.kind === 'custom'
+          ? [
+            { type: 'yes' },
+            {
+              type: 'custom',
+              node: (
+                <Button
+                  color-theme="normal"
+                  showShadow={false}
+                  onClick={() => finish_demo('已选择稍后处理')}
+                >稍后</Button>
+              ),
+            },
+            { type: 'no' },
+          ]
+          : [{ type: 'yes' }, { type: 'no' }],
+      }
+    const is_delete = dialog.kind === 'delete'
+    let content = (
+      <span className={is_delete
+        ? 'playground-layout-dialog-message'
+        : 'playground-layout-dialog-copy'}
+      >
+        {dialog.kind === 'delete' && '删除这个示例对象？'}
+        {dialog.kind === 'auto-close' && '操作已完成，即将自动关闭。'}
+        {dialog.kind === 'custom' && '选择确认、取消或稍后处理。'}
+        {dialog.kind === 'absolute' && 'absolute：相对最近的定位祖先。'}
+      </span>
+    )
+    if (dialog.kind === 'rename') {
+      content = (
+        <input
+          className="playground-layout-dialog-input"
+          type="text"
+          value={rename_value}
+          aria-label="示例新标题"
+          onChange={event => setRenameValue(event.currentTarget.value)}
+        />
+      )
+    }
+
+    return (
+      <LayoutDialog
+        key={`${dialog.kind}:${dialog.mode}:${dialog.point.x}:${dialog.point.y}`}
+        mode={dialog.mode}
+        showRule={show_rule}
+        anchorPoint={dialog.point}
+        actions={actions}
+        onAction={dialog.kind === 'auto-close' ? undefined : handle_action}
+        onAutoClose={dialog.kind === 'auto-close'
+          ? () => finish_demo('自动关闭完成')
+          : undefined}
+        autoCloseDurationMs={dialog.kind === 'auto-close' ? 2600 : undefined}
+        role="dialog"
+        aria-label={`${LAYOUT_DIALOG_DEMO_NAMES[dialog.kind]}示例浮层`}
+      >
+        {content}
+      </LayoutDialog>
+    )
+  }
 
   return (
     <>
       <div className="playground-card-grid">
         <div className="playground-card playground-card--wide">
-          <h3>定位模式</h3>
+          <h3>显示位置与操作栏</h3>
           <p className="playground-card-note">
-            <code>mode</code> 决定定位方式：<code>absolute</code> 相对最近的定位祖先，
-            <code>fixed</code> 相对视口；未传时默认为 <code>fixed</code>。
+            <code>showRule</code> 通过 <code>center-bottom</code> 与 <code>show-on-no</code>
+            复用重命名确认、删除确认的显示位置；点击按钮时把 <code>anchorPoint</code>
+            设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画。
           </p>
           <div className="playground-layout-dialog-stage">
-            <span className="playground-layout-dialog-stage-label">position: relative 容器</span>
-            <LayoutDialog
-              mode="absolute"
-              className="playground-layout-dialog-absolute"
-              role="dialog"
-              aria-label="absolute 模式示例浮层"
-            >
-              <p>删除这个示例对象？</p>
-              <div className="playground-layout-dialog-actions">
-                <button
-                  type="button"
-                  className="playground-layout-dialog-action playground-layout-dialog-action--confirm"
-                  aria-label="确认 absolute 示例"
-                  title="确认"
-                  onClick={() => setLayoutResult('absolute 已确认')}
-                >✓</button>
-                <button
-                  type="button"
-                  className="playground-layout-dialog-action playground-layout-dialog-action--cancel"
-                  aria-label="取消 absolute 示例"
-                  title="取消"
-                  onClick={() => setLayoutResult('absolute 已取消')}
-                >✕</button>
-              </div>
-            </LayoutDialog>
-          </div>
-          <div className="playground-demo-surface playground-row">
-            <Button
-              color-theme="primary"
-              showShadow={false}
-              onClick={() => setFixedOpen(true)}
-            >打开 fixed 浮层</Button>
-            <span>fixed 示例固定在视口右下角。</span>
+            <span className="playground-layout-dialog-stage-label">fixed：按点击位置显示</span>
+            <div className="playground-layout-dialog-triggers">
+              <Button
+                color-theme="primary"
+                showShadow={false}
+                onClick={event => open_demo('rename', 'fixed', event)}
+              >重命名 · center-bottom</Button>
+              <Button
+                color-theme="danger"
+                showShadow={false}
+                onClick={event => open_demo('delete', 'fixed', event)}
+              >删除 · show-on-no</Button>
+              <Button
+                color-theme="normal"
+                showShadow={false}
+                onClick={event => open_demo('auto-close', 'fixed', event)}
+              >自动关闭 · auto-close</Button>
+              <Button
+                color-theme="normal"
+                showShadow={false}
+                onClick={event => open_demo('custom', 'fixed', event)}
+              >自定义 · custom</Button>
+            </div>
           </div>
           <p className="playground-result" role="status">最近结果：{layout_result}</p>
         </div>
         <div className="playground-card playground-card--wide">
-          <h3>浮层外壳</h3>
+          <h3>局部容器内的 absolute</h3>
           <p className="playground-card-note">
-            删除确认、重命名确认已经使用 LayoutDialog 作为外壳；消息、输入框和操作按钮仍由调用方提供。
+            <code>mode="absolute"</code> 时，同样的 <code>showRule</code> 会相对最近的定位祖先定位。
+            下方容器使用 <code>position: relative</code>。
           </p>
-          <pre className="playground-code"><code>{`<LayoutDialog mode="absolute">...</LayoutDialog>
-<LayoutDialog mode="fixed">...</LayoutDialog>`}</code></pre>
+          <div className="playground-layout-dialog-stage playground-layout-dialog-stage--absolute">
+            <span className="playground-layout-dialog-stage-label">position: relative 容器</span>
+            <div className="playground-layout-dialog-triggers">
+              <Button
+                color-theme="primary"
+                showShadow={false}
+                onClick={event => open_demo('absolute', 'absolute', event)}
+              >绝对定位 · absolute</Button>
+            </div>
+            {dialog?.mode === 'absolute' && render_dialog()}
+          </div>
+        </div>
+        <div className="playground-card playground-card--wide">
+          <h3>actions 写法</h3>
+          <pre className="playground-code"><code>{`<LayoutDialog
+  mode="fixed"
+  showRule={{ scene: 'center-bottom' }}
+  anchorPoint={{ x: event.clientX, y: event.clientY }}
+  actions={{ scene: 'actions', actions: [{ type: 'yes' }, { type: 'no' }] }}
+  onAction={action => handleAction(action)}
+>
+  ...
+</LayoutDialog>`}</code></pre>
         </div>
       </div>
-      {fixed_open && (
-        <LayoutDialog
-          mode="fixed"
-          className="playground-layout-dialog-fixed"
-          role="dialog"
-          aria-label="fixed 模式示例浮层"
-        >
-          <div className="playground-layout-dialog-copy">
-            <strong>fixed：固定在视口右下角</strong>
-            <span>滚动页面时仍停留在视口内。</span>
-          </div>
-          <button
-            type="button"
-            className="playground-layout-dialog-close"
-            onClick={() => {
-              setFixedOpen(false)
-              setLayoutResult('fixed 已关闭')
-            }}
-          >关闭</button>
-        </LayoutDialog>
-      )}
+      {dialog?.mode === 'fixed' && render_dialog()}
     </>
   )
 }
@@ -908,7 +1038,7 @@ const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
     id: 'layout-dialog',
     name: 'LayoutDialog',
     short: '布局浮层',
-    description: '删除确认、重命名确认使用的白色浮层外壳，支持 absolute 与 fixed。',
+    description: '通过 showRule 对齐触发点，并用 actions 呈现操作栏或自动关闭环形动画的浮层。',
     showcase: LayoutDialogShowcase,
   },
   {

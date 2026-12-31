@@ -9,7 +9,9 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { Item } from '../../../../shared/item'
-import LayoutDialog from '../../../components/LayoutDialog'
+import LayoutDialog, {
+  type LayoutDialogShowRule,
+} from '../../../components/LayoutDialog'
 
 import type { MenuPoint } from '../types'
 import { useConfirmActionArm } from './confirm-action-arm'
@@ -33,6 +35,7 @@ export function TextInputPopover({
   cancel_label,
   arm_confirm = false,
   arm_key = '',
+  show_rule,
   on_submit,
   on_cancel,
 }: {
@@ -48,6 +51,7 @@ export function TextInputPopover({
   cancel_label: string
   arm_confirm?: boolean
   arm_key?: string
+  show_rule?: LayoutDialogShowRule
   on_submit: (value: string) => void
   on_cancel: () => void
 }) {
@@ -56,8 +60,16 @@ export function TextInputPopover({
   const previous_focus_ref = useRef<HTMLElement | null>(null)
   const [value, setValue] = useState(initial_value)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const point_x = anchor.kind === 'point' ? anchor.point.x : null
+  const point_y = anchor.kind === 'point' ? anchor.point.y : null
+  const anchor_element_ref = anchor.kind === 'element' ? anchor.ref : null
+  const show_at_point = (
+    show_rule !== undefined
+    && point_x !== null
+    && point_y !== null
+  )
   const { is_armed: hook_armed, restart: restart_confirm_arm } = useConfirmActionArm(
-    arm_confirm && position !== null,
+    arm_confirm && (show_at_point || position !== null),
     arm_key,
   )
   const is_armed = arm_confirm ? hook_armed : true
@@ -88,11 +100,10 @@ export function TextInputPopover({
     return () => window.clearTimeout(timer)
   }, [])
 
-  const point_x = anchor.kind === 'point' ? anchor.point.x : null
-  const point_y = anchor.kind === 'point' ? anchor.point.y : null
-  const anchor_element_ref = anchor.kind === 'element' ? anchor.ref : null
-
   useLayoutEffect(() => {
+    if (show_at_point) {
+      return
+    }
     const popover = popover_ref.current
     if (popover === null) {
       return
@@ -166,7 +177,7 @@ export function TextInputPopover({
       window.removeEventListener('scroll', update_position, true)
       observer?.disconnect()
     }
-  }, [anchor_element_ref, gap, point_x, point_y, resolved_side])
+  }, [anchor_element_ref, gap, point_x, point_y, resolved_side, show_at_point])
 
   useEffect(() => {
     function on_pointer_down(event: PointerEvent) {
@@ -198,9 +209,11 @@ export function TextInputPopover({
   }, [anchor_element_ref, on_cancel])
 
   const trimmed = value.trim()
-  const style: CSSProperties = position === null
-    ? { visibility: 'hidden' }
-    : { left: position.left, top: position.top }
+  const style: CSSProperties | undefined = show_at_point
+    ? undefined
+    : position === null
+      ? { visibility: 'hidden' }
+      : { left: position.left, top: position.top }
 
   function submit() {
     if (!is_armed) {
@@ -221,6 +234,10 @@ export function TextInputPopover({
     <LayoutDialog
       ref={popover_ref}
       mode="fixed"
+      showRule={show_at_point ? show_rule : undefined}
+      anchorPoint={show_at_point && point_x !== null && point_y !== null
+        ? { x: point_x, y: point_y }
+        : undefined}
       className="item-rename-popover"
       role="dialog"
       aria-modal="true"
@@ -228,6 +245,37 @@ export function TextInputPopover({
       style={style}
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
+      actions={{
+        scene: 'actions',
+        actions: [
+          {
+            type: 'custom',
+            node: (
+              <button
+                type="button"
+                className="item-rename-confirm"
+                aria-label={confirm_label}
+                aria-disabled={!is_armed}
+                title="确认"
+                disabled={trimmed === ''}
+                onClick={() => submit()}
+              >✓</button>
+            ),
+          },
+          {
+            type: 'custom',
+            node: (
+              <button
+                type="button"
+                className="item-rename-cancel"
+                aria-label={cancel_label}
+                title="取消"
+                onClick={on_cancel}
+              >✕</button>
+            ),
+          },
+        ],
+      }}
     >
       <form
         className="item-rename-form"
@@ -252,21 +300,6 @@ export function TextInputPopover({
             }
           }}
         />
-        <button
-          type="submit"
-          className="item-rename-confirm"
-          aria-label={confirm_label}
-          aria-disabled={!is_armed}
-          title="确认"
-          disabled={trimmed === ''}
-        >✓</button>
-        <button
-          type="button"
-          className="item-rename-cancel"
-          aria-label={cancel_label}
-          title="取消"
-          onClick={on_cancel}
-        >✕</button>
       </form>
     </LayoutDialog>,
     document.body,
@@ -296,6 +329,7 @@ export default function ItemRenamePopover({
       cancel_label="取消重新命名"
       arm_confirm
       arm_key={`${item.id}:${point.x}:${point.y}`}
+      show_rule={{ scene: 'center-bottom' }}
       on_submit={on_submit}
       on_cancel={on_cancel}
     />
