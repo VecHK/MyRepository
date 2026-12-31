@@ -5,6 +5,7 @@ import FlatButton from '../../components/FlatButton'
 import LayoutDialog from '../../components/LayoutDialog'
 import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
+import OperationWindow from '../../components/OperationWindow'
 import SegmentLCDProgress from '../../components/SegmentLCDProgress'
 import Spinner from '../../components/Spinner'
 import TabularNumber from '../../components/TabularNumber'
@@ -25,6 +26,7 @@ export type ComponentPlaygroundId =
   | 'menu-select'
   | 'window-dialog'
   | 'layout-dialog'
+  | 'operation-window'
 
 type ComponentPlaygroundEntry = {
   id: ComponentPlaygroundId
@@ -70,6 +72,8 @@ const MENU_OPTIONS = [
 ] as const
 
 const SLIDER_TICKS = [-2, -1, 0, 1, 2] as const
+const OPERATION_WINDOW_TICKS = [1, 2, 4, 8, 16] as const
+const OPERATION_WINDOW_TOTAL_FILES = 37
 const HOVER_CURSORS = ['pointer', 'grab', 'help', 'crosshair'] as const
 const LED_COLORS = ['green', 'red', 'blue', 'yellow', 'purple', 'amber'] as const
 const TABULAR_NUMBER_DEMO_INTERVAL_MS = 100
@@ -704,6 +708,131 @@ function LayoutDialogShowcase() {
   )
 }
 
+function OperationWindowShowcase() {
+  const [open, setOpen] = useState(true)
+  const [completed, setCompleted] = useState(3)
+  const [concurrency, setConcurrency] = useState(4)
+  const [default_label_concurrency, setDefaultLabelConcurrency] = useState(2)
+  const [operation_result, setOperationResult] = useState('尚未操作')
+  const percentage = Math.floor(
+    completed / OPERATION_WINDOW_TOTAL_FILES * 100,
+  )
+
+  return (
+    <div className="playground-card-grid">
+      <div className="playground-card playground-card--wide">
+        <h3>操作进度窗口</h3>
+        <p className="playground-card-note">
+          <code>title</code> 与 <code>titleRight</code> 支持 ReactNode，
+          <code>percentage</code> 驱动液晶进度条；<code>concurrentActions.slider</code> 直接接收
+          TicksSlider 属性。
+        </p>
+        <div className="playground-demo-surface playground-operation-window-preview">
+          {open
+            ? (
+              <OperationWindow
+                title="正在导出"
+                titleRight={(
+                  <>
+                    <TabularNumber value={completed} />
+                    {' / '}
+                    <TabularNumber value={OPERATION_WINDOW_TOTAL_FILES} />
+                    {' 个文件'}
+                  </>
+                )}
+                percentage={percentage}
+                onClose={() => {
+                  setOpen(false)
+                  setOperationResult('窗口已关闭')
+                }}
+                closeLabel="取消导出"
+                progressLabel="导出进度"
+                concurrentActions={{
+                  label: '导出并发',
+                  slider: {
+                    ticks: OPERATION_WINDOW_TICKS,
+                    value: concurrency,
+                    onChange: setConcurrency,
+                    ariaLabel: '导出并发',
+                  },
+                }}
+              />
+            )
+            : (
+              <div className="playground-operation-window-closed">
+                <span>操作窗口已关闭。</span>
+                <Button
+                  color-theme="primary"
+                  showShadow={false}
+                  onClick={() => {
+                    setOpen(true)
+                    setCompleted(3)
+                    setOperationResult('已重新打开')
+                  }}
+                >重新打开</Button>
+              </div>
+            )}
+        </div>
+        <div className="playground-row">
+          <Button
+            color-theme="primary"
+            showShadow={false}
+            disabled={!open || completed >= OPERATION_WINDOW_TOTAL_FILES}
+            onClick={() => {
+              setCompleted(value => Math.min(value + 1, OPERATION_WINDOW_TOTAL_FILES))
+              setOperationResult('进度已推进')
+            }}
+          >推进一步</Button>
+          <Button
+            color-theme="normal"
+            showShadow={false}
+            disabled={!open}
+            onClick={() => {
+              setCompleted(3)
+              setOperationResult('进度已重置')
+            }}
+          >重置进度</Button>
+          <span>当前进度：{percentage}%</span>
+        </div>
+        <p className="playground-result" role="status">最近结果：{operation_result}</p>
+      </div>
+      <div className="playground-card playground-card--wide">
+        <h3>并发区域</h3>
+        <p className="playground-card-note">
+          省略 <code>concurrentActions</code> 时只显示进度；传入 <code>slider</code> 但省略
+          <code>label</code> 时使用默认文案“并发量”。
+        </p>
+        <div className="playground-demo-surface playground-operation-window-previews">
+          <OperationWindow
+            title="批量处理"
+            titleRight="18 / 40"
+            percentage={45}
+          />
+          <OperationWindow
+            title="批量更新"
+            titleRight="18 / 40"
+            percentage={45}
+            concurrentActions={{
+              slider: {
+                ticks: OPERATION_WINDOW_TICKS,
+                value: default_label_concurrency,
+                onChange: setDefaultLabelConcurrency,
+                ariaLabel: '批量并发',
+              },
+            }}
+          />
+        </div>
+        <pre className="playground-code"><code>{`<OperationWindow
+  title="正在导出"
+  titleRight={<><TabularNumber value={3} /> / <TabularNumber value={37} /> 个文件</>}
+  percentage={8}
+  concurrentActions={{ label: '导出并发', slider: { ticks, value, onChange } }}
+/>`}</code></pre>
+      </div>
+    </div>
+  )
+}
+
 const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
   {
     id: 'button',
@@ -781,6 +910,13 @@ const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
     short: '布局浮层',
     description: '删除确认、重命名确认使用的白色浮层外壳，支持 absolute 与 fixed。',
     showcase: LayoutDialogShowcase,
+  },
+  {
+    id: 'operation-window',
+    name: 'OperationWindow',
+    short: '操作进度窗口',
+    description: '标题、右侧信息、液晶进度条与可选并发滑块组成的操作窗口。',
+    showcase: OperationWindowShowcase,
   },
 ]
 

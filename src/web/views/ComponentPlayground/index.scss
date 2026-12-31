@@ -519,6 +519,30 @@
   }
 }
 
+.playground-operation-window-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 116px;
+}
+
+.playground-operation-window-previews {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+}
+
+.playground-operation-window-closed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 96px;
+  color: hsl(216, 12%, 42%);
+  font-size: 13px;
+}
+
 .playground-result {
   margin: 0;
   padding-top: 10px;

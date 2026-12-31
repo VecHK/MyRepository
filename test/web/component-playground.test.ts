@@ -33,6 +33,7 @@ const LABELS = [
   'MenuSelect',
   'WindowDialog',
   'LayoutDialog',
+  'OperationWindow',
 ]
 
 describe('component playground', () => {
@@ -76,6 +77,7 @@ describe('component playground', () => {
     ['menu-select', 'MenuSelect', 'aria-label="示例菜单选项"', 'aria-label="示例刻度滑块"'],
     ['window-dialog', 'WindowDialog', '<h3>模态窗口</h3>', 'aria-label="absolute 模式示例浮层"'],
     ['layout-dialog', 'LayoutDialog', '<h3>定位模式</h3>', 'aria-label="示例菜单选项"'],
+    ['operation-window', 'OperationWindow', '<h3>操作进度窗口</h3>', 'aria-label="示例菜单选项"'],
   ])('selecting %s shows only its showcase', (id, label, marker, absent) => {
     const html = render(id)
     expect(html).toContain(`<h2 id="component-playground-detail-title">${label}</h2>`)
@@ -144,6 +146,31 @@ describe('component playground', () => {
     expect(html).not.toContain('aria-label="fixed 模式示例浮层"')
     expect(html).toContain('打开 fixed 浮层')
     expect(html).toContain('删除确认、重命名确认已经使用 LayoutDialog 作为外壳')
+  })
+
+  test('shows OperationWindow progress, custom labels and optional concurrency area', () => {
+    const html = render('operation-window')
+    expect(html).toContain('<h3>操作进度窗口</h3>')
+    expect(html).toContain('<h3>并发区域</h3>')
+    expect((html.match(/class="operation-window"/g) ?? []).length).toBe(3)
+    expect(html).toContain('class="operation-window-close"')
+    expect(html).toContain('aria-label="取消导出"')
+    expect(html).toContain('aria-label="导出进度"')
+    expect(html).toContain('aria-valuenow="8"')
+    expect(html).toContain('>3</span>')
+    expect(html).toContain('>37</span>')
+    expect(html).toContain('个文件')
+    expect(html).toContain(
+      '<span class="operation-window-concurrency-label">导出并发</span>',
+    )
+    expect(html).toContain(
+      '<span class="operation-window-concurrency-label">并发量</span>',
+    )
+    expect(html).toContain('<span class="operation-window-title">批量处理</span>')
+    expect(html).toContain('aria-label="批量并发"')
+    expect(html).toContain('aria-label="导出并发"')
+    expect(html).toContain('当前进度：8%')
+    expect(html).toContain('最近结果：尚未操作')
   })
 
   test('shows the warning preset in Button and FlatButton showcases', () => {

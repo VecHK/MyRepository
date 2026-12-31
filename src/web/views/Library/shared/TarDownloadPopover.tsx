@@ -8,17 +8,14 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import SegmentLCDProgress from 'web/components/SegmentLCDProgress'
+import OperationWindow from 'web/components/OperationWindow'
 import TabularNumber from 'web/components/TabularNumber'
-import { TicksSlider } from 'web/components/TicksSlider/TicksSlider'
-import useMeasure from 'web/hooks/useMeasure'
 
 import { TAR_DOWNLOAD_CONCURRENCY_TICKS } from './download'
 import type { TarDownloadSession } from './tar-download-store'
 import { computePopoverPosition } from '../../../utils/menu-position'
 import './TarDownloadPopover.scss'
 
-const PROGRESS_HEIGHT_PX = 24
 const DRAG_VIEWPORT_MARGIN_PX = 8
 const DRAG_BODY_CLASS = 'is-tar-download-dragging'
 
@@ -54,7 +51,6 @@ export default function TarDownloadPopover({
   const { point, progress, concurrency, status } = session
   const popover_ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const [slider_slot_ref, slider_slot_dimensions] = useMeasure()
   const drag_ref = useRef<{
     pointer_id: number
     start_x: number
@@ -130,7 +126,7 @@ export default function TarDownloadPopover({
       window.removeEventListener('resize', update_position)
       window.removeEventListener('scroll', update_position, true)
     }
-  }, [point.x, point.y, slider_slot_dimensions.width, slider_slot_dimensions.height])
+  }, [point])
 
   useEffect(() => {
     if (!is_dragging) {
@@ -229,8 +225,31 @@ export default function TarDownloadPopover({
     : { left: position.left, top: position.top }
 
   return createPortal(
-    <div
+    <OperationWindow
       ref={popover_ref}
+      title="正在导出"
+      titleRight={(
+        <>
+          <TabularNumber value={progress.completed} />
+          {' / '}
+          <TabularNumber value={progress.total} />
+          {' 个文件'}
+        </>
+      )}
+      percentage={percent}
+      onClose={on_cancel}
+      closeLabel={status === 'running' ? '取消导出' : '关闭导出浮层'}
+      progressLabel="导出进度"
+      concurrentActions={{
+        label: '导出并发',
+        slider: {
+          ticks: TAR_DOWNLOAD_CONCURRENCY_TICKS,
+          value: concurrency,
+          onChange: on_concurrency_change,
+          disabled: status !== 'running',
+          ariaLabel: '导出并发',
+        },
+      }}
       className={
         is_dragging
           ? 'item-tar-download-popover is-dragging'
@@ -248,54 +267,7 @@ export default function TarDownloadPopover({
       onPointerUp={end_drag}
       onPointerCancel={end_drag}
       onLostPointerCapture={end_drag}
-    >
-      <div className="item-tar-download-header">
-        <button
-          type="button"
-          className="item-tar-download-cancel"
-          aria-label={status === 'running' ? '取消导出' : '关闭导出浮层'}
-          title={status === 'running' ? '取消导出' : '关闭'}
-          onClick={on_cancel}
-        >
-          <span className="item-tar-download-cancel-x" aria-hidden="true">×</span>
-        </button>
-        <span className="item-tar-download-title">正在导出</span>
-        <span className="item-tar-download-count">
-          <TabularNumber value={progress.completed} />
-          {' / '}
-          <TabularNumber value={progress.total} />
-          {' 个文件'}
-        </span>
-      </div>
-      <div
-        className="item-tar-download-meter"
-        role="progressbar"
-        aria-label="导出进度"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-      >
-        <SegmentLCDProgress progress={percent} height={PROGRESS_HEIGHT_PX} showFrame={false} />
-      </div>
-      <div className="item-tar-download-concurrency">
-        <span className="item-tar-download-concurrency-label">导出并发</span>
-        <div
-          ref={slider_slot_ref}
-          className="item-tar-download-slider-slot"
-        >
-          {slider_slot_dimensions.width !== null && (
-            <TicksSlider
-              ticks={TAR_DOWNLOAD_CONCURRENCY_TICKS}
-              value={concurrency}
-              onChange={on_concurrency_change}
-              disabled={status !== 'running'}
-              ariaLabel="导出并发"
-              trackWidth={Math.floor(slider_slot_dimensions.width)}
-            />
-          )}
-        </div>
-      </div>
-    </div>,
+    />,
     document.body,
   )
 }
