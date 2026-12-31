@@ -7,6 +7,10 @@ import {
   isRankValue,
   type RankValue,
 } from './views/RankQuery/query'
+import {
+  resolveComponentPlaygroundId,
+  type ComponentPlaygroundId,
+} from './views/ComponentPlayground/registry'
 
 export type AppBaseRoute =
   | { kind: 'home' }
@@ -19,7 +23,7 @@ export type AppBaseRoute =
   | { kind: 'import' }
   | { kind: 'blobs_clean' }
   | { kind: 'preferences' }
-  | { kind: 'component_playground' }
+  | { kind: 'component_playground'; component?: ComponentPlaygroundId }
 
 export type AppRoute = {
   base: AppBaseRoute
@@ -87,8 +91,12 @@ export function buildPreferencesPath(): string {
   return '/preferences'
 }
 
-export function buildComponentPlaygroundPath(): string {
-  return '/component-playground'
+export function buildComponentPlaygroundPath(
+  component?: ComponentPlaygroundId | null,
+): string {
+  return component === undefined || component === null
+    ? '/component-playground'
+    : `/component-playground/${component}`
 }
 
 export function buildBasePath(base: AppBaseRoute): string {
@@ -118,7 +126,7 @@ export function buildBasePath(base: AppBaseRoute): string {
     return buildPreferencesPath()
   }
   if (base.kind === 'component_playground') {
-    return buildComponentPlaygroundPath()
+    return buildComponentPlaygroundPath(base.component)
   }
   return buildQueryViewPath(base.view_id)
 }
@@ -179,6 +187,15 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   // with a constant, so production builds omit this route entirely.
   if (import.meta.env.DEV && value === '/component-playground') {
     return { kind: 'component_playground' }
+  }
+  if (import.meta.env.DEV) {
+    const playground_match = value.match(/^\/component-playground\/([^/]+)$/)
+    if (playground_match !== null) {
+      const component = resolveComponentPlaygroundId(playground_match[1])
+      if (component !== null) {
+        return { kind: 'component_playground', component }
+      }
+    }
   }
   const query_match = value.match(/^\/query\/([^/]+)$/)
   if (query_match !== null) {

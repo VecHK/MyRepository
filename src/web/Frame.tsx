@@ -690,6 +690,7 @@ function usePaneListing(shared: SharedWorkspace) {
     related_item_id,
     replaceWindow,
     route_kind,
+    setItems,
     sort_by,
   ])
 
@@ -770,7 +771,7 @@ function usePaneListing(shared: SharedWorkspace) {
     return () => {
       scroll_to_bottom_signal.cancelReceive(handler)
     }
-  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, route_kind, scroll_to_bottom_signal, sort_by])
+  }, [active_query, content_policy_ready, desc, filter_groups, gallery_item_id, has_more_after, items, limit, listing_ready, related_item_id, route_kind, scroll_to_bottom_signal, setItems, sort_by])
 
   const load_previous_page = useCallback(async () => {
     if (
@@ -844,6 +845,7 @@ function usePaneListing(shared: SharedWorkspace) {
     items,
     library_view_controls.view_id,
     listing_anchor_enabled,
+    setItems,
     sort_by,
   ])
 
@@ -1296,7 +1298,7 @@ function usePaneActions(shared: SharedWorkspace, listing: ReturnType<typeof useP
       return Promise.resolve(false)
     }
     return updateItemsTags(new_items)
-  }, [active_query.kind, gallery_item_id, related_item_id, updateItemsTags])
+  }, [active_query.kind, gallery_item_id, related_item_id, subview_selected_items_update_ref, updateItemsTags])
 
   const render_coverflow_tag_editor = (active_item: Item) => (
     <SelectedItemsTagEditor
@@ -1601,6 +1603,9 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
   const { active, pane } = useContext(PaneContext)!
   const listing = usePaneListing(shared)
   const is_preferences_page = pane.route.base.kind === 'preferences'
+  const selected_playground_component = pane.route.base.kind === 'component_playground'
+    ? pane.route.base.component ?? 'button'
+    : 'button'
   const {
     scrollRoot, scroll_to_bottom_signal, navigate, active_query, selected_ids, active_selected_items,
     setSelectedID, subview_selected_items_update_ref, setSubviewSelectedItems,
@@ -1742,7 +1747,12 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
             : active_query.kind === 'component_playground' && ComponentPlayground !== null
               ? (
                 <Suspense fallback={<div className="route-loading"><Spinner /></div>}>
-                  <ComponentPlayground />
+                  <ComponentPlayground
+                    selected_component={selected_playground_component}
+                    on_select_component={component => {
+                      navigate(buildComponentPlaygroundPath(component))
+                    }}
+                  />
                 </Suspense>
               )
             : is_preferences_page

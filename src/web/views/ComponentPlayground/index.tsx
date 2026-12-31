@@ -22,21 +22,13 @@ import TabularNumber from '../../components/TabularNumber'
 import TextButton from '../../components/TextButton'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
 import { appAlert, appConfirm, appPrompt } from '../../components/WindowDialog'
+import {
+  COMPONENT_PLAYGROUND_NAMES,
+  type ComponentPlaygroundId,
+} from './registry'
 import './index.scss'
 
-export type ComponentPlaygroundId =
-  | 'button'
-  | 'flat-button'
-  | 'text-button'
-  | 'spinner'
-  | 'tabular-number'
-  | 'led-indicator'
-  | 'segment-lcd-progress'
-  | 'ticks-slider'
-  | 'menu-select'
-  | 'window-dialog'
-  | 'layout-dialog'
-  | 'operation-window'
+export type { ComponentPlaygroundId }
 
 type ComponentPlaygroundEntry = {
   id: ComponentPlaygroundId
@@ -86,9 +78,11 @@ const OPERATION_WINDOW_TICKS = [1, 2, 4, 8, 16] as const
 const OPERATION_WINDOW_TOTAL_FILES = 37
 type LayoutDialogDemoKind = 'rename' | 'delete' | 'auto-close' | 'custom' | 'absolute'
 type LayoutDialogDemo = {
+  id: number
   kind: LayoutDialogDemoKind
   mode: 'absolute' | 'fixed'
   point: LayoutDialogPoint
+  value?: string
 }
 const LAYOUT_DIALOG_DEMO_NAMES: Record<LayoutDialogDemoKind, string> = {
   rename: '重命名确认',
@@ -648,8 +642,8 @@ function WindowDialogShowcase() {
 }
 
 function LayoutDialogShowcase() {
-  const [dialog, setDialog] = useState<LayoutDialogDemo | null>(null)
-  const [rename_value, setRenameValue] = useState('示例名称')
+  const [dialogs, setDialogs] = useState<Array<LayoutDialogDemo>>([])
+  const next_demo_id_ref = useRef(0)
   const [layout_result, setLayoutResult] = useState('尚未操作')
 
   function open_demo(
@@ -657,46 +651,50 @@ function LayoutDialogShowcase() {
     mode: LayoutDialogDemo['mode'],
     event: ReactMouseEvent<HTMLButtonElement>,
   ) {
-    if (kind === 'rename') {
-      setRenameValue('示例名称')
-    }
-    setDialog({
-      kind,
-      mode,
-      point: { x: event.clientX, y: event.clientY },
-    })
+    const id = next_demo_id_ref.current + 1
+    next_demo_id_ref.current = id
+    setDialogs(current => [
+      ...current,
+      {
+        id,
+        kind,
+        mode,
+        point: { x: event.clientX, y: event.clientY },
+        value: kind === 'rename' ? '示例名称' : undefined,
+      },
+    ])
   }
 
-  function finish_demo(result: string) {
-    setDialog(null)
+  function finish_demo(id: number, result: string) {
+    setDialogs(current => current.filter(dialog => dialog.id !== id))
     setLayoutResult(result)
   }
 
-  function handle_action(action: 'yes' | 'no') {
-    if (dialog === null) {
-      return
-    }
+  function handle_action(dialog: LayoutDialogDemo, action: 'yes' | 'no') {
     if (dialog.kind === 'rename') {
-      finish_demo(action === 'yes'
-        ? `重命名结果：${rename_value.trim() || '（未填写）'}`
+      finish_demo(dialog.id, action === 'yes'
+        ? `重命名结果：${(dialog.value ?? '').trim() || '（未填写）'}`
         : '重命名已取消')
       return
     }
     if (dialog.kind === 'delete') {
-      finish_demo(action === 'yes' ? '删除已确认' : '删除已取消')
+      finish_demo(dialog.id, action === 'yes' ? '删除已确认' : '删除已取消')
       return
     }
     if (dialog.kind === 'absolute') {
-      finish_demo(action === 'yes' ? 'absolute 已确认' : 'absolute 已取消')
+      finish_demo(dialog.id, action === 'yes' ? 'absolute 已确认' : 'absolute 已取消')
       return
     }
-    finish_demo(action === 'yes' ? '自定义操作已确认' : '自定义操作已取消')
+    finish_demo(dialog.id, action === 'yes' ? '自定义操作已确认' : '自定义操作已取消')
   }
 
-  function render_dialog() {
-    if (dialog === null) {
-      return null
-    }
+  function update_rename_value(id: number, value: string) {
+    setDialogs(current => current.map(dialog => (
+      dialog.id === id ? { ...dialog, value } : dialog
+    )))
+  }
+
+  function render_dialog(dialog: LayoutDialogDemo) {
     const show_rule: LayoutDialogShowRule = {
       scene: dialog.kind === 'delete' ? 'show-on-no' : 'center-bottom',
     }
@@ -714,7 +712,7 @@ function LayoutDialogShowcase() {
                 <Button
                   color-theme="normal"
                   showShadow={false}
-                  onClick={() => finish_demo('已选择稍后处理')}
+                  onClick={() => finish_demo(dialog.id, '已选择稍后处理')}
                 >稍后</Button>
               ),
             },
@@ -735,23 +733,25 @@ function LayoutDialogShowcase() {
         <input
           className="playground-layout-dialog-input"
           type="text"
-          value={rename_value}
+          value={dialog.value ?? ''}
           aria-label="示例新标题"
-          onChange={event => setRenameValue(event.currentTarget.value)}
+          onChange={event => update_rename_value(dialog.id, event.currentTarget.value)}
         />
       )
     }
 
     return (
       <LayoutDialog
-        key={`${dialog.kind}:${dialog.mode}:${dialog.point.x}:${dialog.point.y}`}
+        key={dialog.id}
         mode={dialog.mode}
         showRule={show_rule}
         anchorPoint={dialog.point}
         actions={actions}
-        onAction={dialog.kind === 'auto-close' ? undefined : handle_action}
+        onAction={dialog.kind === 'auto-close'
+          ? undefined
+          : action => handle_action(dialog, action)}
         onAutoClose={dialog.kind === 'auto-close'
-          ? () => finish_demo('自动关闭完成')
+          ? () => finish_demo(dialog.id, '自动关闭完成')
           : undefined}
         autoCloseDurationMs={dialog.kind === 'auto-close' ? 2600 : undefined}
         role="dialog"
@@ -773,6 +773,7 @@ function LayoutDialogShowcase() {
             设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画，
             <code>position</code> 决定左右或上下布局，默认 <code>bottom</code>。内容统一包裹为
             body：bottom 布局 padding 为 14px 16px 8px，right 布局为 8px 16px。
+            每次点击都会追加一个独立实例，不会替换已有浮层。
           </p>
           <div className="playground-layout-dialog-stage">
             <span className="playground-layout-dialog-stage-label">fixed：按点击位置显示</span>
@@ -816,7 +817,9 @@ function LayoutDialogShowcase() {
                 onClick={event => open_demo('absolute', 'absolute', event)}
               >绝对定位 · absolute</Button>
             </div>
-            {dialog?.mode === 'absolute' && render_dialog()}
+            {dialogs
+              .filter(dialog => dialog.mode === 'absolute')
+              .map(dialog => render_dialog(dialog))}
           </div>
         </div>
         <div className="playground-card playground-card--wide">
@@ -832,7 +835,9 @@ function LayoutDialogShowcase() {
 </LayoutDialog>`}</code></pre>
         </div>
       </div>
-      {dialog?.mode === 'fixed' && render_dialog()}
+      {dialogs
+        .filter(dialog => dialog.mode === 'fixed')
+        .map(dialog => render_dialog(dialog))}
     </>
   )
 }
@@ -965,96 +970,103 @@ function OperationWindowShowcase() {
 const COMPONENT_PLAYGROUND_ENTRIES: readonly ComponentPlaygroundEntry[] = [
   {
     id: 'button',
-    name: 'Button',
+    name: COMPONENT_PLAYGROUND_NAMES.button,
     short: '统一动作按钮',
     description: '统一动作按钮的预设主题、自定义 HSL、阴影、按下与禁用状态。',
     showcase: ButtonShowcase,
   },
   {
     id: 'flat-button',
-    name: 'FlatButton',
+    name: COMPONENT_PLAYGROUND_NAMES['flat-button'],
     short: '实心 / 描边按钮',
     description: '纯色或透明描边、无阴影、无 text-shadow，并使用 borderColor 控制边框。',
     showcase: FlatButtonShowcase,
   },
   {
     id: 'text-button',
-    name: 'TextButton',
+    name: COMPONENT_PLAYGROUND_NAMES['text-button'],
     short: '文字按钮',
     description: '无框纯文字按钮，hover 下划线，点击时非等比拉伸并渐隐。',
     showcase: TextButtonShowcase,
   },
   {
     id: 'spinner',
-    name: 'Spinner',
+    name: COMPONENT_PLAYGROUND_NAMES.spinner,
     short: '加载指示',
     description: '支持尺寸、配色、扫描速度和块数配置的加载指示。',
     showcase: SpinnerShowcase,
   },
   {
     id: 'tabular-number',
-    name: 'TabularNumber',
+    name: COMPONENT_PLAYGROUND_NAMES['tabular-number'],
     short: '等宽数字',
     description: '等宽数字排版，避免数值变化或并排比较时左右跳动。',
     showcase: TabularNumberShowcase,
   },
   {
     id: 'led-indicator',
-    name: 'LedIndicator',
+    name: COMPONENT_PLAYGROUND_NAMES['led-indicator'],
     short: '状态指示灯',
     description: '常亮与脉冲频闪的状态指示灯。',
     showcase: LedIndicatorShowcase,
   },
   {
     id: 'segment-lcd-progress',
-    name: 'SegmentLCDProgress',
+    name: COMPONENT_PLAYGROUND_NAMES['segment-lcd-progress'],
     short: '液晶分段进度',
     description: '带金属边框和液晶分段效果的进度显示。',
     showcase: SegmentLCDProgressShowcase,
   },
   {
     id: 'ticks-slider',
-    name: 'TicksSlider',
+    name: COMPONENT_PLAYGROUND_NAMES['ticks-slider'],
     short: '刻度滑块',
     description: '可按刻度选择的拟物滑块，支持方向键切换。',
     showcase: TicksSliderShowcase,
   },
   {
     id: 'menu-select',
-    name: 'MenuSelect',
+    name: COMPONENT_PLAYGROUND_NAMES['menu-select'],
     short: '下拉选择',
     description: '支持键盘操作、菜单定位和说明文字的统一选择器。',
     showcase: MenuSelectShowcase,
   },
   {
     id: 'window-dialog',
-    name: 'WindowDialog',
+    name: COMPONENT_PLAYGROUND_NAMES['window-dialog'],
     short: '全局模态窗',
     description: '可拖拽的全局模态窗队列，appAlert / appConfirm / appPrompt 共用此层。',
     showcase: WindowDialogShowcase,
   },
   {
     id: 'layout-dialog',
-    name: 'LayoutDialog',
+    name: COMPONENT_PLAYGROUND_NAMES['layout-dialog'],
     short: '布局浮层',
     description: '通过 showRule 对齐触发点，并用 actions 呈现操作栏或自动关闭环形动画的浮层。',
     showcase: LayoutDialogShowcase,
   },
   {
     id: 'operation-window',
-    name: 'OperationWindow',
+    name: COMPONENT_PLAYGROUND_NAMES['operation-window'],
     short: '操作进度窗口',
     description: '标题、右侧信息、液晶进度条与可选并发滑块组成的操作窗口。',
     showcase: OperationWindowShowcase,
   },
 ]
 
+export type ComponentPlaygroundViewProps = {
+  initial_component?: ComponentPlaygroundId
+  selected_component?: ComponentPlaygroundId
+  on_select_component?: (component: ComponentPlaygroundId) => void
+}
+
 export function ComponentPlaygroundView({
   initial_component = 'button',
-}: {
-  initial_component?: ComponentPlaygroundId
-}) {
-  const [selected, setSelected] = useState<ComponentPlaygroundId>(initial_component)
+  selected_component,
+  on_select_component,
+}: ComponentPlaygroundViewProps) {
+  const [local_selected, setLocalSelected] = useState<ComponentPlaygroundId>(initial_component)
+  const selected = selected_component ?? local_selected
   const detail_ref = useRef<HTMLElement>(null)
   const entry = COMPONENT_PLAYGROUND_ENTRIES.find(item => item.id === selected)
     ?? COMPONENT_PLAYGROUND_ENTRIES[0]!
@@ -1070,7 +1082,7 @@ export function ComponentPlaygroundView({
         <header className="component-playground-list-header">
           <span className="component-playground-eyebrow">npm run dev · 仅开发模式</span>
           <h1>组件展台</h1>
-          <p>从组件列表选择要查看的组件展示页。</p>
+          <p>从组件列表选择要查看的组件展示页，地址栏会同步当前组件路径。</p>
         </header>
         <div className="component-playground-list-label">组件列表</div>
         <nav className="component-playground-list" aria-label="组件列表">
@@ -1080,7 +1092,10 @@ export function ComponentPlaygroundView({
               type="button"
               className={`component-playground-list-item${item.id === entry.id ? ' active' : ''}`}
               aria-current={item.id === entry.id ? 'true' : undefined}
-              onClick={() => setSelected(item.id)}
+              onClick={() => {
+                setLocalSelected(item.id)
+                on_select_component?.(item.id)
+              }}
             >
               <span className="component-playground-list-name">{item.name}</span>
               <span className="component-playground-list-description">{item.short}</span>
@@ -1106,6 +1121,6 @@ export function ComponentPlaygroundView({
   )
 }
 
-export default function ComponentPlayground() {
-  return <ComponentPlaygroundView />
+export default function ComponentPlayground(props: ComponentPlaygroundViewProps) {
+  return <ComponentPlaygroundView {...props} />
 }

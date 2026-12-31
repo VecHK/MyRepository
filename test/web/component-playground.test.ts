@@ -150,8 +150,21 @@ describe('component playground', () => {
     expect(html).toContain('actions')
     expect(html).toContain('<code>position</code> 决定左右或上下布局，默认 <code>bottom</code>')
     expect(html).toContain('position: &#x27;right&#x27;')
+    expect(html).toContain('每次点击都会追加一个独立实例，不会替换已有浮层')
     expect(html).not.toContain('class="layout-dialog ')
     expect(html).not.toContain('data-show-rule=')
+  })
+
+  test('allows the route to control the selected component', () => {
+    const html = renderToStaticMarkup(createElement(ComponentPlaygroundView, {
+      initial_component: 'button',
+      selected_component: 'operation-window',
+    }))
+    expect(html).toContain('<h2 id="component-playground-detail-title">OperationWindow</h2>')
+    expect(html).toContain(
+      'class="component-playground-list-item active" aria-current="true"><span class="component-playground-list-name">OperationWindow</span>',
+    )
+    expect(html).not.toContain('<h2 id="component-playground-detail-title">Button</h2>')
   })
 
   test('shows OperationWindow progress, custom labels and optional concurrency area', () => {

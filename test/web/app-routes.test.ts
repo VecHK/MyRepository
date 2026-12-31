@@ -112,6 +112,30 @@ test('parses base routes', () => {
       related_item_id: null,
     },
   })
+  expect(parseAppRoute('/component-playground/layout-dialog', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'component_playground', component: 'layout-dialog' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/component-playground/LayoutDialog', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'component_playground', component: 'layout-dialog' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
+  expect(parseAppRoute('/component-playground/operation-window/', '')).toEqual({
+    kind: 'route',
+    route: {
+      base: { kind: 'component_playground', component: 'operation-window' },
+      manga_item_id: null,
+      related_item_id: null,
+    },
+  })
   expect(parseAppRoute('/component-playground/extra', '')).toEqual({ kind: 'invalid' })
 })
 
@@ -200,10 +224,16 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(buildBasePath({ kind: 'blobs_clean' })).toBe('/blobs-clean')
   expect(buildBasePath({ kind: 'preferences' })).toBe('/preferences')
   expect(buildBasePath({ kind: 'component_playground' })).toBe('/component-playground')
+  expect(buildBasePath({
+    kind: 'component_playground',
+    component: 'layout-dialog',
+  })).toBe('/component-playground/layout-dialog')
   expect(buildBasePath({ kind: 'viewed' })).toBe('/manga-corner')
   expect(buildBlobCleanPath()).toBe('/blobs-clean')
   expect(buildPreferencesPath()).toBe('/preferences')
   expect(buildComponentPlaygroundPath()).toBe('/component-playground')
+  expect(buildComponentPlaygroundPath('operation-window'))
+    .toBe('/component-playground/operation-window')
   expect(buildMangaViewerPath('/tags/12', itemID(867))).toBe(
     '/tags/12/manga-viewer/867',
   )
@@ -212,7 +242,6 @@ test('builds paths and normalizes rank/base URL', () => {
   expect(normalizeRouterBasename('/')).toBe('/')
   expect(normalizeRouterBasename('/app/')).toBe('/app')
 })
-
 
 test('parses related-items overlay routes under every base', () => {
   expect(parseAppRoute('/home/related-items/867', '')).toEqual({
