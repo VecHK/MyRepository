@@ -9,21 +9,8 @@ import SidebarBrand from '../../src/web/views/SidebarBrand'
 const ROOT_CLASS = 'sidebar-logo'
 const TRUCK_CLASS = 'sidebar-logo-truck'
 const WORDMARK_CLASS = 'sidebar-logo-wordmark'
-const FADE_GRADIENT_ID = 'sidebar-brand-truck-fade'
-const FADE_MASK_ID = 'sidebar-brand-truck-fade-mask'
 const TRUCK_VIEW_BOX = '0 0 112 58'
 const TRUCK_VIEW_WIDTH = 112
-const GRAPHIC_TAGS = [
-  'path',
-  'rect',
-  'circle',
-  'ellipse',
-  'line',
-  'polygon',
-  'polyline',
-  'image',
-  'use',
-] as const
 
 type OpeningTag = {
   tag: string
@@ -66,10 +53,6 @@ function tags_with_class(html: string, tag_name: string, class_name: string): Op
   return opening_tags(html, tag_name).filter(tag => classes_of(tag).includes(class_name))
 }
 
-function tags_with_id(html: string, tag_name: string, id: string): OpeningTag[] {
-  return opening_tags(html, tag_name).filter(tag => tag.attributes.id === id)
-}
-
 function single_tag(tags: OpeningTag[], description: string): OpeningTag {
   if (tags.length !== 1) {
     throw new Error(`expected exactly one ${description}, found ${tags.length}`)
@@ -92,10 +75,6 @@ function element_span(html: string, opening: OpeningTag): ElementSpan {
     }
   }
   throw new Error(`unterminated <${opening.tag}> at offset ${opening.index}`)
-}
-
-function count_graphics(html: string): number {
-  return GRAPHIC_TAGS.reduce((total, tag_name) => total + opening_tags(html, tag_name).length, 0)
 }
 
 function brand_parts(html: string) {
@@ -146,7 +125,6 @@ describe('SidebarBrand truck artwork', () => {
     const url_references = [...html.matchAll(/url\(([^)]+)\)/g)].map(match => (
       match[1].trim().replace(/^['"]|['"]$/g, '')
     ))
-    expect(url_references.length).toBeGreaterThan(0)
     for (const reference of url_references) {
       expect(reference.startsWith('#')).toBe(true)
     }
@@ -191,90 +169,35 @@ describe('SidebarBrand wordmark', () => {
     expect(root_span.html).toContain(truck_span.html)
     expect(root_span.html).toContain(wordmark_span.html)
   })
-})
 
-describe('SidebarBrand fade mask', () => {
-  test('defines a top-to-bottom fade gradient whose opacity drops from 1 to 0', () => {
+  test('renders the title and the per-character version label as separate spans', () => {
     const html = render_brand()
-    const svg = brand_parts(html).truck_span.html
-
-    const defs = single_tag(opening_tags(svg, 'defs'), '<defs>')
-    const defs_span = element_span(svg, defs)
-    const gradient = single_tag(
-      tags_with_id(svg, 'linearGradient', FADE_GRADIENT_ID),
-      `linearGradient#${FADE_GRADIENT_ID}`,
+    const { wordmark_span } = brand_parts(html)
+    const title = single_tag(
+      opening_tags(wordmark_span.html, 'span').filter(tag => classes_of(tag).includes('logo-title')),
+      'span.logo-title',
     )
-    expect(gradient.index).toBeGreaterThan(defs_span.start)
-    expect(gradient.index).toBeLessThan(defs_span.end)
+    expect(title.attributes.class).toBe('logo-title')
+    const title_span = element_span(wordmark_span.html, title)
+    expect(title_span.html.replace(/<[^>]*>/g, '')).toBe('MyRepository')
 
-    // x1 === x2 and y1 < y2 means the gradient runs straight from top to bottom.
-    expect(gradient.attributes.x1).toBe('0')
-    expect(gradient.attributes.y1).toBe('0')
-    expect(gradient.attributes.x2).toBe('0')
-    expect(gradient.attributes.y2).toBe('1')
-    expect(gradient.attributes.x1).toBe(gradient.attributes.x2)
-    expect(Number(gradient.attributes.y2)).toBeGreaterThan(Number(gradient.attributes.y1))
-
-    const gradient_span = element_span(svg, gradient)
-    const stops = opening_tags(gradient_span.html, 'stop')
-    expect(stops.length).toBeGreaterThanOrEqual(3)
-    const offsets = stops.map(stop => Number(stop.attributes.offset))
-    const opacities = stops.map(stop => Number(stop.attributes['stop-opacity']))
-
-    expect(offsets[0]).toBe(0)
-    expect(offsets[offsets.length - 1]).toBe(1)
-    expect(opacities[0]).toBe(1)
-    expect(opacities[opacities.length - 1]).toBe(0)
-    for (const stop of stops) {
-      expect(stop.attributes['stop-color']).toBeDefined()
-      expect(Number.isFinite(Number(stop.attributes['stop-opacity']))).toBe(true)
-    }
-    for (let index = 1; index < stops.length; index += 1) {
-      expect(offsets[index]).toBeGreaterThan(offsets[index - 1])
-      expect(opacities[index]).toBeLessThanOrEqual(opacities[index - 1])
-    }
-    // The fade is gradual rather than a hard opacity jump.
-    expect(opacities.some(opacity => opacity > 0 && opacity < 1)).toBe(true)
-  })
-
-  test('wraps every truck graphic in a group using the fade mask', () => {
-    const html = render_brand()
-    const svg = brand_parts(html).truck_span.html
-
-    const defs = single_tag(opening_tags(svg, 'defs'), '<defs>')
-    const defs_span = element_span(svg, defs)
-    const mask = single_tag(tags_with_id(svg, 'mask', FADE_MASK_ID), `mask#${FADE_MASK_ID}`)
-    expect(mask.index).toBeGreaterThan(defs_span.start)
-    expect(mask.index).toBeLessThan(defs_span.end)
-
-    const mask_span = element_span(svg, mask)
-    const mask_rects = opening_tags(mask_span.html, 'rect')
-    expect(mask_rects.length).toBeGreaterThan(0)
-    expect(mask_rects.some(rect => rect.attributes.fill === `url(#${FADE_GRADIENT_ID})`)).toBe(true)
-
-    const masked_groups = opening_tags(svg, 'g').filter(
-      group => group.attributes.mask === `url(#${FADE_MASK_ID})`,
+    const version = single_tag(
+      opening_tags(wordmark_span.html, 'span').filter(tag => classes_of(tag).includes('logo-version')),
+      'span.logo-version',
     )
-    expect(masked_groups.length).toBeGreaterThan(0)
-    const masked_group_spans = masked_groups.map(group => element_span(svg, group))
-    for (const group_span of masked_group_spans) {
-      expect(group_span.start).toBeGreaterThanOrEqual(defs_span.end)
+    const version_span = element_span(wordmark_span.html, version)
+    const version_inner = version_span.html
+      .replace(/^<span[^>]*>/, '')
+      .replace(/<\/span>$/, '')
+    const chars = opening_tags(version_inner, 'span')
+    const char_texts = chars.map(ch => element_span(version_inner, ch).html.replace(/<[^>]*>/g, ''))
+    expect(char_texts).toEqual([...`v${pkg.version}`])
+    for (const ch of chars) {
+      const text = element_span(version_inner, ch).html.replace(/<[^>]*>/g, '')
+      expect(ch.attributes.style).toContain(text === '.' ? 'Arial' : 'Courier')
     }
-    const masked_graphics = masked_group_spans.reduce(
-      (total, group_span) => total + count_graphics(group_span.html),
-      0,
-    )
-    expect(masked_graphics).toBeGreaterThan(0)
-
-    // No truck shape may sit outside the masked group(s) (defs only holds the
-    // gradient and mask definitions themselves).
-    const outside_defs = svg.slice(0, defs_span.start) + svg.slice(defs_span.end)
-    let outside_masked = outside_defs
-    for (const group_span of masked_group_spans) {
-      outside_masked = outside_masked.replace(group_span.html, '')
-    }
-    expect(count_graphics(outside_masked)).toBe(0)
-    expect(masked_graphics).toBe(count_graphics(outside_defs))
+    expect(version_span.start).toBeGreaterThan(title_span.end)
+    expect(wordmark_span.html.replace(/<[^>]*>/g, '')).toBe(`MyRepository v${pkg.version}`)
   })
 })
 

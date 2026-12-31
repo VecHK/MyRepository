@@ -9,26 +9,7 @@ function BrandTruck({ className }: { className?: string }) {
       aria-hidden="true"
       focusable="false"
     >
-      <defs>
-        <linearGradient id="sidebar-brand-truck-fade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="1" />
-          <stop offset="0.333" stopColor="#ffffff" stopOpacity="1" />
-          <stop offset="0.4" stopColor="#ffffff" stopOpacity="0.4" />
-          <stop offset="0.8" stopColor="#ffffff" stopOpacity="0.1" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-        <mask
-          id="sidebar-brand-truck-fade-mask"
-          maskUnits="userSpaceOnUse"
-          x="0"
-          y="0"
-          width="112"
-          height="58"
-        >
-          <rect width="112" height="58" fill="url(#sidebar-brand-truck-fade)" />
-        </mask>
-      </defs>
-      <g mask="url(#sidebar-brand-truck-fade-mask)">
+      <g>
         <path
           d="M1.5 20h8M5.5 30h6"
           stroke="#86a9bf"
@@ -83,8 +64,27 @@ export default function SidebarBrand() {
     <div className="sidebar-logo">
       <BrandTruck className="sidebar-logo-truck" />
       <div className="sidebar-logo-wordmark">
-        MyRepository <span className="logo-version">v{pkg.version}</span>
+        <span className="logo-title">MyRepository</span>{' '}
+        <VersionLabel version={pkg.version} />
       </div>
     </div>
+  )
+}
+
+function VersionLabelCh({ fixedWidth, ch }: { fixedWidth: boolean, ch: string }) {
+  return (
+    <span style={{ fontFamily: fixedWidth ? 'Courier' : 'Arial' }}>
+      {ch}
+    </span>
+  )
+}
+
+function VersionLabel({ version }: { version: string }) {
+  return (
+    <span className="logo-version">
+      {[...`v${version}`].map((ch, idx) => (
+        <VersionLabelCh key={idx} ch={ch} fixedWidth={ch !== '.'} />
+      ))}
+    </span>
   )
 }

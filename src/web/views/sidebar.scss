@@ -65,9 +65,18 @@
   white-space: nowrap;
 }
 
+.logo-title {
+  --t-shadow: 12px;
+  --t-shadow-c: rgb(245, 247, 249);
+  text-shadow: 0 0px var(--t-shadow) var(--t-shadow-c), 0 0px var(--t-shadow) var(--t-shadow-c), 0 0px var(--t-shadow) var(--t-shadow-c), 0 0px var(--t-shadow) var(--t-shadow-c), 0 2px 4px grey, 0 1px #91a5b0;
+}
+
 .logo-version {
-  font-size: 0.618em;
-  opacity: 0.618;
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 0.8em;
+  color: hsl(201 15% 62% / 1);
+  transform: translateY(1px);
 }
 
 .selected-content {
