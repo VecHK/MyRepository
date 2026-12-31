@@ -37,7 +37,16 @@ export type LayoutDialogAction =
 
 export type LayoutDialogActions =
   | { scene: 'auto-close' }
-  | { scene: 'actions'; actions: Array<LayoutDialogAction> }
+  | {
+    scene: 'actions'
+    /**
+     * `right` lays content and actions out side by side (rename popovers);
+     * `bottom` stacks actions below content (delete confirmations).
+     * Defaults to `bottom`.
+     */
+    position?: 'right' | 'bottom'
+    actions: Array<LayoutDialogAction>
+  }
 
 export type LayoutDialogProps = HTMLAttributes<HTMLDivElement> & {
   /**
@@ -106,6 +115,14 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
     ) {
       throw new TypeError('LayoutDialog actions scene 必须是 auto-close 或 actions')
     }
+    if (
+      actions?.scene === 'actions'
+      && actions.position !== undefined
+      && actions.position !== 'right'
+      && actions.position !== 'bottom'
+    ) {
+      throw new TypeError('LayoutDialog actions position 必须是 right 或 bottom')
+    }
 
     const dialog_ref = useRef<HTMLDivElement | null>(null)
     const [computed_position, setComputedPosition] = useState<{
@@ -123,6 +140,11 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
     )
     const is_auto_close = actions?.scene === 'auto-close'
     const auto_close_duration_ms = normalize_auto_close_duration(autoCloseDurationMs)
+    const action_position: 'right' | 'bottom' | undefined = actions === undefined
+      ? undefined
+      : actions.scene === 'auto-close'
+        ? 'bottom'
+        : actions.position ?? 'bottom'
     const on_auto_close_ref = useRef(onAutoClose)
     on_auto_close_ref.current = onAutoClose
     const action_signature = actions === undefined
@@ -220,7 +242,7 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
         window.removeEventListener('scroll', update_position, true)
         observer?.disconnect()
       }
-    }, [action_signature, anchor_x, anchor_y, mode, show_scene])
+    }, [action_position, action_signature, anchor_x, anchor_y, mode, show_scene])
 
     useEffect(() => {
       if (!is_auto_close) {
@@ -251,6 +273,7 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
       'layout-dialog',
       `layout-dialog--${mode}`,
       show_scene === undefined ? '' : `layout-dialog--${show_scene}`,
+      action_position === undefined ? '' : `layout-dialog--actions-${action_position}`,
       className,
     ].filter(Boolean).join(' ')
 
@@ -334,6 +357,7 @@ export const LayoutDialog = forwardRef<HTMLDivElement, LayoutDialogProps>(
         data-mode={mode}
         data-show-rule={show_scene}
         data-actions-scene={actions?.scene}
+        data-actions-position={action_position}
         style={merged_style}
       >
         {children}

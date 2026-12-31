@@ -148,6 +148,8 @@ describe('component playground', () => {
     expect(html).toContain('showRule')
     expect(html).toContain('anchorPoint')
     expect(html).toContain('actions')
+    expect(html).toContain('<code>position</code> 决定左右或上下布局，默认 <code>bottom</code>')
+    expect(html).toContain('position: &#x27;right&#x27;')
     expect(html).not.toContain('class="layout-dialog ')
     expect(html).not.toContain('data-show-rule=')
   })

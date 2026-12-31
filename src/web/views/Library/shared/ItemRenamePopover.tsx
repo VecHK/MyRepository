@@ -247,6 +247,7 @@ export function TextInputPopover({
       onPointerDown={event => event.stopPropagation()}
       actions={{
         scene: 'actions',
+        position: 'right',
         actions: [
           {
             type: 'custom',

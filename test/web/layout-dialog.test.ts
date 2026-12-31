@@ -95,6 +95,8 @@ test('renders built-in yes/no and custom actions inside the action bar', () => {
   })
   expect(html).toContain('class="layout-dialog-actions"')
   expect(html).toContain('data-actions-scene="actions"')
+  expect(html).toContain('data-actions-position="bottom"')
+  expect(html).toContain('class="layout-dialog layout-dialog--fixed layout-dialog--actions-bottom"')
   expect(html).toContain('data-layout-dialog-action="yes"')
   expect(html).toContain('data-layout-dialog-action="custom"')
   expect(html).toContain('data-layout-dialog-action="no"')
@@ -122,6 +124,43 @@ test('built-in action buttons are disabled without an onAction handler', () => {
   expect(html).toContain('disabled=""')
 })
 
+test('places actions to the right or bottom, defaulting to bottom', () => {
+  const right = render({
+    actions: {
+      scene: 'actions',
+      position: 'right',
+      actions: [{ type: 'yes' }, { type: 'no' }],
+    },
+    onAction: () => {},
+  })
+  expect(right).toContain('data-actions-position="right"')
+  expect(right).toContain(
+    'class="layout-dialog layout-dialog--fixed layout-dialog--actions-right"',
+  )
+
+  const default_bottom = render({
+    actions: {
+      scene: 'actions',
+      actions: [{ type: 'yes' }, { type: 'no' }],
+    },
+    onAction: () => {},
+  })
+  expect(default_bottom).toContain('data-actions-position="bottom"')
+  expect(default_bottom).toContain(
+    'class="layout-dialog layout-dialog--fixed layout-dialog--actions-bottom"',
+  )
+
+  const explicit_bottom = render({
+    actions: {
+      scene: 'actions',
+      position: 'bottom',
+      actions: [{ type: 'yes' }],
+    },
+  })
+  expect(explicit_bottom).toContain('data-actions-position="bottom"')
+  expect(explicit_bottom).toContain('layout-dialog--actions-bottom')
+})
+
 test('renders the auto-close countdown ring and its duration', () => {
   const html = render({
     actions: { scene: 'auto-close' },
@@ -130,6 +169,10 @@ test('renders the auto-close countdown ring and its duration', () => {
   })
   expect(html).toContain('class="layout-dialog-actions"')
   expect(html).toContain('data-actions-scene="auto-close"')
+  expect(html).toContain('data-actions-position="bottom"')
+  expect(html).toContain(
+    'class="layout-dialog layout-dialog--fixed layout-dialog--actions-bottom"',
+  )
   expect(html).not.toContain('layout-dialog-action-button')
   expect(html).toContain('class="layout-dialog-auto-close"')
   expect(html).toContain('role="timer"')
@@ -149,4 +192,11 @@ test('rejects unknown runtime scenes', () => {
   expect(() => render({
     actions: { scene: 'timer' } as unknown as LayoutDialogProps['actions'],
   })).toThrow(/actions scene/)
+  expect(() => render({
+    actions: {
+      scene: 'actions',
+      position: 'left',
+      actions: [{ type: 'yes' }],
+    } as unknown as LayoutDialogProps['actions'],
+  })).toThrow(/actions position/)
 })

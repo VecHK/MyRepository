@@ -704,6 +704,7 @@ function LayoutDialogShowcase() {
       ? { scene: 'auto-close' }
       : {
         scene: 'actions',
+        position: dialog.kind === 'delete' ? 'bottom' : 'right',
         actions: dialog.kind === 'custom'
           ? [
             { type: 'yes' },
@@ -773,7 +774,8 @@ function LayoutDialogShowcase() {
           <p className="playground-card-note">
             <code>showRule</code> 通过 <code>center-bottom</code> 与 <code>show-on-no</code>
             复用重命名确认、删除确认的显示位置；点击按钮时把 <code>anchorPoint</code>
-            设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画。
+            设为点击坐标。<code>actions</code> 控制操作栏、自定义节点与自动关闭环形动画，
+            <code>position</code> 决定左右或上下布局，默认 <code>bottom</code>。
           </p>
           <div className="playground-layout-dialog-stage">
             <span className="playground-layout-dialog-stage-label">fixed：按点击位置显示</span>
@@ -826,7 +828,7 @@ function LayoutDialogShowcase() {
   mode="fixed"
   showRule={{ scene: 'center-bottom' }}
   anchorPoint={{ x: event.clientX, y: event.clientY }}
-  actions={{ scene: 'actions', actions: [{ type: 'yes' }, { type: 'no' }] }}
+  actions={{ scene: 'actions', position: 'right', actions: [{ type: 'yes' }, { type: 'no' }] }}
   onAction={action => handleAction(action)}
 >
   ...
