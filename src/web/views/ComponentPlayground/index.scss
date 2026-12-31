@@ -372,7 +372,7 @@
 .playground-demo-lines {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   color: hsl(216, 18%, 26%);
   font-size: 14px;
   line-height: 1.6;
@@ -380,6 +380,27 @@
   p {
     margin: 0;
   }
+
+  .playground-demo-caption {
+    color: hsl(216, 12%, 42%);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+}
+
+.playground-demo-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.playground-demo-block + .playground-demo-block {
+  padding-top: 12px;
+  border-top: 1px dashed hsla(214, 24%, 38%, 0.2);
+}
+
+.playground-jitter-number {
+  font-variant-numeric: proportional-nums;
 }
 
 .playground-result {

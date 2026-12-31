@@ -85,12 +85,22 @@ describe('component playground', () => {
     )
   })
 
-  test('shows the 100ms auto-increment demo with and without left padding', () => {
+  test('shows the 100ms auto-increment jitter comparison and left padding demo', () => {
     const html = render('tabular-number')
-    expect((html.match(/这是一个自增演示字段，当前经过了/g) ?? []).length).toBe(2)
-    expect(html).toMatch(/这是一个自增演示字段，当前经过了<span style="[^"]*">1<\/span>毫秒。/)
-    expect(html).toMatch(/这是一个自增演示字段，当前经过了<span style="[^"]*">0001<\/span>毫秒。/)
-    expect(html).toContain('每 100 毫秒自增一次')
+    expect((html.match(/这是一个自增演示字段，当前经过了/g) ?? []).length).toBe(3)
+    expect(html).toContain('如果不使用等宽字体，显示不断变化的数字的时候，会出现抖动的情况，如：')
+    expect(html).toContain('使用了TabularNumber后将会是：')
+    expect(html).toContain('还支持padLeft和padChar：')
+    expect(html).toContain(
+      '这是一个自增演示字段，当前经过了<span class="playground-jitter-number">1</span>毫秒。',
+    )
+    expect(html).toMatch(
+      /这是一个自增演示字段，当前经过了<span style="font-variant-numeric:tabular-nums;white-space:nowrap">1<\/span>毫秒。/,
+    )
+    expect(html).toMatch(
+      /这是一个自增演示字段，当前经过了<span style="font-variant-numeric:tabular-nums;white-space:nowrap">0001<\/span>毫秒。/,
+    )
+    expect(html).toContain('数值每 100 毫秒自增一次')
     expect(html).toContain('padLeft')
     expect(html).toContain('padChar')
   })

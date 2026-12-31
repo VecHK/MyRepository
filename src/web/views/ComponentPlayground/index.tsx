@@ -6,7 +6,7 @@ import { LedIndicator } from '../../components/LedIndicator/LedIndicator'
 import MenuSelect from '../../components/Menu/MenuSelect'
 import SegmentLCDProgress from '../../components/SegmentLCDProgress'
 import Spinner from '../../components/Spinner'
-import TabularNumber from '../../components/TabularNumber'
+import TabularNumber, { formatGroupedNumber } from '../../components/TabularNumber'
 import TextButton from '../../components/TextButton'
 import { TicksSlider } from '../../components/TicksSlider/TicksSlider'
 import { appAlert, appConfirm, appPrompt } from '../../components/AppDialog'
@@ -403,11 +403,21 @@ function TabularNumberShowcase() {
       <div className="playground-card playground-card--wide">
         <h3>自增演示</h3>
         <p className="playground-card-note">
-          每 100 毫秒自增一次；第二行使用 <code>padLeft</code> 与 <code>padChar</code> 在左侧补零到 4 位。
+          数值每 100 毫秒自增一次，三组示例使用同一个值。
         </p>
         <div className="playground-demo-surface playground-demo-lines">
-          <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} />毫秒。</p>
-          <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} padLeft={4} padChar="0" />毫秒。</p>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">如果不使用等宽字体，显示不断变化的数字的时候，会出现抖动的情况，如：</p>
+            <p>这是一个自增演示字段，当前经过了<span className="playground-jitter-number">{formatGroupedNumber(demo_value)}</span>毫秒。</p>
+          </div>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">使用了TabularNumber后将会是：</p>
+            <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} />毫秒。</p>
+          </div>
+          <div className="playground-demo-block">
+            <p className="playground-demo-caption">还支持padLeft和padChar：</p>
+            <p>这是一个自增演示字段，当前经过了<TabularNumber value={demo_value} padLeft={4} padChar="0" />毫秒。</p>
+          </div>
         </div>
       </div>
       <div className="playground-card playground-card--wide">
