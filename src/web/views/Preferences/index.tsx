@@ -149,7 +149,7 @@ export function PreferencesPanel({
   )
 }
 
-export default function PreferencesView() {
+export default function PreferencesView({ onOpenIntegrity }: { onOpenIntegrity: () => void }) {
   const [data, setData] = useState<PreferencesData | null>(null)
   const [selected, setSelected] = useState<PackThresholdMiB | null>(null)
   const [loading, setLoading] = useState(true)
@@ -226,6 +226,7 @@ export default function PreferencesView() {
       <div className="preferences-shell">
         <header className="preferences-header">
           <h1>偏好设置</h1>
+          <Button showShadow={false} onClick={onOpenIntegrity}>仓库完整性检查</Button>
         </header>
         {loading
           ? <p className="preferences-status" role="status">正在读取偏好设置…</p>

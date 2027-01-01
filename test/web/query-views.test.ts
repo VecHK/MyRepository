@@ -249,6 +249,8 @@ describe('loadOrMigrateRepositoryOptions', () => {
       })
     ))
     const client: RepositoryOptionsClient = {
+      getItemByAlias: vi.fn(async () => null),
+      ensureOptionsAlias: vi.fn(async () => undefined),
       getTagByName: vi.fn(async () => null),
       getOrCreateTag: vi.fn(async name => makeTag(50, name)),
       updateTagTitle: vi.fn(async () => undefined),
@@ -260,6 +262,8 @@ describe('loadOrMigrateRepositoryOptions', () => {
     }
 
     const loaded = await loadOrMigrateRepositoryOptions(client, listing)
+    expect(client.getItemByAlias).toHaveBeenCalledWith('sys/repository/options')
+    expect(client.ensureOptionsAlias).toHaveBeenCalledWith(100)
     expect(client.getOrCreateTag).toHaveBeenCalledWith(REPOSITORY_OPTIONS_TAG_NAME)
     expect(createOptionsItem).toHaveBeenCalledOnce()
     expect(loaded.options_item_id).toBe(100)
@@ -314,6 +318,8 @@ describe('loadOrMigrateRepositoryOptions', () => {
     ))
 
     const client: RepositoryOptionsClient = {
+      getItemByAlias: vi.fn(async () => null),
+      ensureOptionsAlias: vi.fn(async () => undefined),
       getTagByName: vi.fn(async name => (
         name === LEGACY_REPOSITORY_QUERY_TAG_NAME ? legacyTag : null
       )),
@@ -378,6 +384,8 @@ describe('loadOrMigrateRepositoryOptions', () => {
     })
 
     const client: RepositoryOptionsClient = {
+      getItemByAlias: vi.fn(async () => v1Singleton.alias ? v1Singleton : null),
+      ensureOptionsAlias: vi.fn(async () => { v1Singleton.alias = 'sys/repository/options' }),
       getTagByName: vi.fn(async name => (
         name === REPOSITORY_OPTIONS_TAG_NAME ? optionsTag : null
       )),
@@ -403,8 +411,13 @@ describe('loadOrMigrateRepositoryOptions', () => {
     })
     expect(upgraded.data.document_editor).toEqual({ font_size: 16 })
 
-    // Second load hits fast path without writing
+    // Once bound, the singleton is loaded without any tag or listing queries.
+    vi.mocked(client.getTagByName).mockClear()
+    vi.mocked(client.listItemsByTag).mockClear()
     const reloaded = await loadOrMigrateRepositoryOptions(client, listing)
+    expect(client.getTagByName).not.toHaveBeenCalled()
+    expect(client.listItemsByTag).not.toHaveBeenCalled()
+    expect(client.ensureOptionsAlias).toHaveBeenCalledOnce()
     expect(updateItemAttributes).toHaveBeenCalledOnce()
     expect(reloaded.data).toEqual(upgraded.data)
   })

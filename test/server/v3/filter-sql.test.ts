@@ -2,8 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { V3_SCHEMA_SQL } from '../../../src/server/schema'
-import { register_search_functions } from '../../../src/server/search-fold'
+import { initialize_v3_database } from '../../../src/server/db'
 import {
   compile_bulk_transform_would_change_sql,
   compile_filter_group_sql,
@@ -59,9 +58,7 @@ afterEach(() => {
 
 function open_test_db(): DatabaseSync {
   const database = new DatabaseSync(':memory:')
-  register_search_functions(database)
-  database.exec('PRAGMA foreign_keys = ON')
-  database.exec(V3_SCHEMA_SQL)
+  initialize_v3_database(database)
   return database
 }
 

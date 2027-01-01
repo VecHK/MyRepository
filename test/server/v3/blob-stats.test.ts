@@ -12,7 +12,7 @@ import {
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
 import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { open_v3_repository, type V3Repository } from '../../../src/server/repo/repository'
-import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
+import { V8_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { test_blob_storage } from './blob-storage-fixture'
 import { create_test_image_service } from './image-service-fixture'
 
@@ -152,7 +152,7 @@ test('v4 databases migrate to v5 and backfill both registered and scan summaries
   const db_path = path.join(dir, 'myrepository.db')
   const db = open_v3_database(db_path)
   try {
-    db.exec(V3_SCHEMA_SQL.replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
+    db.exec(V8_SCHEMA_SQL.replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
     db.exec('PRAGMA user_version = 4')
     const id1 = '1'.repeat(64)
     const id2 = '2'.repeat(64)

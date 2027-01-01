@@ -79,7 +79,7 @@ test('home card shows verify byte progress and describes Pack space as reusable'
   const html = renderToStaticMarkup(createElement(BlobManagement, { onOpen: () => {} }))
   expect(html).toContain('深度校验 · 1.5 KiB')
   expect(html).toContain('可回收 2 KiB')
-  expect(html).toContain('Pack 空间仅复用，不自动删除整包')
+  expect(html).toContain('Pack 内空间可复用，空包按条件回收')
   expect(html).not.toContain('可释放')
 })
 
@@ -144,17 +144,17 @@ test('Pack rows expose a short Pack id and separate payload from Pack record len
 test('cleanup copy explains Pack semantics without promising immediate release', () => {
   const confirm = cleanConfirmMessage(2, 2048)
   expect(confirm).toContain('可回收 2 KiB')
-  expect(confirm).toContain('旧独立文件清理才会直接释放磁盘空间')
+  expect(confirm).toContain('可回收容量不等于磁盘释放量')
   expect(confirm).toContain('Pack 文件不会缩小')
-  expect(confirm).toContain('空 Pack 不会自动删除')
+  expect(confirm).toContain('自动删除已无读者的健康空 Pack')
   expect(confirm).not.toContain('预计释放')
   expect(confirm).not.toContain('立即释放')
 
   const selected = selectionSummary(2, 2048)
-  expect(selected).toBe('已选 2 项 · 可回收 2 KiB（Pack 记录仅变为可重用空间，Pack 不缩小、空 Pack 不自动删除）')
+  expect(selected).toBe('已选 2 项 · 可回收 2 KiB（Pack 内空间可复用，符合条件的空 Pack 会自动删除）')
   expect(selected).not.toContain('预计释放')
 
-  expect(policyConfirmMessage(7)).toContain('Pack 文件不会缩小、空 Pack 不会自动删除')
+  expect(policyConfirmMessage(7)).toContain('自动删除已无读者的健康空 Pack')
   expect(historySummary({ mode: 'manual', removed: 2, skipped: 0, failed: 1, bytes: 2048 }))
     .toBe('手动清理 · 清理 2 项 · 跳过 0 · 失败 1 · 可回收 2 KiB')
 })

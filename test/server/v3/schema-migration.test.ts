@@ -10,7 +10,7 @@ import {
   initialize_v3_database,
   open_v3_database,
 } from '../../../src/server/db'
-import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
+import { V8_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
 import { BLOB_INTEGRITY_SCHEMA_SQL } from '../../../src/server/blob-integrity-schema'
 import { V3Repository } from '../../../src/server/repo/repository'
@@ -210,7 +210,7 @@ test('v5 databases gain the partial kind index', () => {
   const db_file = path.join(tmpdir, 'kind-index.db')
   const db = open_v3_database(db_file)
   try {
-    db.exec(V3_SCHEMA_SQL)
+    db.exec(V8_SCHEMA_SQL)
     db.exec('DROP INDEX items_kind')
     db.exec('PRAGMA user_version = 5')
 
@@ -231,7 +231,7 @@ test('v6 databases gain Pack tables, preferences and reusable-segment GC metadat
   const db_file = path.join(tmpdir, 'pack-migration.db')
   const db = open_v3_database(db_file)
   try {
-    db.exec(V3_SCHEMA_SQL.replace(PACK_SCHEMA_SQL, ''))
+    db.exec(V8_SCHEMA_SQL.replace(PACK_SCHEMA_SQL, ''))
     db.exec('PRAGMA user_version = 6')
     const id = 'd'.repeat(64)
     db.prepare(`INSERT INTO blobs(id,size,mime,width,height,create_date)
@@ -242,7 +242,7 @@ test('v6 databases gain Pack tables, preferences and reusable-segment GC metadat
       .toBeUndefined()
 
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(V3_SCHEMA_VERSION)
     expect(db.prepare('SELECT 1 FROM blob_packs LIMIT 1').all()).toEqual([])
     expect(db.prepare('SELECT 1 FROM blob_pack_available_segments LIMIT 1').all()).toEqual([])
     expect(db.prepare('SELECT 1 FROM preferences LIMIT 1').all()).toEqual([])
@@ -257,7 +257,7 @@ test('v7 databases gain the silent Blob corruption incident table while preservi
   const db_file = path.join(tmpdir, 'integrity-migration.db')
   const db = open_v3_database(db_file)
   try {
-    db.exec(V3_SCHEMA_SQL.replace(BLOB_INTEGRITY_SCHEMA_SQL, ''))
+    db.exec(V8_SCHEMA_SQL.replace(BLOB_INTEGRITY_SCHEMA_SQL, ''))
     db.exec('PRAGMA user_version = 7')
     const id = 'e'.repeat(64)
     db.prepare(`INSERT INTO blobs(id,size,mime,width,height,create_date)

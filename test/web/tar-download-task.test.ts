@@ -137,6 +137,8 @@ function make_fixture(child_count: number): Item {
   }))
   const root = makeItemView({
     id: itemID(1),
+    global_id: '2a74ed83-1ef2-4dc3-b5b6-5521c4409897',
+    alias: 'library/root',
     title: 'Root',
     children: children.map(child => child.id),
   })
@@ -327,6 +329,8 @@ describe('start_download_item_as_tar', () => {
     expect(structure.items[0]).toMatchObject({
       key: 'item-1',
       source_id: 1,
+      global_id: root.global_id,
+      alias: root.alias,
       role: 'entity',
       kind: 'manga',
       title: 'Root',
@@ -343,6 +347,23 @@ describe('start_download_item_as_tar', () => {
       children: [],
     })
     expect(structure.tags).toEqual([])
+  })
+
+  it('downloads explicit attribute-only attachments once and preserves custom text', async () => {
+    const fetch_control = install_fetch_controller()
+    const dom = install_download_dom()
+    const root = make_fixture(1)
+    const link = `$blob_${'c'.repeat(64)}`
+    root.attributes = { links: [link, `/blobs/${link}`], checksum: 'a'.repeat(64) }
+    const task = start_download_item_as_tar(root, { concurrency: 2 })!
+    await wait_for(() => fetch_control.pending.length === 2)
+    for (const pending of fetch_control.pending) pending.resolve()
+    await task.promise
+    const entries = await parse_tar(dom.create_object_url.mock.calls[0][0])
+    expect(entries.map(entry => entry.name)).toEqual([
+      'structure.json', 'file_pool/', `file_pool/${link}`, 'file_pool/file-1.jpg',
+    ])
+    expect(structure_of(entries).items[0].attributes).toEqual(root.attributes)
   })
 
   it('exports the top-level ancestor tree when started from a nested chapter and names the file after that root', async () => {

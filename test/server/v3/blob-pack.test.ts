@@ -253,8 +253,9 @@ describe('Pack first version', () => {
       .get(old_packed.id)?.n).toBe(1)
   })
 
-  test('cleanup removes a Pack location, returns its space, and retains the now-empty Pack', async () => {
+  test('cleanup reclaims a healthy empty Pack and allows a fresh replacement', async () => {
     const meta = await upload(repo, 'read-protected')
+    const oldPath = repo.blobs.pack.pack_path(repo.blobs.pack.entries_for_blob(meta.id)[0]!.pack_id)
     const entry = repo.db.prepare('SELECT id FROM blob_pack_entries WHERE blob_id=?').get(meta.id) as { id: number }
     await repo.gc.run('scan')
     const candidates = listCandidates(repo.db, { tab: 'unused', order: 'largest' }, 0, Date.now())
@@ -269,11 +270,10 @@ describe('Pack first version', () => {
     })
     expect(repo.db.prepare('SELECT 1 FROM blob_pack_entries WHERE id=?').get(entry.id)).toBeUndefined()
     expect(repo.db.prepare('SELECT 1 FROM blobs WHERE id=?').get(meta.id)).toBeUndefined()
-    expect(repo.db.prepare('SELECT count(*) AS n FROM blob_packs').get()?.n).toBe(1)
-    const pack = repo.db.prepare('SELECT id FROM blob_packs').get() as { id: string }
-    expect((await fs.stat(repo.blobs.pack.pack_path(pack.id))).size).toBe(PACK_FILE_BYTES)
-    const available = repo.db.prepare('SELECT offset, length FROM blob_pack_available_segments').all()
-    expect(available).toEqual([{ offset: PACK_HEADER_BYTES, length: PACK_FILE_BYTES - PACK_HEADER_BYTES }])
+    expect(repo.db.prepare('SELECT count(*) AS n FROM blob_packs').get()?.n).toBe(0)
+    await expect(fs.stat(oldPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(repo.db.prepare('SELECT * FROM blob_pack_available_segments').all()).toEqual([])
+    expect(repo.db.prepare('SELECT * FROM blob_pack_deletions').all()).toEqual([])
     expect(repo.gc.status().latest).toMatchObject({ removed: 1, failed: 0 })
     const replacement = await upload(repo, 'replacement')
     expect(repo.db.prepare('SELECT count(*) AS n FROM blob_packs').get()?.n).toBe(1)
@@ -567,13 +567,12 @@ describe('Pack first version', () => {
 
   test('scan blocks when an empty registered Pack is missing', async () => {
     const meta = await upload(repo, 'pack-becomes-empty')
-    await repo.gc.run('scan')
-    await repo.gc.run('clean', {
-      scan: repo.gc.status().scan,
-      filter: { tab: 'unused', order: 'largest' },
-      as_of: Date.now(),
-      all: true,
-      keys: [],
+    const entry = repo.blobs.pack.entries_for_blob(meta.id)[0]!
+    await repo.blobs.pack.with_lock(entry.pack_id, () => {
+      with_v3_transaction(repo.db, () => {
+        repo.blobs.pack.remove_entry_in_transaction(entry.id)
+        repo.db.prepare('DELETE FROM blobs WHERE id=?').run(meta.id)
+      })
     })
     const pack = repo.db.prepare('SELECT id FROM blob_packs').get() as { id: string }
     await fs.rm(repo.blobs.pack.pack_path(pack.id))

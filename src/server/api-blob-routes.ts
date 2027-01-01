@@ -10,6 +10,7 @@ import formidable from 'formidable'
 import { formatBlobId, parseBlobId } from '../shared/blob-id'
 import { blob_etag, resolve_byte_range } from './blob-range'
 import { BlobStorageBlockedError, blob_blocked_response_body } from './blob-health'
+import { admitRequest } from './backup'
 import type { V3Repository } from './repo/repository'
 
 export const BLOB_ROUTE_PREFIX = '/blobs'
@@ -155,7 +156,11 @@ export function createBlobRouter(repo: V3Repository): Hono<{ Bindings: ApiBindin
   router.use(BLOB_ROUTE_PREFIX, block_if_needed)
   router.use(`${BLOB_ROUTE_PREFIX}/*`, block_if_needed)
 
-  router.post(BLOB_ROUTE_PREFIX, async (c) => {
+  router.post(BLOB_ROUTE_PREFIX, async (c, next) => {
+    const release = admitRequest(repo, 'uploadBlob')
+    if (!release) return json_response({ message: '仓库正在备份' }, 423)
+    try { await next() } finally { release() }
+  }, async (c) => {
     // Give every request its own temp directory so any parser failure (too
     // many files/fields, aborted client, malformed multipart) can remove all
     // partially written uploads instead of leaking them into os.tmpdir().

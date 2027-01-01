@@ -1,11 +1,7 @@
-import { formatBlobId, isBlobId, publicTextureIds } from '../../../../shared/blob-id'
+import { attributeBlobReferences, formatBlobId, isBlobId, publicTextureIds } from '../../../../shared/blob-id'
 import { item_tag_ids } from '../../../../shared/item'
 import type { Item, ItemID } from '../../../../shared/item'
 import type { Tag } from '../../../../shared/tag'
-import {
-  collectBookTextureFileIds,
-  getBookTexture,
-} from '../../../../shared/book-texture'
 import {
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_VERSION,
@@ -68,6 +64,7 @@ export async function resolve_export_root(
 export async function collect_export_tree(
   root: Item,
   load_items: ExportLoadItems,
+  tags: readonly Tag[] = [],
 ): Promise<ExportTree> {
   const items: Item[] = []
   const files: ExportFileEntry[] = []
@@ -94,12 +91,9 @@ export async function collect_export_tree(
     if (item.cover !== null) {
       add_file(item.cover.blob_id, item)
     }
-    const book_texture = getBookTexture(item)
-    if (book_texture !== null) {
-      for (const file_id of collectBookTextureFileIds(book_texture)) {
-        add_file(file_id, item)
-      }
-    }
+    const { texture, hashes } = attributeBlobReferences(item.attributes, 'explicit')
+    for (const file_id of texture ?? []) add_file(file_id, item)
+    for (const hash of hashes) add_file(hash, item)
   }
 
   async function visit(item: Item): Promise<void> {
@@ -131,7 +125,15 @@ export async function collect_export_tree(
   }
 
   await visit(root)
+  for (const tag of tags) collect_item_files(tag)
   return { items, files }
+}
+
+function export_attributes(attributes: Item['attributes']) {
+  return attributes.book_texture ? {
+    ...attributes,
+    book_texture: publicTextureIds(attributes.book_texture) as Item['attributes'][string],
+  } : attributes
 }
 
 export function build_repo_export_structure({
@@ -156,7 +158,7 @@ export function build_repo_export_structure({
   }
 
   const tags_by_id = new Map(tags.map(tag => [tag.id, tag]))
-  // Archive v2 carries every Tag (not just the ones referenced by this tree)
+  // The archive carries every Tag (not just the ones referenced by this tree)
   // with its source_id so the importer can preserve TagIDs (saved queries and
   // browser-local listing preferences embed them).
   const export_tags: RepoExportTag[] = [...tags]
@@ -165,8 +167,10 @@ export function build_repo_export_structure({
       const { reference_count: _reference_count, ...user_attributes } = tag.attributes
       return {
         source_id: tag.id,
+        global_id: tag.global_id,
+        alias: tag.alias?.startsWith('sys/') ? null : tag.alias,
         name: tag.title,
-        attributes: user_attributes,
+        attributes: export_attributes(user_attributes),
       }
     })
 
@@ -175,7 +179,7 @@ export function build_repo_export_structure({
       throw new Error(`Tag Item(id=${item.id}) 不能出现在内容导出树中`)
     }
     if (item.role === 'dir' || item.role === 'doc') {
-      throw new Error('archive v2 不支持文档目录与正文')
+      throw new Error('archive v3 不支持文档目录与正文')
     }
     const key = keys.get(item.id)
     if (key === undefined) {
@@ -191,13 +195,12 @@ export function build_repo_export_structure({
     return {
       key,
       source_id: item.id,
+      global_id: item.global_id,
+      alias: item.alias?.startsWith('sys/') ? null : item.alias,
       role: item.role,
       kind: item.kind,
       title: item.title,
-      attributes: item.attributes.book_texture ? {
-        ...item.attributes,
-        book_texture: publicTextureIds(item.attributes.book_texture) as Item['attributes'][string],
-      } : item.attributes,
+      attributes: export_attributes(item.attributes),
       tags: item_tag_ids(item).map(tag_id => {
         const tag = tags_by_id.get(tag_id)
         if (tag === undefined) {

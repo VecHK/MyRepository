@@ -6,10 +6,12 @@ import { Transform, type Readable } from 'node:stream'
 import type { BlobMeta } from '../shared/item'
 import { is_blob_id, sha256_buffer } from './blobs'
 import { assert_valid_purpose, type BlobStore } from './blob-store'
+import { LooseIntegrityError, loose_range } from './loose-file'
 import { BlobStorageBlockedError, type BlobHealth } from './blob-health'
 import { with_v3_transaction, type V3Database } from './db'
 import { renewBlob } from './gc/references'
 import { KeyedMutex } from './pack/lock'
+import { syncLoose } from './pack/move-io'
 import { PackStore } from './pack/store'
 import type { BlobPackConfig } from './pack/config'
 import type { BlobStorageFaultOperation } from '../shared/blob-health'
@@ -137,6 +139,7 @@ export class BlobService {
     size: number,
     metadata: BlobMetadata,
     create_date: number = Date.now(),
+    pending_purpose?: string,
   ): BlobMeta {
     this.health.assert_available()
     return with_v3_transaction(this.db, () => {
@@ -147,11 +150,36 @@ export class BlobService {
         'SELECT id, size, mime, width, height FROM blobs WHERE id = ?',
       ).get(id) as BlobMeta
       renewBlob(this.db, id)
+      if (pending_purpose !== undefined) {
+        this.db.prepare(`INSERT INTO blob_pack_pending_moves(blob_id,purpose,payload_size)
+          VALUES(?,?,?) ON CONFLICT(blob_id) DO NOTHING`).run(id, pending_purpose, size)
+      }
       return meta
     })
   }
 
-  private async readable_location(id: string): Promise<'pack' | 'loose' | null> {
+  private async inspect_loose(id: string, size: number | undefined, source: 'read' | 'write') {
+    const result = await this.blob_store.find_loose(id, size, this.health.known_bad_loose_paths(id), source === 'write')
+    this.health.assert_available()
+    for (const damage of result.damage) {
+      if (damage.error instanceof LooseIntegrityError) {
+        this.health.record_incident({
+          kind: 'loose-hash',
+          source,
+          blob_id: id,
+          purpose: damage.purpose,
+          path: damage.path,
+          message: damage.error.message,
+        })
+      }
+    }
+    return result
+  }
+
+  private async readable_location(
+    id: string,
+    upload?: { size: number; source: string | Uint8Array },
+  ): Promise<'pack' | 'loose' | null> {
     this.health.assert_available()
     for (const candidate of this.pack.entries_for_blob(id)) {
       const location = this.pack.acquire_location(candidate.id)
@@ -169,8 +197,26 @@ export class BlobService {
         })
       }
     }
-    if (await this.blob_store.resolve_path(id)) return 'loose'
-    return null
+    const row = this.db.prepare('SELECT size FROM blobs WHERE id = ?').get(id) as { size: number } | undefined
+    if (upload && row && upload.size !== row.size) throw new Error('上传文件与 Blob 登记大小不一致')
+    const { path, damage } = await this.inspect_loose(id, row?.size, upload ? 'write' : 'read')
+    if (upload && damage.length > 0) {
+      // The caller holds the same per-Blob lock as GC. Repair the original
+      // location, even when new uploads would now be routed to a Pack.
+      for (const copy of damage) {
+        if (copy.error !== undefined && !(copy.error instanceof LooseIntegrityError)) {
+          // A failed probe alone does not establish that a file exists here.
+          if (path !== null) continue
+          const info = await fsp.lstat(copy.path).catch(() => null)
+          if (!info?.isFile()) continue
+        }
+        this.health.assert_available()
+        await this.blob_store.repair_loose(id, copy, upload.size, upload.source)
+        this.health.resolve_loose_incidents(id, copy.path)
+        return 'loose'
+      }
+    }
+    return path === null ? null : 'loose'
   }
 
   private async existing_meta(id: string, metadata: BlobMetadata): Promise<BlobMeta | null> {
@@ -200,7 +246,7 @@ export class BlobService {
     const id = await sha256_buffer(bytes)
     return this.per_blob.run(id, async () => {
       this.health.assert_available()
-      const existing = await this.readable_location(id)
+      const existing = await this.readable_location(id, { size: bytes.byteLength, source: bytes })
       if (existing !== null) {
         return await this.existing_meta(id, metadata)
           ?? this.register_blob(id, bytes.byteLength, metadata, options.create_date)
@@ -212,11 +258,12 @@ export class BlobService {
         purpose,
         source: { kind: 'bytes', bytes },
         ...(options.create_date === undefined ? {} : { create_date: options.create_date }),
-      })
-      if (packed !== null) return packed
+      }, true)
+      if (packed !== null && packed !== 'deferred') return packed
       this.health.assert_available()
       const blob = await this.blob_store.write_bytes(bytes, metadata, purpose)
-      return this.register_blob(blob.id, blob.size, metadata, options.create_date)
+      if (packed === 'deferred') await syncLoose(this.blob_store, purpose, id, bytes.byteLength)
+      return this.register_blob(blob.id, blob.size, metadata, options.create_date, packed ? purpose : undefined)
     })
   }
 
@@ -239,7 +286,7 @@ export class BlobService {
     }
     return this.per_blob.run(id, async () => {
       this.health.assert_available()
-      const existing = await this.readable_location(id)
+      const existing = await this.readable_location(id, { size: expected_size, source: source_path })
       if (existing !== null) {
         return await this.existing_meta(id, metadata)
           ?? this.register_blob(id, expected_size, metadata, options.create_date)
@@ -251,13 +298,14 @@ export class BlobService {
         purpose,
         source: { kind: 'file', path: source_path, expected_size },
         ...(options.create_date === undefined ? {} : { create_date: options.create_date }),
-      })
-      if (packed !== null) return packed
+      }, true)
+      if (packed !== null && packed !== 'deferred') return packed
       this.health.assert_available()
       await this.verify_loose_source(source_path, id, expected_size)
       this.health.assert_available()
       const blob = await this.blob_store.write_staged_file(source_path, id, metadata, purpose, expected_size)
-      return this.register_blob(blob.id, blob.size, metadata, options.create_date)
+      if (packed === 'deferred') await syncLoose(this.blob_store, purpose, id, expected_size)
+      return this.register_blob(blob.id, blob.size, metadata, options.create_date, packed ? purpose : undefined)
     })
   }
 
@@ -327,20 +375,22 @@ export class BlobService {
     }
 
     const release_pin = this.blob_store.pin(blob_id)
-    let file_path: string | null = null
+    let loose_path: string
+    let signature: string
     try {
-      file_path = await this.blob_store.resolve_path(blob_id)
-    } catch {
-      file_path = null
-    }
-    if (file_path === null) {
+      const result = await this.inspect_loose(blob_id, meta.size, 'read')
+      if (result.path === null) {
+        if (result.damage.length || this.health.known_bad_loose_paths(blob_id)?.size) {
+          throw new Error(`Blob 独立文件已损坏或不可读: ${blob_id}`, { cause: result.damage[0]?.error })
+        }
+        release_pin()
+        return null
+      }
+      loose_path = result.path
+      signature = result.signature
+    } catch (error) {
       release_pin()
-      return null
-    }
-    const info = await fsp.stat(file_path).catch(() => null)
-    if (info === null || !info.isFile()) {
-      release_pin()
-      return null
+      throw error
     }
     let released = false
     const release = () => {
@@ -348,13 +398,12 @@ export class BlobService {
       released = true
       release_pin()
     }
-    const loose_path = file_path
     return {
       id: blob_id,
-      size: Number(info.size),
+      size: meta.size,
       storage: 'loose',
       loose_path,
-      create_stream: (start, end) => fs.createReadStream(loose_path, { start, end }),
+      create_stream: (start, end) => loose_range(loose_path, signature, start, end),
       release,
     }
   }

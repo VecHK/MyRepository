@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 
 import type { BlobMeta } from '../shared/item'
 import { is_blob_id, sha256_buffer } from './blobs'
+import { LooseIntegrityError, repair_loose_file, verify_loose_file } from './loose-file'
+import type { StorageLock } from './storage-lock'
 
 export const SOURCE_PURPOSE = 'source'
 export const PURPOSE_PATTERN = /^[a-z0-9_-]+$/
@@ -122,9 +124,12 @@ export async function prepare_blob_storage(config: BlobStorageConfig): Promise<v
   await fsp.mkdir(path.join(config.blob_storage_path, SOURCE_PURPOSE), { recursive: true })
 }
 
+type LooseDamage = { path: string; purpose: string; error?: unknown }
+
 export class BlobStore {
   readonly config: BlobStorageConfig
   private active = new Map<string, number>()
+  private readonly verified = new Map<string, string>()
 
   pin(id: string) {
     this.active.set(id, (this.active.get(id) ?? 0) + 1)
@@ -137,7 +142,7 @@ export class BlobStore {
 
   inUse(id: string) { return this.active.has(id) }
 
-  constructor(config: BlobStorageConfig) {
+  constructor(config: BlobStorageConfig, private readonly storageLock?: StorageLock) {
     assert_config_locations(config)
     this.config = config
   }
@@ -206,19 +211,60 @@ export class BlobStore {
     return (await this.read_locations()).map(location => location.root)
   }
 
-  /** Find an existing physical file for this content id anywhere in the store. */
-  async resolve_path(blob_id: string): Promise<string | null> {
-    if (!is_blob_id(blob_id)) return null
-    for (const root of await this.read_roots()) {
+  /** Only probe the requested ID. A bad copy must not mask a healthy fallback. */
+  async find_loose(
+    blob_id: string,
+    expected_size?: number,
+    known_bad?: ReadonlySet<string>,
+    verify_again = false,
+  ): Promise<{ damage: LooseDamage[] } & ({ path: null } | { path: string; signature: string })> {
+    const damage: LooseDamage[] = []
+    let healthy: { path: string; signature: string } | undefined
+    for (const { root, purpose } of await this.read_locations()) {
       const candidate = this.path_for_blob(root, blob_id)
+      if (known_bad?.has(candidate)) {
+        // Already recorded; never create another incident from a cached fact.
+        damage.push({ path: candidate, purpose })
+        continue
+      }
+      if (healthy) continue
       try {
-        if ((await fsp.stat(candidate)).isFile()) return candidate
-      } catch {
-        // Missing in this root, or this root is temporarily unavailable: try
-        // the next root. Source is the final fallback.
+        const signature = await verify_loose_file(candidate, blob_id, expected_size, verify_again ? undefined : this.verified)
+        healthy = { path: candidate, signature }
+        // A re-upload can repair a known bad copy later in the read order.
+        if (!verify_again || !known_bad?.size) break
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          damage.push({ path: candidate, purpose, error })
+        }
       }
     }
-    return null
+    return healthy ? { ...healthy, damage } : { path: null, damage }
+  }
+
+  async resolve_path(blob_id: string): Promise<string | null> {
+    if (!is_blob_id(blob_id)) return null
+    return (await this.find_loose(blob_id)).path
+  }
+
+  async repair_loose(
+    blob_id: string,
+    damage: LooseDamage,
+    size: number,
+    source: Uint8Array | string,
+  ): Promise<void> {
+    const root = await this.ensure_write_root(damage.purpose)
+    const target = this.path_for_blob(path.resolve(root), blob_id)
+    if (target !== damage.path) throw new Error('待修复的 Blob 存储位置已变更')
+    const release = this.pin(blob_id)
+    try {
+      for (const dir of [path.dirname(path.dirname(target)), path.dirname(target)]) {
+        if (!(await fsp.lstat(dir)).isDirectory()) throw new Error('Blob 分片目录异常')
+      }
+      await repair_loose_file(target, blob_id, size, source)
+    } finally {
+      release()
+    }
   }
 
   async exists(blob_id: string): Promise<boolean> {
@@ -237,7 +283,9 @@ export class BlobStore {
       if (!stat.isDirectory()) throw new Error(`blob location 不是目录: purpose=${purpose}, root=${root}`)
     } else {
       await fsp.mkdir(root, { recursive: true })
+      this.storageLock?.lockRoot(this.config.blob_storage_path, 'blob-base')
     }
+    this.storageLock?.lockRoot(root, purpose)
     return root
   }
 
@@ -260,7 +308,7 @@ export class BlobStore {
     try {
       await fsp.mkdir(path.dirname(target), { recursive: true })
       await fsp.writeFile(staged, bytes, { flag: 'wx' })
-      await publish_staged_path(staged, target)
+      await publish_staged_path(staged, target, id, bytes.byteLength)
     } finally {
       await fsp.rm(staged, { force: true }).catch(() => undefined)
       release()
@@ -305,12 +353,12 @@ export class BlobStore {
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
         if (code === 'EEXIST') {
-          if (!(await fsp.stat(target)).isFile()) throw error
+          await reuse_or_repair(target, id, stat.size, source_path)
         } else if (is_link_fallback_code(code)) {
           const staged = path.join(path.dirname(target), `.upload-${randomUUID()}.tmp`)
           try {
             await fsp.copyFile(source_path, staged, fs.constants.COPYFILE_EXCL)
-            await publish_staged_path(staged, target)
+            await publish_staged_path(staged, target, id, stat.size)
           } finally {
             await fsp.rm(staged, { force: true }).catch(() => undefined)
           }
@@ -339,21 +387,29 @@ function is_link_fallback_code(code: string | undefined): boolean {
     || code === 'EOPNOTSUPP'
 }
 
+async function reuse_or_repair(target: string, id: string, size: number, source: string): Promise<void> {
+  try {
+    await verify_loose_file(target, id, size)
+  } catch (error) {
+    if (!(error instanceof LooseIntegrityError) && (error as NodeJS.ErrnoException).code !== 'EACCES') throw error
+    await repair_loose_file(target, id, size, source)
+  }
+}
+
 /**
  * Make a fully written temp file visible under its content-addressed name
  * without ever exposing a partially written target. Hard-link publication is
  * atomic on filesystems that support it; rename is the fallback for filesystems
  * where hard links are unavailable.
  */
-async function publish_staged_path(staged: string, target: string): Promise<void> {
+async function publish_staged_path(staged: string, target: string, id: string, size: number): Promise<void> {
   try {
     await fsp.link(staged, target)
     return
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (code === 'EEXIST') {
-      if (!(await fsp.stat(target)).isFile()) throw error
-      return
+      return reuse_or_repair(target, id, size, staged)
     }
     if (!is_link_fallback_code(code)) throw error
   }
@@ -362,7 +418,7 @@ async function publish_staged_path(staged: string, target: string): Promise<void
     await fsp.rename(staged, target)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if ((code === 'EEXIST' || code === 'EPERM') && (await fsp.stat(target)).isFile()) return
+    if (code === 'EEXIST' || code === 'EPERM') return reuse_or_repair(target, id, size, staged)
     throw error
   }
 }

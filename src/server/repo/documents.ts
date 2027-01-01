@@ -1,33 +1,39 @@
 import { randomUUID } from 'node:crypto'
-import type { DocumentNode, DocumentTree, ItemID, ItemText } from '../../shared/item'
+import { DOCUMENT_ROOT_ALIAS, type DocumentNode, type DocumentTree, type ItemID, type ItemText } from '../../shared/item'
 import { with_v3_transaction, type V3Database } from '../db'
 
-export const ROOT_TAG = 'sys/document/root'
+export const ROOT_TAG = DOCUMENT_ROOT_ALIAS
 export const VISIBLE_ITEM_SQL = "(items.role <> 'dir' OR items.parent_id IS NOT NULL)"
 
 function ensure_root(db: V3Database): ItemID {
+  const root = db.prepare('SELECT id, alias FROM items WHERE alias = ?').get(DOCUMENT_ROOT_ALIAS)
+    ?? db.prepare("SELECT id, alias FROM items WHERE role = 'dir' AND parent_id IS NULL").get()
+  if (root?.alias === null) {
+    db.prepare('UPDATE items SET alias = ? WHERE id = ?').run(DOCUMENT_ROOT_ALIAS, root.id)
+  } else if (root && root.alias !== DOCUMENT_ROOT_ALIAS) {
+    throw new Error('文档根目录已有其他 alias')
+  }
+  // Keep the old tag readable, but it is no longer the root's identity.
   const now = Date.now()
   const tag = db.prepare("SELECT id FROM items WHERE role = 'tag' AND name_key = ?").get(ROOT_TAG)
   const tag_id = tag?.id ?? db.prepare(`
     INSERT INTO items(role, title, name_key, attributes, create_date, update_date)
     VALUES ('tag', ?, ?, '{"reference_count":0}', ?, ?)
   `).run(ROOT_TAG, ROOT_TAG, now, now).lastInsertRowid
-  const roots = db.prepare(`
-    SELECT i.id, i.role, i.parent_id FROM item_tags t JOIN items i ON i.id = t.item_id
-    WHERE t.tag_id = ?
-  `).all(tag_id)
-  if (roots.length > 0) {
-    const [root] = roots
-    if (roots.length !== 1 || root.role !== 'dir' || root.parent_id !== null) {
-      throw new Error('sys/document/root 已被其他项目占用，请检查标签关联')
-    }
-    return root.id as ItemID
+  const links = db.prepare('SELECT item_id FROM item_tags WHERE tag_id = ?').all(tag_id)
+  if (links.length > 1 || (links.length === 1 && links[0].item_id !== root?.id)) {
+    throw new Error('sys/document/root 已被其他项目占用，请检查标签关联')
   }
-  const root_id = db.prepare(`
-    INSERT INTO items(role, title, attributes, create_date, update_date)
-    VALUES ('dir', '文档', '{}', ?, ?)
-  `).run(now, now).lastInsertRowid
-  db.prepare('INSERT INTO item_tags(item_id, tag_id, position) VALUES (?, ?, 0)').run(root_id, tag_id)
+  const root_id = root?.id ?? db.prepare(`
+    INSERT INTO items(role, alias, title, attributes, create_date, update_date)
+    VALUES ('dir', ?, '文档', '{}', ?, ?)
+  `).run(DOCUMENT_ROOT_ALIAS, now, now).lastInsertRowid
+  if (!links.length) {
+    db.prepare(`
+      INSERT INTO item_tags(item_id, tag_id, position)
+      SELECT ?, ?, COALESCE(MAX(position), -1) + 1 FROM item_tags WHERE item_id = ?
+    `).run(root_id, tag_id, root_id)
+  }
   return Number(root_id) as ItemID
 }
 

@@ -37,10 +37,14 @@ import {
   type FileID2BlobResult,
 } from './file-id2blob'
 import { createBlobRouter, isBlobApiLikePath, type ApiBindings } from './api-blob-routes'
+import { admitRequest, localBackupRequest, onlineBackup } from './backup'
+import type { V3ServerConfig } from './config'
 import { BlobStorageBlockedError, blob_blocked_response_body } from './blob-health'
 import { formatBlobId, parseBlobId, publicTextureIds } from '../shared/blob-id'
 import { gcActions } from './gc/actions'
 import { packActions } from './pack/actions'
+import { bulkPackActions, prepareBulkPack } from './pack/bulk'
+import { checkRepositoryIntegrity } from './repository-integrity'
 import {
   tag_attributes_patch_schema,
   tag_user_attributes_schema,
@@ -54,14 +58,16 @@ import type {
 // --------------------------------------------------------------- API contract
 
 export type GetItemActionPayload = { item_id: ItemID }
+export type GetItemByAliasActionPayload = { alias: string }
+export type GetItemByGlobalIdActionPayload = { global_id: string }
 export type UpdateItemActionPayload = { id: ItemID; data: ItemPatch }
 export type UpdateInLockActionPayload = UpdateItemActionPayload
 export type RemoveItemTagsWithoutUpdateDatePayload = { id: ItemID; tag_ids: TagID[] }
 export type FilterListActionPayload = { ids: ItemID[]; filter_groups: FilterGroup[] }
-export type NewTagActionPayload = { title: string; attributes?: TagUserAttributes }
+export type NewTagActionPayload = { title: string; alias?: string | null; attributes?: TagUserAttributes }
 export type UpdateTagActionPayload = {
   id: TagID
-  data: { title?: string; attributes?: TagAttributesPatch }
+  data: { title?: string; alias?: string | null; attributes?: TagAttributesPatch }
 }
 export type TagIdActionPayload = { tag_id: TagID }
 export type SearchTagPageActionPayload = { query: string; offset: number; limit: number }
@@ -82,6 +88,7 @@ export type GenerateBookTexturePayload = {
 // -------------------------------------------------------------------- schemas
 
 const item_id_schema = z.number().int()
+const alias_schema = z.string().nullable().optional()
 const tag_id_schema = z.number().int()
 const item_ids_schema = z.array(item_id_schema)
 const GET_ITEMS_MAX_ID_COUNT = 1_000_000
@@ -108,6 +115,7 @@ const item_kind_schema = z.string().regex(
 
 const entity_add_input_schema = z.strictObject({
   role: z.literal('entity'),
+  alias: alias_schema,
   kind: z.string().min(1),
   title: z.string(),
   attributes: attributes_schema.optional(),
@@ -118,6 +126,7 @@ const entity_add_input_schema = z.strictObject({
 
 const file_add_input_schema = z.strictObject({
   role: z.enum(['image', 'file']),
+  alias: alias_schema,
   blob_id: z.string().min(1).transform(id => parseBlobId(id) ?? id),
   title: z.string(),
   attributes: attributes_schema.optional(),
@@ -127,6 +136,7 @@ const file_add_input_schema = z.strictObject({
 
 const tag_add_input_schema = z.strictObject({
   role: z.literal('tag'),
+  alias: alias_schema,
   title: z.string().min(1),
   attributes: tag_user_attributes_schema.optional(),
   release_date: release_date_schema,
@@ -134,6 +144,7 @@ const tag_add_input_schema = z.strictObject({
 
 const document_input_schema = z.strictObject({
   role: z.enum(['dir', 'doc']),
+  alias: alias_schema,
   parent_id: item_id_schema,
   title: z.string().trim().min(1),
   tags: tag_ids_schema.optional(),
@@ -173,6 +184,7 @@ const file_id2blob_input_schema = z.array(z.strictObject({
   .max(FILE_ID2BLOB_BATCH_MAX_SIZE)
 
 const item_patch_schema = z.strictObject({
+  alias: alias_schema,
   title: z.string().optional(),
   kind: item_kind_schema.optional(),
   attributes: attributes_schema.optional(),
@@ -230,12 +242,14 @@ const remove_item_tags_payload_schema = z.strictObject({
 
 const new_tag_payload_schema = z.strictObject({
   title: z.string(),
+  alias: alias_schema,
   attributes: tag_user_attributes_schema.optional(),
 })
 
 const update_tag_payload_schema = z.strictObject({
   id: tag_id_schema,
   data: z.strictObject({
+    alias: alias_schema,
     title: z.string().optional(),
     attributes: tag_attributes_patch_schema.optional(),
   }),
@@ -414,6 +428,18 @@ function ActionRoute(repo: V3Repository) {
   return {
     ...gcActions(repo),
     ...packActions(repo),
+    ...bulkPackActions(repo),
+    prepareBulkPack(payload: { filter_groups: FilterGroup[] }) {
+      const { filter_groups } = z.strictObject({ filter_groups: z.array(filter_group_schema).min(1) }).parse(payload)
+      return prepareBulkPack(repo, filter_groups as unknown as FilterGroup[])
+    },
+    getBulkPreviewItems(ids: ItemID[]) {
+      return repo.bulk_preview_items(item_ids_schema.max(100).parse(ids) as ItemID[])
+    },
+    checkRepositoryIntegrity(payload?: Record<string, never>) {
+      z.strictObject({}).parse(payload ?? {})
+      return checkRepositoryIntegrity(repo.db)
+    },
     // ------------------------------------------------------------------ items
     async addItem(payload: ItemAddInput): Promise<ItemView> {
       const input = item_add_input_schema.parse(payload) as unknown as ItemAddInput
@@ -462,6 +488,21 @@ function ActionRoute(repo: V3Repository) {
       return repo.get_item(item_id as ItemID)
     },
 
+    async getItemByAlias(payload: GetItemByAliasActionPayload): Promise<ItemView | null> {
+      const { alias } = z.strictObject({ alias: z.string() }).parse(payload)
+      return repo.get_item_by_alias(alias)
+    },
+
+    async getItemByGlobalId(payload: GetItemByGlobalIdActionPayload): Promise<ItemView | null> {
+      const { global_id } = z.strictObject({ global_id: z.string() }).parse(payload)
+      return repo.get_item_by_global_id(global_id)
+    },
+
+    async ensureRepositoryOptionsAlias(payload: GetItemActionPayload): Promise<ItemView> {
+      const { item_id } = get_item_payload_schema.parse(payload)
+      return repo.ensure_repository_options_alias(item_id as ItemID)
+    },
+
     async setItemViewed(payload: { item_id: ItemID; viewed: boolean; viewed_at?: number }): Promise<ItemView> {
       const { item_id, viewed, viewed_at } = z.strictObject({
         item_id: item_id_schema,
@@ -505,11 +546,10 @@ function ActionRoute(repo: V3Repository) {
 
     async listingItemAdvancedIds(payload: ListingAdvancedIdsPayload): Promise<ItemID[]> {
       const parsed = listing_advanced_ids_payload_schema.parse(payload)
-      const items = await repo.listing_item_advanced_ids({
+      return repo.listing_item_advanced_ids({
         ...(parsed as unknown as ListingAdvancedIdsPayload),
         steps: parsed.steps as BulkStep[] | undefined,
       })
-      return items.map(item => item.id)
     },
 
     async updateItem(payload: UpdateItemActionPayload): Promise<{ message: 'done' }> {
@@ -550,6 +590,7 @@ function ActionRoute(repo: V3Repository) {
       const parsed = new_tag_payload_schema.parse(form)
       return repo.new_tag({
         title: parsed.title,
+        alias: parsed.alias,
         attributes: parsed.attributes as TagUserAttributes | undefined,
       })
     },
@@ -580,6 +621,7 @@ function ActionRoute(repo: V3Repository) {
     async updateTag(payload: UpdateTagActionPayload): Promise<{ message: 'done' }> {
       const parsed = update_tag_payload_schema.parse(payload)
       await repo.update_tag(parsed.id as TagID, {
+        ...(parsed.data.alias === undefined ? {} : { alias: parsed.data.alias }),
         ...(parsed.data.title === undefined ? {} : { title: parsed.data.title }),
         ...(parsed.data.attributes === undefined
           ? {}
@@ -633,18 +675,19 @@ export type ActionPayload<N extends ActionName> = ParamType<ActionRouteTable[N]>
  */
 const LOCK_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   'updateInLock',
+  'migrateBulkPackInLock',
   'unlock',
   'getItems',
   'getStatus',
 ])
 
 export function isV3ApiLikePath(pathname: string): boolean {
-  return pathname === '/action' || isBlobApiLikePath(pathname)
+  return pathname === '/action' || pathname === '/backup' || isBlobApiLikePath(pathname)
 }
 
 export type ApiApp = Hono<{ Bindings: ApiBindings }>
 
-export function createApi(repo: V3Repository): ApiApp {
+export function createApi(repo: V3Repository, config?: V3ServerConfig): ApiApp {
   const app = new Hono<{ Bindings: ApiBindings }>()
 
   app.onError((error) => {
@@ -654,6 +697,11 @@ export function createApi(repo: V3Repository): ApiApp {
     const status = error_status(error)
     if (status >= 500) console.error(error)
     return json_response({ message: error_message(error) }, status)
+  })
+
+  app.post('/backup', async c => {
+    if (!config || !localBackupRequest(c.env?.incoming)) return c.json({ message: '仅允许本机备份 CLI' }, 403)
+    return c.json(await onlineBackup(repo, config))
   })
 
   app.use('*', cors())
@@ -684,7 +732,7 @@ export function createApi(repo: V3Repository): ApiApp {
       if (repo.blob_health.is_blocked()) return blocked_response()
       return c.json({ message: 'invalid action request: missing action name' }, 400)
     }
-    if (repo.blob_health.is_blocked() && action_name !== 'getStatus') {
+    if (repo.blob_health.is_blocked() && action_name !== 'getStatus' && action_name !== 'unlock') {
       return blocked_response()
     }
     if (repo.is_locked() && !LOCK_ALLOWED_ACTIONS.has(action_name)) {
@@ -696,6 +744,8 @@ export function createApi(repo: V3Repository): ApiApp {
       return c.json({ message: `unknown ACTION: ${action_name}` }, 400)
     }
 
+    const release = admitRequest(repo, action_name, request.payload)
+    if (!release) return c.json({ message: '仓库正在备份' }, 423)
     try {
       const result = await routes[action_name](request.payload)
       return json_response(publicActionResult(result))
@@ -717,7 +767,7 @@ export function createApi(repo: V3Repository): ApiApp {
         return c.json({ message: error_message(error) }, 503)
       }
       return c.json({ message: error_message(error) }, error_status(error) === 409 ? 409 : 400)
-    }
+    } finally { release() }
   })
 
   return app

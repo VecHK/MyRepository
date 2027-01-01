@@ -1,3 +1,5 @@
+import { collectBookTextureFileIds, parseBookTexture } from './book-texture'
+
 const PREFIX = '$blob_'
 const HASH = /^[0-9a-f]{64}$/
 
@@ -18,12 +20,36 @@ export function formatBlobId(value: string): string {
   return PREFIX + hash
 }
 
-export function extractBlobReferences(text: string): Set<string> {
+// GC also protects legacy bare hashes. Archives only require explicit links in
+// unstructured text: an arbitrary checksum need not name a file in this repo.
+type ReferenceMode = 'conservative' | 'explicit'
+
+export function extractBlobReferences(text: string, mode: ReferenceMode = 'conservative'): Set<string> {
   const ids = new Set<string>()
-  for (const match of text.matchAll(/(?:\$blob_|(?<![a-f0-9]))([a-f0-9]{64})(?![a-f0-9])/gi)) {
-    ids.add(match[1].toLowerCase())
+  for (const match of text.matchAll(/(?:(\$blob_)|(?<![a-f0-9]))([a-f0-9]{64})(?![a-f0-9])/gi)) {
+    if (match[1] || mode === 'conservative') ids.add(match[2].toLowerCase())
   }
   return ids
+}
+
+/** Keep legacy (non-hash) texture FileIDs and their multiplicity for archives. */
+export function textureFileIds(value: unknown): string[] | null {
+  const config = parseBookTexture(value)
+  return config && collectBookTextureFileIds(config)
+}
+
+export function attributeBlobReferences(attributes: Record<string, unknown>, mode: ReferenceMode) {
+  const hashes = extractBlobReferences(JSON.stringify(attributes), mode)
+  const texture = textureFileIds(attributes.book_texture)
+  // A texture can itself be JSON encoded, with escaped FileIDs.
+  for (const file of texture ?? []) {
+    const hash = parseBlobId(file)
+    if (hash) hashes.add(hash)
+    else if (mode === 'conservative') {
+      for (const hash of extractBlobReferences(file)) hashes.add(hash)
+    }
+  }
+  return { hashes, texture }
 }
 
 // Only the reserved book_texture payload has typed FileID fields. Other

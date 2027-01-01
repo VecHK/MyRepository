@@ -6,6 +6,9 @@
 /test/server/file-pool/storage
 /test/server/storage/test-path
 /storage
+/*.myrepository.lock
+/storage.backup
+/storage.backup.partial-*
 .eslintcache
 .DS_Store
 /src copy

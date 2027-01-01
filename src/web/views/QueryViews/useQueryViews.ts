@@ -18,7 +18,6 @@ import {
   DEFAULT_SIDEBAR_OPTIONS,
   REPOSITORY_OPTIONS_ITEM_KIND,
   REPOSITORY_OPTIONS_ITEM_TITLE,
-  REPOSITORY_OPTIONS_TAG_NAME,
   allocateNextQueryViewId,
   areSidebarOptionsEqual,
   createDefaultQueryView,
@@ -42,6 +41,10 @@ import {
 const LEGACY_DOCUMENT_EXPANDED_STORAGE_KEY = 'document-expanded-v1'
 
 const defaultClient: RepositoryOptionsClient = {
+  getItemByAlias: alias => requestAction('getItemByAlias', { alias }),
+  async ensureOptionsAlias(item_id) {
+    await requestAction('ensureRepositoryOptionsAlias', { item_id })
+  },
   getTagByName: name => requestAction('getTagByName', name),
   getOrCreateTag: name => requestAction('getTagIfNoexistsWillCreateIt', name),
   async updateTagTitle(id, title) {
@@ -243,9 +246,8 @@ export function useQueryViews() {
           await defaultClient.updateItemAttributes(existing_id, serialized)
           return
         }
-        const tag = await defaultClient.getOrCreateTag(REPOSITORY_OPTIONS_TAG_NAME)
-        const created = await defaultClient.createOptionsItem(tag.id, serialized)
-        options_item_id_ref.current = created.id
+        // A failed read must not turn a later edit into a second singleton.
+        throw new Error('仓库选项尚未加载，请刷新后重试')
       })
     write_queue_ref.current = next_write.catch(error => {
       console.warn('保存仓库选项失败', error)

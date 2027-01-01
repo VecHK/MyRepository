@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { initialize_v3_database, open_v3_database, type V3Database } from './db'
-import { V3_STORAGE_VERSION } from './schema'
+import { V3_SCHEMA_VERSION, V3_STORAGE_VERSION } from './schema'
 
 export function v3_paths(storage_path: string) {
   return {
@@ -41,7 +41,7 @@ export function create_v3_storage(storage_path: string): V3Database {
   return db
 }
 
-export function open_v3_storage(storage_path: string): V3Database {
+export function open_v3_storage(storage_path: string, options: { migrate?: boolean } = {}): V3Database {
   const version = read_v3_version(storage_path)
   if (version === null) {
     const entries = fs.existsSync(storage_path) ? fs.readdirSync(storage_path) : []
@@ -65,6 +65,13 @@ export function open_v3_storage(storage_path: string): V3Database {
     const schema_version = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
     if (schema_version === 0) {
       throw new Error(`存储库数据库为空或未初始化: ${db_path}。请从冷备份恢复，程序不会按新存储自动初始化。`)
+    }
+    // A development watch restart must not silently perform a one-way upgrade.
+    if (schema_version < V3_SCHEMA_VERSION && !options.migrate) {
+      throw new Error(
+        `SQLite v${schema_version} 需要离线升级。请先停服并验证冷备份可恢复，再运行 ` +
+        'npm run v3:migrate-schema -- --config <配置路径> --apply',
+      )
     }
     initialize_v3_database(db)
     return db

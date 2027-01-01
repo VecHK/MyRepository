@@ -76,6 +76,49 @@
   color: rgb(70, 144, 56);
 }
 
+.item-identity {
+  display: grid;
+  gap: 8px;
+  padding: 0 0 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #eceef1;
+  font: 13px/1.5 var(--app-default-font);
+  overflow-wrap: anywhere;
+
+  code {
+    color: #244f91;
+    user-select: all;
+  }
+
+  form, label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  input {
+    box-sizing: border-box;
+    width: min(300px, 100%);
+    padding: 6px 8px;
+    border: 1px solid #bbc7d5;
+    border-radius: 6px;
+
+    &[aria-invalid=true] {
+      border-color: #b6302b;
+    }
+  }
+
+  span {
+    color: #647180;
+    font-size: 12px;
+  }
+
+  [role=alert] {
+    color: #b6302b;
+  }
+}
+
 @media (max-width: 600px) {
   .item-raw-data-backdrop {
     padding: 12px;

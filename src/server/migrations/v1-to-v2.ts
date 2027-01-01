@@ -1,6 +1,6 @@
 import type { Attributes } from '../../shared/attributes'
 import type { V3Database } from '../db'
-import { V3_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../schema'
+import { V2_SCHEMA_SQL } from '../schema'
 import {
   collect_tag_reference_ids_from_attributes,
   rewrite_tag_ids_in_attributes,
@@ -113,7 +113,7 @@ export function migrate_v3_schema_v1_to_v2(db: V3Database): void {
         DROP TABLE items;
         DROP TABLE blobs;
       `)
-      db.exec(V3_SCHEMA_SQL)
+      db.exec(V2_SCHEMA_SQL)
 
       const insert_blob = db.prepare(
         'INSERT INTO blobs (id, size, mime, width, height, create_date) VALUES (?, ?, ?, ?, ?, ?)',
@@ -189,7 +189,7 @@ export function migrate_v3_schema_v1_to_v2(db: V3Database): void {
         throw new Error(`v1 迁移：integrity_check 失败: ${integrity.join('; ')}`)
       }
 
-      db.exec(`PRAGMA user_version = ${V3_SCHEMA_VERSION}`)
+      db.exec('PRAGMA user_version = 2')
       db.exec('COMMIT')
     } catch (error) {
       try { db.exec('ROLLBACK') } catch {}

@@ -25,7 +25,6 @@ import BulkTransformTagSidebar from './BulkTransformTagSidebar'
 import { build_bulk_transform_filter_groups } from './bulk-transform-filters'
 import {
   BulkStepRow,
-  create_step_draft,
   error_message,
   get_step_drafts_error,
   to_complete_steps,
@@ -46,10 +45,10 @@ import {
 } from './bulk-transform'
 import {
   BULK_TRANSFORM_PREVIEW_LIMIT,
-  load_bulk_transform_items_by_ids,
   scan_bulk_transform_ids,
   scan_bulk_transform_planned_ids,
 } from './bulk-transform-scan'
+import { describePack, processPack, scanPackMetadata, type PackProgress } from './bulk-pack'
 import './index.scss'
 
 const FILTER_SCAN_DEBOUNCE_MS = 250
@@ -80,6 +79,25 @@ export default function BulkTransformView({
     build_bulk_transform_filter_groups(server_filter_groups)
   ), [server_filter_groups])
   const has_filter = server_filter_groups.some(group => group.rules.length > 0)
+  const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
+  const [pack_enabled, set_pack_enabled] = useState<boolean | null>(null)
+  useEffect(() => {
+    let active = true
+    void requestAction('getPreferences').then(settings => {
+      if (active) set_pack_enabled(settings.blob_pack_purposes.length > 0)
+    }).catch(error => console.error('读取 Pack 用途失败', error))
+    return () => { active = false }
+  }, [])
+  const has_pack = steps.at(-1)?.kind === 'migrate_to_pack'
+  const pack_only = has_pack && steps.length === 1
+  const [pack_plan, set_pack_plan] = useState<string | null>(null)
+  const [pack_preview, set_pack_preview] = useState<PackProgress | null>(null)
+  const [pack_progress, set_pack_progress] = useState<PackProgress | null>(null)
+  const [pack_retry, set_pack_retry] = useState<BulkTransformResult | null>(null)
+  const [packing, set_packing] = useState(false)
+  const [paused, set_paused] = useState(false)
+  const pause_ref = useRef(false)
+  const resume_ref = useRef<(() => void) | null>(null)
 
   const [match_count, set_match_count] = useState(0)
   const [matches_loading, setMatches_loading] = useState(false)
@@ -94,10 +112,18 @@ export default function BulkTransformView({
   const [preview_items, set_preview_items] = useState<Item[]>([])
   const [preview_selected_ids, set_preview_selected_ids] = useState<ItemID[]>([])
   const [preview_view_id, set_preview_view_id] = useState<LibraryViewId>('list')
+  // Gallery CoverFlow loads children through getItems, generating missing covers.
+  const active_preview = pack_only && preview_view_id === 'coverflow' ? 'list' : preview_view_id
   const [preview_multi_select, set_preview_multi_select] = useState(false)
 
   useEffect(() => {
     let cancelled = false
+    let plan: string | undefined
+    set_pack_plan(null)
+    set_pack_retry(null)
+    const release = () => {
+      if (plan) void requestAction('releaseBulkPack', { plan }).catch(() => undefined)
+    }
 
     if (!has_filter) {
       set_match_count(0)
@@ -117,7 +143,16 @@ export default function BulkTransformView({
     set_preview_items([])
     let has_first_page = false
     const timer = window.setTimeout(() => {
-      void scan_bulk_transform_ids({
+      const matches = has_pack ? requestAction('prepareBulkPack', { filter_groups: candidate_filter_groups })
+        .then(snapshot => {
+          plan = snapshot.plan
+          if (cancelled) release()
+          else {
+            set_pack_plan(plan)
+            set_first_fetched_ids(snapshot.preview_ids)
+          }
+          return snapshot.matched_items
+        }) : scan_bulk_transform_ids({
         filter_groups: candidate_filter_groups,
         is_cancelled: () => cancelled,
         on_page: (page_ids, matched_ids) => {
@@ -131,11 +166,12 @@ export default function BulkTransformView({
             set_first_fetched_ids([...page_ids])
           }
         },
-      }).then(ids => {
+      }).then(ids => ids.length)
+      void matches.then(count => {
         if (cancelled) {
           return
         }
-        set_match_count(ids.length)
+        set_match_count(count)
         setMatches_loading(false)
       }).catch(error => {
         if (cancelled) {
@@ -150,8 +186,9 @@ export default function BulkTransformView({
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      release()
     }
-  }, [candidate_filter_groups, has_filter, reload_key])
+  }, [candidate_filter_groups, has_filter, has_pack, reload_key])
 
   const preview_ids = useMemo(() => (
     first_fetched_ids.slice(0, BULK_TRANSFORM_PREVIEW_LIMIT)
@@ -163,7 +200,7 @@ export default function BulkTransformView({
       set_preview_items([])
       return
     }
-    void load_bulk_transform_items_by_ids(preview_ids)
+    void requestAction('getBulkPreviewItems', preview_ids)
       .then(items => {
         if (cancelled) {
           return
@@ -194,7 +231,6 @@ export default function BulkTransformView({
     return preview_items.filter(item => selected_id_set.has(item.id))
   }, [preview_items, preview_selected_ids])
 
-  const [steps, set_steps] = useState<BulkStepDraft[]>(() => [{ id: 1, kind: null }])
   const next_step_id_ref = useRef(INITIAL_STEP_ID)
   const [running, set_running] = useState(false)
   const busy = useContext(PaneContext)?.busy
@@ -224,6 +260,9 @@ export default function BulkTransformView({
   const complete_steps = useMemo(() => (
     steps_error === null ? to_complete_steps(steps) : null
   ), [steps, steps_error])
+  const metadata_steps = useMemo(() => (
+    complete_steps?.filter(step => step.kind !== 'migrate_to_pack') ?? []
+  ), [complete_steps])
   const final_steps_error = complete_steps === null
     ? steps_error
     : validate_bulk_steps(complete_steps)
@@ -231,8 +270,9 @@ export default function BulkTransformView({
   useEffect(() => {
     let cancelled = false
     planned_ids_ref.current = []
+    set_pack_preview(null)
 
-    if (!has_filter || complete_steps === null) {
+    if (!has_filter || complete_steps === null || (has_pack && !pack_plan)) {
       set_planned_count(null)
       set_plan_loading(false)
       set_plan_error(null)
@@ -249,28 +289,26 @@ export default function BulkTransformView({
     set_plan_loading(true)
     set_plan_error(null)
     const timer = window.setTimeout(() => {
-      const scan = steps_are_tag_only(complete_steps)
+      const on_progress = (count: number) => { if (!cancelled) set_planned_count(count) }
+      const scan = pack_plan
+        ? scanPackMetadata(pack_plan, metadata_steps, () => cancelled, on_progress)
+        : steps_are_tag_only(complete_steps)
         ? scan_bulk_transform_ids({
             filter_groups: candidate_filter_groups,
             steps: complete_steps,
             is_cancelled: () => cancelled,
-            on_progress: (count) => {
-              if (!cancelled) {
-                set_planned_count(count)
-              }
-            },
+            on_progress,
           })
         : scan_bulk_transform_planned_ids({
             ids: matched_ids_ref.current,
             steps: complete_steps,
             is_cancelled: () => cancelled,
-            on_progress: (count) => {
-              if (!cancelled) {
-                set_planned_count(count)
-              }
-            },
+            on_progress,
           })
-      void scan.then(ids => {
+      void scan.then(async ids => {
+        if (pack_plan && !cancelled) {
+          await processPack({ plan: pack_plan, migrate: false, cancelled: () => cancelled, progress: set_pack_preview })
+        }
         if (cancelled) {
           return
         }
@@ -294,6 +332,9 @@ export default function BulkTransformView({
   }, [
     candidate_filter_groups,
     complete_steps,
+    metadata_steps,
+    has_pack,
+    pack_plan,
     has_filter,
     reload_key,
     matches_error,
@@ -310,7 +351,8 @@ export default function BulkTransformView({
     && matches_error === null
     && plan_error === null
     && planned_count !== null
-    && planned_count > 0
+    && (!has_pack || (pack_plan !== null && pack_preview !== null))
+    && (planned_count > 0 || (pack_preview?.locations ?? 0) > 0)
   )
 
   useEffect(() => {
@@ -334,7 +376,11 @@ export default function BulkTransformView({
     clear_outcome()
     const id = next_step_id_ref.current
     next_step_id_ref.current += 1
-    set_steps(current => [...current, { id, kind: null }])
+    set_steps(current => {
+      const next = [...current]
+      next.splice(has_pack ? current.length - 1 : current.length, 0, { id, kind: null })
+      return next
+    })
   }
 
   function change_step(next_step: BulkStepDraft) {
@@ -363,6 +409,8 @@ export default function BulkTransformView({
   }
 
   function clear_outcome() {
+    if (pack_retry) setReload_key(key => key + 1)
+    set_pack_retry(null)
     set_result(null)
     set_run_error(null)
   }
@@ -391,7 +439,7 @@ export default function BulkTransformView({
     }
   }
 
-  async function execute() {
+  async function execute(resume?: BulkTransformResult) {
     if (!can_run || complete_steps === null || planned_count === null) {
       return
     }
@@ -402,20 +450,26 @@ export default function BulkTransformView({
     const step_summary = complete_steps.map((step, index) => (
       `${index + 1}. ${describe_bulk_step(step)}`
     )).join('\n')
-    const confirmed = await appConfirm(
-      `筛选器匹配 ${match_count} 个 item，将修改其中 ${planned_count} 个。\n\n` +
-      `${step_summary}\n\n` +
+    const pack_summary = pack_preview ? `当前引用预计迁移 ${describePack(pack_preview)}。\n` +
+      '分批迁移，完成后移除对应独立文件；停止不会撤销已完成的迁移。\n' +
+      (pack_only ? '不修改 Item 或时间戳。\n' : '先修改 Item，再按最终引用迁移，实际数量可能变化。\n') : ''
+    const metadata_summary = pack_only ? '' :
       `执行并发数：${concurrency}\n` +
       '使用 updateInLock 修改，不会刷新这些 item 的 update_date。\n' +
       `每执行 ${BULK_TRANSFORM_UNLOCK_EVERY} 次会解锁，等待 ` +
-      `${BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定。\n\n` +
-      '建议先备份存储库并停止其它写入操作。是否继续？',
+      `${BULK_TRANSFORM_RELOCK_DELAY_MS / MS_PER_SECOND} 秒后重新锁定。\n\n`
+    const confirmation =
+      `筛选器匹配 ${match_count} 个 item，将修改其中 ${planned_count} 个。\n\n` +
+      `${step_summary}\n\n${pack_summary}${metadata_summary}` +
+      '建议先备份存储库并停止其它写入操作。是否继续？'
+    const confirmed = await appConfirm(
+      resume ? '继续原匹配项的 Pack 迁移，不重复执行 Item 修改。是否继续？' : confirmation,
       {
         title: '确认批量转换',
         confirmLabel: '继续执行',
       },
     )
-    if (!confirmed) {
+    if (!confirmed || ids !== planned_ids_ref.current) {
       return
     }
 
@@ -425,13 +479,15 @@ export default function BulkTransformView({
     set_result(null)
     set_run_error(null)
     set_progress(null)
+    if (!resume) set_pack_progress(null)
     set_running(true)
 
+    let retry: BulkTransformResult | null = null
     try {
-      const run_result = await run_bulk_transform_ids({
+      const run_result = resume ?? await run_bulk_transform_ids({
         ids,
         total: match_count,
-        steps: complete_steps,
+        steps: metadata_steps,
         load_items: async chunk_ids => (
           await requestAction('getItems', [...chunk_ids])
         ),
@@ -443,21 +499,52 @@ export default function BulkTransformView({
         relock_delay_ms: BULK_TRANSFORM_RELOCK_DELAY_MS,
         concurrency,
       })
-      set_result(run_result)
+      if (pack_plan && !stop_ref.current) {
+        retry = run_result
+        set_packing(true)
+        const checkpoint = await processPack({
+          plan: pack_plan, migrate: true, cancelled: () => stop_ref.current,
+          resume: resume ? pack_progress : null,
+          waitIfPaused: async () => {
+            if (pause_ref.current) await new Promise<void>(resolve => { resume_ref.current = resolve })
+          },
+          progress: current => {
+            set_pack_progress(current)
+            set_flash_seq(seq => seq + 1)
+          },
+        })
+        if (checkpoint?.next === null) retry = null
+      }
+      set_result({ ...run_result, stopped: stop_ref.current })
     } catch (error) {
       console.error('批量转换失败', error)
       set_run_error(error_message(error))
     } finally {
+      set_packing(false)
+      set_pause(false)
       set_running(false)
       set_progress(null)
       set_stop_requested(false)
-      setReload_key(key => key + 1)
+      // A stopped or failed Pack pass must retain its original roots, even
+      // when a metadata step removed the very tag used by the filter.
+      set_pack_retry(retry)
+      if (!retry) setReload_key(key => key + 1)
     }
   }
 
   function request_stop() {
     stop_ref.current = true
+    set_pause(false)
     set_stop_requested(true)
+  }
+
+  function set_pause(value: boolean) {
+    pause_ref.current = value
+    set_paused(value)
+    if (!value) {
+      resume_ref.current?.()
+      resume_ref.current = null
+    }
   }
 
   function preview_select_only(item_id: ItemID) {
@@ -535,7 +622,9 @@ export default function BulkTransformView({
   }
 
   const step_error_message = final_steps_error
-  const progress_percent = progress === null || progress.planned === 0
+  const progress_percent = packing
+    ? Math.round((pack_progress?.checked ?? 0) / (pack_progress?.total || 1) * BULK_TRANSFORM_PROGRESS_MAX)
+    : progress === null || progress.planned === 0
     ? 0
     : Math.min(
       BULK_TRANSFORM_PROGRESS_MAX,
@@ -609,13 +698,14 @@ export default function BulkTransformView({
                   type="button"
                   className="bulk-transform-refresh"
                   disabled={running}
-                  onClick={() => setReload_key(key => key + 1)}
+                  onClick={() => { clear_outcome(); setReload_key(key => key + 1) }}
                 >重新查找匹配项</button>
               )}
             </section>
 
             <BulkTransformPreviewHead
-              view_id={preview_view_id}
+              view_id={active_preview}
+              existing_covers_only={pack_only}
               multi_select={preview_multi_select}
               on_select_all={preview_select_all}
               on_toggle_multi_select={toggle_preview_multi_select}
@@ -633,7 +723,7 @@ export default function BulkTransformView({
               items={preview_items}
               quick_tags={quick_tags}
               selected_id_list={preview_selected_ids}
-              view_id={preview_view_id}
+              view_id={active_preview}
               multi_select={preview_multi_select}
               on_select_only={preview_select_only}
               on_toggle_select={preview_toggle_select}
@@ -648,7 +738,10 @@ export default function BulkTransformView({
               步骤按从上到下的顺序依次应用到每个匹配 item 上。JS 表达式在当前浏览器执行，可访问页面环境；$item 是当前 Item 的克隆，表达式必须同步返回。只应填写可信内容，并避免死循环。
             </p>
 
-            <label className="bulk-transform-concurrency">
+            {pack_enabled === false && (
+              <p className="bulk-transform-help">未启用任何 Pack 用途。若需迁移，请在 YAML 配置 blob_pack.purposes 并重启服务。</p>
+            )}
+            {!pack_only && <label className="bulk-transform-concurrency">
               <span className="bulk-transform-concurrency-label">转换并发：</span>
               <TicksSlider
                 ticks={BULK_TRANSFORM_CONCURRENCY_TICKS}
@@ -658,7 +751,7 @@ export default function BulkTransformView({
                 ariaLabel="转换并发"
                 trackWidth={BULK_TRANSFORM_SLIDER_TRACK_WIDTH_PX}
               />
-            </label>
+            </label>}
 
             {steps.length > 0 && (
               <ol className="bulk-transform-steps">
@@ -668,6 +761,8 @@ export default function BulkTransformView({
                     step={step}
                     index={index}
                     total={steps.length}
+                    allow_pack={index === steps.length - 1 && pack_enabled !== false}
+                    before_pack={steps[index + 1]?.kind === 'migrate_to_pack'}
                     disabled={running}
                     on_change={change_step}
                     on_move={offset => move_step(index, offset)}
@@ -693,7 +788,7 @@ export default function BulkTransformView({
                   role="status"
                   aria-live="polite"
                 >
-                  <h2 className="bulk-transform-progress-title">批量转换进行中</h2>
+                  <h2 className="bulk-transform-progress-title">{packing ? '将 Blob 迁入 Pack' : '批量转换进行中'}</h2>
                   <div
                     className="bulk-transform-progress-meter"
                     role="progressbar"
@@ -704,7 +799,15 @@ export default function BulkTransformView({
                   >
                     <SegmentLCDProgress progress={progress_percent} height={BULK_TRANSFORM_PROGRESS_HEIGHT_PX} />
                   </div>
-                  {progress === null
+                  {packing ? (
+                    <>
+                      <p>{pack_progress
+                        ? `已检查 ${pack_progress.checked} / ${pack_progress.total} 个 Blob，已迁移 ${describePack(pack_progress)}`
+                        : '正在复核最终引用…'}</p>
+                      <button type="button" className="bulk-transform-refresh" disabled={stop_requested}
+                        onClick={() => set_pause(!paused)}>{paused ? '继续迁移' : '本批完成后暂停'}</button>
+                    </>
+                  ) : progress === null
                     ? <p>正在锁定存储库…</p>
                     : (
                       <>
@@ -746,14 +849,15 @@ export default function BulkTransformView({
                     <strong className="bulk-transform-result-title">
                       {result.stopped ? '已停止' : '批量转换完成'}
                     </strong>
-                    <div className="bulk-transform-count-grid">
+                    {pack_progress && <p>已迁移 {describePack(pack_progress)}</p>}
+                    {!pack_only && <div className="bulk-transform-count-grid">
                       <span className="bulk-transform-count-label">已更新</span>
                       <span><TabularNumber value={result.updated} /></span>
                       <span className="bulk-transform-count-label">跳过</span>
                       <span><TabularNumber value={result.skipped} /></span>
                       <span className="bulk-transform-count-label">失败</span>
                       <span><TabularNumber value={result.failed} /></span>
-                    </div>
+                    </div>}
                     {result.failed > 0 && (
                       <div>
                         失败 item：{result.failed_item_ids.join(', ')}
@@ -765,6 +869,7 @@ export default function BulkTransformView({
                   ? (
                     <div className="bulk-transform-result is-error" role="alert">
                       批量转换失败：{run_error}
+                      {pack_progress && <p>已迁移 {describePack(pack_progress)}。可重新预览剩余文件。</p>}
                     </div>
                   )
               : (
@@ -779,6 +884,10 @@ export default function BulkTransformView({
                   }}
                 >执行批量转换</Button>
               )}
+            {!running && pack_retry && (
+              <button type="button" className="bulk-transform-refresh" disabled={!can_run}
+                onClick={() => void execute(pack_retry)}>继续剩余迁移（不重复修改 Item）</button>
+            )}
             {!running && result === null && run_error === null && (
               <div className="bulk-transform-plan-summary" aria-live="polite">
                 {step_error_message !== null
@@ -793,6 +902,14 @@ export default function BulkTransformView({
                         )
                         : plan_error !== null
                           ? `计算将修改数量失败：${plan_error}`
+                          : pack_plan && pack_preview
+                            ? (
+                              <>
+                                {plan_loading && <div>已检查 {pack_preview.checked} / {pack_preview.total} 个 Blob…</div>}
+                                {!pack_only && <div>将修改 {planned_count} 个 Item，再按最终引用迁移。</div>}
+                                按当前引用预计迁移 {describePack(pack_preview)}。
+                              </>
+                            )
                           : plan_loading
                             ? (
                               <>正在计算将修改的 item… 已找到 <TabularNumber value={planned_count ?? 0} /> 个</>

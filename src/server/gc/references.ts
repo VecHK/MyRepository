@@ -1,23 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { extractBlobReferences } from '../../shared/blob-id'
-import { collectBookTextureFileIds, parseBookTexture } from '../../shared/book-texture'
+import { attributeBlobReferences, extractBlobReferences } from '../../shared/blob-id'
 
-function fromAttributes(json: string): Set<string> {
+export function fromAttributes(json: string): Set<string> {
   const ids = extractBlobReferences(json)
   if (!json.includes('\\u') && !json.includes('book_texture')) return ids
-  const attributes = JSON.parse(json)
-  // Include JSON-escaped labels/strings and all supported versions of book textures.
-  if (json.includes('\\u')) {
-    for (const id of extractBlobReferences(JSON.stringify(attributes))) ids.add(id)
-  }
-  if (attributes.book_texture) {
-    const texture = parseBookTexture(attributes.book_texture)
-    if (texture) {
-      for (const file of collectBookTextureFileIds(texture)) {
-        for (const id of extractBlobReferences(file)) ids.add(id)
-      }
-    }
-  }
+  // Keep raw hits too (e.g. duplicated JSON keys in legacy data).
+  const { hashes } = attributeBlobReferences(JSON.parse(json), 'conservative')
+  for (const id of hashes) ids.add(id)
   return ids
 }
 

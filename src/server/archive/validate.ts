@@ -1,15 +1,14 @@
-import { BOOK_TEXTURE_ATTRIBUTE } from '../../shared/book-texture'
+import { attributeBlobReferences, formatBlobId, parseBlobId } from '../../shared/blob-id'
 import { RepoArchiveError } from './errors'
-import { collect_book_texture_file_ids } from './book-texture'
 import { archive_file_pool_path, is_safe_archive_file_id } from './path-safety'
 import type {
-  RepoArchiveItemV2,
-  RepoArchiveStructureV2,
-  RepoArchiveTagV2,
+  RepoArchiveItem,
+  RepoArchiveStructure,
+  RepoArchiveTag,
 } from './schema'
 
 export type ValidatedArchiveItem = {
-  item: RepoArchiveItemV2
+  item: RepoArchiveItem
   key: string
   id: number
   parent_id: number | null
@@ -18,7 +17,7 @@ export type ValidatedArchiveItem = {
   book_texture_file_ids: string[]
 }
 
-export type ValidatedArchiveTag = RepoArchiveTagV2 & {
+export type ValidatedArchiveTag = RepoArchiveTag & {
   name_key: string
 }
 
@@ -45,7 +44,7 @@ export type ValidateRepoArchiveOptions = {
  * The archive is rejected as a whole when any issue is found.
  */
 export function validate_repo_archive_structure(
-  structure: RepoArchiveStructureV2,
+  structure: RepoArchiveStructure,
   options: ValidateRepoArchiveOptions,
 ): ValidatedArchive {
   const issues: string[] = []
@@ -53,7 +52,20 @@ export function validate_repo_archive_structure(
     issues.push(message)
   }
 
-  const items_by_key = new Map<string, RepoArchiveItemV2>()
+  if (structure.version === 3) {
+    const globals = new Set<string>()
+    const aliases = new Set<string>()
+    for (const { global_id, alias } of [...structure.items, ...structure.tags]) {
+      const uuid = global_id.toLowerCase()
+      if (globals.has(uuid)) add_issue(`global_id 重复: ${uuid}`)
+      globals.add(uuid)
+      if (alias === null) continue
+      if (alias.startsWith('sys/')) add_issue(`系统保留 alias: ${alias}`)
+      if (aliases.has(alias)) add_issue(`alias 重复: ${alias}`)
+      aliases.add(alias)
+    }
+  }
+  const items_by_key = new Map<string, RepoArchiveItem>()
   const item_key_by_id = new Map<number, string>()
   for (const item of structure.items) {
     if (items_by_key.has(item.key)) {
@@ -92,7 +104,7 @@ export function validate_repo_archive_structure(
         add_issue(`Item(${item.key}) role=${item.role} 时必须提供 file`)
       }
       if (item.children.length > 0) {
-        add_issue(`Item(${item.key}) role=${item.role} 时不能有 children（v2 归档中文件 Item 是叶子）`)
+        add_issue(`Item(${item.key}) role=${item.role} 时不能有 children（归档中文件 Item 是叶子）`)
       }
     }
   }
@@ -181,8 +193,8 @@ export function validate_repo_archive_structure(
 
   // Archive tags: source_id primary keys must be unique; names are unique by
   // JS-toLowerCase name_key (the v3 Tag Item name_key UNIQUE index).
-  const tags_by_id = new Map<number, RepoArchiveTagV2>()
-  const tags_by_key = new Map<string, RepoArchiveTagV2>()
+  const tags_by_id = new Map<number, RepoArchiveTag>()
+  const tags_by_key = new Map<string, RepoArchiveTag>()
   for (const tag of structure.tags) {
     if (tags_by_id.has(tag.source_id)) {
       add_issue(`Tag source_id 重复: ${tag.source_id}（${JSON.stringify(tag.name)}）`)
@@ -224,11 +236,44 @@ export function validate_repo_archive_structure(
     tag_ids_by_item.set(item.key, tag_ids)
   }
 
-  // file references: `file`, `cover`, and book_texture FileIDs must all be
-  // regular file entries in this archive.
+  // Typed FileIDs and explicit links must resolve inside this archive. A
+  // checksum in arbitrary text is only a conservative GC hint.
   const archive_file_paths = options.archive_file_paths
   const referenced_file_paths = new Set<string>()
   const book_texture_file_ids_by_item = new Map<string, string[]>()
+  function validate_attributes(owner: string, attributes: Record<string, unknown>): string[] {
+    const { hashes, texture } = attributeBlobReferences(attributes, 'explicit')
+    if (attributes.book_texture !== undefined && texture === null) {
+      add_issue(`${owner} 的 attributes.book_texture 非法：无法解析该配置`)
+    }
+    for (const file_id of texture ?? []) {
+      if (!is_safe_archive_file_id(file_id)) {
+        add_issue(`${owner} 的 book_texture FileID 非法: ${JSON.stringify(file_id)}`)
+        continue
+      }
+      if (parseBlobId(file_id)) continue // already in hashes
+      const path = archive_file_pool_path(file_id)
+      if (archive_file_paths.has(path)) {
+        referenced_file_paths.add(path)
+      } else {
+        add_issue(`${owner} 的 book_texture 引用了归档中不存在的文件: ${JSON.stringify(file_id)}`)
+      }
+    }
+    for (const hash of hashes) {
+      const path = archive_file_pool_path(formatBlobId(hash))
+      const legacy = archive_file_pool_path(hash)
+      if (archive_file_paths.has(path)) referenced_file_paths.add(path)
+      else if (archive_file_paths.has(legacy)) referenced_file_paths.add(legacy)
+      else {
+        const field = texture ? 'attributes（含 book_texture）' : 'attributes'
+        add_issue(`${owner} 的 ${field} 引用了归档中不存在的文件: ${path}`)
+      }
+    }
+    return texture ?? []
+  }
+  for (const tag of structure.tags) {
+    validate_attributes(`Tag(${JSON.stringify(tag.name)})`, tag.attributes)
+  }
   for (const item of structure.items) {
     for (const field of ['file', 'cover'] as const) {
       const path = item[field]
@@ -243,37 +288,7 @@ export function validate_repo_archive_structure(
       }
     }
 
-    const raw_book_texture = item.attributes[BOOK_TEXTURE_ATTRIBUTE]
-    if (raw_book_texture === undefined) {
-      book_texture_file_ids_by_item.set(item.key, [])
-      continue
-    }
-    let file_ids: string[] = []
-    try {
-      file_ids = collect_book_texture_file_ids(raw_book_texture, item.key)
-    } catch (error) {
-      if (error instanceof RepoArchiveError) {
-        add_issue(error.message)
-      } else {
-        throw error
-      }
-    }
-    book_texture_file_ids_by_item.set(item.key, file_ids)
-    for (const file_id of file_ids) {
-      if (!is_safe_archive_file_id(file_id)) {
-        add_issue(
-          `Item(${JSON.stringify(item.key)}) 的 book_texture FileID 非法: ${JSON.stringify(file_id)}`,
-        )
-        continue
-      }
-      const path = archive_file_pool_path(file_id)
-      referenced_file_paths.add(path)
-      if (!archive_file_paths.has(path)) {
-        add_issue(
-          `Item(${JSON.stringify(item.key)}) 的 book_texture 引用了归档中不存在的文件: ${JSON.stringify(file_id)}`,
-        )
-      }
-    }
+    book_texture_file_ids_by_item.set(item.key, validate_attributes(`Item(${JSON.stringify(item.key)})`, item.attributes))
   }
 
   if (issues.length > 0) {
@@ -282,7 +297,7 @@ export function validate_repo_archive_structure(
 
   const items: ValidatedArchiveItem[] = ordered_keys
     .map(key => items_by_key.get(key))
-    .filter((item): item is RepoArchiveItemV2 => item !== undefined)
+    .filter((item): item is RepoArchiveItem => item !== undefined)
     .map(item => {
       const parent = parent_of.get(item.key)
       return {

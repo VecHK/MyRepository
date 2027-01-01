@@ -2,10 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createApi } from '../../../src/server/api'
 import { initialize_v3_database, check_v3_database } from '../../../src/server/db'
-import { TEXT_SQL, V3_SCHEMA_SQL } from '../../../src/server/schema'
-import { GC_SQL } from '../../../src/server/gc/schema'
-import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
-import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
+import { V2_SCHEMA_SQL } from '../../../src/server/schema'
 import { V3Repository } from '../../../src/server/repo/repository'
 import { test_blob_storage } from './blob-storage-fixture'
 import { create_test_image_service } from './image-service-fixture'
@@ -35,23 +32,20 @@ function search(input: string, invert = false) {
 }
 
 test('upgrade existing items and relationships; index titles and roll back failed migration', async () => {
-  db.exec(V3_SCHEMA_SQL
-    .replace(GC_SQL, '')
-    .replace(BLOB_STATS_SQL, '')
-    .replace(PACK_SCHEMA_SQL, '')
-    .replace(TEXT_SQL, '')
-    .replace(", 'dir', 'doc'", ''))
-  db.exec('PRAGMA user_version = 2')
-  const tag = await repo.new_tag({ title: 'notes' })
-  const item = await repo.add_item({ role: 'entity', kind: 'test', title: '旧资料库', tags: [tag.id] })
+  db.exec(V2_SCHEMA_SQL)
+  db.exec(`PRAGMA user_version = 2;
+    INSERT INTO items(id, role, kind, title, name_key, attributes, create_date, update_date) VALUES
+      (1, 'tag', NULL, 'notes', 'notes', '{"reference_count":0}', 1, 1),
+      (2, 'entity', 'test', '旧资料库', NULL, '{}', 1, 1);
+    INSERT INTO item_tags VALUES (2, 1, 0);`)
   db.exec('CREATE TABLE item_texts (dummy TEXT)')
   expect(() => initialize_v3_database(db)).toThrow()
   expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
   db.exec('DROP TABLE item_texts')
   initialize_v3_database(db)
   initialize_v3_database(db)
-  expect(await action('listingItemAdvancedIds', { filter_groups: search('资料库'), limit: 10 })).toEqual([item.id])
-  expect((await repo.get_tag(tag.id)).attributes.reference_count).toBe(1)
+  expect(await action('listingItemAdvancedIds', { filter_groups: search('资料库'), limit: 10 })).toEqual([2])
+  expect((await action('getTag', { tag_id: 1 })).attributes.reference_count).toBe(1)
   expect(check_v3_database(db)).toEqual({ integrity: ['ok'], foreign_key_violations: [] })
 })
 
@@ -61,6 +55,10 @@ test('one hidden root, tree moves, protected roles and recursive deletion', asyn
   expect(await action('getDocumentTree')).toEqual({ root_id, nodes: [] })
   const tag = await action('getTagByName', 'sys/document/root')
   expect(tag.attributes.reference_count).toBe(1)
+  expect(await action('getItemByAlias', { alias: 'sys/document/root' })).toMatchObject({ id: root_id, tags: [tag.id] })
+  await action('removeItemTagsWithoutUpdateDate', { id: root_id, tag_ids: [tag.id] }, 400)
+  await action('updateItem', { id: root_id, data: { alias: null } }, 400)
+  await action('updateTag', { id: tag.id, data: { alias: 'tag/root' } }, 400)
   await action('deleteTag', { tag_id: tag.id }, 400)
   await action('updateTag', { id: tag.id, data: { title: 'changed' } }, 400)
   await action('updateItem', { id: root_id, data: { tags: [] } }, 400)

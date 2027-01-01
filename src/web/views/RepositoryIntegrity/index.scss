@@ -1,0 +1,33 @@
+.integrity-report {
+  user-select: text;
+
+  .preferences-card {
+    gap: 10px;
+    padding: 12px 16px;
+  }
+
+  .preferences-field-header {
+    justify-content: space-between;
+  }
+
+  ul {
+    padding: 0;
+    margin: 0;
+    max-height: 40vh;
+    overflow: auto;
+  }
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid #dde4ec;
+    overflow-wrap: anywhere;
+  }
+
+  code {
+    flex: none;
+    user-select: all;
+  }
+}

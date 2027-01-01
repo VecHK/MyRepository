@@ -7,7 +7,6 @@ import type { V3Repository } from '../repo/repository'
 import { inventoryRoots, shards, verifyHash } from '../gc/files'
 import { BlobStorageBlockedError } from '../blob-health'
 import { decode_pack_header, decode_record_header } from './format'
-import { signature_of } from './files'
 
 const READ_BUFFER_BYTES = 4 * 1024 * 1024
 const MAX_REPORTED_ISSUES = 200
@@ -123,17 +122,12 @@ class SequentialReader {
 }
 
 type VerifyEntry = {
-  id: number
   blob_id: string
   record_offset: number
   record_length: number
   payload_length: number
   blob_size: number | null
 }
-
-type VerifyExtent =
-  | { kind: 'entry'; offset: number; length: number; entry: VerifyEntry }
-  | { kind: 'free'; offset: number; length: number }
 
 async function verify_pack(
   repo: V3Repository,
@@ -150,43 +144,6 @@ async function verify_pack(
       require_layout: true,
       bypass_known_bad: true,
     })
-    // The layout snapshot must be taken while writers are excluded, otherwise
-    // a concurrently committed record could move between extents mid-read.
-    const entries = db.prepare(`SELECT e.id, e.blob_id, e.record_offset, e.record_length,
-        e.payload_length, b.size AS blob_size
-      FROM blob_pack_entries e LEFT JOIN blobs b ON b.id=e.blob_id
-      WHERE e.pack_id=? ORDER BY e.record_offset`).all(pack_row.id) as VerifyEntry[]
-    const available = db.prepare(
-      'SELECT offset, length FROM blob_pack_available_segments WHERE pack_id=?',
-    ).all(pack_row.id) as Array<{ offset: number; length: number }>
-    const retired = db.prepare(
-      'SELECT offset, length FROM blob_pack_retired_segments WHERE pack_id=?',
-    ).all(pack_row.id) as Array<{ offset: number; length: number }>
-    const extents: VerifyExtent[] = [
-      ...entries.map(entry => ({ kind: 'entry' as const, offset: entry.record_offset, length: entry.record_length, entry })),
-      ...available.map(extent => ({ kind: 'free' as const, offset: extent.offset, length: extent.length })),
-      ...retired.map(extent => ({ kind: 'free' as const, offset: extent.offset, length: extent.length })),
-    ].sort((left, right) => left.offset - right.offset)
-    let cursor = PACK_HEADER_BYTES
-    let layout_valid = true
-    for (const extent of extents) {
-      if (extent.offset !== cursor || extent.length <= 0 || extent.offset + extent.length > PACK_FILE_BYTES) {
-        layout_valid = false
-        break
-      }
-      cursor += extent.length
-    }
-    if (cursor !== PACK_FILE_BYTES) layout_valid = false
-    if (!layout_valid) {
-      throw repo.blob_health.block({
-        kind: 'pack-layout',
-        operation: 'verify',
-        pack_id: pack_row.id,
-        purpose: pack_row.purpose,
-        message: 'Pack 布局不连续、越界或未覆盖完整文件，未进行深度内容校验',
-      })
-    }
-
     let file_path: string
     try {
       file_path = pack_store.pack_path(pack_row.id)
@@ -234,7 +191,7 @@ async function verify_pack(
         message: `Pack 大小为 ${info.size} 字节，预期 ${PACK_FILE_BYTES}`,
       })
     }
-    if (entries.length === 0) {
+    if (!db.prepare('SELECT 1 FROM blob_pack_entries WHERE pack_id=? LIMIT 1').get(pack_row.id)) {
       // An empty reusable Pack has no live content to verify. Checking its
       // header is enough; reading all 512MiB would prove nothing.
       try {
@@ -313,10 +270,11 @@ async function verify_pack(
     }
     try {
       const reader = new SequentialReader(handle, Number(info.size), signal)
-      const header = await reader.read_exact(PACK_HEADER_BYTES, count => {
+      const on_bytes = (count: number) => {
         counter.bytes += count
         progress(counter.bytes)
-      })
+      }
+      const header = await reader.read_exact(PACK_HEADER_BYTES, on_bytes)
       const header_issues = decode_pack_header(header, pack_row.id).issues
       if (header_issues.length > 0) {
         const message = `Pack 头异常: ${header_issues.join('；')}`
@@ -340,22 +298,20 @@ async function verify_pack(
           },
         )
       }
-      for (const extent of extents) {
+      // The full layout check above and this read share the Pack lock. Gaps
+      // between live records can only contain available or retired extents.
+      const entries = db.prepare(`SELECT e.blob_id, e.record_offset, e.record_length,
+          e.payload_length, b.size AS blob_size
+        FROM blob_pack_entries e LEFT JOIN blobs b ON b.id=e.blob_id
+        WHERE e.pack_id=? ORDER BY e.record_offset`).iterate(pack_row.id) as Iterable<VerifyEntry>
+      let cursor = PACK_HEADER_BYTES
+      for (const entry of entries) {
         signal.throwIfAborted()
-        if (extent.kind === 'free') {
-          await reader.consume(extent.length, undefined, count => {
-            counter.bytes += count
-            progress(counter.bytes)
-          })
-          continue
-        }
-        const { entry } = extent
-        const raw = await reader.read_exact(PACK_RECORD_HEADER_BYTES, count => {
-          counter.bytes += count
-          progress(counter.bytes)
-        })
+        if (entry.record_offset > cursor) await reader.consume(entry.record_offset - cursor, undefined, on_bytes)
+        cursor = entry.record_offset + entry.record_length
+        const raw = await reader.read_exact(PACK_RECORD_HEADER_BYTES, on_bytes)
         const decoded = decode_record_header(raw)
-        const record_issues = [...decoded.issues]
+        const record_issues = decoded.issues
         const header = decoded.header
         if (header !== null) {
           if (header.blob_id !== entry.blob_id) {
@@ -369,7 +325,7 @@ async function verify_pack(
           }
         }
         if (record_issues.length > 0) {
-          const message = `Pack 记录头异常: ${[...new Set(record_issues)].join('；')}`
+          const message = `Pack 记录头异常: ${record_issues.join('；')}`
           throw repo.blob_health.block(
             {
               kind: 'record-header',
@@ -414,17 +370,9 @@ async function verify_pack(
           })
         }
         const hash = crypto.createHash('sha256')
-        await reader.consume(entry.payload_length, chunk => hash.update(chunk), count => {
-          counter.bytes += count
-          progress(counter.bytes)
-        })
+        await reader.consume(entry.payload_length, chunk => hash.update(chunk), on_bytes)
         const extra = entry.record_length - PACK_RECORD_HEADER_BYTES - entry.payload_length
-        if (extra > 0) {
-          await reader.consume(extra, undefined, count => {
-            counter.bytes += count
-            progress(counter.bytes)
-          })
-        }
+        if (extra > 0) await reader.consume(extra, undefined, on_bytes)
         const digest = hash.digest('hex')
         if (digest !== entry.blob_id) {
           const message = 'payload 的 SHA-256 与 Blob ID 不一致'
@@ -456,6 +404,7 @@ async function verify_pack(
           )
         }
       }
+      await reader.consume(PACK_FILE_BYTES - cursor, undefined, on_bytes)
     } catch (error) {
       if (signal.aborted) throw error
       if (error instanceof BlobStorageBlockedError) throw error
@@ -478,9 +427,7 @@ async function verify_pack(
 async function verify_loose(
   repo: V3Repository,
   registered_pack_ids: ReadonlySet<string>,
-  missing_candidates: readonly string[],
-  seen_loose: Set<string>,
-  issues: PackCheckIssue[],
+  report: (issue: PackCheckIssue) => void,
   counter: { bytes: number; files: number },
   signal: AbortSignal,
   progress: (bytes: number) => void,
@@ -499,7 +446,7 @@ async function verify_loose(
       if (match === null || registered_pack_ids.has(match[1]!)) continue
       if (repo.blobs.pack.is_creating_pack(match[1]!)) continue
       if (repo.db.prepare('SELECT 1 FROM blob_packs WHERE id = ?').get(match[1]!) !== undefined) continue
-      issues.push({
+      report({
         kind: 'pack-file',
         path: path.join(location.root, '.packs', entry.name),
         message: '发现未登记的 Pack 文件；没有数据库布局，无法校验其内部记录',
@@ -507,10 +454,11 @@ async function verify_loose(
     }
   }
   const roots = await inventoryRoots(repo.blob_store)
+  const seen = repo.db.prepare('DELETE FROM temp.verify_missing WHERE id=?')
   for (const root of roots) {
     for await (const file of shards(repo.blob_store, root, signal)) {
       signal.throwIfAborted()
-      seen_loose.add(file.blob_id)
+      seen.run(file.blob_id)
       const file_path = repo.blob_store.path_for_blob(file.root, file.blob_id)
       let ok = false
       let message: string | null = null
@@ -537,7 +485,7 @@ async function verify_loose(
       counter.bytes += file.size
       progress(counter.bytes)
       if (message !== null) {
-        issues.push({ kind: 'loose', blob_id: file.blob_id, path: file_path, message })
+        report({ kind: 'loose', blob_id: file.blob_id, path: file_path, message })
       }
     }
   }
@@ -546,10 +494,8 @@ async function verify_loose(
   // a repository missing a loose file can still show a clean deep-check result.
   // Compare against the candidate snapshot taken at the start of verification,
   // not against Blobs registered while verification was running.
-  for (const blob_id of missing_candidates) {
-    if (!seen_loose.has(blob_id)) {
-      issues.push({ kind: 'loose', blob_id, message: '旧独立文件缺失' })
-    }
+  for (const { id } of repo.db.prepare('SELECT id FROM temp.verify_missing ORDER BY id').iterate()) {
+    report({ kind: 'loose', blob_id: String(id), message: '旧独立文件缺失' })
   }
 }
 
@@ -563,14 +509,19 @@ export async function verify_blob_storage(
   progress: (bytes: number) => void,
 ): Promise<PackCheckView> {
   const issues: PackCheckIssue[] = []
+  let issueCount = 0
+  const report = (issue: PackCheckIssue) => {
+    issueCount++
+    if (issues.length < MAX_REPORTED_ISSUES) issues.push(issue)
+  }
   const counter = { bytes: 0, files: 0 }
-  const seen_loose = new Set<string>()
-  const missing_candidates = (repo.db.prepare(`SELECT b.id FROM blobs b
-    WHERE NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id = b.id)
-    ORDER BY b.id`).all() as Array<{ id: string }>).map(row => row.id)
   let packs: Array<{ id: string; purpose: string }> = []
   const registered_pack_ids = new Set<string>()
   try {
+    // Millions of loose IDs must not become both an array and a JS Set.
+    repo.db.exec(`CREATE TEMP TABLE verify_missing(id TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO verify_missing SELECT b.id FROM blobs b
+      WHERE NOT EXISTS (SELECT 1 FROM blob_pack_entries e WHERE e.blob_id = b.id)`)
     packs = repo.db.prepare('SELECT id, purpose FROM blob_packs ORDER BY create_date, id')
       .all() as Array<{ id: string; purpose: string }>
     for (const pack of packs) registered_pack_ids.add(pack.id)
@@ -578,13 +529,13 @@ export async function verify_blob_storage(
       signal.throwIfAborted()
       await verify_pack(repo, pack, counter, signal, progress)
     }
-    await verify_loose(repo, registered_pack_ids, missing_candidates, seen_loose, issues, counter, signal, progress)
+    await verify_loose(repo, registered_pack_ids, report, counter, signal, progress)
     const view: PackCheckView = {
       checked_at: Date.now(),
       packs: packs.length,
       files: counter.files,
       bytes: counter.bytes,
-      issues: issues.length,
+      issues: issueCount,
       error: null,
       report: issues,
     }
@@ -597,11 +548,13 @@ export async function verify_blob_storage(
       packs: packs.length,
       files: counter.files,
       bytes: counter.bytes,
-      issues: issues.length,
+      issues: issueCount,
       error: message,
       report: issues,
     }
     save_check(repo, view)
     throw error
+  } finally {
+    repo.db.exec('DROP TABLE IF EXISTS temp.verify_missing')
   }
 }

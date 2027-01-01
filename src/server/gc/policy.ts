@@ -1,13 +1,13 @@
 import { DEFAULT_BLOB_GC, parseBlobGcOptions, type CleanupDays } from '../../shared/blob-gc'
 import { with_v3_transaction, type V3Database } from '../db'
+import { repositoryOptions } from '../item-identity'
 
 export function gcPolicy(db: V3Database) {
-  const rows = db.prepare(`SELECT i.id, i.attributes -> '$.blob_gc' AS options FROM items t
-    JOIN item_tags it ON it.tag_id=t.id JOIN items i ON i.id=it.item_id
-    WHERE t.role='tag' AND t.name_key='sys/repository_options'
-      AND i.role='entity' AND i.kind='repository-options' LIMIT 2`).all()
-  if (rows.length !== 1) return { id: null, policy: DEFAULT_BLOB_GC }
-  return { id: Number(rows[0].id), policy: parseBlobGcOptions(JSON.parse(String(rows[0].options))) }
+  const item = repositoryOptions(db)
+  if (item === null) return { id: null, policy: DEFAULT_BLOB_GC }
+  const id = Number(item.id)
+  const row = db.prepare(`SELECT attributes -> '$.blob_gc' AS options FROM items WHERE id = ?`).get(id)
+  return { id, policy: parseBlobGcOptions(JSON.parse(String(row?.options ?? null))) }
 }
 
 export function setGcPolicy(db: V3Database, days: CleanupDays) {

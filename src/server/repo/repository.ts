@@ -40,18 +40,16 @@ import {
 } from '../tag-attributes'
 import type { V3Database } from '../db'
 import { check_v3_database, with_v3_transaction } from '../db'
+import { bindRepositoryOptionsAlias, bytesToUuid, uuidToBytes, validateAlias } from '../item-identity'
 import { blob_metadata_for_file, blob_metadata_for_path, sha256_stream } from '../blobs'
-import { BlobStore, type BlobStorageConfig, SOURCE_PURPOSE } from '../blob-store'
+import { BlobStore, type BlobStorageConfig, prepare_blob_storage, SOURCE_PURPOSE } from '../blob-store'
 import { BlobService } from '../blob-service'
 import { BlobHealth } from '../blob-health'
 import { EMPTY_BLOB_PACK_CONFIG, type BlobPackConfig } from '../pack/config'
 import { open_v3_storage } from '../storage'
+import { acquireStorageLock, type StorageLock } from '../storage-lock'
 import { ensure_image_thumbnail, V3_THUMBNAIL_SIZES, type V3ThumbnailSize } from '../thumbnails'
 import type { ImageService } from '../image-processing/types'
-import {
-  ImageQueueFullError,
-  ImageWorkerUnavailableError,
-} from '../image-processing/errors'
 import {
   compile_bulk_transform_would_change_sql,
   compile_filter_groups_sql,
@@ -60,13 +58,10 @@ import {
 const DEFAULT_TAG_SEARCH_LIMIT = 30
 const TAG_SEARCH_PAGE_SIZE = 100
 
-function is_image_service_unavailable(error: unknown): boolean {
-  return error instanceof ImageQueueFullError
-    || error instanceof ImageWorkerUnavailableError
-}
-
 type ItemRow = {
   id: number
+  global_id: Uint8Array
+  alias: string | null
   role: ItemRole
   kind: string | null
   title: string
@@ -84,6 +79,7 @@ type ItemRow = {
 }
 
 type InternalItemPatch = {
+  alias?: string | null
   title?: string
   kind?: string
   attributes?: Attributes | TagAttributesPatch
@@ -168,10 +164,11 @@ export class V3Repository {
     blob_storage: BlobStorageConfig,
     image_service: ImageService,
     blob_pack: BlobPackConfig = EMPTY_BLOB_PACK_CONFIG,
+    private readonly storageLock?: StorageLock,
   ) {
     this.db = db
     this.storage_path = storage_path
-    this.blob_store = new BlobStore(blob_storage)
+    this.blob_store = new BlobStore(blob_storage, storageLock)
     this.pack_config = blob_pack
     this.blob_health = new BlobHealth(db, storage_path)
     this.blobs = new BlobService(db, this.blob_store, blob_pack, this.blob_health)
@@ -180,6 +177,7 @@ export class V3Repository {
 
   close(): void {
     this.db.close()
+    this.storageLock?.release()
   }
 
   is_locked(): boolean {
@@ -192,7 +190,7 @@ export class V3Repository {
     if (ids.length === 0) return []
     const rows = this.db.prepare(`
       SELECT
-        i.id AS id, i.role AS role, i.kind AS kind, i.title AS title,
+        i.id AS id, i.global_id, i.alias, i.role AS role, i.kind AS kind, i.title AS title,
         i.attributes AS attributes, i.parent_id AS parent_id,
         i.order_index AS order_index, i.blob_id AS blob_id,
         i.release_date AS release_date, i.create_date AS create_date,
@@ -270,7 +268,7 @@ export class V3Repository {
 
   private async build_item_views(
     rows: readonly ItemRow[],
-    options: { allow_missing_cover?: boolean } = {},
+    options: { allow_missing_cover?: boolean; existing_covers_only?: boolean } = {},
   ): Promise<ItemView[]> {
     const ids = rows.map(row => row.id)
     const children_map = this.children_by_parent(ids)
@@ -285,7 +283,14 @@ export class V3Repository {
     }
 
     const covers = new Map<number, ItemCover | null>()
+    const existing = options.existing_covers_only && this.db.prepare(
+      'SELECT image_id,blob_id,width,height FROM item_thumbnails WHERE image_id=? AND size=384',
+    )
     await Promise.all([...new Set([...cover_image_ids.values()].filter((id): id is number => id !== null))].map(async image_id => {
+      if (existing) {
+        covers.set(image_id, existing.get(image_id) as ItemCover | undefined ?? null)
+        return
+      }
       try {
         const cover = await ensure_image_thumbnail(
           this.db,
@@ -296,11 +301,11 @@ export class V3Repository {
         )
         covers.set(image_id, cover)
       } catch (error) {
-        if (options.allow_missing_cover === true && is_image_service_unavailable(error)) {
-          covers.set(image_id, null)
-          return
-        }
-        throw error
+        if (!options.allow_missing_cover) throw error
+        // Return the committed Item (including its ID) even if opening the
+        // source latched a Pack fault. The latch still gates later requests.
+        console.warn(`Item(id=${ids[0]}) 已提交，封面不可用: image_id=${image_id}`, error)
+        covers.set(image_id, null)
       }
     }))
 
@@ -318,6 +323,8 @@ export class V3Repository {
       const attributes = parse_attributes(row.attributes)
       const base = {
         id: row.id as ItemID,
+        global_id: bytesToUuid(row.global_id),
+        alias: row.alias,
         title: row.title,
         release_date: row.release_date === null ? null : new Date(row.release_date),
         create_date: new Date(row.create_date),
@@ -361,6 +368,25 @@ export class V3Repository {
   async get_item(item_id: ItemID): Promise<ItemView> {
     const [item] = await this.get_items([item_id])
     return item
+  }
+
+  async bulk_preview_items(ids: readonly ItemID[]): Promise<ItemView[]> {
+    return this.build_item_views(this.query_item_rows(ids), { existing_covers_only: true })
+  }
+
+  async get_item_by_alias(alias: string): Promise<ItemView | null> {
+    const row = this.db.prepare('SELECT id FROM items WHERE alias = ?').get(validateAlias(alias, true))
+    return row ? this.get_item(row.id as ItemID) : null
+  }
+
+  async get_item_by_global_id(global_id: string): Promise<ItemView | null> {
+    const row = this.db.prepare('SELECT id FROM items WHERE global_id = ?').get(uuidToBytes(global_id))
+    return row ? this.get_item(row.id as ItemID) : null
+  }
+
+  async ensure_repository_options_alias(item_id: ItemID): Promise<ItemView> {
+    with_v3_transaction(this.db, () => bindRepositoryOptionsAlias(this.db, item_id))
+    return this.get_item_after_write(item_id)
   }
 
   /**
@@ -428,17 +454,16 @@ export class V3Repository {
     return this.get_item_views_for_ids(ids)
   }
 
-  async listing_item_advanced_ids(payload: ListingAdvancedIdsPayload): Promise<ItemView[]> {
+  async listing_item_advanced_ids(payload: ListingAdvancedIdsPayload): Promise<ItemID[]> {
     if (payload.steps === undefined) {
-      return this.listing_item_advanced(payload)
+      return this.row_ids_for_listing(payload) as ItemID[]
     }
     if (!steps_are_tag_only(payload.steps)) {
       throw new Error('含字段修改或 JS 表达式的步骤只能在浏览器计算，不能由服务端筛选')
     }
     const step_cond = compile_bulk_transform_would_change_sql(payload.steps)
     const { steps: _steps, ...base_payload } = payload
-    const ids = this.row_ids_for_listing(base_payload, { sql: step_cond.sql, params: step_cond.params })
-    return this.get_item_views_for_ids(ids)
+    return this.row_ids_for_listing(base_payload, step_cond) as ItemID[]
   }
 
   get_document_tree(): DocumentTree {
@@ -459,11 +484,6 @@ export class V3Repository {
   }
 
   // ------------------------------------------------------------------ writes
-
-  private next_item_id(): number {
-    const row = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM items').get() as { id: number }
-    return row.id + 1
-  }
 
   private replace_item_tags(item_id: number, tags: readonly TagID[]): void {
     const source = this.db.prepare('SELECT role FROM items WHERE id = ?').get(item_id) as { role: ItemRole } | undefined
@@ -543,11 +563,13 @@ export class V3Repository {
     dates: ItemInsertDates,
     preserve_related_dates: boolean,
   ): Promise<ItemView> {
-    const new_id = this.next_item_id()
+    if ('global_id' in payload || 'id' in payload) throw new Error('不能指定 Item 身份')
+    const alias = payload.alias == null ? null : validateAlias(payload.alias)
     const { release_ms, create_ms, update_ms } = dates
     const touch_related_dates = !preserve_related_dates
 
-    with_v3_transaction(this.db, () => {
+    const item_id = with_v3_transaction(this.db, () => {
+      let new_id: number
       if (payload.role === 'tag') {
         const raw_payload = payload as unknown as Record<string, unknown>
         if ('tags' in raw_payload && raw_payload.tags !== undefined) {
@@ -562,36 +584,40 @@ export class V3Repository {
         if ('kind' in raw_payload && raw_payload.kind !== undefined) {
           throw new Error('a tag item cannot have a kind')
         }
+        if (normalize_tag_name_key(payload.title) === ROOT_TAG) throw new Error('文档根目录标签为系统保留名称')
         this.assert_tag_title_available(payload.title)
         const user_attributes = parse_tag_user_attributes(payload.attributes ?? {})
         const attributes = {
           ...user_attributes,
           reference_count: 0,
         }
-        this.db.prepare(`
-          INSERT INTO items(id, role, kind, title, name_key, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
-          VALUES (?, 'tag', NULL, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
-        `).run(new_id, payload.title, normalize_tag_name_key(payload.title), JSON.stringify(attributes), release_ms, create_ms, update_ms)
+        new_id = Number(this.db.prepare(`
+          INSERT INTO items(alias, role, title, name_key, attributes, release_date, create_date, update_date)
+          VALUES (?, 'tag', ?, ?, ?, ?, ?, ?)
+        `).run(alias, payload.title, normalize_tag_name_key(payload.title), JSON.stringify(attributes),
+          release_ms, create_ms, update_ms).lastInsertRowid)
       } else if (payload.role === 'entity') {
         if (typeof payload.kind !== 'string' || payload.kind.length === 0) {
           throw new Error('entity 必须带 kind')
         }
-        this.db.prepare(`
-          INSERT INTO items(id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
-          VALUES (?, 'entity', ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
-        `).run(new_id, payload.kind, payload.title, JSON.stringify(payload.attributes ?? {}), release_ms, create_ms, update_ms)
+        new_id = Number(this.db.prepare(`
+          INSERT INTO items(alias, role, kind, title, attributes, release_date, create_date, update_date)
+          VALUES (?, 'entity', ?, ?, ?, ?, ?, ?)
+        `).run(alias, payload.kind, payload.title, JSON.stringify(payload.attributes ?? {}),
+          release_ms, create_ms, update_ms).lastInsertRowid)
         this.replace_item_tags(new_id, payload.tags ?? [])
+        if (payload.kind === 'repository-options' && alias === null) bindRepositoryOptionsAlias(this.db)
         if ((payload.children ?? []).length > 0) {
           this.write_item_children(new_id, payload.children ?? [], touch_related_dates)
         }
       } else if ('parent_id' in payload && isDocumentRole(payload.role)) {
         if (!payload.title.trim()) throw new Error('文档或目录标题不能为空')
         const slot = document_slot(this.db, payload.parent_id)
-        this.db.prepare(`
-          INSERT INTO items(id, role, title, attributes, parent_id, order_index, release_date, create_date, update_date)
+        new_id = Number(this.db.prepare(`
+          INSERT INTO items(alias, role, title, attributes, parent_id, order_index, release_date, create_date, update_date)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(new_id, payload.role, payload.title.trim(), JSON.stringify(payload.attributes ?? {}),
-          payload.parent_id, slot, release_ms, create_ms, update_ms)
+        `).run(alias, payload.role, payload.title.trim(), JSON.stringify(payload.attributes ?? {}),
+          payload.parent_id, slot, release_ms, create_ms, update_ms).lastInsertRowid)
         if (payload.role === 'doc') {
           this.db.prepare('INSERT INTO item_texts(item_id, revision) VALUES (?, ?)').run(new_id, randomUUID())
         }
@@ -609,14 +635,16 @@ export class V3Repository {
         if (payload.role === 'image' && (!blob.mime.startsWith('image/') || blob.width === null || blob.height === null)) {
           throw new Error('image Item 需要带尺寸的 image blob')
         }
-        this.db.prepare(`
-          INSERT INTO items(id, role, kind, title, attributes, parent_id, order_index, blob_id, release_date, create_date, update_date)
-          VALUES (?, ?, NULL, ?, ?, NULL, NULL, ?, ?, ?, ?)
-        `).run(new_id, payload.role, payload.title, JSON.stringify(payload.attributes ?? {}), payload.blob_id, release_ms, create_ms, update_ms)
+        new_id = Number(this.db.prepare(`
+          INSERT INTO items(alias, role, title, attributes, blob_id, release_date, create_date, update_date)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(alias, payload.role, payload.title, JSON.stringify(payload.attributes ?? {}), payload.blob_id,
+          release_ms, create_ms, update_ms).lastInsertRowid)
         this.replace_item_tags(new_id, payload.tags ?? [])
       }
+      return new_id as ItemID
     })
-    return this.get_item_after_write(new_id as ItemID)
+    return this.get_item_after_write(item_id)
   }
 
   async add_item(payload: ItemAddInput): Promise<ItemView> {
@@ -649,7 +677,7 @@ export class V3Repository {
   ): void {
     const before = this.db.prepare('SELECT * FROM items WHERE id = ?').get(id as number) as ItemRow | undefined
     if (before === undefined) throw new Error(`updateItem: Item(id=${id}) not found`)
-    const allowed = new Set(['title', 'kind', 'attributes', 'tags', 'release_date', 'children'])
+    const allowed = new Set(['alias', 'title', 'kind', 'attributes', 'tags', 'release_date', 'children'])
     for (const key of Object.keys(patch)) {
       if (!allowed.has(key)) throw new Error(`updateItem: 不支持修改字段 ${key}`)
     }
@@ -662,8 +690,8 @@ export class V3Repository {
       }
     }
     if (isDocumentRole(before.role) && patch.title?.trim() === '') throw new Error('文档或目录标题不能为空')
-    if (is_tag && patch.title !== undefined && patch.title !== before.title &&
-        (normalize_tag_name_key(before.title) === ROOT_TAG || normalize_tag_name_key(patch.title) === ROOT_TAG)) {
+    if (is_tag && (normalize_tag_name_key(before.title) === ROOT_TAG ||
+        (patch.title !== undefined && normalize_tag_name_key(patch.title) === ROOT_TAG))) {
       throw new Error('文档根目录标签为系统保留名称')
     }
     if (is_tag && 'tags' in patch && patch.tags !== undefined) {
@@ -683,6 +711,10 @@ export class V3Repository {
     const now = Date.now()
     const sets: string[] = []
     const params: unknown[] = []
+    if (patch.alias !== undefined) {
+      if (before.alias?.startsWith('sys/')) throw new Error('无法修改系统 alias')
+      sets.push('alias = ?'); params.push(patch.alias === null ? null : validateAlias(patch.alias))
+    }
     if (patch.title !== undefined) {
       sets.push('title = ?'); params.push(patch.title)
       if (is_tag) { sets.push('name_key = ?'); params.push(normalize_tag_name_key(patch.title)) }
@@ -820,11 +852,12 @@ export class V3Repository {
 
   // -------------------------------------------------------------------- tags
 
-  async new_tag(form: { title: string, attributes?: TagUserAttributes }): Promise<Tag> {
+  async new_tag(form: { title: string, alias?: string | null, attributes?: TagUserAttributes }): Promise<Tag> {
     if (typeof form.title !== 'string' || form.title.length === 0) throw new Error('can\'t set empty tagname')
     const item = await this.add_item({
       role: 'tag',
       title: form.title,
+      alias: form.alias,
       ...(form.attributes === undefined ? {} : { attributes: form.attributes }),
     })
     if (item.role !== 'tag') throw new Error(`new tag did not produce a tag item: ${String(item.id)}`)
@@ -857,9 +890,10 @@ export class V3Repository {
     return this.new_tag({ title: name, attributes: {} })
   }
 
-  async update_tag(id: TagID, data: { title?: string, attributes?: TagAttributesPatch }): Promise<void> {
+  async update_tag(id: TagID, data: { title?: string, alias?: string | null, attributes?: TagAttributesPatch }): Promise<void> {
     await this.get_tag(id)
     const patch: InternalItemPatch = {}
+    if (data.alias !== undefined) patch.alias = data.alias
     if (data.title !== undefined) patch.title = data.title
     if (data.attributes !== undefined) patch.attributes = data.attributes
     with_v3_transaction(this.db, () => this.update_item_internal(id, patch, true, 'patch'))
@@ -948,14 +982,15 @@ export class V3Repository {
   ): Promise<void> {
     with_v3_transaction(this.db, () => {
       const source = this.db.prepare(
-        'SELECT role FROM items WHERE id = ?',
-      ).get(id as number) as { role: ItemRole } | undefined
+        'SELECT role, parent_id FROM items WHERE id = ?',
+      ).get(id as number)
       if (source === undefined) {
         throw new Error(`removeItemTagsWithoutUpdateDate: Item(id=${id}) not found`)
       }
       if (source.role === 'tag') {
         throw new Error('a tag item cannot carry tags')
       }
+      if (source.role === 'dir' && source.parent_id === null) throw new Error('无法修改文档根目录')
       const unique = [...new Set(tag_ids)]
       if (unique.length === 0) {
         return
@@ -1092,6 +1127,18 @@ export async function open_v3_repository(
   image_service: ImageService,
   blob_pack: BlobPackConfig = EMPTY_BLOB_PACK_CONFIG,
 ): Promise<V3Repository> {
-  const db = open_v3_storage(storage_path)
-  return new V3Repository(db, storage_path, blob_storage, image_service, blob_pack)
+  const lock = await acquireStorageLock(storage_path, blob_storage, 'serve')
+  let db: V3Database | undefined
+  try {
+    db = open_v3_storage(storage_path)
+    lock.lockRoot(storage_path, 'storage')
+    await fsp.mkdir(blob_storage.blob_storage_path, { recursive: true })
+    lock.lockRoot(blob_storage.blob_storage_path, 'blob-base')
+    await prepare_blob_storage(blob_storage)
+    lock.lockBlobRoots(blob_storage)
+    return new V3Repository(db, storage_path, blob_storage, image_service, blob_pack, lock)
+  } catch (error) {
+    try { db?.close() } finally { lock.release() }
+    throw error
+  }
 }
