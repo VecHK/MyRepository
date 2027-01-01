@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ITEM_ALIAS_PATTERN } from '../../shared/item'
 import {
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_VERSION,
@@ -7,7 +8,7 @@ import { RepoArchiveError } from './errors'
 import { is_safe_file_pool_path } from './path-safety'
 
 export const REPO_ARCHIVE_FORMAT = REPO_EXPORT_FORMAT
-/** The importer only understands the v2 archive layout. */
+/** Current wire version. Legacy v2 has no portable Item identities. */
 export const REPO_ARCHIVE_VERSION = REPO_EXPORT_VERSION
 
 export const ARCHIVE_ITEM_ROLES = ['entity', 'image', 'file'] as const
@@ -48,18 +49,36 @@ export const repo_archive_item_schema = z.strictObject({
   update_date: archive_datetime_schema,
 })
 
-export const repo_archive_structure_schema = z.strictObject({
+const structure_v2 = z.strictObject({
   format: z.literal(REPO_ARCHIVE_FORMAT),
-  version: z.literal(REPO_ARCHIVE_VERSION),
+  version: z.literal(2),
   exported_at: archive_datetime_schema,
   root: z.string().min(1),
   items: z.array(repo_archive_item_schema),
   tags: z.array(repo_archive_tag_schema),
 })
 
+const identity = {
+  global_id: z.uuidv4().toLowerCase(),
+  alias: z.string().regex(ITEM_ALIAS_PATTERN, 'alias 格式非法')
+    .refine(value => !value.startsWith('sys/'), 'sys/ 为系统保留 alias').nullable(),
+}
+const structure_v3 = structure_v2.extend({
+  version: z.literal(REPO_ARCHIVE_VERSION),
+  items: z.array(repo_archive_item_schema.extend(identity)),
+  tags: z.array(repo_archive_tag_schema.extend(identity)),
+})
+export const repo_archive_structure_schema = z.discriminatedUnion('version', [structure_v2, structure_v3])
+
 export type RepoArchiveItemV2 = z.infer<typeof repo_archive_item_schema>
 export type RepoArchiveTagV2 = z.infer<typeof repo_archive_tag_schema>
-export type RepoArchiveStructureV2 = z.infer<typeof repo_archive_structure_schema>
+export type RepoArchiveStructureV2 = z.infer<typeof structure_v2>
+export type RepoArchiveStructureV3 = z.infer<typeof structure_v3>
+export type RepoArchiveItemV3 = RepoArchiveStructureV3['items'][number]
+export type RepoArchiveTagV3 = RepoArchiveStructureV3['tags'][number]
+export type RepoArchiveStructure = z.infer<typeof repo_archive_structure_schema>
+export type RepoArchiveItem = RepoArchiveStructure['items'][number]
+export type RepoArchiveTag = RepoArchiveStructure['tags'][number]
 
 function format_zod_path(path: readonly PropertyKey[]): string {
   if (path.length === 0) {
@@ -85,7 +104,10 @@ export function format_repo_archive_issues(error: z.ZodError): string[] {
  * The version/format check happens before the Zod parse so users get a clear
  * "unsupported version" error instead of a field-level Zod error.
  */
-export function parse_repo_archive_structure(raw: unknown): RepoArchiveStructureV2 {
+export function parse_repo_archive_structure(raw: RepoArchiveStructureV2): RepoArchiveStructureV2
+export function parse_repo_archive_structure(raw: RepoArchiveStructureV3): RepoArchiveStructureV3
+export function parse_repo_archive_structure(raw: unknown): RepoArchiveStructure
+export function parse_repo_archive_structure(raw: unknown): RepoArchiveStructure {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new RepoArchiveError(
       'invalid_schema',
@@ -101,17 +123,17 @@ export function parse_repo_archive_structure(raw: unknown): RepoArchiveStructure
         `实际为 ${JSON.stringify(record.format)}`,
     )
   }
-  if (record.version !== REPO_ARCHIVE_VERSION) {
+  if (record.version !== 2 && record.version !== REPO_ARCHIVE_VERSION) {
     if (record.version === 1) {
       throw new RepoArchiveError(
         'unsupported_version',
-        '不支持的归档版本 v1：导入器只支持 v2 归档（v1 缺少 role/kind 与 Tag source_id），' +
+        '不支持的归档版本 v1：导入器只支持 v2/v3 归档（v1 缺少 role/kind 与 Tag source_id），' +
           '请用更新后的 MyRepository 重新导出',
       )
     }
     throw new RepoArchiveError(
       'unsupported_version',
-      `不支持的归档版本 ${JSON.stringify(record.version)}：只支持 v${REPO_ARCHIVE_VERSION}`,
+      `不支持的归档版本 ${JSON.stringify(record.version)}：只支持 v2/v${REPO_ARCHIVE_VERSION}`,
     )
   }
 
@@ -119,7 +141,7 @@ export function parse_repo_archive_structure(raw: unknown): RepoArchiveStructure
   if (!parsed.success) {
     throw new RepoArchiveError(
       'invalid_schema',
-      'structure.json 不符合 v2 归档结构',
+      `structure.json 不符合 v${record.version} 归档结构`,
       format_repo_archive_issues(parsed.error),
     )
   }

@@ -25,7 +25,7 @@ export default function BlobManagement({ onOpen }: { onOpen(): void }) {
         : (
           <span>
             上次扫描：物理文件合计 {sizeText(status.bytes)} · {status.files.toLocaleString()} 个文件 · {status.unused} 个无引用
-            / 可回收 {sizeText(status.unused_bytes)}（Pack 空间仅复用，不自动删除整包）　管理 ›
+            / 可回收 {sizeText(status.unused_bytes)}（Pack 内空间可复用，空包按条件回收）　管理 ›
           </span>
         )}
       <small>{status.error || (status.task ? taskStatusText(status.task, status.progress) : status.scanned_at ? `上次扫描 ${new Date(status.scanned_at).toLocaleString('zh-CN', { hour12: false })}` : '等待首次扫描')}</small>

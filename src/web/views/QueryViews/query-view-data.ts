@@ -1,6 +1,6 @@
 import type { Attributes } from '../../../shared/attributes'
 import { parseBlobGcOptions, type BlobGcOptions } from '../../../shared/blob-gc'
-import { itemID, type Item, type ItemID } from '../../../shared/item'
+import { itemID, REPOSITORY_OPTIONS_ALIAS, type Item, type ItemID } from '../../../shared/item'
 import type { Tag, TagID } from '../../../shared/tag'
 import {
   CONTENT_POLICY_VALUES,
@@ -85,6 +85,8 @@ export type LegacySidebarPreferencesSeed = {
 }
 
 export type RepositoryOptionsClient = {
+  getItemByAlias: (alias: string) => Promise<Item | null>
+  ensureOptionsAlias: (item_id: ItemID) => Promise<void>
   getTagByName: (name: string) => Promise<Tag | null>
   getOrCreateTag: (name: string) => Promise<Tag>
   updateTagTitle: (id: TagID, title: string) => Promise<void>
@@ -410,7 +412,7 @@ export function serializeQueryViewListing(listing: ListingData): string {
 }
 
 /**
- * Loads the singleton `sys/repository_options` Item, lazily migrating any
+ * Loads the singleton `sys/repository/options` Item, lazily migrating any
  * legacy `sys/repository_query` tag, `saved-query` Items, or v1 options
  * attributes into the current consolidated options Item.
  */
@@ -419,6 +421,17 @@ export async function loadOrMigrateRepositoryOptions(
   default_listing: ListingData,
   legacy_sidebar_seed?: LegacySidebarPreferencesSeed,
 ): Promise<LoadedRepositoryOptions> {
+  const bound = await client.getItemByAlias(REPOSITORY_OPTIONS_ALIAS)
+  if (bound !== null) {
+    if (bound.role !== 'entity' || bound.kind !== REPOSITORY_OPTIONS_ITEM_KIND) {
+      throw new Error(`仓库选项别名绑定到无效项目 #${bound.id}`)
+    }
+    if (hasCompleteCurrentSchema(bound.attributes)) {
+      const data = parseRepositoryOptionsAttributes(bound.attributes)
+      if (data?.views.length) return { options_item_id: bound.id, data }
+    }
+  }
+
   const [existing_options_tag, legacy_tag] = await Promise.all([
     client.getTagByName(REPOSITORY_OPTIONS_TAG_NAME),
     client.getTagByName(LEGACY_REPOSITORY_QUERY_TAG_NAME),
@@ -433,7 +446,8 @@ export async function loadOrMigrateRepositoryOptions(
     ? []
     : await client.listItemsByTag(legacy_tag.id)
 
-  const canonical_candidates = options_items.filter(isRepositoryOptionsItem)
+  const candidates = options_items.filter(isRepositoryOptionsItem)
+  const canonical_candidates = bound === null ? candidates : [bound, ...candidates.filter(item => item.id !== bound.id)]
   const primary_item = canonical_candidates[0] ?? null
   const extra_canonical_items = canonical_candidates.slice(1)
   const stray_legacy_in_options = options_items.filter(item => !isRepositoryOptionsItem(item))
@@ -449,6 +463,7 @@ export async function loadOrMigrateRepositoryOptions(
   ) {
     const parsed = parseRepositoryOptionsAttributes(primary_item.attributes)
     if (parsed !== null && parsed.views.length > 0) {
+      await client.ensureOptionsAlias(primary_item.id)
       return {
         options_item_id: primary_item.id,
         data: parsed,
@@ -506,14 +521,14 @@ export async function loadOrMigrateRepositoryOptions(
     target_tag_id = created_tag.id
   }
 
-  let target_item_id: ItemID
+  let target: Item
   if (primary_item !== null && primary_item.kind === REPOSITORY_OPTIONS_ITEM_KIND) {
     await client.updateItemAttributes(primary_item.id, serialized)
-    target_item_id = primary_item.id
+    target = primary_item
   } else {
-    const created_item = await client.createOptionsItem(target_tag_id, serialized)
-    target_item_id = created_item.id
+    target = await client.createOptionsItem(target_tag_id, serialized)
   }
+  const target_item_id = target.id
 
   const obsolete_items = [
     ...(primary_item !== null && primary_item.id !== target_item_id ? [primary_item] : []),
@@ -533,6 +548,7 @@ export async function loadOrMigrateRepositoryOptions(
   if (should_delete_legacy_tag && legacy_tag !== null) {
     await client.deleteTag(legacy_tag.id)
   }
+  if (target.alias !== REPOSITORY_OPTIONS_ALIAS) await client.ensureOptionsAlias(target_item_id)
 
   return {
     options_item_id: target_item_id,

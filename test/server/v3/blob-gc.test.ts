@@ -7,7 +7,7 @@ import { GC_DAY, type GcFilter } from '../../../src/shared/blob-gc'
 import { createApi } from '../../../src/server/api'
 import { initialize_v3_database, with_v3_transaction } from '../../../src/server/db'
 import { DatabaseSync } from 'node:sqlite'
-import { V3_SCHEMA_SQL } from '../../../src/server/schema'
+import { V8_SCHEMA_SQL, V3_SCHEMA_VERSION } from '../../../src/server/schema'
 import { GC_SQL } from '../../../src/server/gc/schema'
 import { BLOB_STATS_SQL } from '../../../src/server/gc/stats'
 import { PACK_SCHEMA_SQL } from '../../../src/server/pack/schema'
@@ -299,7 +299,7 @@ test.skipIf(!can_test_unreadable_loose_copy)(
 test('opening schema 3 upgrades once and protects pre-existing attribute and text references', () => {
   const db = new DatabaseSync(':memory:')
   try {
-    db.exec(V3_SCHEMA_SQL.replace(GC_SQL, '').replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
+    db.exec(V8_SCHEMA_SQL.replace(GC_SQL, '').replace(BLOB_STATS_SQL, '').replace(PACK_SCHEMA_SQL, ''))
     db.exec(`PRAGMA user_version=3;
       INSERT INTO items(id,role,title,attributes,parent_id,order_index,create_date,update_date) VALUES
       (1,'dir','root','{}',NULL,NULL,0,0),(2,'doc','notes','{}',1,0,0,0);`)
@@ -308,7 +308,7 @@ test('opening schema 3 upgrades once and protects pre-existing attribute and tex
     db.prepare('INSERT INTO item_texts VALUES(2,?,?)').run(formatBlobId(id), 'revision')
     initialize_v3_database(db)
     initialize_v3_database(db)
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(V3_SCHEMA_VERSION)
     expect(db.prepare('SELECT count(*) AS n FROM blob_uses WHERE blob_id=?').get(id)?.n).toBe(2)
     db.exec(`UPDATE items SET attributes='{}' WHERE id=2`)
     with_v3_transaction(db, () => undefined)

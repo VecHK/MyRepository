@@ -5,7 +5,7 @@ import { GC_DAY, type GcFilter, type GcHistory } from '../../shared/blob-gc'
 import { with_v3_transaction, type V3Database } from '../db'
 import type { V3Repository } from '../repo/repository'
 import { checkRoots, hashMatches, inventoryRoots, shards, type Root } from './files'
-import { collect_pack_inventory } from '../pack/scan'
+import { snapshot_pack_inventory } from '../pack/scan'
 import {
   flushBlobReferences,
   reconcileOrphans,
@@ -61,7 +61,7 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
     }
     progress(count)
     signal.throwIfAborted()
-    const pack_inventory = await collect_pack_inventory(repo)
+    const pack_files = await snapshot_pack_inventory(repo)
     signal.throwIfAborted()
     checkRoots(roots)
     if (repo.is_locked()) throw new Error('批量操作进行中，请稍后重新扫描')
@@ -93,7 +93,7 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
       const insert_pack_file = db.prepare(`INSERT INTO blob_pack_gc_files(
         pack_id, purpose, registered, present, size, signature, issue
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      for (const file of pack_inventory.files) {
+      for (const file of pack_files) {
         insert_pack_file.run(
           file.pack_id,
           file.purpose,
@@ -104,29 +104,18 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
           file.issue,
         )
       }
-      const insert_pack_entry = db.prepare(`INSERT INTO blob_pack_gc_entries(
-        location_id, pack_id, blob_id, purpose, record_length, payload_length, issue
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      for (const entry of pack_inventory.entries) {
-        insert_pack_entry.run(
-          entry.location_id,
-          entry.pack_id,
-          entry.blob_id,
-          entry.purpose,
-          entry.record_length,
-          entry.payload_length,
-          entry.issue,
-        )
-      }
       db.exec(`
-        UPDATE blob_pack_gc_entries SET issue = 'Blob 未登记'
-        WHERE issue IS NULL AND NOT EXISTS (SELECT 1 FROM blobs b WHERE b.id=blob_pack_gc_entries.blob_id);
-        UPDATE blob_pack_gc_entries SET issue = '大小异常'
-        WHERE issue IS NULL AND EXISTS (
-          SELECT 1 FROM blobs b WHERE b.id=blob_pack_gc_entries.blob_id AND b.size<>payload_length
-        );
-        UPDATE blob_pack_gc_entries SET candidate = lower(hex(randomblob(16)))
-        WHERE issue IS NULL AND blob_id IN (SELECT blob_id FROM blob_unreferenced);
+        INSERT INTO blob_pack_gc_entries(
+          location_id, pack_id, blob_id, purpose, record_length, payload_length, issue, candidate
+        )
+        SELECT s.location_id, s.pack_id, s.blob_id, s.purpose, s.record_length, s.payload_length,
+          CASE WHEN s.issue IS NOT NULL THEN s.issue WHEN b.id IS NULL THEN 'Blob 未登记'
+            WHEN b.size <> s.payload_length THEN '大小异常' END,
+          CASE WHEN s.issue IS NULL AND b.size = s.payload_length AND o.since IS NOT NULL
+            THEN lower(hex(randomblob(16))) END
+        FROM temp.gc_pack_entries s
+        LEFT JOIN blobs b ON b.id = s.blob_id
+        LEFT JOIN blob_unreferenced o ON o.blob_id = s.blob_id;
       `)
       db.prepare('UPDATE blob_gc_state SET scan=?, scanned_at=?, roots=?, error=NULL WHERE id=1')
         .run(randomUUID(), now, JSON.stringify(roots))
@@ -134,7 +123,7 @@ export async function scanFiles(repo: V3Repository, signal: AbortSignal, progres
     })
     return roots
   } finally {
-    db.exec('DROP TABLE temp.gc_scan')
+    db.exec('DROP TABLE IF EXISTS temp.gc_pack_entries; DROP TABLE temp.gc_scan')
   }
 }
 

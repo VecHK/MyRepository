@@ -121,14 +121,17 @@ export function hasAnyLoosePath(store: BlobStore, roots: Root[], id: string) {
 }
 
 /** Only a readable regular loose file counts as a last-readable-copy guard. */
-export function hasReadableLooseCopy(store: BlobStore, roots: Root[], id: string) {
+export function hasReadableLooseCopy(
+  store: BlobStore, roots: Root[], id: string, size: number, damaged: ReadonlySet<string> | undefined,
+) {
   for (const { root } of roots) {
     try {
       // Follow read-path semantics: only a readable regular file counts as a
       // copy. A dangling symlink, directory or special file at the shard name
       // must not trick last-copy protection into deleting the only good copy.
       const target = shardPath(store, root, id)
-      if (!fs.statSync(target).isFile()) continue
+      const info = fs.lstatSync(target)
+      if (!info.isFile() || info.size !== size || damaged?.has(target)) continue
       try {
         fs.accessSync(target, fs.constants.R_OK)
         return true

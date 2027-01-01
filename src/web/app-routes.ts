@@ -22,7 +22,7 @@ export type AppBaseRoute =
   | { kind: 'bulk_transform' }
   | { kind: 'import' }
   | { kind: 'blobs_clean' }
-  | { kind: 'preferences' }
+  | { kind: 'preferences'; page?: 'integrity' }
   | { kind: 'component_playground'; component?: ComponentPlaygroundId }
 
 export type AppRoute = {
@@ -91,6 +91,10 @@ export function buildPreferencesPath(): string {
   return '/preferences'
 }
 
+export function buildRepositoryIntegrityPath(): string {
+  return '/preferences/integrity'
+}
+
 export function buildComponentPlaygroundPath(
   component?: ComponentPlaygroundId | null,
 ): string {
@@ -123,7 +127,7 @@ export function buildBasePath(base: AppBaseRoute): string {
     return buildBlobCleanPath()
   }
   if (base.kind === 'preferences') {
-    return buildPreferencesPath()
+    return base.page === 'integrity' ? buildRepositoryIntegrityPath() : buildPreferencesPath()
   }
   if (base.kind === 'component_playground') {
     return buildComponentPlaygroundPath(base.component)
@@ -182,6 +186,9 @@ function parseBase(value: string, search: string): AppBaseRoute | null {
   }
   if (value === '/preferences') {
     return { kind: 'preferences' }
+  }
+  if (value === buildRepositoryIntegrityPath()) {
+    return { kind: 'preferences', page: 'integrity' }
   }
   // The component playground is a development-only page. Vite replaces DEV
   // with a constant, so production builds omit this route entirely.

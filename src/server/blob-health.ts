@@ -117,6 +117,7 @@ export class BlobHealth {
   private blocked_fault: BlobStorageFault | null = null
   private abort_controller = new AbortController()
   private readonly known_bad_packs = new Map<string, KnownBadPack>()
+  private readonly bad_loose_paths = new Map<string, Set<string>>()
   private readonly fault_listeners = new Set<(fault: BlobStorageFault) => void>()
   private readonly skip_listeners = new Set<() => void>()
   private persistence_error: string | null = null
@@ -127,6 +128,12 @@ export class BlobHealth {
   ) {
     this.marker_path = path.join(storage_path, BLOCK_MARKER_FILE)
     this.load_known_bad_packs()
+    if (this.incidents_available()) {
+      const rows = this.db.prepare(`SELECT blob_id, path FROM blob_integrity_incidents
+        WHERE resolved_at IS NULL AND kind='loose-hash' AND blob_id IS NOT NULL AND path IS NOT NULL`)
+        .all() as Array<{ blob_id: string; path: string }>
+      for (const row of rows) this.mark_loose_damage(row.blob_id, row.path)
+    }
     this.load_marker()
   }
 
@@ -351,7 +358,21 @@ export class BlobHealth {
     throw this.activate_fault(fault)
   }
 
+  known_bad_loose_paths(blob_id: string): ReadonlySet<string> | undefined {
+    return this.bad_loose_paths.get(blob_id)
+  }
+
+  private mark_loose_damage(blob_id: string, file_path: string): void {
+    const paths = this.bad_loose_paths.get(blob_id) ?? new Set<string>()
+    paths.add(path.resolve(file_path))
+    this.bad_loose_paths.set(blob_id, paths)
+  }
+
   record_incident(input: BlobIncidentInput): BlobIntegrityIncident | null {
+    if (input.kind === 'loose-hash' && input.blob_id && input.path) {
+      if (this.bad_loose_paths.get(input.blob_id)?.has(path.resolve(input.path))) return null
+      this.mark_loose_damage(input.blob_id, input.path)
+    }
     let recorded: BlobIntegrityIncident | null = null
     if (this.incidents_available()) {
       try {
@@ -413,14 +434,19 @@ export class BlobHealth {
   }
 
   resolve_loose_incidents(blob_id: string, file_path: string): void {
-    if (!this.incidents_available()) return
-    try {
-      this.db.prepare(`UPDATE blob_integrity_incidents SET resolved_at=?
-        WHERE kind='loose-hash' AND blob_id=? AND path=? AND resolved_at IS NULL`)
-        .run(Date.now(), blob_id, file_path)
-    } catch (error) {
-      this.persistence_error = `无法更新 Blob 静默损坏记录: ${error instanceof Error ? error.message : String(error)}`
+    if (this.incidents_available()) {
+      try {
+        this.db.prepare(`UPDATE blob_integrity_incidents SET resolved_at=?
+          WHERE kind='loose-hash' AND blob_id=? AND path=? AND resolved_at IS NULL`)
+          .run(Date.now(), blob_id, file_path)
+      } catch (error) {
+        this.persistence_error = `无法更新 Blob 静默损坏记录: ${error instanceof Error ? error.message : String(error)}`
+        return
+      }
     }
+    const paths = this.bad_loose_paths.get(blob_id)
+    paths?.delete(path.resolve(file_path))
+    if (paths?.size === 0) this.bad_loose_paths.delete(blob_id)
   }
 
   skip_blocked(): boolean {

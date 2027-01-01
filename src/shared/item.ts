@@ -13,6 +13,9 @@ export type ContentItemRole = Exclude<ItemRole, 'tag'>
 
 /** Mirrors the v3 SQLite `kind` CHECK and archive kind validation. */
 export const ITEM_KIND_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/
+export const ITEM_ALIAS_PATTERN = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
+export const DOCUMENT_ROOT_ALIAS = 'sys/document/root'
+export const REPOSITORY_OPTIONS_ALIAS = 'sys/repository/options'
 
 export function isItemKind(value: unknown): value is string {
   return typeof value === 'string' && ITEM_KIND_PATTERN.test(value)
@@ -56,6 +59,8 @@ export type ItemCover = {
  */
 export type ItemBase = {
   id: ItemID
+  readonly global_id: string
+  alias: string | null
   title: string
   attributes: Attributes
   parent_id: ItemID | null
@@ -108,6 +113,7 @@ export function with_item_tags(item: Item, tags: TagID[]): ContentItemView {
 
 export type EntityAddInput = {
   role: 'entity'
+  alias?: string | null
   kind: string
   title: string
   attributes?: Attributes
@@ -118,6 +124,7 @@ export type EntityAddInput = {
 
 export type FileAddInput = {
   role: 'image' | 'file'
+  alias?: string | null
   blob_id: string
   title: string
   attributes?: Attributes
@@ -127,6 +134,7 @@ export type FileAddInput = {
 
 export type TagAddInput = {
   role: 'tag'
+  alias?: string | null
   title: string
   attributes?: TagUserAttributes
   release_date?: string | null
@@ -134,6 +142,7 @@ export type TagAddInput = {
 
 export type DocumentAddInput = {
   role: DocumentRole
+  alias?: string | null
   parent_id: ItemID
   title: string
   tags?: TagID[]
@@ -155,6 +164,7 @@ type WithRequiredItemDates<T> = T extends unknown
 export type ItemAddWithDatesInput = WithRequiredItemDates<ItemAddInput>
 
 export type ContentItemPatch = {
+  alias?: string | null
   title?: string
   kind?: string
   attributes?: Attributes
@@ -164,6 +174,7 @@ export type ContentItemPatch = {
 }
 
 export type TagItemPatch = {
+  alias?: string | null
   title?: string
   release_date?: string | null
 }

@@ -46,14 +46,14 @@ export function candidateSizeNote(row: Pick<GcRow, 'kind' | 'record_length'>): s
 }
 
 export const PACK_LIST_NOTE = 'Pack 行大小按 payload 计，另列 Pack 记录（含头）长度。'
-export const PACK_CLEAN_NOTE = 'Pack 记录清理后仅变为 Pack 内可重用空间，Pack 文件不会缩小，空 Pack 不会自动删除；旧独立文件清理才会直接释放磁盘空间。'
+export const PACK_CLEAN_NOTE = '独立文件将被删除。部分清理后 Pack 文件不会缩小，空间可复用；扫描或清理完成后会自动删除已无读者的健康空 Pack。可回收容量不等于磁盘释放量。'
 
 export function cleanConfirmMessage(count: number, bytes: number) {
   return `清理选中的 ${count} 个无引用项，可回收 ${sizeText(bytes)}。${PACK_CLEAN_NOTE}`
 }
 
 export function selectionSummary(count: number, bytes: number) {
-  return `已选 ${count} 项 · 可回收 ${sizeText(bytes)}（Pack 记录仅变为可重用空间，Pack 不缩小、空 Pack 不自动删除）`
+  return `已选 ${count} 项 · 可回收 ${sizeText(bytes)}（Pack 内空间可复用，符合条件的空 Pack 会自动删除）`
 }
 
 export function historySummary(job: Pick<GcHistory, 'mode' | 'removed' | 'skipped' | 'failed' | 'bytes'>) {
@@ -61,7 +61,7 @@ export function historySummary(job: Pick<GcHistory, 'mode' | 'removed' | 'skippe
 }
 
 export function policyConfirmMessage(days: number) {
-  return `从现在开始计时，连续无引用满 ${days} 天的项将在扫描时自动清理。旧独立文件（包括原文件和未登记分片）会被永久删除；Pack 记录会被永久移除并转为可重用空间，Pack 文件不会缩小、空 Pack 不会自动删除。`
+  return `从现在开始计时，连续无引用满 ${days} 天的项将在扫描时自动清理，包括原文件和未登记分片。${PACK_CLEAN_NOTE}`
 }
 
 export const PACK_CHECK_KINDS: Record<PackCheckIssue['kind'], string> = {

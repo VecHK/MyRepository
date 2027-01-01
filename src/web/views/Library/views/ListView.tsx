@@ -240,12 +240,12 @@ export default function ListView({
   }, [items, only_selected_id, restore_anchor, virtualizer])
 
   const virtual_items = virtualizer.getVirtualItems()
-  const is_virtualized = virtual_items.length < items.length
+  // Rows remain absolutely positioned even when a short preview fits in full.
   return (
     <div
       ref={list_ref}
-      className={`library-list${is_virtualized ? ' is-virtualized' : ''}`}
-      style={is_virtualized ? { height: virtualizer.getTotalSize() } : undefined}
+      className="library-list is-virtualized"
+      style={{ height: virtualizer.getTotalSize() }}
     >
       {virtual_items.map(virtual_item => {
         const item = items[virtual_item.index]

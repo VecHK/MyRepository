@@ -10,6 +10,8 @@ import { migrate_v4_to_v5 } from './migrations/v4-to-v5'
 import { migrate_v5_to_v6 } from './migrations/v5-to-v6'
 import { migrate_v6_to_v7 } from './migrations/v6-to-v7'
 import { migrate_v7_to_v8 } from './migrations/v7-to-v8'
+import { migrate_v8_to_v9 } from './migrations/v8-to-v9'
+import { registerItemIdentity } from './item-identity'
 import { register_search_functions } from './search-fold'
 
 export type V3Database = DatabaseSync
@@ -17,8 +19,12 @@ export type V3Database = DatabaseSync
 export function configure_database(db: V3Database): void {
   db.exec('PRAGMA foreign_keys = ON')
   db.exec('PRAGMA journal_mode = WAL')
+  // Once a position switch commits the previous bytes may be reused. The
+  // commit must therefore survive a power loss, not just a process restart.
+  db.exec('PRAGMA synchronous = FULL')
   db.exec('PRAGMA busy_timeout = 5000')
   register_search_functions(db)
+  registerItemIdentity(db)
 }
 
 export function open_v3_database(db_path: string): V3Database {
@@ -33,7 +39,7 @@ export function initialize_v3_database(db: V3Database): void {
   if (version >= 1 && version <= V3_SCHEMA_VERSION) {
     if (version === 1) migrate_v3_schema_v1_to_v2(db)
     else ensure_schema_objects(db)
-    if (version === 2) migrate_v2_to_v3(db)
+    if (db.prepare('PRAGMA user_version').get()?.user_version === 2) migrate_v2_to_v3(db)
     with_v3_transaction(db, () => {
       if (db.prepare('PRAGMA user_version').get()?.user_version === 3) {
         db.exec(GC_SQL)
@@ -52,6 +58,9 @@ export function initialize_v3_database(db: V3Database): void {
     }
     if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 7) {
       migrate_v7_to_v8(db)
+    }
+    if (db.prepare('PRAGMA user_version').get()?.user_version === 8) {
+      migrate_v8_to_v9(db)
     }
     ensure_schema_objects(db)
     return
@@ -95,6 +104,10 @@ export function ensure_schema_objects(db: V3Database): void {
       'blob_pack_gc_files', 'blob_pack_gc_entries')
   }
   if (version >= 8) tables.push('blob_integrity_incidents')
+  if (version >= 9) {
+    tables.push('blob_pack_pending_moves', 'blob_pack_move_scratch', 'blob_pack_move_cleanup',
+      'blob_pack_move_staging', 'blob_pack_deletions')
+  }
   for (const required of tables) {
     if (!names.has(required)) {
       throw new Error(`v3 数据库缺少表: ${required}`)
@@ -106,6 +119,9 @@ export function ensure_schema_objects(db: V3Database): void {
         .map(row => row.name),
     )
     const missing = BLOB_STATS_TRIGGERS.filter(name => !triggers.has(name))
+    if (version >= 9 && (!triggers.has('items_identity_immutable') || !triggers.has('items_system_delete'))) {
+      throw new Error('v3 数据库缺少 Item 身份保护触发器')
+    }
     if (missing.length > 0) {
       throw new Error(`v3 数据库缺少 Blob 统计触发器: ${missing.join(', ')}`)
     }

@@ -177,9 +177,9 @@ export function start_download_item_as_tar(
       if (root_item.role !== 'entity' || root_item.children.length === 0) {
         throw new Error('根 Item 没有可导出的子Item')
       }
-      const tree = await collect_export_tree(root_item, load_items)
-      throw_if_cancelled()
       const export_tags = await load_all_tags()
+      throw_if_cancelled()
+      const tree = await collect_export_tree(root_item, load_items, export_tags)
       throw_if_cancelled()
       if (tree.files.length === 0) {
         throw new Error('没有可导出的文件')

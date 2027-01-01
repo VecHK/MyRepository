@@ -7,6 +7,7 @@ import { assert_no_blob_location_conflicts } from './blob-store'
 import { sha256_stream } from './blobs'
 import { initialize_v3_database, open_v3_database } from './db'
 import { V3_STORAGE_VERSION } from './schema'
+import { acquireStorageLock, type StorageLock } from './storage-lock'
 import {
   assert_existing_v3_database_file,
   read_v3_version,
@@ -69,6 +70,17 @@ export async function migrate_v3_blob_layout(options: {
   storage_path: string
   blob_storage: BlobStorageConfig
 }): Promise<BlobLayoutMigrationReport> {
+  const lock = await acquireStorageLock(options.storage_path, options.blob_storage, 'migrate')
+  try {
+    return await migrate_locked(options, lock)
+  } finally {
+    lock.release()
+  }
+}
+
+async function migrate_locked(
+  options: { storage_path: string; blob_storage: BlobStorageConfig }, lock: StorageLock,
+): Promise<BlobLayoutMigrationReport> {
   const storage_path = path.resolve(options.storage_path)
   const blob_storage = options.blob_storage
   assert_no_blob_location_conflicts(blob_storage)
@@ -83,6 +95,10 @@ export async function migrate_v3_blob_layout(options: {
   const source_root = path.join(blob_storage.blob_storage_path, 'source')
   const db_path = assert_existing_v3_database_file(storage_path)
   await fsp.mkdir(blob_storage.blob_storage_path, { recursive: true })
+  lock.lockRoot(blob_storage.blob_storage_path, 'blob-base')
+  if (await file_exists(old_blob_root)) lock.lockRoot(old_blob_root, 'legacy-blobs')
+  await fsp.mkdir(source_root, { recursive: true })
+  lock.lockRoot(source_root, 'source')
 
   let blobs: BlobRow[] = []
   const db = open_v3_database(db_path)

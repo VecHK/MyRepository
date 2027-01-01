@@ -1,8 +1,5 @@
-import {
-  BOOK_TEXTURE_ATTRIBUTE,
-  collectBookTextureFileIds,
-  parseBookTexture,
-} from '../../shared/book-texture'
+import { BOOK_TEXTURE_ATTRIBUTE } from '../../shared/book-texture'
+import { textureFileIds } from '../../shared/blob-id'
 import { RepoArchiveError } from './errors'
 
 const FILE_ID_KEY = /(?:^|_)file_id$/
@@ -22,11 +19,11 @@ function book_texture_error(item_key: string, message: string): RepoArchiveError
  * reliably).
  */
 export function collect_book_texture_file_ids(value: unknown, item_key: string): string[] {
-  const config = parseBookTexture(value)
-  if (config === null) {
+  const ids = textureFileIds(value)
+  if (ids === null) {
     throw book_texture_error(item_key, '无法解析该配置')
   }
-  return collectBookTextureFileIds(config).map(file_id => String(file_id))
+  return ids
 }
 
 function rewrite_ref_value(
@@ -93,13 +90,9 @@ export function rewrite_book_texture_value(
   item_key: string,
   resolve_blob_id: (file_id: string) => string | undefined,
 ): unknown {
-  const config = parseBookTexture(value)
-  if (config === null) {
-    throw book_texture_error(item_key, '无法解析该配置')
-  }
   // Validate every reference the parser knows about up front so the error is
   // deterministic even if a shape has a duplicate or unusual field.
-  for (const file_id of collectBookTextureFileIds(config)) {
+  for (const file_id of collect_book_texture_file_ids(value, item_key)) {
     if (resolve_blob_id(String(file_id)) === undefined) {
       throw book_texture_error(
         item_key,

@@ -25,16 +25,6 @@ export type PackInventoryEntry = {
 }
 
 type PackRow = { id: string; purpose: string; create_date: number }
-type EntryRow = {
-  id: number
-  pack_id: string
-  blob_id: string
-  purpose: string
-  record_offset: number
-  record_length: number
-  payload_length: number
-  blob_registered: number | null
-}
 
 const PACK_FILE_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.pack$/
 
@@ -83,25 +73,12 @@ async function inspect_pack(repo: V3Repository, row: PackRow): Promise<PackInven
   return inventory
 }
 
-async function registered_pack_entries(repo: V3Repository): Promise<PackInventoryEntry[]> {
-  const rows = repo.db.prepare(`
-    SELECT e.id, e.pack_id, e.blob_id, p.purpose, e.record_offset, e.record_length,
-      e.payload_length, b.id AS blob_registered
-    FROM blob_pack_entries e
-    JOIN blob_packs p ON p.id = e.pack_id
-    LEFT JOIN blobs b ON b.id = e.blob_id
-    ORDER BY e.pack_id, e.record_offset
-  `).all() as EntryRow[]
-  return rows.map(entry => ({
-    location_id: entry.id,
-    pack_id: entry.pack_id,
-    blob_id: entry.blob_id,
-    purpose: entry.purpose,
-    record_length: entry.record_length,
-    payload_length: entry.payload_length,
-    issue: entry.blob_registered === null ? 'Blob 未登记' : null,
-  }))
-}
+const INVENTORY_ENTRIES_SQL = `
+  SELECT e.id AS location_id, e.pack_id, e.blob_id, p.purpose, e.record_length, e.payload_length,
+    CASE WHEN b.id IS NULL THEN 'Blob 未登记' END AS issue
+  FROM blob_pack_entries e
+  JOIN blob_packs p ON p.id = e.pack_id
+  LEFT JOIN blobs b ON b.id = e.blob_id`
 
 async function unregistered_pack_files(repo: V3Repository, known: ReadonlySet<string>): Promise<PackInventoryFile[]> {
   const files: PackInventoryFile[] = []
@@ -139,32 +116,29 @@ async function unregistered_pack_files(repo: V3Repository, known: ReadonlySet<st
   return files
 }
 
+async function collect_pack_files(repo: V3Repository): Promise<PackInventoryFile[]> {
+  const packs = repo.db.prepare('SELECT id, purpose, create_date FROM blob_packs ORDER BY id').all() as PackRow[]
+  const files: PackInventoryFile[] = []
+  for (const pack of packs) {
+    files.push(await inspect_pack(repo, pack))
+  }
+  return files.concat(await unregistered_pack_files(repo, new Set(packs.map(pack => pack.id))))
+}
+
+// Capture before the first filesystem await. Later uploads must not become
+// candidates in this generation, even when they use an existing Pack.
+// scanFiles owns the temp table and drops it on success, failure or abort.
+export async function snapshot_pack_inventory(repo: V3Repository): Promise<PackInventoryFile[]> {
+  repo.db.exec(`CREATE TEMP TABLE gc_pack_entries AS ${INVENTORY_ENTRIES_SQL}`)
+  return collect_pack_files(repo)
+}
+
+/** Array-returning API for explicit callers; GC keeps the same snapshot in SQLite. */
 export async function collect_pack_inventory(repo: V3Repository): Promise<{
   files: PackInventoryFile[]
   entries: PackInventoryEntry[]
 }> {
-  // Take the entry snapshot before enumerating Pack files. A Pack created and
-  // committed while the scan awaits file I/O may then appear as an extra file
-  // row with no entries, but entries can never reference a Pack row that was
-  // missing from the file snapshot.
-  const entries = await registered_pack_entries(repo)
-  const packs = repo.db.prepare('SELECT id, purpose, create_date FROM blob_packs ORDER BY id').all() as PackRow[]
-  const files = new Map<string, PackInventoryFile>()
-  for (const pack of packs) {
-    files.set(pack.id, await inspect_pack(repo, pack))
-  }
-  const unregistered = await unregistered_pack_files(repo, new Set(files.keys()))
-  for (const file of unregistered) files.set(file.pack_id, file)
-
-  for (const entry of entries) {
-    const pack = files.get(entry.pack_id)
-    if (pack?.issue) {
-      entry.issue = pack.issue.startsWith('未登记 Pack')
-        ? '所属 Pack 未登记'
-        : pack.issue === 'Pack 文件缺失'
-          ? '所属 Pack 文件缺失'
-          : '所属 Pack 异常'
-    }
-  }
-  return { files: [...files.values()], entries }
+  const entries = repo.db.prepare(`${INVENTORY_ENTRIES_SQL} ORDER BY e.pack_id, e.record_offset`)
+    .all() as PackInventoryEntry[]
+  return { files: await collect_pack_files(repo), entries }
 }

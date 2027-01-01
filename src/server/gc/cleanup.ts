@@ -135,7 +135,8 @@ async function commitFile(repo: V3Repository, roots: Root[], file: Candidate, jo
       const other_loose_roots = roots.filter(entry => entry.root !== root)
       if (pack_entries.length === 0
         && hasAnyLoosePath(blob_store, other_loose_roots, blob_id)
-        && !hasReadableLooseCopy(blob_store, other_loose_roots, blob_id)) return false
+        && !hasReadableLooseCopy(blob_store, other_loose_roots, blob_id, size,
+          repo.blob_health.known_bad_loose_paths(blob_id))) return false
       fs.renameSync(unchangedShard(blob_store, file), staged)
       db.prepare('DELETE FROM blob_gc_files WHERE candidate=?').run(candidate)
       const has_pack_copy = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(blob_id)
@@ -209,7 +210,8 @@ async function commitPackEntry(
       for (const entry of other_pack_entries) assert_pack_file(repo, entry.pack_id)
       if (other_pack_entries.length === 0
         && hasAnyLoosePath(blob_store, roots, file.blob_id)
-        && !hasReadableLooseCopy(blob_store, roots, file.blob_id)) return false
+        && !hasReadableLooseCopy(blob_store, roots, file.blob_id, file.size,
+          repo.blob_health.known_bad_loose_paths(file.blob_id))) return false
       pack.remove_entry_in_transaction(location_id)
       db.prepare('DELETE FROM blob_pack_gc_entries WHERE candidate=?').run(file.candidate)
       const other_pack = db.prepare('SELECT 1 FROM blob_pack_entries WHERE blob_id=? LIMIT 1').get(file.blob_id)

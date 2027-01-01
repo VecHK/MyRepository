@@ -19,7 +19,7 @@ export class RepositoryGate {
     if (action === 'unlock') {
       try { return await send() } finally { this.resume() }
     }
-    if (action === 'getItems' || action === 'updateInLock') return send()
+    if (action === 'getItems' || action === 'updateInLock' || action === 'migrateBulkPackInLock') return send()
     while (this.gate) await this.gate
     if (action === 'lock') {
       this.gate = new Promise(resolve => { this.release = resolve })
@@ -45,6 +45,7 @@ const gate = new RepositoryGate()
 const bulkIds = new Set<ItemID>()
 const reads = new Set<ActionName>([
   'getItem', 'getItems', 'filterList', 'listingItemAdvanced', 'listingItemAdvancedIds',
+  'getItemByAlias', 'getItemByGlobalId',
   'getTag', 'getTagByName', 'searchTag', 'searchTagPage', 'getQuickTags',
   'getDocumentTree', 'getItemText', 'getTagIfNoexistsWillCreateIt',
 ])
@@ -119,6 +120,7 @@ export function repositoryAction<N extends ActionName>(send: Send, action: N, pa
         if (id) removed([id])
         if (action === 'deleteTag' || before?.role === 'tag') invalidate('tags')
         break
+      case 'ensureRepositoryOptionsAlias':
       case 'setItemViewed':
         changed(result as Item)
         break

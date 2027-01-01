@@ -58,6 +58,7 @@ export type BulkStep =
   | BulkSetKindStep
   | BulkSetAttributesStep
   | BulkSetReleaseDateStep
+  | { id: number; kind: 'migrate_to_pack' }
 
 export type BulkItemPatch = {
   tags?: TagID[]
@@ -430,6 +431,10 @@ export function validate_bulk_steps(steps: readonly BulkStep[]): string | null {
   if (steps.length === 0) {
     return '请至少添加一个步骤'
   }
+  const pack = steps.findIndex(step => step.kind === 'migrate_to_pack')
+  if (pack !== -1 && pack !== steps.length - 1) {
+    return '「将 Blob 迁入 Pack」只能添加一次，且必须放在最后一步'
+  }
   for (const step of steps) {
     if (step.kind === 'replace' && step.from.id === step.to.id) {
       return '替换步骤的前后标签不能相同'
@@ -468,6 +473,7 @@ export function validate_bulk_steps(steps: readonly BulkStep[]): string | null {
 }
 
 export function describe_bulk_step(step: BulkStep): string {
+  if (step.kind === 'migrate_to_pack') return '将 Blob 迁入 Pack'
   if (step.kind === 'set_kind') {
     return `设置 kind 为「${step.value}」`
   }

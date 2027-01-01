@@ -9,6 +9,7 @@ import type { ViteDevServer } from 'vite'
 import programStart, { type V3ServerConfig } from './program-start'
 import { type V3Repository } from './repo/repository'
 import { createApi, isV3ApiLikePath } from './api'
+import { waitForBackup } from './backup'
 import { createClientStatic } from './client-static'
 import diagnosis from './diagnosis'
 import { ImageConversionQueue } from './image-processing/image-queue'
@@ -94,7 +95,7 @@ async function createServerApi(
     )
   }
 
-  const app = createApi(repo)
+  const app = createApi(repo, config)
   if (!is_dev) {
     app.use('*', createClientStatic(client_dir))
   }
@@ -176,6 +177,7 @@ async function createServerApi(
     const http_server_closed = new Promise<void>((resolve) => http_server.close(() => resolve()))
     await image_service.close()
     await http_server_closed
+    await waitForBackup(repo)
     await repo.gc.stop()
     repo.close()
   }

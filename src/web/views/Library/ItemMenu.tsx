@@ -102,7 +102,7 @@ function ItemActions({
       {item_role === 'entity' && on_set_viewed && (
         <MenuAction onSelect={on_set_viewed}>设定已读</MenuAction>
       )}
-      {on_view_raw_data && <MenuAction onSelect={on_view_raw_data}>查看原始数据</MenuAction>}
+      {on_view_raw_data && <MenuAction onSelect={on_view_raw_data}>查看原始数据与别名</MenuAction>}
       <MenuAction danger onSelect={confirmDelete}>删除</MenuAction>
     </div>
   )

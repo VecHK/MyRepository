@@ -15,6 +15,7 @@ export function BulkTransformPreviewHead({
   on_select_all,
   on_toggle_multi_select,
   on_view_change,
+  existing_covers_only = false,
   blocked = false,
 }: {
   view_id: LibraryViewId
@@ -22,6 +23,7 @@ export function BulkTransformPreviewHead({
   on_select_all: () => void
   on_toggle_multi_select: () => void
   on_view_change: (view_id: LibraryViewId) => void
+  existing_covers_only?: boolean
   blocked?: boolean
 }) {
   return (
@@ -35,7 +37,7 @@ export function BulkTransformPreviewHead({
       <div className="bulk-transform-preview-title">预览</div>
       <div className="bulk-transform-preview-tools">
         <ViewModeMenu
-          views={LIBRARY_VIEWS}
+          views={existing_covers_only ? LIBRARY_VIEWS.filter(view => view.id !== 'coverflow') : LIBRARY_VIEWS}
           active_id={view_id}
           on_change={on_view_change}
           menu_align="start"

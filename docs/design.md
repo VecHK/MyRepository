@@ -13,7 +13,7 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
 - **本地单用户、零账号体系**：服务默认监听本机端口，信任边界是用户自己的设备与局域网环境，不引入登录、权限或多租户隔离。
 - **单文件元数据 + 目录化不可变文件**：结构化关系与全文索引全部收敛在单个 SQLite 文件中，原始字节按内容哈希存放在普通磁盘目录，无需额外部署数据库中间件。
 - **原生运行时依赖最小化**：直接使用 Node `>= 26.13.1` 内置的 `node:sqlite`（`DatabaseSync`），单端口 Hono 同时承载 API、Blob 流与前端资源。
-- **交换格式与内部存储解耦**：对外导出与旧数据迁入使用自包含的 `.repo.tar`（archive v2），内部表结构演进不破坏已有归档包。
+- **交换格式与内部存储解耦**：浏览器导出 `.repo.tar` v3，导入兼容旧归档 v2。单树交换与整库备份分开。
 
 ## 2. 整体架构
 
@@ -44,7 +44,7 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
 系统只有两个运行面：
 
 1. **在线单端口 Web 服务**：前端经 `/action` 读写结构化数据与文档正文，经 `/blobs` 上传文件并按 `Range` 流式读取图像或附件；开发模式在同端口挂载 Vite HMR 中间件，生产模式由 Hono 直接托管 `build/` 静态产物。
-2. **离线数据 CLI**：归档导入（`v3:import`）、旧存储导出（`v3:export-legacy`）与 Blob 目录迁移（`v3:migrate-blob-layout`）作为独立命令运行，采用 staging 目录校验加原子替换保证数据安全。`src/server/legacy/` 仅保留给旧导出器与过滤语义对照测试（oracle），不进入在线服务路径。
+2. **数据 CLI**：`v3:import` 在 staging 校验后切换目录，`v3:export-legacy` 只读导出旧文件池，`v3:migrate-blob-layout` 与 `v3:migrate-schema` 分别离线升级目录布局和数据库结构。[v3:backup](./backup.md) 支持冷备、在线停写备份、校验与离线恢复。服务与离线写入命令用 `fs-native-extensions` 独占存储路径和相关根目录；在线备份交给持锁服务执行。
 
 ### 分层职责
 
@@ -64,14 +64,16 @@ MyRepository 面向**个人本地资料库**：统一管理数万条漫画、插
 
 Blob 以文件内容的 SHA-256 作为永久身份，上传重复内容自然去重，且没有覆盖修改接口。`blobs` 表只存内容元数据而不存磁盘路径：写入时按 `purpose`（`source`、`thumbnail`、`derived` 等）路由到对应根目录，读取时先尝试 Pack 条目，再按“非 `source` 位置 → `source`”顺序查找旧独立文件。这让用户无需改动任何 URL（始终为 `/blobs/:id`）即可把高频读取的缩略图放到 SSD、把大体量原图留在 HDD；代价是已投入使用的 `location` 路径属于运维契约，迁移目录时必须同步搬运文件，且启动时硬性拒绝“同一 `purpose` 同时存在自定义目录与默认子目录”的歧义状态。
 
-在此之上，第一版提供可选的 Pack 容器：当 `purpose` 在 YAML `blob_pack.purposes` 中、内容尚无任意可读副本、大小不超过 `/preferences` 阈值且能装入记录时，把新小 Blob 写入所属根目录下的固定 512 MiB `<purpose 根>/.packs/<uuid>.pack`。Pack 的存活记录、可重用段与待回收段全部由数据库表描述（数据库布局是唯一真相，文件内无索引、Footer 或记录级存活标记）；读取按具体记录取得租约，清理只归还 Pack 内可重用空间（不缩小 Pack、不自动删除空 Pack）；深度校验独立手动且只读。已有任意可读副本（旧独立文件或 Pack）全局复用，`purpose` 只决定无副本时新副本的落点。这让系统能在不打乱旧文件布局的前提下为小文件引入更紧凑的容器，代价是 Pack 与 SQLite 必须成组备份/恢复，且 Pack 文件损坏会影响其中全部 Blob（第一版无副本或修复）。
+普通写入全局去重。无副本时，按用途和大小阈值选择独立文件或固定 512 MiB 的 Pack。若空闲总量足够但空间分散，且搬迁成本在预算内，可先发布独立文件，再按持久任务搬移存活记录并打包。其他存量文件通过批量转换显式迁入。
+
+只有 SQLite 知道哪些 Pack 记录存活。读取租约保护仍在使用的区间；清理条目只归还空间，扫描或清理后才能整包回收无租约的健康空包。删除借助 `.pack.deleting` 和数据库日志跨重启恢复。Pack 必须与 SQLite 成组备份，已登记 Pack 损坏会全局封锁。独立文件则按路径隔离，可选用健康副本或用相同内容重新上传修复。
 
 ### 3.2 泛用 Item 表承载多角色与领域配置
 
 所有核心对象共享同一张 `items` 表，用 `role` 约束物理形状，用 `entity` 的开放 `kind` + `attributes` JSON 承载上层业务（如漫画 `manga`、全局配置单例 `repository-options`、导入模板 `import-option`）：
 
 - **Tag 也是 Item（`role='tag'`）**：与内容共用同一套主键空间、读取模型、审计时间戳和客户端缓存，彻底消除了早期“Item ID 与 Tag ID 双空间分治”带来的缓存与事务割裂。
-- **配置收敛为单例 Item**：一般查询列表、侧栏折叠与文档树展开状态、全局内容策略与编辑器字号统一存放在带 `sys/repository_options` 标签的单例 `entity` 中，使多栏与跨刷新状态天然获得服务端持久化。
+- **系统对象按别名定位**：隐藏文档根使用 `sys/document/root`，仓库选项单例使用 `sys/repository/options`。选项集中保存查询、侧栏、内容策略、字号和 GC 策略。旧标签 `sys/repository_options` 仍供迁移兼容，不是单例身份。
 
 ### 3.3 读写模型分离，高频长文本独立分表
 
@@ -103,7 +105,7 @@ SQLite 在执行外键 `ON DELETE CASCADE` 时不会触发子表上的 `DELETE` 
 
 ### 3.8 稳定 ID 与结构化引用重写
 
-内容 Item 的数字 ID 会被阅读进度等用户数据引用，因此跨版本升级和归档导入始终保持内容 `ItemID` 不变。对于旧数据中可能冲突的 `TagID`，系统通过受控的 ID 分配器避开悬空旧引用，并仅对 `attributes` 中已知的结构化路径（`listing`、`queries[*].listing`、`steps`）做精确重写，绝不做全局盲目数字替换（详见 [migration-and-archive.md](./migration-and-archive.md)）。
+库内关系、游标和缓存沿用 SQLite 自增数字 `id`，跨库身份用不可变的 UUIDv4 `global_id`。每项还可有一个全库唯一的 `alias`。升级保留内容数字 ID；归档导入为避开目标库历史编号可能重分配 ID，并按映射建立树和标签关系。嵌入属性中的标签引用只按已知路径重写，不全局替换数字。详见[归档与数据迁移](./migration-and-archive.md)。
 
 ## 4. 关键数据流
 
@@ -134,8 +136,8 @@ POST /action (updateItem: { id, data: { tags } })
 POST /blobs (multipart file, 默认 purpose='source')
   → 暂存临时文件 → 计算 SHA-256 + 探测 MIME 与 EXIF 归一宽高
   → BlobService 检查已有任意可读副本（旧独立文件或 Pack），有则复用元数据
-  → 无副本且满足条件：Pack 记录 fsync 后提交条目与 blobs 元数据事务
-    否则：BlobStore 写入旧独立文件分片 + 登记 blobs
+  → 无副本且可直接入包：Pack 记录 fsync 后提交条目与 blobs 元数据事务
+    否则：写入独立文件分片并登记 blobs；符合延迟打包条件则同时登记任务
 addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 首次读取包含该图的 ItemView
   → ensure_image_thumbnail 进程内去重；经 BlobService 取源（旧文件路径或 Pack Buffer）
@@ -164,26 +166,26 @@ addItem(role='image', blob_id) → 触发器校验 image/* 且宽高非空
 | 读取时派生 `children` / `cover` | 消除父子双写与封面字段漂移 | 首次读取未缓存图片时会在请求链路上触发缩略图生成 |
 | 主线程 `DatabaseSync` | 零 IPC 开销、实现直观、事务边界清晰 | 超大查询或密集同步写入期间会短暂占用事件循环 |
 | 内容寻址 Blob、全局去重与增量引用索引 | 同哈希共享内容，正常写入不产生重复副本，清理时按物理位置复查全部引用 | 手动扫描与待清理旧文件的内容校验会产生 I/O；Pack 条目清理不重读 payload |
-| 可选 512 MiB Pack 容器 | 小 Blob 集中存放、减少独立文件数量；按用途渐进启用，旧文件不迁移即可共存 | Pack 文件固定大小（稀疏文件仍有逻辑占用）；空 Pack 不自动删除，清理只回收内部空间；损坏影响包内全部 Blob，需与 SQLite 成组备份 |
+| 可选 512 MiB Pack 容器 | 小 Blob 集中存放，支持延迟打包及存量文件迁入 | 非空包不会缩小，损坏影响包内全部 Blob，需与 SQLite 成组备份 |
 | 多位置 `purpose` 且不建位置表 | 原图与缩略图灵活分盘，HTTP 读取路径恒定 | 已用自定义 `location` 路径不可随意更改，改配置前必须手工迁文件 |
 
 ## 6. 当前范围与演进边界
 
 **已实现能力**：
 
-- Storage v4 多位置 Blob 存储、SQLite Schema v8、增量 Blob 引用索引、实时登记容量汇总、可配置的手动与自动回收、全局内容去重与可选 512 MiB Pack 容器、偏好设置与独立只读深度校验。已登记 Pack 的结构/内容故障会持久封锁 Blob API 与 Web（仅 `getStatus`/封锁页可用），静默内容损坏另记入 `blob_integrity_incidents`。
+- Storage v4、SQLite Schema v9、增量 Blob 引用索引、实时登记统计和扫描后回收。仓库完整性检查只读数据库，Blob 深度校验检查物理内容，二者独立。
 - 泛用 `Item` 六种角色（`entity` / `image` / `file` / `dir` / `doc` / `tag`）、独立文档库与 FTS5 全文搜索。
 - SQL-only 筛选器、keyset 游标分页、递归 CTE 批量转换预览、进程内仓库锁。
 - 单端口 Hono 服务、Blob 单段 `Range` 断点续传、384 封面缩略图懒生成、四种图书贴图模式（含 `custom-spine` 自定义书脊）。
-- 多栏桌面工作区、共享 `ItemCache` 与串行写队列、框选多选、漫画卷曲翻页阅读器、archive v2 导入导出与旧 v2 导出器。
+- 多栏桌面工作区、共享 `ItemCache` 与串行写队列、框选多选、漫画卷曲翻页阅读器、归档 v3 导出与 v2/v3 导入、旧文件池导出器。
 
 **当前未纳入 / 有意不做**：
 
 - 账号认证、权限控制、多用户协作与公网直接暴露支持。
 - 独立 DB Worker 线程与只读连接池。
-- v3 在线全量备份/恢复 CLI、通用升降级 migration 框架。
+- 在线恢复、覆盖式恢复、通用升降级 migration 框架。
 - 嵌套层级 Tag，以及文档节点（`dir` / `doc`）打包进 `.repo.tar` 归档。
-- Pack 第一版之外的容器能力：旧独立文件迁入 Pack、碎片整理/搬迁存活记录、自动删除空 Pack、副本与自动修复、自动扫描/校验、多实例、压缩/加密与安全擦除（详见 [operations.md](./operations.md) 4.5 与 6.4）。
+- 全库自动整理、Pack 冗余与自动修复、定时扫描/校验、多实例共享写入、压缩/加密与安全擦除（详见[运维说明](./operations.md)）。
 
 ## 7. 改动设计前的自检表
 

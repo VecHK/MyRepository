@@ -4,7 +4,7 @@ import { PACK_SCHEMA_SQL } from './pack/schema'
 import { BLOB_INTEGRITY_SCHEMA_SQL } from './blob-integrity-schema'
 
 export const V3_STORAGE_VERSION = 4 as const
-export const V3_SCHEMA_VERSION = 8 as const
+export const V3_SCHEMA_VERSION = 9 as const
 
 /**
  * v3 is a fresh storage format. `user_version` is the SQLite schema revision;
@@ -25,10 +25,39 @@ CREATE TABLE blobs (
 
 `
 
-export const ITEMS_SQL = `
+const IDENTITY_COLUMNS = `
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  global_id BLOB NOT NULL UNIQUE DEFAULT (mr_uuid_v4()) CHECK (
+    length(global_id) = 16 AND substr(hex(global_id), 13, 1) = '4'
+    AND substr(hex(global_id), 17, 1) IN ('8', '9', 'A', 'B')
+  ),
+  alias TEXT CHECK (alias IS NULL OR (
+    alias GLOB '[a-z0-9]*' AND alias NOT GLOB '*[^a-z0-9._/-]*'
+    AND alias NOT GLOB '*/[^a-z0-9]*' AND alias NOT GLOB '*/' AND instr(alias, char(0)) = 0
+    AND (alias NOT GLOB 'sys/*'
+      OR (alias = 'sys/document/root' AND role = 'dir' AND parent_id IS NULL)
+      OR (alias = 'sys/repository/options' AND role = 'entity' AND kind = 'repository-options'))
+  )),`
+
+export const IDENTITY_TRIGGERS_SQL = `
+CREATE UNIQUE INDEX items_alias ON items(alias) WHERE alias IS NOT NULL;
+CREATE TRIGGER items_identity_immutable BEFORE UPDATE OF global_id, alias ON items
+WHEN OLD.global_id IS NOT NEW.global_id OR (OLD.alias GLOB 'sys/*' AND OLD.alias IS NOT NEW.alias)
+BEGIN
+  SELECT RAISE(ABORT, 'global_id and system aliases are immutable');
+END;
+CREATE TRIGGER items_system_delete BEFORE DELETE ON items WHEN OLD.alias GLOB 'sys/*'
+BEGIN
+  SELECT RAISE(ABORT, '无法删除系统 Item');
+END;
+`
+
+// Earlier migrations must not depend on columns introduced after their target.
+function items_table(revision: 2 | 8 | 9) {
+  return `
 CREATE TABLE items (
-  id INTEGER PRIMARY KEY,
-  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file', 'tag', 'dir', 'doc')),
+  ${revision === 9 ? IDENTITY_COLUMNS : 'id INTEGER PRIMARY KEY,'}
+  role TEXT NOT NULL CHECK (role IN ('entity', 'image', 'file', 'tag'${revision === 2 ? '' : ", 'dir', 'doc'"})),
   kind TEXT,
   title TEXT NOT NULL,
   name_key TEXT,
@@ -50,8 +79,8 @@ CREATE TABLE items (
   CHECK ((parent_id IS NULL) = (order_index IS NULL)),
   CHECK (order_index IS NULL OR order_index >= 0),
   CHECK (parent_id IS NULL OR parent_id <> id),
-  CHECK (role <> 'doc' OR parent_id IS NOT NULL),
-  CHECK (role NOT IN ('dir', 'doc') OR length(trim(title)) > 0),
+  ${revision === 2 ? '' : `CHECK (role <> 'doc' OR parent_id IS NOT NULL),
+  CHECK (role NOT IN ('dir', 'doc') OR length(trim(title)) > 0),`}
   CHECK (role <> 'tag' OR (
     parent_id IS NULL AND order_index IS NULL
     AND length(title) > 0
@@ -59,14 +88,21 @@ CREATE TABLE items (
     AND json_extract(attributes, '$.reference_count') >= 0
   ))
 ) STRICT;
+`
+}
 
+const BASE_ITEM_INDEXES = `
 CREATE INDEX items_parent_order ON items(parent_id, order_index, id);
 CREATE UNIQUE INDEX items_sibling_order ON items(parent_id, order_index) WHERE parent_id IS NOT NULL;
-CREATE INDEX items_kind ON items(kind) WHERE kind IS NOT NULL;
-
 CREATE UNIQUE INDEX items_tag_name_key ON items(name_key) WHERE role = 'tag';
+`
+const DOCUMENT_INDEX = `
 CREATE UNIQUE INDEX items_document_root ON items(role) WHERE role = 'dir' AND parent_id IS NULL;
 `
+const KIND_INDEX = 'CREATE INDEX items_kind ON items(kind) WHERE kind IS NOT NULL;'
+export const V3_ITEMS_SQL = items_table(8) + BASE_ITEM_INDEXES + DOCUMENT_INDEX
+export const ITEMS_TABLE_SQL = items_table(9)
+export const ITEMS_SQL = ITEMS_TABLE_SQL + BASE_ITEM_INDEXES + DOCUMENT_INDEX + KIND_INDEX + IDENTITY_TRIGGERS_SQL
 
 const RELATIONS_SQL = `
 CREATE TABLE item_tags (
@@ -239,7 +275,11 @@ BEGIN
 END;
 `
 
-export const V3_SCHEMA_SQL = [
-  BLOBS_SQL, ITEMS_SQL, RELATIONS_SQL, IMAGE_TRIGGERS_SQL, THUMBNAIL_TRIGGER_SQL, TEXT_SQL, GC_SQL,
+const BASE_RELATIONS = [RELATIONS_SQL, IMAGE_TRIGGERS_SQL, THUMBNAIL_TRIGGER_SQL].join('\n')
+export const V2_SCHEMA_SQL = [BLOBS_SQL, items_table(2), BASE_ITEM_INDEXES, BASE_RELATIONS].join('\n')
+const CURRENT_RELATIONS = [
+  BASE_RELATIONS, TEXT_SQL, GC_SQL,
   BLOB_STATS_SQL, PACK_SCHEMA_SQL, BLOB_INTEGRITY_SCHEMA_SQL,
 ].join('\n')
+export const V8_SCHEMA_SQL = [BLOBS_SQL, V3_ITEMS_SQL, KIND_INDEX, CURRENT_RELATIONS].join('\n')
+export const V3_SCHEMA_SQL = [BLOBS_SQL, ITEMS_SQL, CURRENT_RELATIONS].join('\n')

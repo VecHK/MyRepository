@@ -3,17 +3,22 @@ import { formatBlobId, isBlobId } from './blob-id'
 import type { ItemID } from './item'
 
 export const REPO_EXPORT_FORMAT = 'myrepository-repo'
-export const REPO_EXPORT_VERSION = 2
+export const REPO_EXPORT_VERSION = 3
 export const REPO_EXPORT_STRUCTURE_PATH = 'structure.json'
 export const REPO_EXPORT_FILE_POOL_DIR = 'file_pool'
 
-export type RepoExportTag = {
+type RepoExportIdentity = {
+  global_id: string
+  alias: string | null
+}
+
+export type RepoExportTag = RepoExportIdentity & {
   source_id: number
   name: string
   attributes: Attributes
 }
 
-export type RepoExportItem = {
+export type RepoExportItem = RepoExportIdentity & {
   key: string
   source_id: ItemID
   role: 'entity' | 'image' | 'file'

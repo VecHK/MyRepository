@@ -25,6 +25,7 @@ export type BulkStepDraft =
   | { id: number; kind: 'set_kind'; value: string }
   | { id: number; kind: 'set_attributes'; source: BulkStepSource; value: string }
   | { id: number; kind: 'set_release_date'; source: BulkStepSource; value: string }
+  | { id: number; kind: 'migrate_to_pack' }
 
 export type BulkStepKind = Exclude<BulkStepDraft['kind'], null>
 
@@ -38,6 +39,7 @@ export const BULK_STEP_KIND_OPTIONS: ReadonlyArray<{
   { value: 'set_kind', label: '设置 kind' },
   { value: 'set_attributes', label: '设置 attributes' },
   { value: 'set_release_date', label: '设置 release_date' },
+  { value: 'migrate_to_pack', label: '将 Blob 迁入 Pack' },
 ]
 
 export const BULK_REPLACE_MISSING_SOURCE_OPTIONS: ReadonlyArray<BulkReplaceMissingSourceBehavior> = [
@@ -54,6 +56,7 @@ const BULK_STEP_SOURCE_OPTIONS: ReadonlyArray<{
 ]
 
 export function create_step_draft(id: number, kind: BulkStepKind): BulkStepDraft {
+  if (kind === 'migrate_to_pack') return { id, kind }
   if (kind === 'replace') {
     return { id, kind, from: null, to: null, when_source_missing: 'do_nothing' }
   }
@@ -109,6 +112,7 @@ export function to_step_draft(step: BulkStep): BulkStepDraft {
 
 export function to_complete_steps(steps: readonly BulkStepDraft[]): BulkStep[] {
   return steps.map<BulkStep>(step => {
+    if (step.kind === 'migrate_to_pack') return step
     if (step.kind === null) {
       throw new Error('步骤种类未选择')
     }
@@ -185,6 +189,8 @@ export function BulkStepRow({
   index,
   total,
   disabled,
+  allow_pack = false,
+  before_pack = false,
   on_change,
   on_move,
   on_remove,
@@ -193,6 +199,8 @@ export function BulkStepRow({
   index: number
   total: number
   disabled: boolean
+  allow_pack?: boolean
+  before_pack?: boolean
   on_change: (step: BulkStepDraft) => void
   on_move: (offset: -1 | 1) => void
   on_remove: () => void
@@ -205,21 +213,21 @@ export function BulkStepRow({
           label={`步骤 ${index + 1} 的步骤种类`}
           placeholder="请选择步骤种类"
           value={step.kind}
-          options={BULK_STEP_KIND_OPTIONS}
+          options={BULK_STEP_KIND_OPTIONS.filter(option => allow_pack || option.value !== 'migrate_to_pack')}
           disabled={disabled}
           onChange={kind => on_change(create_step_draft(step.id, kind))}
         />
         <div className="bulk-transform-step-actions">
           <button
             type="button"
-            disabled={disabled || index === 0}
+            disabled={disabled || index === 0 || step.kind === 'migrate_to_pack'}
             aria-label={`上移步骤 ${index + 1}`}
             title="上移"
             onClick={() => on_move(-1)}
           >↑</button>
           <button
             type="button"
-            disabled={disabled || index === total - 1}
+            disabled={disabled || index === total - 1 || before_pack}
             aria-label={`下移步骤 ${index + 1}`}
             title="下移"
             onClick={() => on_move(1)}
@@ -235,6 +243,11 @@ export function BulkStepRow({
       </div>
       {step.kind !== null && (
         <div className="bulk-transform-step-body">
+          {step.kind === 'migrate_to_pack' && (
+            <span className="bulk-transform-step-hint">
+              最后迁移匹配项及全部后代引用的原文件、已有缩略图、属性和文档中的 Blob。仅处理已启用 Pack 且未超阈值的独立文件，按实际存储位置去重。迁移不修改 Item 或时间戳。
+            </span>
+          )}
           {step.kind === 'replace'
             ? (
               <>

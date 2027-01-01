@@ -59,6 +59,7 @@ import { useLibraryViewControls } from './views/Library/useLibraryViewControls'
 import HomeView from './views/Home'
 import BlobCleanView from './views/BlobClean'
 import PreferencesView from './views/Preferences'
+import RepositoryIntegrityView from './views/RepositoryIntegrity'
 import ViewedView from './views/Viewed'
 import { withContentPolicyFilter } from './content-policy'
 import {
@@ -88,6 +89,7 @@ import {
   buildGalleryItemsPath,
   buildMangaViewerPath,
   buildPreferencesPath,
+  buildRepositoryIntegrityPath,
   buildQueryViewPath,
   buildRelatedItemsPath,
   buildRankSearch,
@@ -1481,6 +1483,7 @@ function WorkspaceSidebar({ shared }: { shared: SharedWorkspace }) {
   function selectPreferences() {
     if (
       on_preferences &&
+      base.page === undefined &&
       related_item_id === null &&
       gallery_item_id === null
     ) {
@@ -1755,8 +1758,10 @@ function PaneContent({ shared }: { shared: SharedWorkspace }) {
                   />
                 </Suspense>
               )
-            : is_preferences_page
-              ? <PreferencesView />
+            : pane.route.base.kind === 'preferences'
+              ? pane.route.base.page === 'integrity'
+                ? <RepositoryIntegrityView onBack={() => navigate(buildPreferencesPath())} />
+                : <PreferencesView onOpenIntegrity={() => navigate(buildRepositoryIntegrityPath())} />
             : active_query.kind === 'home'
           ? (
             <HomeView
@@ -1882,6 +1887,7 @@ function FrameRouter({ query_views }: { query_views: QueryViewsState }) {
     if (route.gallery_item_id) return '图库'
     const base = route.base
     if (base.kind === 'document') return documents.tree?.nodes.get(base.item_id)?.title ?? '文档'
+    if (base.kind === 'preferences' && base.page === 'integrity') return '仓库完整性检查'
     if (base.kind === 'query') return query_views.views.find(view => view.id === base.view_id)?.name ?? '一般查询'
     return { home: '主页', viewed: '待读&已读', rank: '依作者Rank查询', tags: '标签管理',
       bulk_transform: '批量转换', import: '导入', blobs_clean: 'Blob 存储管理',

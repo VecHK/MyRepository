@@ -1,5 +1,5 @@
 import type { V3Database } from '../db'
-import { ITEMS_SQL, IMAGE_TRIGGERS_SQL, TEXT_SQL } from '../schema'
+import { V3_ITEMS_SQL, IMAGE_TRIGGERS_SQL, TEXT_SQL } from '../schema'
 
 // Only items needs a new CHECK. Keep the relationship tables in place so
 // copying metadata never fires the tag reference_count triggers a second time.
@@ -12,8 +12,11 @@ export function migrate_v2_to_v3(db: V3Database): void {
       db.exec(`
         CREATE TEMP TABLE old_items AS SELECT * FROM items;
         DROP TABLE items;
-        ${ITEMS_SQL}
-        INSERT INTO items SELECT * FROM old_items;
+        ${V3_ITEMS_SQL}
+        INSERT INTO items(id, role, kind, title, name_key, attributes, parent_id, order_index,
+          blob_id, release_date, create_date, update_date)
+        SELECT id, role, kind, title, name_key, attributes, parent_id, order_index,
+          blob_id, release_date, create_date, update_date FROM old_items;
         DROP TABLE old_items;
         ${IMAGE_TRIGGERS_SQL}
         ${TEXT_SQL}

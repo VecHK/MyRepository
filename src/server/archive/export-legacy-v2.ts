@@ -5,15 +5,11 @@ import type { FileID } from '../legacy/core/File'
 import { parseFileID } from '../legacy/core/File'
 import type { Item_raw } from '../legacy/core/Item'
 import type { Tag } from '../legacy/core/Tag'
-import {
-  collectBookTextureFileIds,
-  parseBookTexture,
-} from '../../shared/book-texture'
+import { textureFileIds } from '../../shared/blob-id'
 import {
   REPO_EXPORT_FILE_POOL_DIR,
   REPO_EXPORT_FORMAT,
   REPO_EXPORT_STRUCTURE_PATH,
-  REPO_EXPORT_VERSION,
 } from '../../shared/repo-export'
 import { create_tar, type TarEntry } from '../../web/views/Library/shared/tar'
 import {
@@ -610,14 +606,14 @@ export function build_legacy_v2_archive_structure(
 
     const raw_book_texture = (item.attributes as Record<string, unknown>).book_texture
     if (raw_book_texture !== undefined) {
-      const config = parseBookTexture(raw_book_texture)
-      if (config === null) {
+      const texture = textureFileIds(raw_book_texture)
+      if (texture === null) {
         throw new Error(
           `Item(id=${item.id}) 的 attributes.book_texture 无法解析，无法收集其文件引用`,
         )
       }
-      for (const file_id of collectBookTextureFileIds(config)) {
-        add_file_id(String(file_id), item, 'attributes.book_texture')
+      for (const file_id of texture) {
+        add_file_id(file_id, item, 'attributes.book_texture')
       }
     }
 
@@ -656,7 +652,7 @@ export function build_legacy_v2_archive_structure(
 
   const structure_without_check: RepoArchiveStructureV2 = {
     format: REPO_EXPORT_FORMAT,
-    version: REPO_EXPORT_VERSION,
+    version: 2,
     exported_at,
     root: root_key,
     items: archive_items,

@@ -24,8 +24,10 @@ import {
   encode_record_header,
   record_length,
 } from './format'
-import { pack_layout_issue } from './layout'
+import { pack_layout_issue, pack_segment_issue } from './layout'
 import { KeyedMutex } from './lock'
+import { recoverPackDeletions } from './reclaim'
+import { planPackMove } from './move-plan'
 import { getPackThresholdBytes } from './preferences'
 
 export type PackWriteSource =
@@ -71,12 +73,7 @@ type Lease = { count: number; pack_id: string }
 
 const DATA_AREA_BYTES = PACK_FILE_BYTES - PACK_HEADER_BYTES
 
-type AvailableCandidate = {
-  segment_id: number
-  pack_id: string
-  offset: number
-  length: number
-}
+export type PackSegment = SegmentRow
 
 function assert_pack_path_safe(pack_id: string): void {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(pack_id)) {
@@ -88,7 +85,7 @@ function to_buffer(bytes: Uint8Array): Buffer {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 }
 
-async function write_all_at(
+export async function write_all_at(
   handle: fsp.FileHandle,
   data: Uint8Array,
   position: number,
@@ -122,15 +119,9 @@ function ensure_blob_row(
 }
 
 async function sync_directory(directory: string): Promise<void> {
-  let handle
-  try {
-    handle = await fsp.open(directory, fs.constants.O_RDONLY)
-    await handle.sync()
-  } catch {
-    // Directory fsync is not available on every supported filesystem.
-  } finally {
-    await handle?.close().catch(() => undefined)
-  }
+  if (process.platform === 'win32') return
+  const handle = await fsp.open(directory, fs.constants.O_RDONLY)
+  try { await handle.sync() } finally { await handle.close() }
 }
 
 /**
@@ -156,6 +147,7 @@ export class PackStore {
   private readonly leases = new Map<number, Lease>()
   private readonly enabled: ReadonlySet<string>
   private readonly creating = new Set<string>()
+  private readonly validated_layouts = new Set<string>()
 
   constructor(
     private readonly db: V3Database,
@@ -164,21 +156,35 @@ export class PackStore {
     private readonly health: BlobHealth,
   ) {
     this.enabled = new Set(config.purposes)
+    this.health.on_skip(() => this.validated_layouts.clear())
   }
 
   /** A process restart leaves no valid readers, so quarantine can be released. */
   recover(): void {
+    recoverPackDeletions(this.db, this.blob_store)
     const available = this.db.prepare(
       'SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?',
     ).get('table', 'blob_pack_retired_segments')
     if (available === undefined) return
-    const retired = this.db.prepare(
-      'SELECT location_id, pack_id, offset, length FROM blob_pack_retired_segments ORDER BY pack_id, offset',
-    ).all() as Array<{ location_id: number; pack_id: string; offset: number; length: number }>
-    if (retired.length === 0) return
+    const next = this.db.prepare(`SELECT location_id, pack_id, offset, length
+      FROM blob_pack_retired_segments ORDER BY pack_id, offset LIMIT 1`)
+    if (next.get() === undefined) return
     with_v3_transaction(this.db, () => {
-      for (const segment of retired) {
-        this.db.prepare('DELETE FROM blob_pack_retired_segments WHERE location_id = ?').run(segment.location_id)
+      // Validate every affected Pack before releasing any quarantine. Keep the
+      // repository accessible for diagnosis if a damaged layout blocks startup.
+      for (const row of this.db.prepare('SELECT DISTINCT pack_id FROM blob_pack_retired_segments').iterate()) {
+        const pack_id = String(row.pack_id)
+        const issue = pack_layout_issue(this.db, pack_id)
+        if (issue !== null) {
+          this.health.block({ kind: 'pack-layout', operation: 'startup', pack_id, message: `Pack 布局异常: ${issue}` })
+          return
+        }
+      }
+      const remove = this.db.prepare('DELETE FROM blob_pack_retired_segments WHERE location_id = ?')
+      for (;;) {
+        const segment = next.get() as { location_id: number; pack_id: string; offset: number; length: number } | undefined
+        if (segment === undefined) break
+        remove.run(segment.location_id)
         this.add_available(segment.pack_id, segment.offset, segment.length)
       }
     })
@@ -234,6 +240,13 @@ export class PackStore {
     return (this.leases.get(location_id)?.count ?? 0) > 0
   }
 
+  has_pack_readers(pack_id: string): boolean {
+    for (const lease of this.leases.values()) {
+      if (lease.pack_id === pack_id) return true
+    }
+    return false
+  }
+
   is_creating_pack(pack_id: string): boolean {
     return this.creating.has(pack_id)
   }
@@ -255,9 +268,9 @@ export class PackStore {
    * Structural fail-stop check for a registered Pack.
    *
    * Reads verify the file, Pack header/CRC and, when an entry is supplied, the
-   * target record header/CRC and its range. Writes additionally require the DB
-   * extent layout to be complete before any byte is changed. Payload hashes are
-   * deliberately not recomputed here; deep verification owns that check.
+   * target record header/CRC and its range. Maintenance always requests a full
+   * layout check. Ordinary writes validate the whole Pack once per open, then
+   * check the selected segment and its neighbors under the same Pack lock.
    */
   async assert_registered_pack_healthy(
     pack_id: string,
@@ -271,6 +284,7 @@ export class PackStore {
         payload_length: number
       } | null
       require_layout?: boolean
+      segment?: SegmentRow
       bypass_known_bad?: boolean
     },
   ): Promise<void> {
@@ -279,6 +293,7 @@ export class PackStore {
       blob_id = null,
       entry = null,
       require_layout = false,
+      segment,
       bypass_known_bad = false,
     } = options
     this.health.assert_pack_not_known_bad(pack_id, operation, { bypass: bypass_known_bad })
@@ -391,15 +406,21 @@ export class PackStore {
         )
       }
 
-      if (require_layout) {
-        const layout = pack_layout_issue(this.db, pack_id)
+      if (require_layout || segment !== undefined) {
+        const full = require_layout || !this.validated_layouts.has(pack_id)
+        let layout = full ? pack_layout_issue(this.db, pack_id) : null
+        if (layout === null && segment !== undefined) {
+          layout = pack_segment_issue(this.db, pack_id, segment)
+        }
         if (layout !== null) {
+          this.validated_layouts.delete(pack_id)
           throw this.health.block({
             ...base,
             kind: 'pack-layout',
             message: `Pack 布局异常: ${layout}`,
           })
         }
+        if (segment !== undefined) this.validated_layouts.add(pack_id)
       }
 
       if (entry !== null) {
@@ -438,7 +459,7 @@ export class PackStore {
           })
         }
         const decoded = decode_record_header(raw)
-        const record_issues = [...decoded.issues]
+        const record_issues = decoded.issues
         if (decoded.header !== null) {
           if (decoded.header.blob_id !== entry.blob_id) {
             record_issues.push('记录头 Blob ID 与数据库不一致')
@@ -451,7 +472,7 @@ export class PackStore {
           }
         }
         if (record_issues.length > 0) {
-          const message = `Pack 记录头异常: ${[...new Set(record_issues)].join('；')}`
+          const message = `Pack 记录头异常: ${record_issues.join('；')}`
           throw this.health.block(
             { ...base, kind: 'record-header', message },
             {
@@ -515,6 +536,12 @@ export class PackStore {
           'SELECT pack_id, offset, length FROM blob_pack_retired_segments WHERE location_id = ?',
         ).get(location_id) as { pack_id: string; offset: number; length: number } | undefined
         if (retired === undefined) return
+        const issue = pack_layout_issue(this.db, retired.pack_id)
+        if (issue !== null) {
+          throw this.health.block({
+            kind: 'pack-layout', operation: 'clean', pack_id: retired.pack_id, message: `Pack 布局异常: ${issue}`,
+          })
+        }
         this.db.prepare('DELETE FROM blob_pack_retired_segments WHERE location_id = ?').run(location_id)
         this.add_available(retired.pack_id, retired.offset, retired.length)
       })
@@ -525,7 +552,9 @@ export class PackStore {
    * Append a new Blob to a Pack. Returns null when this write is ineligible
    * and the caller should use the loose-file store instead.
    */
-  async try_write(input: PackWriteInput): Promise<BlobMeta | null> {
+  async try_write(input: PackWriteInput): Promise<BlobMeta | null>
+  async try_write(input: PackWriteInput, defer: true): Promise<BlobMeta | 'deferred' | null>
+  async try_write(input: PackWriteInput, defer = false): Promise<BlobMeta | 'deferred' | null> {
     if (!this.enabled.has(input.purpose)) return null
     if (!Number.isSafeInteger(input.payload_size) || input.payload_size < 0) throw new Error('Blob 大小非法')
     if (input.payload_size > getPackThresholdBytes(this.db)) return null
@@ -540,41 +569,71 @@ export class PackStore {
     }
 
     for (;;) {
-      const candidate = this.find_available_segment(input.purpose, total)
-      if (candidate === undefined) {
-        // Multiple different-content writes can see an empty purpose at once.
-        // Serialize the "still no segment -> create" decision per purpose so
-        // they share one new Pack instead of leaving N-1 empty 512MiB files.
-        await this.creation_locks.run(input.purpose, async () => {
-          if (this.find_available_segment(input.purpose, total) !== undefined) return
-          await this.create_pack(input.purpose)
-        })
-        continue
-      }
+      const candidate = await this.allocate_segment(input.purpose, input.payload_size, defer)
+      if (!candidate) return 'deferred'
       this.health.assert_pack_not_known_bad(candidate.pack_id, 'write')
       const meta = await this.locks.run(candidate.pack_id, async () => {
-        const segment = this.db.prepare(
-          'SELECT id, pack_id, offset, length FROM blob_pack_available_segments WHERE id = ?',
-        ).get(candidate.segment_id) as SegmentRow | undefined
-        if (
-          segment === undefined
-          || segment.pack_id !== candidate.pack_id
-          || segment.offset !== candidate.offset
-          || segment.length < total
-        ) return null
-        return this.write_to_segment(segment, input)
+        if (!this.segment_available(candidate)) return null
+        return this.write_to_segment(candidate, input)
       })
       if (meta !== null) return meta
     }
   }
 
-  private find_available_segment(purpose: string, total: number): AvailableCandidate | undefined {
+  /** First-fit, verified deferred admission, or serialized creation per purpose. */
+  async allocate_segment(purpose: string, size: number, defer: boolean): Promise<PackSegment | null> {
+    const total = record_length(size)
+    const first = this.find_available_segment(purpose, total)
+    if (first) return first
+    return this.creation_locks.run(purpose, async () => {
+      this.health.assert_available()
+      const current = this.find_available_segment(purpose, total)
+      if (current) return current
+      const plan = defer && planPackMove(this.db, purpose, size)
+      if (plan) {
+        const packs = new Map<string, PackEntryLocation[]>()
+        for (const { source, destination } of plan.steps) {
+          if (!packs.has(source.pack_id)) packs.set(source.pack_id, [])
+          packs.get(source.pack_id)!.push(source)
+          if (destination && !packs.has(destination.pack_id)) packs.set(destination.pack_id, [])
+        }
+        for (const [id, entries] of packs) {
+          await this.with_lock(id, async () => {
+            await this.assert_registered_pack_healthy(id, { operation: 'write', require_layout: true })
+            for (const entry of entries) {
+              if (!this.db.prepare('SELECT 1 FROM blob_pack_entries WHERE id=?').get(entry.id)) continue
+              await this.assert_registered_pack_healthy(id, { operation: 'write', entry, blob_id: entry.blob_id })
+            }
+          })
+        }
+        const direct = this.find_available_segment(purpose, total)
+        if (direct) return direct
+        const fresh = planPackMove(this.db, purpose, size)
+        if (fresh) {
+          // Sparse Packs may allocate new blocks on every copy. Reserve room
+          // in the estimate for the loose upload, its final record and moves.
+          const space = await fsp.statfs(this.blob_store.write_root(purpose), { bigint: true })
+          if (space.bavail * space.bsize >= BigInt(size + total + fresh.bytes)) return null
+        }
+      }
+      await this.create_pack(purpose)
+      return this.find_available_segment(purpose, total)!
+    })
+  }
+
+  segment_available(segment: PackSegment): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM blob_pack_available_segments
+      WHERE id=? AND pack_id=? AND offset=? AND length=?`)
+      .get(segment.id, segment.pack_id, segment.offset, segment.length)
+  }
+
+  find_available_segment(purpose: string, total: number): PackSegment | undefined {
     return this.db.prepare(`
-      SELECT s.id AS segment_id, s.pack_id, s.offset, s.length
+      SELECT s.id, s.pack_id, s.offset, s.length
       FROM blob_pack_available_segments s JOIN blob_packs p ON p.id = s.pack_id
       WHERE p.purpose = ? AND s.length >= ?
       ORDER BY p.create_date, p.id, s.offset LIMIT 1
-    `).get(purpose, total) as AvailableCandidate | undefined
+    `).get(purpose, total) as SegmentRow | undefined
   }
 
   /** Register a fresh 512MiB Pack and expose its entire data area as reusable space. */
@@ -585,7 +644,8 @@ export class PackStore {
       const root = await this.blob_store.ensure_write_root(purpose)
       const directory = path.join(root, '.packs')
       const target = path.join(directory, `${pack_id}.pack`)
-      await fsp.mkdir(directory, { recursive: true })
+      const created = await fsp.mkdir(directory, { recursive: true })
+      if (created) await sync_directory(root)
       const handle = await fsp.open(target, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600)
       try {
         await handle.truncate(PACK_FILE_BYTES)
@@ -609,7 +669,6 @@ export class PackStore {
 
   private async write_to_segment(segment: SegmentRow, input: PackWriteInput): Promise<BlobMeta | null> {
     const file_path = this.pack_path(segment.pack_id)
-    const total = record_length(input.payload_size)
     const header = encode_record_header(input.id, input.payload_size)
     const base = {
       operation: 'write' as const,
@@ -621,7 +680,7 @@ export class PackStore {
     await this.assert_registered_pack_healthy(segment.pack_id, {
       operation: 'write',
       blob_id: input.id,
-      require_layout: true,
+      segment,
     })
     let handle: fsp.FileHandle
     try {
@@ -729,38 +788,31 @@ export class PackStore {
     }
 
     return with_v3_transaction(this.db, () => {
-      this.health.assert_available()
-      this.health.assert_pack_not_known_bad(segment.pack_id, 'write')
-      const current = this.db.prepare(
-        'SELECT id, pack_id, offset, length FROM blob_pack_available_segments WHERE id = ?',
-      ).get(segment.id) as SegmentRow | undefined
-      if (
-        current === undefined
-        || current.pack_id !== segment.pack_id
-        || current.offset !== segment.offset
-        || current.length < total
-      ) throw new Error('Pack 可重用段在写入期间发生变化')
-      if (current.length === total) {
-        this.db.prepare('DELETE FROM blob_pack_available_segments WHERE id = ?').run(current.id)
-      } else {
-        this.db.prepare(
-          'UPDATE blob_pack_available_segments SET offset = ?, length = ? WHERE id = ?',
-        ).run(current.offset + total, current.length - total, current.id)
-      }
       const blob = ensure_blob_row(this.db, input.id, input.payload_size, input.metadata, input.create_date)
-      this.db.prepare(`INSERT INTO blob_pack_entries(
-        pack_id, blob_id, record_offset, record_length, payload_offset, payload_length, create_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        segment.pack_id,
-        input.id,
-        segment.offset,
-        total,
-        segment.offset + PACK_RECORD_HEADER_BYTES,
-        input.payload_size,
-        Date.now(),
-      )
+      this.insert_entry_in_transaction(segment, input.id, input.payload_size)
       return blob
     })
+  }
+
+  /** Caller holds the Pack lock and has synced the record. Do not renew GC clocks here. */
+  insert_entry_in_transaction(segment: PackSegment, blob_id: string, size: number): number {
+    this.health.assert_pack_not_known_bad(segment.pack_id, 'write')
+    const total = record_length(size)
+    if (segment.length < total || !this.segment_available(segment)) {
+      throw new Error('Pack 可重用段在写入期间发生变化')
+    }
+    if (segment.length === total) {
+      this.db.prepare('DELETE FROM blob_pack_available_segments WHERE id = ?').run(segment.id)
+    } else {
+      this.db.prepare('UPDATE blob_pack_available_segments SET offset = ?, length = ? WHERE id = ?')
+        .run(segment.offset + total, segment.length - total, segment.id)
+    }
+    return Number(this.db.prepare(`INSERT INTO blob_pack_entries(
+      pack_id, blob_id, record_offset, record_length, payload_offset, payload_length, create_date
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+      segment.pack_id, blob_id, segment.offset, total,
+      segment.offset + PACK_RECORD_HEADER_BYTES, size, Date.now(),
+    ).lastInsertRowid)
   }
 
   private add_available(pack_id: string, offset: number, length: number): void {
@@ -768,8 +820,8 @@ export class PackStore {
     let end = offset + length
     for (;;) {
       const left = this.db.prepare(`SELECT id, offset, length FROM blob_pack_available_segments
-        WHERE pack_id = ? AND offset + length = ?`).get(pack_id, start) as SegmentRow | undefined
-      if (left === undefined) break
+        WHERE pack_id = ? AND offset < ? ORDER BY offset DESC LIMIT 1`).get(pack_id, start) as SegmentRow | undefined
+      if (left === undefined || left.offset + left.length !== start) break
       this.db.prepare('DELETE FROM blob_pack_available_segments WHERE id = ?').run(left.id)
       start = left.offset
     }

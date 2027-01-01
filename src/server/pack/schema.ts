@@ -1,3 +1,6 @@
+import { PACK_FILE_BYTES, PACK_HEADER_BYTES, PACK_RECORD_HEADER_BYTES } from '../../shared/blob-pack'
+import { PACK_MOVE_SQL } from './move-schema'
+
 /** SQLite objects for the fixed-size Pack container and runtime preferences. */
 export const PACK_GC_TRIGGERS = ['gc_pack_reset', 'blob_pack_stats_candidate_clear'] as const
 
@@ -11,7 +14,7 @@ CREATE TABLE IF NOT EXISTS blob_packs (
   id TEXT PRIMARY KEY,
   purpose TEXT NOT NULL,
   format_version INTEGER NOT NULL,
-  size INTEGER NOT NULL CHECK (size = 536870912),
+  size INTEGER NOT NULL CHECK (size = ${PACK_FILE_BYTES}),
   create_date INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS blob_packs_by_purpose ON blob_packs(purpose, create_date, id);
@@ -20,15 +23,15 @@ CREATE TABLE IF NOT EXISTS blob_pack_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   pack_id TEXT NOT NULL REFERENCES blob_packs(id),
   blob_id TEXT NOT NULL REFERENCES blobs(id),
-  record_offset INTEGER NOT NULL CHECK (record_offset >= 4096),
+  record_offset INTEGER NOT NULL CHECK (record_offset >= ${PACK_HEADER_BYTES}),
   record_length INTEGER NOT NULL CHECK (record_length > 0),
   payload_offset INTEGER NOT NULL,
   payload_length INTEGER NOT NULL CHECK (payload_length >= 0),
   create_date INTEGER NOT NULL,
   UNIQUE(pack_id, record_offset),
-  CHECK (payload_offset = record_offset + 64),
-  CHECK (record_length = payload_length + 64),
-  CHECK (record_offset + record_length <= 536870912)
+  CHECK (payload_offset = record_offset + ${PACK_RECORD_HEADER_BYTES}),
+  CHECK (record_length = payload_length + ${PACK_RECORD_HEADER_BYTES}),
+  CHECK (record_offset + record_length <= ${PACK_FILE_BYTES})
 ) STRICT;
 CREATE INDEX IF NOT EXISTS blob_pack_entries_by_blob ON blob_pack_entries(blob_id, id);
 CREATE INDEX IF NOT EXISTS blob_pack_entries_by_pack ON blob_pack_entries(pack_id, record_offset);
@@ -36,20 +39,27 @@ CREATE INDEX IF NOT EXISTS blob_pack_entries_by_pack ON blob_pack_entries(pack_i
 CREATE TABLE IF NOT EXISTS blob_pack_available_segments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   pack_id TEXT NOT NULL REFERENCES blob_packs(id),
-  offset INTEGER NOT NULL CHECK (offset >= 4096),
+  offset INTEGER NOT NULL CHECK (offset >= ${PACK_HEADER_BYTES}),
   length INTEGER NOT NULL CHECK (length > 0),
   UNIQUE(pack_id, offset),
-  CHECK (offset + length <= 536870912)
+  CHECK (offset + length <= ${PACK_FILE_BYTES})
 ) STRICT;
 CREATE INDEX IF NOT EXISTS blob_pack_available_by_pack ON blob_pack_available_segments(pack_id, offset);
 
 CREATE TABLE IF NOT EXISTS blob_pack_retired_segments (
   location_id INTEGER PRIMARY KEY,
   pack_id TEXT NOT NULL REFERENCES blob_packs(id),
-  offset INTEGER NOT NULL CHECK (offset >= 4096),
+  offset INTEGER NOT NULL CHECK (offset >= ${PACK_HEADER_BYTES}),
   length INTEGER NOT NULL CHECK (length > 0),
   UNIQUE(pack_id, offset),
-  CHECK (offset + length <= 536870912)
+  CHECK (offset + length <= ${PACK_FILE_BYTES})
+) STRICT;
+
+${PACK_MOVE_SQL}
+CREATE TABLE IF NOT EXISTS blob_pack_deletions (
+  pack_id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  committed INTEGER NOT NULL CHECK (committed IN (0, 1))
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS blob_pack_check_state (
@@ -85,6 +95,7 @@ CREATE TABLE IF NOT EXISTS blob_pack_gc_entries (
   candidate TEXT UNIQUE
 ) STRICT;
 CREATE INDEX IF NOT EXISTS pack_gc_entries_by_blob ON blob_pack_gc_entries(blob_id);
+CREATE INDEX IF NOT EXISTS pack_gc_entries_by_pack ON blob_pack_gc_entries(pack_id);
 
 CREATE TRIGGER IF NOT EXISTS gc_pack_reset AFTER DELETE ON blob_unreferenced
 BEGIN
